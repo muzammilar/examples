@@ -193,3 +193,38 @@ alert evaluation exactly-once/duplicate effects, OpAMP configuration changes and
 agent inventory after app replacement. Kubernetes, node/disk loss, independent
 restore, upgrades, partitions and long-term retention are unrun. A replicated
 ClickHouse backend is separate coverage; this example cannot survive its loss.
+
+
+## Post-cleanup collector retry — 2026-11-28
+
+The original failed history was reread after Docker cleanup and retained restart:
+its **5,000 metric / 6,000 log / 120 span ACK omissions remained unchanged**.
+No source input was replayed or data reset. Four unused, publicly downloadable
+old ClickHouse/PostgreSQL image caches were removed; no containers, volumes,
+Doris images or evidence were removed.
+
+A fresh [collector-crash trial](reports/699929e0ad4a4da9843cef065cda2d7d.json)
+started with **13,692,727,296 bytes (12.75 GiB) free**, using the same topology,
+limits, source shape and ten-second fault. Collector 1 exited **137**, without
+OOM, and stayed down **10.616 seconds**; other native roles and live workload
+actors remained running. Full publication completed. Exact reconciliation found:
+
+| Signal | ACK records | Present | Missing |
+|---|---:|---:|---:|
+| Metrics | 998,000 | 993,000 | **5,000** |
+| Logs | 998,000 | 993,000 | **5,000** |
+| Spans | 29,940 | 29,820 | **120** |
+
+Each signal also had two ambiguous/unacknowledged batches; those are separate
+from the missing ACKs. No returned duplicates or wrong values were observed.
+The strict test **failed again**. Extra free space did not eliminate the
+collector ACK-survival failure; this does not isolate every possible contributor
+to the original runs. The peer collector does not replicate the killed
+collector's volatile pre-export state. Failed histories remain preserved.
+
+The report includes sampled CPU utilization/core-seconds, memory, disk read/write
+bytes, owned-volume allocation, native part compression, source gzip ratios and
+batch-admission p50/p95/p99/p99.9 timings. This is a recovery diagnostic at level 3,
+not a new performance campaign or capacity ranking. Device IOPS/latency remain
+unavailable through these counters. `make preserve-stop` stopped all ten native
+roles after the audit; no destructive teardown was performed.
