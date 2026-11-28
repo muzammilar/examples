@@ -107,6 +107,7 @@ class Safety(unittest.TestCase):
                 name: Mock()
                 for name in [
                     "ROOT",
+                    "PROJECT",
                     "ROLES",
                     "ACTORS",
                     "DOCKER",

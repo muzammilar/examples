@@ -186,7 +186,7 @@ def main():
         from application import query_failover
 
         query_failover()
-    elif mode in ["full", "failover-app", "failover-collector"]:
+    elif mode in ["full", "failover-app", "failover-collector", "failover-metadata"]:
         from telemetry import run
 
         run(mode)

@@ -98,9 +98,16 @@ not saturation, long soaks or a capacity winner.
 - `make failover-collector`: same workload; kill collector1 for ten seconds while
   the other collector stays available. Reconcile all source ACKs, ambiguous
   requests and returned duplicates after publication.
+- `make failover-metadata`: discover and SIGKILL the current MongoDB primary;
+  keep writers/readers live, require a different primary before restarting the old
+  member, then verify one primary/two healthy secondaries and the existing session
+  through both app replicas. Hold at least 10 s; election deadline 60 s after the
+  hold, restored redundancy 90 s after restart. Record transient API failures;
+  exact telemetry ACK reconciliation must pass. This does not qualify metadata
+  write linearizability or majority-loss durability.
 - `make query-failover`: short retained-data analytical query routing check with
   app1 down; records transient failures and exact counts through app2.
-- `make test-production`: serial control, full workload and the two fault cases;
+- `make test-production`: serial control, full workload and the app, metadata and collector fault cases;
   exits nonzero on the first failed gate. Independent fault commands retain their
   own input and history. Run them separately when investigating a failure.
 
@@ -178,7 +185,7 @@ restart resumed ingestion. A durable-queue/configuration variant is future work,
 not a tested remedy.
 
 The original small control and native application session/settings/analytical-query
-checks passed again after the faults. `make check` runs four offline safety tests
+checks passed again after the faults. `make check` runs seven offline safety/metadata-victim tests
 and the workload's Go tests/vet/build. `make test-production` has the same serial
 cases and fails when the collector oracle fails; it is not an all-pass claim.
 Teardown/destruction remain blocked by the failed history; use `make preserve-stop`
@@ -188,9 +195,9 @@ attempting to remove failed volumes.
 Startup corrections (native shell availability, lab-network allowlist,
 and required UI source display columns) retained existing data; no reset was used.
 
-Future work: app/collector scale up/down, rolling restart, MongoDB primary loss,
+Future work: app/collector scale up/down, rolling restart, additional MongoDB failure boundaries,
 alert evaluation exactly-once/duplicate effects, OpAMP configuration changes and
-agent inventory after app replacement. Kubernetes, node/disk loss, independent
+agent inventory after app replacement. Multi-instance Kubernetes, node/disk loss, independent
 restore, upgrades, partitions and long-term retention are unrun. A replicated
 ClickHouse backend is separate coverage; this example cannot survive its loss.
 
@@ -228,3 +235,48 @@ batch-admission p50/p95/p99/p99.9 timings. This is a recovery diagnostic at leve
 not a new performance campaign or capacity ranking. Device IOPS/latency remain
 unavailable through these counters. `make preserve-stop` stopped all ten native
 roles after the audit; no destructive teardown was performed.
+
+## Metadata-primary failure — bounded level-3 result
+
+The [metadata failover](reports/0b0cad6280624a47be161c39708326c7.json) passed exact
+reconciliation of **1,000,000 metrics, 1,000,000 logs and 30,000 spans**, zero
+missing ACKs, ambiguous source requests or returned duplicates. The live producer
+and reader continued through the fault. Native discovery selected **mongo3**, the
+actual primary; SIGKILL exited **137**, without OOM. It remained stopped for
+**11.600 s**. **mongo2** became primary in term **4**, while mongo3 was still down;
+term before the fault was **3**. After restart, native state reported one primary
+and two healthy secondaries. The same existing session returned **200 through both
+app replicas**. This verifies those native roles/session observations, not a full
+per-member metadata-content or linearizability proof.
+
+The gateway was **not continuously available**: four hold-period probes produced
+**one timeout and three HTTP 503s**. Session recovery and complete telemetry do not
+erase that outage. Application metadata writes under majority loss, rollback,
+alert firing and OpAMP inventory correctness remain untested.
+
+Sampled publication/fault/recovery actors consumed **146.699 CPU core-s**; aggregate
+sampled memory peaked at **5,018,021,888 B**. Attributed device bytes were
+**390,201,344 read / 1,109,680,128 written**. Owned-volume allocation grew
+**1,159,892,992 → 2,336,346,112 B**. Active ClickHouse parts contained
+**6,915,850,417 uncompressed / 274,611,078 compressed bytes (25.184×)**,
+**410,416,026 B** on disk; this includes retained fixtures/self-telemetry, excludes
+metadata/collector storage, and is not whole-platform compression. HTTP batch
+admission p50/p99: metrics **0.915/2.795 ms**, logs **8.165/16.602 ms**,
+traces **0.536/2.154 ms**. Raw/gzip ratios **23.050× / 17.024× / 5.119×**.
+The resource window excludes final full-audit work; sampling misses boundaries and
+restart gaps. Device IOPS/latency remain unavailable. This is one recovery trial,
+not a capacity or comparative performance winner.
+
+The run also exposed an **invalid inherited scheduler healthcheck**: the native
+alert-task entrypoint does not serve the image's API/UI `:8000/health` endpoint.
+Its process remained running, but Docker marked that unrelated HTTP probe
+unhealthy. Final Compose disables that mismatched inherited probe; it does not
+substitute process existence for verified alert execution. Functional scheduler
+health is still unqualified. The source-only probe correction was Compose-validated;
+the recorded trial used the original inherited probe.
+
+`make preserve-stop` retained all data afterward, including the earlier failed
+collector trials. That collector loss remains a failure. MongoDB's
+[official election documentation](https://www.mongodb.com/docs/manual/core/replica-set-elections/)
+and [9.0.8 election eligibility source](https://github.com/mongodb/mongo/blob/r9.0.8/src/mongo/db/repl/topology_coordinator.cpp)
+explain the native mechanism; this local test does not prove independent-host HA.

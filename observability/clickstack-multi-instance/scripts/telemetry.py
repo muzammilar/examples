@@ -8,6 +8,7 @@ import uuid
 
 from lab import (
     ROOT,
+    PROJECT,
     ROLES,
     ACTORS,
     DOCKER,
@@ -180,6 +181,21 @@ def publication_complete(case):
     return rows
 
 
+def require_live_actors(actors):
+    for identifier, role in actors:
+        row = json.loads(
+            subprocess.check_output([*DOCKER, "inspect", identifier], text=True)
+        )[0]
+        labels = row["Config"]["Labels"]
+        if (
+            not row["State"]["Running"]
+            or row["State"]["Paused"]
+            or labels.get("com.docker.compose.project") != PROJECT
+            or labels.get("com.docker.compose.service") != role
+        ):
+            raise RuntimeError("Expected owned live workload during metadata election")
+
+
 def run(kind, requests=10000):
     if command("ps", "--quiet", *ACTORS).stdout.strip():
         raise RuntimeError("A live actor prevents overlapping cases")
@@ -290,7 +306,7 @@ def run(kind, requests=10000):
                 "--output=/" + str(path.relative_to(ROOT)),
             ).stdout.strip()
             actors.append((reader, "incident-reader"))
-        if kind in ["failover-app", "failover-collector"]:
+        if kind in ["failover-app", "failover-collector", "failover-metadata"]:
             deadline = time.monotonic() + 60
             while True:
                 reads = read_events(path / "reader/reads.jsonl")
@@ -309,7 +325,16 @@ def run(kind, requests=10000):
                         "No baseline recent visibility; fault not injected"
                     )
                 time.sleep(1)
-            victim = "app1" if kind == "failover-app" else "collector1"
+            if kind == "failover-metadata":
+                from metadata import primary, replica_status
+
+                before_metadata = replica_status()
+                save(case / "metadata-before.json", before_metadata)
+                victim = primary(before_metadata)
+                if victim is None:
+                    raise RuntimeError("No native metadata primary; fault not injected")
+            else:
+                victim = "app1" if kind == "failover-app" else "collector1"
             cookie = login()
             phase(kind + ":kill")
             start = time.monotonic()
@@ -329,13 +354,37 @@ def run(kind, requests=10000):
                 not owned(role)["State"]["Running"] for role in ROLES if role != victim
             ):
                 raise RuntimeError("An unrelated native role failed during injection")
+            if kind == "failover-metadata":
+                save(
+                    case / "metadata-primary-killed.json",
+                    {
+                        "victim": victim,
+                        "container_id": killed["Id"],
+                        "state": killed["State"],
+                    },
+                )
             probes = []
             while time.monotonic() - start < 10:
+                require_live_actors(actors)
                 try:
                     probes.append(request("gateway:8000", "/team", cookie=cookie))
                 except RuntimeError as error:
                     probes.append({"error": str(error)[-500:]})
                 time.sleep(1)
+            if kind == "failover-metadata":
+                deadline = time.monotonic() + 60
+                while time.monotonic() < deadline:
+                    require_live_actors(actors)
+                    elected = replica_status(exclude=victim)
+                    successor = primary(elected)
+                    if successor is not None and successor != victim:
+                        save(case / "metadata-elected-while-primary-down.json", elected)
+                        break
+                    time.sleep(1)
+                else:
+                    raise TimeoutError(
+                        "No new metadata primary before old member restart"
+                    )
             save(
                 case / "fault.json",
                 {
@@ -346,7 +395,36 @@ def run(kind, requests=10000):
                 },
             )
             command("start", victim)
-            if victim == "app1":
+            if kind == "failover-metadata":
+                deadline = time.monotonic() + 90
+                while time.monotonic() < deadline:
+                    require_live_actors(actors)
+                    recovered = replica_status(exclude=victim)
+                    healthy = [m for m in recovered["members"] if m.get("health") == 1]
+                    if len(healthy) == 3 and sorted(
+                        m.get("stateStr") for m in healthy
+                    ) == ["PRIMARY", "SECONDARY", "SECONDARY"]:
+                        save(case / "metadata-restored.json", recovered)
+                        break
+                    time.sleep(1)
+                else:
+                    raise TimeoutError("Metadata redundancy did not recover")
+                session_probes = [
+                    request(host, "/team", cookie=cookie)
+                    for host in ["app1:8000", "app2:8000"]
+                ]
+                save(
+                    case / "metadata-session-probes.json",
+                    [
+                        {k: v for k, v in probe.items() if k in ["status", "replica"]}
+                        for probe in session_probes
+                    ],
+                )
+                if any(probe["status"] != 200 for probe in session_probes):
+                    raise RuntimeError(
+                        "Existing native session did not survive metadata handoff"
+                    )
+            elif victim == "app1":
                 wait_ready("app1:8000")
             else:
                 wait_ready("collector1:13133", "/")

@@ -107,6 +107,9 @@ services:
     cpus: 0.5
     mem_limit: 512m
     entrypoint: [./packages/api/bin/hyperdx, task, check-alerts]
+    # The inherited API/UI image probe targets :8000, which this task does not serve.
+    healthcheck:
+      disable: true
     volumes: []
     environment:
       <<: *app-env

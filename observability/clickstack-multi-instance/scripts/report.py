@@ -27,6 +27,11 @@ def main():
         "filesystem.json",
         "fault.json",
         "fault-other-roles.json",
+        "metadata-before.json",
+        "metadata-primary-killed.json",
+        "metadata-elected-while-primary-down.json",
+        "metadata-restored.json",
+        "metadata-session-probes.json",
         "before/disk.json",
         "after/disk.json",
         "before/native-parts.json",
@@ -34,6 +39,38 @@ def main():
     ]:
         if (case / name).exists():
             output[name] = json.loads((case / name).read_text())
+            if name in {
+                "metadata-before.json",
+                "metadata-elected-while-primary-down.json",
+                "metadata-restored.json",
+            }:
+                native = output[name]
+                output[name] = {
+                    **{
+                        k: native[k]
+                        for k in ["set", "term", "myState", "date"]
+                        if k in native
+                    },
+                    "members": [
+                        {
+                            k: member[k]
+                            for k in [
+                                "name",
+                                "health",
+                                "stateStr",
+                                "self",
+                                "optimeDate",
+                                "lastAppliedWallTime",
+                                "lastDurableWallTime",
+                            ]
+                            if k in member
+                        }
+                        for member in native["members"]
+                    ],
+                    "raw_sha256": hashlib.sha256(
+                        (case / name).read_bytes()
+                    ).hexdigest(),
+                }
             if name == "fault.json":
                 output[name]["api_probes"] = [
                     {k: v for k, v in r.items() if k in ["status", "replica", "error"]}

@@ -1,15 +1,70 @@
 {
   "scope": "Multi-instance native ClickStack application and collector behavior; single local Docker host",
-  "versions": {"clickstack": "2.47.0", "native_collector": "2.47.0 / OTel 0.165.0", "clickhouse": "26.11.4.11", "mongodb": "9.0.8", "haproxy": "3.4.8"},
-  "topology": {"app_replicas": 2, "collector_replicas": 2, "metadata_members": 3, "alert_scheduler": 1, "load_balancer": 1, "clickhouse_copies": 1},
-  "operations": ["OTLP gauges/logs/traces", "native authenticated login and shared team/source settings", "independent ClickHouse logical-value readback"],
+  "versions": {
+    "clickstack": "2.47.0",
+    "native_collector": "2.47.0 / OTel 0.165.0",
+    "clickhouse": "26.11.4.11",
+    "mongodb": "9.0.8",
+    "haproxy": "3.4.8"
+  },
+  "topology": {
+    "app_replicas": 2,
+    "collector_replicas": 2,
+    "metadata_members": 3,
+    "alert_scheduler": 1,
+    "load_balancer": 1,
+    "clickhouse_copies": 1
+  },
+  "operations": [
+    "OTLP gauges/logs/traces",
+    "native authenticated login and shared team/source settings",
+    "independent ClickHouse logical-value readback"
+  ],
   "consistency": "Eventual telemetry visibility; shared MongoDB-backed session and metadata state",
   "durability": "Native collector ACK is admission, not a synchronous backend commit. Every source ACK is independently reconciled; missing ACK records fail the lab's empirical survival gate, without asserting an upstream durable-ACK guarantee.",
   "idempotency": "Not claimed; no source retries; duplicate query results fail reconciliation",
   "atomicity": "No cross-signal/batch atomicity claim",
   "retention": "Native 720h; fixtures are inside retention; TTL/reclamation unrun",
-  "client": {"driver": "Go net/http and official OTLP protobuf", "retries": 0, "connect_timeout_s": 5, "request_timeout_s": 30, "max_connections_per_host": 4, "metric_log_batch": 1000, "span_batch": 30, "pace_ms": 200},
-  "resources": {"whole_backend_cpu_limit": 8, "whole_backend_memory_gib": 11.25, "maximum_budget_gib": 12, "publisher_reader_cpu": 1, "publisher_reader_memory_mib": 512},
-  "faults": {"hold_s": 10, "signal": "SIGKILL", "app_victim": "app1", "collector_victim": "collector1", "other_roles": "must remain running; original container and owned volumes retained"},
-  "limits": ["No lossless OTLP claim", "No physical host/disk failure tolerance", "Single ClickHouse, gateway and scheduler remain single points of failure", "MongoDB authentication/TLS unconfigured on isolated internal network; not production security qualification", "No managed/cloud service", "Performance level 3 diagnostic timings, no capacity winner"]
+  "client": {
+    "driver": "Go net/http and official OTLP protobuf",
+    "retries": 0,
+    "connect_timeout_s": 5,
+    "request_timeout_s": 30,
+    "max_connections_per_host": 4,
+    "metric_log_batch": 1000,
+    "span_batch": 30,
+    "pace_ms": 200
+  },
+  "resources": {
+    "whole_backend_cpu_limit": 8,
+    "whole_backend_memory_gib": 11.25,
+    "maximum_budget_gib": 12,
+    "publisher_reader_cpu": 1,
+    "publisher_reader_memory_mib": 512
+  },
+  "faults": {
+    "hold_s": 10,
+    "signal": "SIGKILL",
+    "app_victim": "app1",
+    "collector_victim": "collector1",
+    "other_roles": "must remain running; original container and owned volumes retained",
+    "metadata": {
+      "victim": "Native healthy PRIMARY discovered from exactly the three declared lab members",
+      "hold_s_min": 10,
+      "successor_before_old_restart": true,
+      "election_deadline_after_hold_s": 60,
+      "restored_members_deadline_s": 90,
+      "expected": "All source ACKs reconcile; new primary while old is stopped; restore one primary/two healthy secondaries; existing session works through both apps",
+      "api_during_election": "Record transient failures without claiming seamless availability",
+      "scope_limit": "Telemetry and existing-session survival, not a concurrent metadata-write majority-loss or linearizability test"
+    }
+  },
+  "limits": [
+    "No lossless OTLP claim",
+    "No physical host/disk failure tolerance",
+    "Single ClickHouse, gateway and scheduler remain single points of failure",
+    "MongoDB authentication/TLS unconfigured on isolated internal network; not production security qualification",
+    "No managed/cloud service",
+    "Performance level 3 diagnostic timings, no capacity winner"
+  ]
 }

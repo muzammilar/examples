@@ -11,10 +11,10 @@ check:
 	$(PYTHON) scripts/lab.py check
 docker-up: check
 	$(PYTHON) scripts/lab.py docker-up
-up test full failover-app failover-collector query-failover:
+up test full failover-app failover-collector failover-metadata query-failover:
 	$(PYTHON) scripts/observe.py $@-case PYTHON=$(PYTHON)
 .PHONY: up-case test-case full-case failover-app-case failover-collector-case query-failover-case
-up-case test-case full-case failover-app-case failover-collector-case query-failover-case:
+up-case test-case full-case failover-app-case failover-collector-case failover-metadata-case query-failover-case:
 	$(PYTHON) scripts/lab.py $(patsubst %-case,%,$@)
 down docker-down preserve-stop status:
 	$(PYTHON) scripts/lab.py $@
@@ -25,4 +25,7 @@ test-production:
 	$(MAKE) full
 	$(MAKE) failover-app
 	$(MAKE) query-failover
+	$(MAKE) failover-metadata
 	$(MAKE) failover-collector
+
+.PHONY: failover-metadata failover-metadata-case
