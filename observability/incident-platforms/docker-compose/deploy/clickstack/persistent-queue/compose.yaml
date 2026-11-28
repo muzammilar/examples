@@ -1,0 +1,14 @@
+services:
+  clickstack-clickhouse:
+    volumes:
+      - ./deploy/clickstack/persistent-queue/users.xml:/etc/clickhouse-server/users.xml:ro
+  clickstack-collector:
+    environment:
+      CUSTOM_OTELCOL_CONFIG_FILE: /etc/otelcol-contrib/persistent-queue.yaml
+    volumes:
+      - ./deploy/clickstack/persistent-queue/collector.yaml:/etc/otelcol-contrib/persistent-queue.yaml:ro
+networks:
+  lab:
+    ipam:
+      config:
+        - subnet: 172.30.91.0/24

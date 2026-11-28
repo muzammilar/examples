@@ -1,0 +1,7 @@
+{
+  "project": "obs-incident-platforms-clickstack-persistent-queue",
+  "effective_config_sha256": "fd8e76ffc7bfec7925449fd14561ce9adeacb56eaff52f77e035ce1ac70ef56a",
+  "inspection": "Applied OpAMP effective.yaml read back; file_storage fsync=true; clickhouse/rrweb and clickhouse sending queues reference file_storage; primary pipeline lists exclude batch; actual per-signal queue files observed",
+  "raw_path": "results/platforms/clickstack/persistent-effective.yaml",
+  "qualification_scope": "Native local collector-process crash only; not power-loss/exactly-once/volume-loss"
+}

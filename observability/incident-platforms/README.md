@@ -38,3 +38,13 @@ repeat passed, including every older fixture before and after; its original fail
 availability cuts and rejected time-filtered query remain documented. Labs are
 stopped with all data retained. No disk-cleanup causality or performance winner
 is established by these observations.
+
+
+[Focused level-3 follow-up](docs/LEVEL3_FOLLOWUP.md) now includes separate native
+[persistent-queue ClickStack](docker-compose/deploy/clickstack/persistent-queue/)
+and [persistent-queue SigNoz](docker-compose/deploy/signoz/persistent-queue/)
+references. ClickStack passed its healthy million-record and collector-crash
+ACK-survival checks; SigNoz also passed its healthy million-record and collector-crash primary-signal
+checks. Original failed native projects remain unchanged. All four requested
+Kubernetes deployments and the focused Tempo/Loki investigations remain in this
+follow-up's execution queue, not full HA qualification.

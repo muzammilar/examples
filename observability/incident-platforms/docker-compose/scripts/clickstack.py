@@ -8,8 +8,11 @@ import time
 import traceback
 import uuid
 
+from ingress_mode import case_service, matches_case
+
 from control import (
     ROOT,
+    assert_exclusive_project,
     DOCKER,
     ALL_BACKENDS,
     command,
@@ -76,6 +79,7 @@ console.log(JSON.stringify({status:response.status,body:text,cookies:response.he
 
 
 def bootstrap():
+    assert_exclusive_project()
     if command(
         "ps", "--quiet", "incident-publisher", "incident-reader", "incident-workload"
     ).stdout.strip():
@@ -221,10 +225,20 @@ def bootstrap():
             "JSON.stringify({version:db.version(),ping:db.adminCommand({ping:1})})",
         )
         (directory / "mongo-version.json").write_text(mongo.stdout)
-        health = native_request("/collector-health")
-        save(directory / "collector-health.json", health)
-        if health["status"] != 200:
-            raise RuntimeError("Native collector health failed")
+        deadline = time.monotonic() + 90
+        last_health_error = ""
+        while time.monotonic() < deadline:
+            try:
+                health = native_request("/collector-health")
+                save(directory / "collector-health.json", health)
+                if health["status"] == 200:
+                    break
+                last_health_error = str(health["status"])
+            except RuntimeError as error:
+                last_health_error = str(error)[-1000:]
+            time.sleep(1)
+        else:
+            raise TimeoutError("Native collector readiness: " + last_health_error)
         unauthorized = native_request("/collector-logs", method="POST", body={})
         authorized = native_request(
             "/collector-logs",
@@ -290,6 +304,7 @@ def bootstrap():
 
 
 def active():
+    assert_exclusive_project()
     if command("ps", "--quiet", "openobserve", "openobserve-sync").stdout.strip():
         raise RuntimeError("Competing platform is active")
     configuration = json.loads(
@@ -327,7 +342,7 @@ def driver_control():
         ):
             raise RuntimeError("Native ClickStack budget or running topology differs")
     for metadata in (ROOT / "results/cases").glob("*/case.json"):
-        if json.loads(metadata.read_text())["backend"] == "clickstack":
+        if matches_case(json.loads(metadata.read_text()), "clickstack"):
             raise RuntimeError(
                 "Existing ClickStack input must be reconciled before a new driver control"
             )
@@ -346,7 +361,7 @@ def driver_control():
         {
             "kind": "driver-control",
             "backend": "clickstack",
-            "service": "clickstack",
+            "service": case_service("clickstack"),
             "qualification": "pending native full-value oracle",
         },
     )
@@ -436,7 +451,7 @@ def verify_control():
         controls = [
             p.parent
             for p in (ROOT / "results/cases").glob("*/case.json")
-            if json.loads(p.read_text())["backend"] == "clickstack"
+            if matches_case(json.loads(p.read_text()), "clickstack")
             and json.loads(p.read_text())["kind"] == "driver-control"
         ]
         if not controls:
@@ -445,7 +460,7 @@ def verify_control():
     if len(identifier) != 32 or any(c not in "0123456789abcdef" for c in identifier):
         raise ValueError("Invalid preserved case ID")
     path = ROOT / "results/cases" / identifier
-    if json.loads((path / "case.json").read_text())["backend"] != "clickstack":
+    if not matches_case(json.loads((path / "case.json").read_text()), "clickstack"):
         raise RuntimeError("Wrong native backend for case")
     if not (path / "clickstack/fenced.json").exists():
         raise RuntimeError("Investigate an unfenced publication before readback")
@@ -488,7 +503,7 @@ def remove():
     paths = [
         p.parent
         for p in (ROOT / "results/cases").glob("*/case.json")
-        if json.loads(p.read_text())["backend"] == "clickstack"
+        if matches_case(json.loads(p.read_text()), "clickstack")
     ]
     for path in paths:
         if not any((path / "clickstack").glob("*/requests.jsonl")):
@@ -555,7 +570,7 @@ def execute(mode):
         bootstrap()
     elif mode == "up":
         if not any(
-            json.loads(p.read_text())["backend"] == "clickstack"
+            matches_case(json.loads(p.read_text()), "clickstack")
             for p in (ROOT / "results/cases").glob("*/case.json")
         ):
             driver_control()

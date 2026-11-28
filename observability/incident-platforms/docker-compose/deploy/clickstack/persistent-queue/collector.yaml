@@ -1,0 +1,33 @@
+extensions:
+  file_storage:
+    directory: /etc/otel/supervisor-data/telemetry-queue
+    create_directory: true
+    fsync: true
+    compaction:
+      directory: /etc/otel/supervisor-data/telemetry-queue/compaction
+      on_start: true
+exporters:
+  clickhouse: &persistent_exporter
+    sending_queue:
+      enabled: true
+      sizer: requests
+      queue_size: 1000
+      num_consumers: 2
+      storage: file_storage
+      batch:
+        sizer: items
+        min_size: 10000
+        max_size: 20000
+        flush_timeout: 5s
+  clickhouse/rrweb: *persistent_exporter
+service:
+  extensions: [health_check, file_storage]
+  pipelines:
+    traces:
+      processors: [memory_limiter, transform/session_id]
+    metrics:
+      processors: [memory_limiter]
+    logs/out-default:
+      processors: [memory_limiter, transform, transform/session_id]
+    logs/out-rrweb:
+      processors: [memory_limiter, transform/session_id]

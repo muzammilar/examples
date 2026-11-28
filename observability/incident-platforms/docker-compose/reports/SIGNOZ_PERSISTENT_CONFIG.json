@@ -1,0 +1,7 @@
+{
+  "project": "obs-incident-platforms-signoz-persistent-queue",
+  "effective_config_sha256": "684c7e1ae5bedf1cb0634a1727cb8ad81b18cd7d9e169fab3c120c97248411a3",
+  "raw_path": "results/platforms/signoz/persistent-effective.yaml",
+  "inspection": "Native copied/applied collector config read back; primary exporters use file_storage queues, fsync true; primary pipeline lists omit batch; small exact native control passed",
+  "qualification_scope": "Small, healthy full and collector-crash primary-signal exact readback passed; not power-loss/exactly-once/derived-meter qualification"
+}

@@ -8,6 +8,7 @@ import uuid
 
 from control import (
     ROOT,
+    assert_exclusive_project,
     ALL_BACKENDS,
     DOCKER,
     command,
@@ -27,6 +28,7 @@ ROLES = {
 
 
 def active():
+    assert_exclusive_project()
     config = json.loads(
         command("--profile", "grafana", "config", "--format", "json").stdout
     )
@@ -45,6 +47,7 @@ def active():
 
 
 def bootstrap():
+    assert_exclusive_project()
     from experiments import running_actors
 
     if running_actors():

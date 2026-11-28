@@ -1,0 +1,777 @@
+{
+  "case": "7ee030dc07a34e12ba00cacd081ea3ef",
+  "metadata": {
+    "kind": "healthy",
+    "backend": "signoz",
+    "service": "signoz-persistent-queue",
+    "backends_planned": [
+      "clickstack",
+      "openobserve",
+      "signoz",
+      "grafana"
+    ],
+    "prior": "results/cases/89fbabd44ebc410cb96785d2a718a1a3",
+    "scope": "Shared logical incident projection, not lossless OTLP or a capacity winner"
+  },
+  "fixture": {
+    "run": "bd209e76f1ee4eacb0cdfb16d8d1381c",
+    "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+    "start_ms": 1795865479000,
+    "requests": 10000,
+    "logs_per_request": 100,
+    "metric_points": 100
+  },
+  "status.json": {
+    "common_projection_passed": true,
+    "lossless_otlp_roundtrip": false,
+    "measurement_errors": [],
+    "scope": "Common logical values only; native trace projection limits are unchanged"
+  },
+  "source.json": {
+    "admission-history.go": "4903f0e4af40a86781b8de8bebd77e309e1a73d6279d2ee12a68a0558f23c780",
+    "clickstack_oracle.go": "223a53f6e0f07dae391b566476dae219157e15b3040a1cd503988b099dd17fce",
+    "clickstack_query.go": "1a8fee51005977ca67ad2216a4a7d77497444fd9953d32e0ac1bc4ce3e8dc6c7",
+    "corpus.go": "3d455e48b883f256a7e170fafa3576e99caf2e91b661339982714c3c89d3cd0c",
+    "grafana.go": "7b524c593925327e62742c970f70ccbf584d715b9d2b69b73a12c702ab3e0d1b",
+    "incident_queries.go": "bee17ad3f4dbbdfb54448a14ffe3871e4d39eb451fca417d864e1deb660f14e9",
+    "logs_reader.go": "096bde635ebc53872eb10b0b528c7e9a18180b02ebb9d4bd2ed168208867b729",
+    "main.go": "5684f9fe64b6a17caf566407e74988f9a6e93836f4ba160e3e7681b34aa70f09",
+    "metrics_reader.go": "16a0fbea6fc6901433125a907f1d59040e69b24a8b8dfff0a8b8b65029739787",
+    "native_clickhouse.go": "83f2ffcf5d1176036032bb587a2977fcf51a63200f5185472e6794ecf0250715",
+    "native_fields.go": "923d6b98e8a5787768945fc2852a788afe4ada17e4651541422ebde64c8c067e",
+    "openobserve.go": "bb5f1df83dd6ed1a8125fb15f70950897657ba6f9ad9e6608ecc18351698d92e",
+    "openobserve_oracle.go": "0898d7e335d426947e9d4b07ee9be55a1feecf68cfd1dc7a92d97e03709dc210",
+    "openobserve_oracle_test.go": "48bcccfe7e9f4d4248905301ddaa3dad8134c099399ee7724b9315fe9683a076",
+    "publisher.go": "68189a4193c1ead05a0f672e58c7f6e5f4c4599e37478638dde5099d5d3bd083",
+    "publisher_test.go": "f1bd2fe1f2e55a91b66db32c443ea42a400d8ba3d3baf1437be2403258656b0d",
+    "resources.go": "5beca55107018a2aa3eca9a2624b5018e270db6deab951e0d671d00b0373af86",
+    "signoz_oracle.go": "52aa8e84d5b0b08efad5c10ae20a18ce931a84fac517ef6243ce5cc2322e07a1",
+    "signoz_query.go": "aef8905850f8025842aef86726cca7a10d4bd416a1980b5b1d61c8975b3c374a",
+    "storage-observer.go": "b214df571d2f50b3b57fd5d66e617e028e70f466b4c0442d771cd224973eeb9f",
+    "traces_reader.go": "2391c30042d914b4fe667d23f386241616937c9d5892089d0e3cff63c9b5aa93",
+    "verify.go": "e8354cc4507fc4f1de71237f67c9927936e4d124803a11abe2c730acc2c1e3ed",
+    "watch.go": "9eac1e62af11654f67d231e1de1c6ee4cb25a78b8f10047c13e8946313d99371",
+    "go.mod": "1c5602d9aa19331922bd05ee7facde1660db55488bf6f7f0818ae4a503ae4c38",
+    "go.sum": "2c01bdcd45c6b5012d9881b961a487fcdc0c1042f23716b35bc14d313e86e8aa"
+  },
+  "disk-before-ingest.json": {
+    "volumes": {
+      "obs-incident-platforms-signoz-persistent-queue_signoz-clickhouse": {
+        "allocated_bytes": 108212224,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 10844598272,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 71810817,
+        "regular_files": 9368,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-incident-platforms-signoz-persistent-queue_signoz-keeper-image-data": {
+        "allocated_bytes": 4096,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 10844598272,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 0,
+        "regular_files": 0,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-incident-platforms-signoz-persistent-queue_signoz-keeper": {
+        "allocated_bytes": 104890368,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 10844590080,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 4717697,
+        "regular_files": 4,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-incident-platforms-signoz-persistent-queue_signoz-postgres": {
+        "allocated_bytes": 69107712,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 10844598272,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 68910954,
+        "regular_files": 1546,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-incident-platforms-signoz-persistent-queue_signoz-collector": {
+        "allocated_bytes": 22605824,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 10844598272,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 36441433,
+        "regular_files": 6,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      }
+    },
+    "allocated_data_bytes": 304820224,
+    "logical_file_bytes": 181880901,
+    "scope": "Read-only sampled allocation including retained fixtures; not continuous peak or codec ratio"
+  },
+  "disk-after-actors.json": {
+    "volumes": {
+      "obs-incident-platforms-signoz-persistent-queue_signoz-clickhouse": {
+        "allocated_bytes": 1262075904,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9682477056,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 865859561,
+        "regular_files": 122237,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-incident-platforms-signoz-persistent-queue_signoz-keeper-image-data": {
+        "allocated_bytes": 4096,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9682477056,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 0,
+        "regular_files": 0,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-incident-platforms-signoz-persistent-queue_signoz-keeper": {
+        "allocated_bytes": 104890368,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9682477056,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 10384864,
+        "regular_files": 4,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-incident-platforms-signoz-persistent-queue_signoz-postgres": {
+        "allocated_bytes": 69107712,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9683509248,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 68910954,
+        "regular_files": 1546,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-incident-platforms-signoz-persistent-queue_signoz-collector": {
+        "allocated_bytes": 30863360,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9683501056,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 38800729,
+        "regular_files": 6,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      }
+    },
+    "allocated_data_bytes": 1466941440,
+    "logical_file_bytes": 983956108,
+    "scope": "Read-only sampled allocation including retained fixtures; not continuous peak or codec ratio"
+  },
+  "readbacks": {
+    "results/cases/7ee030dc07a34e12ba00cacd081ea3ef/signoz/final/readback.json": {
+      "backend": "signoz",
+      "common_projection_passed": true,
+      "fixture": {
+        "run": "bd209e76f1ee4eacb0cdfb16d8d1381c",
+        "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+        "start_ms": 1795865479000,
+        "requests": 10000,
+        "logs_per_request": 100,
+        "metric_points": 100
+      },
+      "lossless_otlp_roundtrip": false,
+      "scope": "Native logical-value projection; millisecond metrics and nanosecond logs/traces; integer event attributes become strings; links become CHILD_OF/FOLLOWS_FROM references without OTLP link attributes/state/flags; not lossless OTLP",
+      "signals": {
+        "logs": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 1000000,
+            "acknowledged_present": 1000000,
+            "missing_acknowledged_ids": [],
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0
+          },
+          "elapsed_s": 12.203694172,
+          "history_sha256": "9187bd7e425ac9c579c578a28569c17ec147b001926262554cd9ea5364f6816a"
+        },
+        "metrics": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 1000000,
+            "acknowledged_present": 1000000,
+            "missing_acknowledged_ids": [],
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0
+          },
+          "elapsed_s": 2.503046752,
+          "history_sha256": "64410fe268163c5a2ba0e524425246d1ae08232a74fe1e812c729d42223e7756"
+        },
+        "traces": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 30000,
+            "acknowledged_present": 30000,
+            "missing_acknowledged_ids": [],
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0
+          },
+          "elapsed_s": 0.539538542,
+          "history_sha256": "31e8b069f0322b14f126de19187a4acd2527504e9eb763aed93f9171fd3b7e83"
+        }
+      },
+      "raw_report_sha256": "1567853eadec1aecf90c1191b541fa3fc3dffba1f2aa84732b45c489d110fce3"
+    }
+  },
+  "resources": [
+    {
+      "evidence": "/Users/muzammil/github.com/muzammilar/examples/observability/incident-platforms/docker-compose/results/resources-1795893189143318000.jsonl",
+      "phase_prefix": "live-publish:,fault:,recovery:",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795893189143318000,
+        "fixture": null,
+        "command": [
+          "make",
+          "full-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this isolated incident-platform lab; profiles run serially; previous lab stopped with data retained."
+      },
+      "sampled_aggregate_memory_peak_bytes": 4578615296,
+      "sampled_aggregate_memory_mean_bytes": 3394614484.5283017,
+      "actors": [
+        {
+          "name": "/obs-incident-platforms-signoz-persistent-queue-7ee030dc07a34e12ba00cacd081ea3ef-watch",
+          "samples": 212,
+          "peak_memory_bytes": 10129408,
+          "configuration": {
+            "image_id": "sha256:777c176add2c7547203c21c669eec139f3aeb68c1bab5155e51dc7f8fe725734",
+            "image_reference": "obs-incident-platforms-workload:local",
+            "memory_limit_bytes": 134217728,
+            "nano_cpus": 250000000,
+            "started_at": "2026-11-28T19:13:14.046953333Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.435294,
+            "network_rx_bytes": 2958010,
+            "network_tx_bytes": 1486678
+          },
+          "cpu_utilization_pct_one_core_min": 0.1438317926378225,
+          "cpu_utilization_pct_one_core_max": 0.6911657717874402,
+          "observed_s": 217.25357794761658,
+          "sampled_mean_memory_bytes": 9188583.849056603,
+          "cpu_utilization_pct_one_core_average": 0.20036217774280182,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 0.444673,
+            "network_rx_bytes": 2958358,
+            "network_tx_bytes": 1486720
+          }
+        },
+        {
+          "name": "/obs-incident-platforms-signoz-persistent-queue-7ee030dc07a34e12ba00cacd081ea3ef-publish",
+          "samples": 211,
+          "peak_memory_bytes": 17416192,
+          "configuration": {
+            "image_id": "sha256:777c176add2c7547203c21c669eec139f3aeb68c1bab5155e51dc7f8fe725734",
+            "image_reference": "obs-incident-platforms-workload:local",
+            "memory_limit_bytes": 402653184,
+            "nano_cpus": 750000000,
+            "started_at": "2026-11-28T19:13:13.776144083Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 10.299294999999999,
+            "network_rx_bytes": 745506,
+            "network_tx_bytes": 41690468
+          },
+          "cpu_utilization_pct_one_core_min": 2.2964341024221793,
+          "cpu_utilization_pct_one_core_max": 7.18273469862226,
+          "observed_s": 216.20907998085022,
+          "sampled_mean_memory_bytes": 15056643.639810426,
+          "cpu_utilization_pct_one_core_average": 4.763581159918083,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 10.337978,
+            "network_rx_bytes": 748571,
+            "network_tx_bytes": 41816229
+          }
+        },
+        {
+          "name": "/obs-incident-platforms-signoz-persistent-queue-signoz-collector-1",
+          "samples": 212,
+          "peak_memory_bytes": 344604672,
+          "counter_deltas": {
+            "cpu_core_s": 54.457542000000004,
+            "network_rx_bytes": 65361242,
+            "network_tx_bytes": 1640532015,
+            "disk_read_bytes": 958464,
+            "disk_write_bytes": 12153790464
+          },
+          "cpu_utilization_pct_one_core_min": 8.096129897169668,
+          "cpu_utilization_pct_one_core_max": 43.5972367011867,
+          "observed_s": 217.2520670890808,
+          "sampled_mean_memory_bytes": 263634074.56603774,
+          "cpu_utilization_pct_one_core_average": 25.06652421294134,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 55.290114,
+            "network_rx_bytes": 66364324,
+            "network_tx_bytes": 1656094743,
+            "disk_read_bytes": 8687616,
+            "disk_write_bytes": 12273446912
+          }
+        },
+        {
+          "name": "/obs-incident-platforms-signoz-persistent-queue-signoz-app-1",
+          "samples": 212,
+          "peak_memory_bytes": 132521984,
+          "counter_deltas": {
+            "cpu_core_s": 0.06986399999999993,
+            "network_rx_bytes": 29010,
+            "network_tx_bytes": 26201,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_min": 0.005073145479030608,
+          "cpu_utilization_pct_one_core_max": 0.8106295575319212,
+          "observed_s": 217.25369811058044,
+          "sampled_mean_memory_bytes": 130894345.66037735,
+          "cpu_utilization_pct_one_core_average": 0.032157795520902796,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 1.042455,
+            "network_rx_bytes": 827056,
+            "network_tx_bytes": 1217295,
+            "disk_read_bytes": 92057600,
+            "disk_write_bytes": 4096
+          }
+        },
+        {
+          "name": "/obs-incident-platforms-signoz-persistent-queue-signoz-postgres-1",
+          "samples": 212,
+          "peak_memory_bytes": 151269376,
+          "counter_deltas": {
+            "cpu_core_s": 0.07299999999999995,
+            "network_rx_bytes": 23346,
+            "network_tx_bytes": 25224,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 102400
+          },
+          "cpu_utilization_pct_one_core_min": 0.0,
+          "cpu_utilization_pct_one_core_max": 0.928897163134847,
+          "observed_s": 217.25427198410034,
+          "sampled_mean_memory_bytes": 150724279.5471698,
+          "cpu_utilization_pct_one_core_average": 0.033601180466243,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 2.226049,
+            "network_rx_bytes": 1182019,
+            "network_tx_bytes": 783856,
+            "disk_read_bytes": 48123904,
+            "disk_write_bytes": 86073344
+          }
+        },
+        {
+          "name": "/obs-incident-platforms-signoz-persistent-queue-signoz-clickhouse-1",
+          "samples": 212,
+          "peak_memory_bytes": 3447848960,
+          "counter_deltas": {
+            "cpu_core_s": 163.320185,
+            "network_rx_bytes": 1657034098,
+            "network_tx_bytes": 36166030,
+            "disk_read_bytes": 9781248,
+            "disk_write_bytes": 1228144640
+          },
+          "cpu_utilization_pct_one_core_min": 13.760616573965963,
+          "cpu_utilization_pct_one_core_max": 270.8503754423029,
+          "observed_s": 217.25374007225037,
+          "sampled_mean_memory_bytes": 2355851476.5283017,
+          "cpu_utilization_pct_one_core_average": 75.17485542282765,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 245.457819,
+            "network_rx_bytes": 1786229565,
+            "network_tx_bytes": 78930060,
+            "disk_read_bytes": 12759040,
+            "disk_write_bytes": 1340653568
+          }
+        },
+        {
+          "name": "/obs-incident-platforms-signoz-persistent-queue-signoz-keeper-1",
+          "samples": 212,
+          "peak_memory_bytes": 484782080,
+          "counter_deltas": {
+            "cpu_core_s": 6.106121000000002,
+            "network_rx_bytes": 9644838,
+            "network_tx_bytes": 15761942,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 41541632
+          },
+          "cpu_utilization_pct_one_core_min": 1.6162888131596729,
+          "cpu_utilization_pct_one_core_max": 4.5366048532679315,
+          "observed_s": 217.2536118030548,
+          "sampled_mean_memory_bytes": 468948335.0943396,
+          "cpu_utilization_pct_one_core_average": 2.810595851237371,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 31.640288,
+            "network_rx_bytes": 44634544,
+            "network_tx_bytes": 128413006,
+            "disk_read_bytes": 119214080,
+            "disk_write_bytes": 66842624
+          }
+        },
+        {
+          "name": "/naughty_albattani",
+          "samples": 1,
+          "peak_memory_bytes": 11522048,
+          "configuration": {
+            "image_id": "sha256:777c176add2c7547203c21c669eec139f3aeb68c1bab5155e51dc7f8fe725734",
+            "image_reference": "obs-incident-platforms-workload:local",
+            "memory_limit_bytes": 67108864,
+            "nano_cpus": 100000000,
+            "started_at": "2026-11-28T19:13:43.833169083Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 11522048.0,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 0.043168,
+            "network_rx_bytes": 0,
+            "network_tx_bytes": 0
+          },
+          "counter_deltas": {}
+        },
+        {
+          "name": "/trusting_visvesvaraya",
+          "samples": 1,
+          "peak_memory_bytes": 9359360,
+          "configuration": {
+            "image_id": "sha256:777c176add2c7547203c21c669eec139f3aeb68c1bab5155e51dc7f8fe725734",
+            "image_reference": "obs-incident-platforms-workload:local",
+            "memory_limit_bytes": 67108864,
+            "nano_cpus": 100000000,
+            "started_at": "2026-11-28T19:14:15.777052376Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 9359360.0,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 0.031803,
+            "network_rx_bytes": 0,
+            "network_tx_bytes": 0
+          },
+          "counter_deltas": {}
+        },
+        {
+          "name": "/confident_ritchie",
+          "samples": 1,
+          "peak_memory_bytes": 0,
+          "configuration": {
+            "image_id": "sha256:777c176add2c7547203c21c669eec139f3aeb68c1bab5155e51dc7f8fe725734",
+            "image_reference": "obs-incident-platforms-workload:local",
+            "memory_limit_bytes": 67108864,
+            "nano_cpus": 100000000,
+            "started_at": "2026-11-28T19:14:48.20046021Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 0.0,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 0.0,
+            "network_rx_bytes": 0,
+            "network_tx_bytes": 0
+          },
+          "counter_deltas": {}
+        },
+        {
+          "name": "/affectionate_hawking",
+          "samples": 2,
+          "peak_memory_bytes": 10973184,
+          "configuration": {
+            "image_id": "sha256:777c176add2c7547203c21c669eec139f3aeb68c1bab5155e51dc7f8fe725734",
+            "image_reference": "obs-incident-platforms-workload:local",
+            "memory_limit_bytes": 67108864,
+            "nano_cpus": 100000000,
+            "started_at": "2026-11-28T19:15:20.698755295Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.10704300000000001,
+            "network_rx_bytes": 0,
+            "network_tx_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_min": 10.337464897471717,
+          "cpu_utilization_pct_one_core_max": 10.337464897471717,
+          "observed_s": 1.0354859828948975,
+          "sampled_mean_memory_bytes": 5967872.0,
+          "cpu_utilization_pct_one_core_average": 10.337464897471717,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 0.143107,
+            "network_rx_bytes": 0,
+            "network_tx_bytes": 0
+          }
+        },
+        {
+          "name": "/heuristic_leavitt",
+          "samples": 2,
+          "peak_memory_bytes": 15454208,
+          "configuration": {
+            "image_id": "sha256:777c176add2c7547203c21c669eec139f3aeb68c1bab5155e51dc7f8fe725734",
+            "image_reference": "obs-incident-platforms-workload:local",
+            "memory_limit_bytes": 67108864,
+            "nano_cpus": 100000000,
+            "started_at": "2026-11-28T19:15:53.674443005Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.101405,
+            "network_rx_bytes": 0,
+            "network_tx_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_min": 9.887827043916229,
+          "cpu_utilization_pct_one_core_max": 9.887827043916229,
+          "observed_s": 1.0255539417266846,
+          "sampled_mean_memory_bytes": 13105152.0,
+          "cpu_utilization_pct_one_core_average": 9.887827043916229,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 0.125636,
+            "network_rx_bytes": 0,
+            "network_tx_bytes": 0
+          }
+        },
+        {
+          "name": "/sleepy_boyd",
+          "samples": 2,
+          "peak_memory_bytes": 14462976,
+          "configuration": {
+            "image_id": "sha256:777c176add2c7547203c21c669eec139f3aeb68c1bab5155e51dc7f8fe725734",
+            "image_reference": "obs-incident-platforms-workload:local",
+            "memory_limit_bytes": 67108864,
+            "nano_cpus": 100000000,
+            "started_at": "2026-11-28T19:16:26.671505881Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.09953099999999998,
+            "network_rx_bytes": 0,
+            "network_tx_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_min": 9.640749929829948,
+          "cpu_utilization_pct_one_core_max": 9.640749929829948,
+          "observed_s": 1.0323989391326904,
+          "sampled_mean_memory_bytes": 11589632.0,
+          "cpu_utilization_pct_one_core_average": 9.640749929829948,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 0.128734,
+            "network_rx_bytes": 0,
+            "network_tx_bytes": 0
+          }
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    }
+  ],
+  "raw_witnesses": {
+    "results/cases/7ee030dc07a34e12ba00cacd081ea3ef/signoz/logs/requests.jsonl": "9187bd7e425ac9c579c578a28569c17ec147b001926262554cd9ea5364f6816a",
+    "results/cases/7ee030dc07a34e12ba00cacd081ea3ef/signoz/metrics/requests.jsonl": "64410fe268163c5a2ba0e524425246d1ae08232a74fe1e812c729d42223e7756",
+    "results/cases/7ee030dc07a34e12ba00cacd081ea3ef/signoz/traces/requests.jsonl": "31e8b069f0322b14f126de19187a4acd2527504e9eb763aed93f9171fd3b7e83"
+  },
+  "live_reader": {
+    "history_sha256": "f89ab5febc82935dffc26f81ce92d7ce70ac998ddeb5da5f3f0741d4a7f384dc",
+    "counts": {
+      "metrics:old:visible": 217,
+      "metrics:recent:pending": 106,
+      "logs:old:visible": 217,
+      "logs:recent:pending": 119,
+      "traces:old:visible": 217,
+      "traces:recent:pending": 164,
+      "metrics:recent:visible": 111,
+      "logs:recent:visible": 98,
+      "traces:recent:visible": 53
+    },
+    "native_query_ms": {
+      "metrics:old:visible": {
+        "p50": 5.848792,
+        "p95": 8.936541,
+        "p99": 12.396416,
+        "p99.9": 16.991875
+      },
+      "metrics:recent:pending": {
+        "p50": 6.564084,
+        "p95": 9.327542,
+        "p99": 11.0715,
+        "p99.9": 11.121916
+      },
+      "logs:old:visible": {
+        "p50": 5.400458,
+        "p95": 7.144625,
+        "p99": 8.631625,
+        "p99.9": 9.631
+      },
+      "logs:recent:pending": {
+        "p50": 6.016916,
+        "p95": 8.343834,
+        "p99": 8.76575,
+        "p99.9": 10.118542
+      },
+      "traces:old:visible": {
+        "p50": 5.073541,
+        "p95": 6.809833,
+        "p99": 7.1285,
+        "p99.9": 7.243875
+      },
+      "traces:recent:pending": {
+        "p50": 3.155458,
+        "p95": 3.981875,
+        "p99": 5.398084,
+        "p99.9": 6.426084
+      },
+      "metrics:recent:visible": {
+        "p50": 6.769833,
+        "p95": 9.810542,
+        "p99": 10.23925,
+        "p99.9": 12.485042
+      },
+      "logs:recent:visible": {
+        "p50": 7.954041,
+        "p95": 10.371083,
+        "p99": 12.079625,
+        "p99.9": 12.079625
+      },
+      "traces:recent:visible": {
+        "p50": 3.538458,
+        "p95": 4.31425,
+        "p99": 4.6345,
+        "p99.9": 4.6345
+      }
+    },
+    "sampled_ack_age_ms": {
+      "metrics:recent:pending": {
+        "p50": 122.726959,
+        "p95": 1130.329667,
+        "p99": 1162.639333,
+        "p99.9": 1167.721375
+      },
+      "logs:recent:pending": {
+        "p50": 133.44775,
+        "p95": 1183.956834,
+        "p99": 1212.104584,
+        "p99.9": 2057.05946
+      },
+      "traces:recent:pending": {
+        "p50": 2013.969918,
+        "p95": 3168.834835,
+        "p99": 4094.505669,
+        "p99.9": 4097.172377
+      },
+      "metrics:recent:visible": {
+        "p50": 1133.016001,
+        "p95": 6927.359864,
+        "p99": 10929.284408,
+        "p99.9": 11936.366741
+      },
+      "logs:recent:visible": {
+        "p50": 1135.392917,
+        "p95": 2198.614292,
+        "p99": 3054.907085,
+        "p99.9": 3054.907085
+      },
+      "traces:recent:visible": {
+        "p50": 4142.586154,
+        "p95": 11854.255867,
+        "p99": 13866.158909,
+        "p99.9": 13866.158909
+      }
+    },
+    "scope": "Polled old/hot and selected recent ACK point queries; observed ACK age is not exact visibility latency or physical cold-read timing"
+  },
+  "source_batches": {
+    "logs": {
+      "timing_scope": "HTTP batch admission, not durable commit, visibility or per-record latency",
+      "timer": "Go monotonic duration, reported ms; nanosecond representation does not establish nanosecond accuracy",
+      "accepted": {
+        "batches": 1000,
+        "http_ms_mean": 10.446641248,
+        "raw_bytes": 589238578,
+        "gzip_bytes": 34605548,
+        "http_ms_p50": 8.871042,
+        "http_ms_p95": 18.046959,
+        "http_ms_p99": 23.663125,
+        "http_ms_p99.9": 50.712375,
+        "source_wire_compression_ratio": 17.02728643395562
+      }
+    },
+    "metrics": {
+      "timing_scope": "HTTP batch admission, not durable commit, visibility or per-record latency",
+      "timer": "Go monotonic duration, reported ms; nanosecond representation does not establish nanosecond accuracy",
+      "accepted": {
+        "batches": 1000,
+        "http_ms_mean": 2.304012421,
+        "raw_bytes": 103495100,
+        "gzip_bytes": 4490555,
+        "http_ms_p50": 1.928959,
+        "http_ms_p95": 3.934792,
+        "http_ms_p99": 6.340208,
+        "http_ms_p99.9": 30.399084,
+        "source_wire_compression_ratio": 23.047284801099195
+      }
+    },
+    "traces": {
+      "timing_scope": "HTTP batch admission, not durable commit, visibility or per-record latency",
+      "timer": "Go monotonic duration, reported ms; nanosecond representation does not establish nanosecond accuracy",
+      "accepted": {
+        "batches": 1000,
+        "http_ms_mean": 1.46505785,
+        "raw_bytes": 8707199,
+        "gzip_bytes": 1699926,
+        "http_ms_p50": 1.022083,
+        "http_ms_p95": 2.37825,
+        "http_ms_p99": 8.372292,
+        "http_ms_p99.9": 51.749958,
+        "source_wire_compression_ratio": 5.122104726911642
+      }
+    }
+  }
+}

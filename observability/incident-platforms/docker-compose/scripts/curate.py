@@ -54,7 +54,10 @@ def main():
     if (case / "failure.txt").exists():
         result["failure"] = (case / "failure.txt").read_text()
     result["readbacks"] = {}
-    for base in [case, ROOT / "results/restart-audits"]:
+    bases = [case]
+    if not result["metadata"].get("service", "").endswith("-persistent-queue"):
+        bases.append(ROOT / "results/restart-audits")
+    for base in bases:
         for report in base.rglob("readback.json"):
             value = load(report)
             if (

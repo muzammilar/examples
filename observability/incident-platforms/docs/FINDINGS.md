@@ -213,3 +213,28 @@ Loki's historical-query windows and Tempo's writable-storage mount were separate
 lab configuration mistakes already corrected. They are not established causes
 of the intermittent Tempo trace gap. [Post-cleanup evidence](../docker-compose/reports/POST_CLEANUP_RECHECK.json)
 keeps these outcomes separate; no experiments were rerun for this notes update.
+
+
+## Separate persistent-ingress ClickStack reference
+
+The [native persistent-queue variant](../docker-compose/deploy/clickstack/persistent-queue/)
+keeps the failed original configuration separate. Applied OpAMP configuration
+moves batching behind fsynced exporter queues, with native schemas/transforms
+retained. Healthy **1,000,000 metrics / 1,000,000 logs / 30,000 spans** reconcile;
+the ten-second collector crash preserves all **946,000 metric / 946,000 log /
+28,350 span ACKs**, with no missing ACKs or returned duplicates. Selected old/new
+reads recover in **21.750 seconds** including the hold; prior fixtures reconcile.
+
+This addresses the tested collector-process ACK-survival failure, not power-loss,
+permanent queue-volume loss or exactly-once delivery. Measured healthy backend
+write counters are **10,678,345,728 bytes** in this configuration, versus
+**570,499,072 bytes** in the earlier native healthy publication. These one-off
+counter windows/configurations do not isolate physical-device or queue-only
+write amplification and are not a performance winner; the durable buffering cost
+must remain visible alongside successful recovery. The separate [SigNoz persistent variant](../docker-compose/deploy/signoz/persistent-queue/)
+also passed healthy full and collector-crash primary-signal checks: **948,000
+metric / 949,000 log / 28,410 span ACKs present**, no returned duplicates or
+measurement errors, with **21.694-second** selected old/recent visibility recovery.
+Its healthy backend write counters were **13,423,579,136 bytes**; source and
+resource evidence remain explicit. Neither reference establishes exactly-once,
+physical power-loss or permanent-volume-loss safety.

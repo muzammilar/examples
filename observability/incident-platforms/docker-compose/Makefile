@@ -4,7 +4,8 @@ PYTHON ?= python3.13
 export PLATFORM ?= openobserve
 export OPENOBSERVE_SERVICE ?= openobserve-sync
 export LAB_UID := $(shell id -u)
-export COMPOSE_PROJECT_NAME := obs-incident-platforms
+export INGRESS_MODE ?= native
+export COMPOSE_PROJECT_NAME := $(if $(filter persistent-queue,$(INGRESS_MODE)),obs-incident-platforms-$(PLATFORM)-persistent-queue,obs-incident-platforms)
 .NOTPARALLEL:
 .PHONY: check bootstrap bootstrap-case driver-control driver-case status
 check:

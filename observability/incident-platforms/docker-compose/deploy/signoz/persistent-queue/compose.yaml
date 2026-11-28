@@ -1,0 +1,9 @@
+services:
+  signoz-collector:
+    volumes:
+      - ./deploy/signoz/persistent-queue/collector.yaml:/etc/otel-collector-config.yaml:ro
+networks:
+  lab:
+    ipam:
+      config:
+        - subnet: 172.30.92.0/24

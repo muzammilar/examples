@@ -9,6 +9,8 @@ import time
 import traceback
 import uuid
 
+from ingress_mode import case_service
+
 from control import (
     ROOT,
     PROJECT,
@@ -265,6 +267,8 @@ def run(kind, backend_name="openobserve"):
         fault_label = "monolith"
     else:
         raise ValueError("Native platform not implemented")
+    if backend_name in ("clickstack", "signoz"):
+        variant = case_service(backend_name)
     if running_actors():
         raise RuntimeError("A live actor prevents a new case")
     controls = [

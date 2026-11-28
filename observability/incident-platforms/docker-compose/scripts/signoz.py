@@ -8,8 +8,11 @@ import time
 import traceback
 import uuid
 
+from ingress_mode import case_service, matches_case
+
 from control import (
     ROOT,
+    assert_exclusive_project,
     DOCKER,
     ALL_BACKENDS,
     command,
@@ -42,6 +45,7 @@ def wait_for(description, probe, timeout=120):
 
 
 def bootstrap():
+    assert_exclusive_project()
     if command(
         "ps", "--quiet", "incident-publisher", "incident-reader", "incident-workload"
     ).stdout.strip():
@@ -258,6 +262,7 @@ def bootstrap():
 
 
 def active():
+    assert_exclusive_project()
     for rival in ALL_BACKENDS:
         if rival not in ROLES and command("ps", "--quiet", rival).stdout.strip():
             raise RuntimeError("A competing native platform is active")
@@ -278,7 +283,7 @@ def driver_control():
     ).stdout.strip():
         raise RuntimeError("A live actor prevents input")
     if any(
-        json.loads(p.read_text())["backend"] == "signoz"
+        matches_case(json.loads(p.read_text()), "signoz")
         for p in (ROOT / "results/cases").glob("*/case.json")
     ):
         raise RuntimeError("Prior native input must be reconciled first")
@@ -297,7 +302,7 @@ def driver_control():
         {
             "kind": "driver-control",
             "backend": "signoz",
-            "service": "signoz",
+            "service": case_service("signoz"),
             "qualification": "pending full native-value oracle",
         },
     )
@@ -369,7 +374,7 @@ def verify_control():
         controls = [
             p.parent
             for p in (ROOT / "results/cases").glob("*/case.json")
-            if json.loads(p.read_text())["backend"] == "signoz"
+            if matches_case(json.loads(p.read_text()), "signoz")
             and json.loads(p.read_text())["kind"] == "driver-control"
         ]
         if not controls:
@@ -378,7 +383,7 @@ def verify_control():
     if len(identifier) != 32 or any(c not in "0123456789abcdef" for c in identifier):
         raise ValueError("Invalid preserved case ID")
     path = ROOT / "results/cases" / identifier
-    if json.loads((path / "case.json").read_text())["backend"] != "signoz":
+    if not matches_case(json.loads((path / "case.json").read_text()), "signoz"):
         raise RuntimeError("Wrong native backend")
     directory = path / "signoz"
     if not (directory / "fenced.json").exists():
@@ -402,7 +407,7 @@ def preserved_cases():
     return [
         path.parent
         for path in sorted((ROOT / "results/cases").glob("*/case.json"))
-        if json.loads(path.read_text())["backend"] == "signoz"
+        if matches_case(json.loads(path.read_text()), "signoz")
     ]
 
 

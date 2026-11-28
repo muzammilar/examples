@@ -10,8 +10,10 @@ import sys
 import time
 import uuid
 
+from ingress_mode import project_name, selected_mode
+
 ROOT = Path(__file__).resolve().parents[1]
-PROJECT = "obs-incident-platforms"
+PROJECT = project_name()
 ALL_BACKENDS = [
     "prometheus",
     "loki",
@@ -49,6 +51,13 @@ if not ENDPOINT.startswith("unix://"):
 os.environ.pop("DOCKER_CONTEXT", None)
 DOCKER = ["docker", "--host", ENDPOINT]
 COMPOSE = [*DOCKER, "compose", "--project-name", PROJECT]
+if selected_mode() == "persistent-queue":
+    COMPOSE += [
+        "--file",
+        str(ROOT / "compose.yaml"),
+        "--file",
+        str(ROOT / "deploy" / os.environ["PLATFORM"] / "persistent-queue/compose.yaml"),
+    ]
 
 
 def command(*args, check=True):
@@ -58,6 +67,34 @@ def command(*args, check=True):
     if check and result.returncode:
         raise RuntimeError(result.stdout + "\n" + result.stderr)
     return result
+
+
+def assert_exclusive_project():
+    rows = subprocess.check_output(
+        [
+            *DOCKER,
+            "ps",
+            "--format",
+            '{{.Label "com.docker.compose.project"}}|{{.Label "io.x-k8s.kind.cluster"}}',
+        ],
+        text=True,
+    ).splitlines()
+    for row in rows:
+        project, cluster = row.split("|", 1)
+        if cluster in {
+            "clickstack-incident",
+            "signoz-incident",
+            "openobserve-incident",
+            "grafana-incident",
+        }:
+            raise RuntimeError("Stop/preserve the telemetry kind lab first: " + cluster)
+        if project != PROJECT and (
+            project.startswith("obs-incident-platforms")
+            or project == "obs-clickstack-multi-instance"
+        ):
+            raise RuntimeError(
+                "Stop/preserve the other telemetry lab first: " + project
+            )
 
 
 def tool(*args, check=True):
@@ -93,6 +130,7 @@ def owned(role):
 
 
 def active_backend():
+    assert_exclusive_project()
     row = owned(SERVICE)
     if (
         row["HostConfig"]["NanoCpus"] != 8000000000
@@ -152,6 +190,7 @@ def source_manifest(path):
 
 
 def bootstrap():
+    assert_exclusive_project()
     info = json.loads(
         subprocess.check_output([*DOCKER, "info", "--format", "{{json .}}"], text=True)
     )
