@@ -45,6 +45,7 @@ is established by these observations.
 and [persistent-queue SigNoz](docker-compose/deploy/signoz/persistent-queue/)
 references. ClickStack passed its healthy million-record and collector-crash
 ACK-survival checks; SigNoz also passed its healthy million-record and collector-crash primary-signal
-checks. Original failed native projects remain unchanged. All four requested
-Kubernetes deployments and the focused Tempo/Loki investigations remain in this
-follow-up's execution queue, not full HA qualification.
+checks. Original failed native projects remain unchanged. All four Kubernetes platforms are in scope. [OpenObserve on kind](kubernetes/openobserve/)
+now passed its bounded live crash and retained-state reapply; the other three
+deployments and focused Tempo/Loki investigations remain in the follow-up queue.
+These deployments do not establish full HA qualification.

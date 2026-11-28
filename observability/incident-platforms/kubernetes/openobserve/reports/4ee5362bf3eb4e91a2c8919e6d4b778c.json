@@ -1,0 +1,472 @@
+{
+  "run": "4ee5362bf3eb4e91a2c8919e6d4b778c",
+  "case": {
+    "kind": "failover",
+    "system": "openobserve",
+    "cluster_generation": "0317e2a8c65058205d9d91b6350d9843ebd642501e942470a5fb11ddd38b443e",
+    "performance_level": 3,
+    "scope": "Native logical projection; single-host Kubernetes recovery, not HA"
+  },
+  "status": {
+    "common_projection_passed": true,
+    "lossless_otlp_roundtrip": false,
+    "measurement_errors": []
+  },
+  "fixture": {
+    "run": "4ee5362bf3eb4e91a2c8919e6d4b778c",
+    "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+    "start_ms": 1795887976000,
+    "requests": 10000,
+    "logs_per_request": 100,
+    "metric_points": 100
+  },
+  "readback": {
+    "backend": "openobserve",
+    "common_projection_passed": true,
+    "fixture": {
+      "run": "4ee5362bf3eb4e91a2c8919e6d4b778c",
+      "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+      "start_ms": 1795887976000,
+      "requests": 10000,
+      "logs_per_request": 100,
+      "metric_points": 100
+    },
+    "lossless_otlp_roundtrip": false,
+    "scope": "Uncached native SQL logical-value projection; numeric span/event attributes are strings; main trace state and ordinary trace scope are absent; span flags are not qualified",
+    "signals": {
+      "logs": {
+        "complete": true,
+        "counts": {
+          "acknowledged_records": 992000,
+          "acknowledged_present": 992000,
+          "missing_acknowledged_ids": [],
+          "ambiguous_records": 8000,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 8000,
+          "unexpected_ids": [],
+          "duplicate_copies_returned_by_query": 0
+        },
+        "elapsed_s": 12.399382131,
+        "history_sha256": "b2e7f93b3d72c31377ffaf5fc7f6fa427172f636d9b3839ffdcac9d7b1d5b470"
+      },
+      "metrics": {
+        "complete": true,
+        "counts": {
+          "acknowledged_records": 995000,
+          "acknowledged_present": 995000,
+          "missing_acknowledged_ids": [],
+          "ambiguous_records": 5000,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 5000,
+          "unexpected_ids": [],
+          "duplicate_copies_returned_by_query": 0
+        },
+        "elapsed_s": 7.863068212,
+        "history_sha256": "c0294f0c042b910434ece57bd443dea3c437d450607c2de10924385b5384afd8"
+      },
+      "traces": {
+        "complete": true,
+        "counts": {
+          "acknowledged_records": 29850,
+          "acknowledged_present": 29850,
+          "missing_acknowledged_ids": [],
+          "ambiguous_records": 150,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 150,
+          "unexpected_ids": [],
+          "duplicate_copies_returned_by_query": 0
+        },
+        "elapsed_s": 0.561344,
+        "history_sha256": "0150ff7a5266f32cefe86ef01352aadf14f0052bceb6ba9dd9cd11852b6d446b"
+      }
+    }
+  },
+  "resources": {
+    "cpu_pct_one_core_per_container_interval": {
+      "count": 350,
+      "min": 0.07285891769497094,
+      "max": 132.65113676735493,
+      "mean": 13.094347456773628,
+      "p50": 8.475265479961957,
+      "p95": 44.560737161270836,
+      "p99": 119.96031991344145
+    },
+    "aggregate_sampled_memory_bytes": {
+      "count": 127,
+      "min": 54743040,
+      "max": 2698145792,
+      "mean": 1732784708.535433,
+      "p50": 1850073088,
+      "p95": 2535321600,
+      "p99": 2697109504
+    },
+    "sampled_counter_deltas": {
+      "cpu_core_seconds": 96.48161199999996,
+      "rbytes": 0.0,
+      "wbytes": 227639296.0,
+      "rios": 0.0,
+      "wios": 6166.0,
+      "dbytes": 0.0,
+      "dios": 0.0
+    },
+    "image_ids": [
+      "docker.io/library/import-2026-11-28@sha256:0e619c10a18257af67e43f1ea1d96ae2652791546cfdb76cc8851ed6eb51bd07",
+      "docker.io/library/import-2026-11-28@sha256:29f2627fc1f12bdec61c5099bcd581b3b4db209ae5eca891b0b33e3aa0bc0441"
+    ],
+    "unavailable": [
+      "No device I/O attribution for some containers",
+      "UNAVAILABLE cgroup"
+    ],
+    "scope": "All example namespace actors, not host overhead; same-container deltas only; excludes time before first/after last sample and restart gaps. Device counters are not proof of physical media I/O."
+  },
+  "signals": {
+    "metrics": {
+      "requests": 1000,
+      "raw_bytes": 103495100,
+      "gzip_wire_bytes": 4490412,
+      "raw_to_gzip_ratio": 23.048018756408098,
+      "request_latency_ms": {
+        "count": 1000,
+        "min": 0.294209,
+        "max": 4082.58646,
+        "mean": 13.52415905,
+        "p50": 2.644375,
+        "p95": 7.4505,
+        "p99": 14.865625
+      },
+      "latency_scope": "HTTP admission per batch: 1000 metrics/logs or 30 spans, not per record or durable visibility",
+      "compression_scope": "OTLP request payload; not native on-disk codec ratio"
+    },
+    "logs": {
+      "requests": 1000,
+      "raw_bytes": 589238578,
+      "gzip_wire_bytes": 34613040,
+      "raw_to_gzip_ratio": 17.023600874121428,
+      "request_latency_ms": {
+        "count": 1000,
+        "min": 0.369125,
+        "max": 3074.282168,
+        "mean": 16.856388351,
+        "p50": 7.3395,
+        "p95": 9.950709,
+        "p99": 16.284792
+      },
+      "latency_scope": "HTTP admission per batch: 1000 metrics/logs or 30 spans, not per record or durable visibility",
+      "compression_scope": "OTLP request payload; not native on-disk codec ratio"
+    },
+    "traces": {
+      "requests": 1000,
+      "raw_bytes": 8707199,
+      "gzip_wire_bytes": 1700300,
+      "raw_to_gzip_ratio": 5.120978062694818,
+      "request_latency_ms": {
+        "count": 1000,
+        "min": 0.411875,
+        "max": 5000.851502,
+        "mean": 14.084079536,
+        "p50": 3.31775,
+        "p95": 8.279458,
+        "p99": 15.688042
+      },
+      "latency_scope": "HTTP admission per batch: 1000 metrics/logs or 30 spans, not per record or durable visibility",
+      "compression_scope": "OTLP request payload; not native on-disk codec ratio"
+    }
+  },
+  "performance_scope": "Level-3 correctness/recovery diagnostics; not a repeated capacity benchmark",
+  "live_reads": {
+    "metrics": {
+      "recent": {
+        "outcomes": {
+          "visible": 220,
+          "rpc-fail": 4
+        },
+        "query_latency_ms": {
+          "count": 224,
+          "min": 0.252292,
+          "max": 1023.820042,
+          "mean": 19.817629665178572,
+          "p50": 15.005416,
+          "p95": 24.18575,
+          "p99": 29.348458
+        }
+      },
+      "old": {
+        "outcomes": {
+          "visible": 220,
+          "rpc-fail": 4
+        },
+        "query_latency_ms": {
+          "count": 224,
+          "min": 0.424541,
+          "max": 1033.116501,
+          "mean": 19.533470303571427,
+          "p50": 10.149,
+          "p95": 15.143917,
+          "p99": 28.048416
+        }
+      }
+    },
+    "logs": {
+      "recent": {
+        "outcomes": {
+          "visible": 221,
+          "rpc-fail": 3
+        },
+        "query_latency_ms": {
+          "count": 224,
+          "min": 0.316334,
+          "max": 1053.042292,
+          "mean": 20.759914290178575,
+          "p50": 9.913875,
+          "p95": 22.768333,
+          "p99": 29.881417
+        }
+      },
+      "old": {
+        "outcomes": {
+          "visible": 220,
+          "rpc-fail": 4
+        },
+        "query_latency_ms": {
+          "count": 224,
+          "min": 0.2605,
+          "max": 1023.180876,
+          "mean": 15.6786534375,
+          "p50": 6.447584,
+          "p95": 8.098,
+          "p99": 14.761375
+        }
+      }
+    },
+    "traces": {
+      "recent": {
+        "outcomes": {
+          "visible": 221,
+          "rpc-fail": 3
+        },
+        "query_latency_ms": {
+          "count": 224,
+          "min": 0.232625,
+          "max": 1022.415542,
+          "mean": 11.185121892857142,
+          "p50": 6.633792,
+          "p95": 8.257125,
+          "p99": 10.857291
+        }
+      },
+      "old": {
+        "outcomes": {
+          "visible": 221,
+          "rpc-fail": 3
+        },
+        "query_latency_ms": {
+          "count": 224,
+          "min": 0.2025,
+          "max": 1024.172501,
+          "mean": 10.189964973214286,
+          "p50": 5.495375,
+          "p95": 7.298708,
+          "p99": 11.411167
+        }
+      }
+    }
+  },
+  "storage_before": {
+    "claims": {
+      "data-openobserve-0": {
+        "uid": "a3560a78-5786-491a-b235-cc897d66e34c",
+        "volume": "pvc-a3560a78-5786-491a-b235-cc897d66e34c",
+        "phase": "Bound"
+      }
+    },
+    "volumes": {
+      "data-openobserve-0": {
+        "allocated_bytes": 68702208,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9667735552,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 2214268665,
+        "regular_files": 9,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      }
+    },
+    "scope": "Read-only native PVC allocation; emptyDir/cache only where kubelet reports them",
+    "kubelet_volumes": [
+      {
+        "pod": "openobserve-0",
+        "pod_uid": "f4bf9bef-3163-4985-b200-77257b5e26cd",
+        "volume": [
+          {
+            "time": "2026-11-28T19:44:36Z",
+            "availableBytes": 9671168000,
+            "capacityBytes": 83954712576,
+            "usedBytes": 4096,
+            "inodesFree": 4403740,
+            "inodes": 5242880,
+            "inodesUsed": 1,
+            "name": "cache"
+          },
+          {
+            "time": "2026-11-28T19:44:36Z",
+            "availableBytes": 9671168000,
+            "capacityBytes": 83954712576,
+            "usedBytes": 4096,
+            "inodesFree": 4403740,
+            "inodes": 5242880,
+            "inodesUsed": 1,
+            "name": "temporary"
+          },
+          {
+            "time": "2026-11-28T19:44:36Z",
+            "availableBytes": 12884889600,
+            "capacityBytes": 12884901888,
+            "usedBytes": 12288,
+            "inodesFree": 3200222,
+            "inodes": 3200231,
+            "inodesUsed": 9,
+            "name": "kube-api-access-4fsqn"
+          }
+        ]
+      }
+    ]
+  },
+  "storage_after": {
+    "claims": {
+      "data-openobserve-0": {
+        "uid": "a3560a78-5786-491a-b235-cc897d66e34c",
+        "volume": "pvc-a3560a78-5786-491a-b235-cc897d66e34c",
+        "phase": "Bound"
+      }
+    },
+    "volumes": {
+      "data-openobserve-0": {
+        "allocated_bytes": 205324288,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9512640512,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 2238336642,
+        "regular_files": 16,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      }
+    },
+    "scope": "Read-only native PVC allocation; emptyDir/cache only where kubelet reports them",
+    "kubelet_volumes": [
+      {
+        "pod": "openobserve-0",
+        "pod_uid": "f4bf9bef-3163-4985-b200-77257b5e26cd",
+        "volume": [
+          {
+            "time": "2026-11-28T19:50:11Z",
+            "availableBytes": 9511256064,
+            "capacityBytes": 83954712576,
+            "usedBytes": 4096,
+            "inodesFree": 4403436,
+            "inodes": 5242880,
+            "inodesUsed": 1,
+            "name": "cache"
+          },
+          {
+            "time": "2026-11-28T19:50:11Z",
+            "availableBytes": 9511256064,
+            "capacityBytes": 83954712576,
+            "usedBytes": 4096,
+            "inodesFree": 4403436,
+            "inodes": 5242880,
+            "inodesUsed": 1,
+            "name": "temporary"
+          },
+          {
+            "time": "2026-11-28T19:50:11Z",
+            "availableBytes": 12884889600,
+            "capacityBytes": 12884901888,
+            "usedBytes": 12288,
+            "inodesFree": 3200222,
+            "inodes": 3200231,
+            "inodesUsed": 9,
+            "name": "kube-api-access-4fsqn"
+          }
+        ]
+      }
+    ]
+  },
+  "recovery": {
+    "container_ready_s": 11.585730750011862,
+    "old_container_id": "b472d35778718d3a97c7c09e11a716c3bd652b67bc245e2e84b8b1f135f56d92",
+    "new_container_id": "558cc0363fca38964392c761b68802fbb0f209b60bfedececda57f3095829595",
+    "same_pod_uid": true,
+    "scope": "Native readiness; full ACK audit follows"
+  },
+  "environment": {
+    "docker": {
+      "NCPU": 11,
+      "MemTotal": 26216296448,
+      "Architecture": "aarch64",
+      "KernelVersion": "6.12.76-linuxkit",
+      "ServerVersion": "29.5.3",
+      "Driver": "overlayfs"
+    },
+    "roles": [
+      {
+        "selector": "app.kubernetes.io/instance=openobserve",
+        "container": "openobserve-standalone",
+        "cpu_limit": 8,
+        "memory_limit_bytes": 12884901888
+      }
+    ],
+    "backend_images": [
+      "public.ecr.aws/zinclabs/openobserve:v1.2.0@sha256:896361d533cac56ef346d940b1ddd6664e04d5f9606bd80b4a2e28069a33020e"
+    ],
+    "topology": "One local Docker VM, one kind control-plane worker; not independent-host HA",
+    "disk_class": "Local VM filesystem; physical device class unverified",
+    "client": {
+      "http_timeout_s": 30,
+      "connect_timeout_s": 5,
+      "connections_per_host": 4,
+      "max_idle_connections_per_host": 4,
+      "retries": "No application replay; ambiguous requests reconciled",
+      "batch_items": {
+        "metrics": 1000,
+        "logs": 1000,
+        "traces": 30
+      }
+    },
+    "capture_scope": "Recorded after fault and retained-state reapply; original resource records preserve run-time limits/images"
+  },
+  "kubernetes-version": {
+    "clientVersion": {
+      "major": "1",
+      "minor": "34",
+      "gitVersion": "v1.34.1",
+      "gitCommit": "93248f9ae092f571eb870b7664c534bfc7d00f03",
+      "gitTreeState": "clean",
+      "buildDate": "2025-09-09T19:44:50Z",
+      "goVersion": "go1.24.6",
+      "compiler": "gc",
+      "platform": "darwin/arm64"
+    },
+    "kustomizeVersion": "v5.7.1",
+    "serverVersion": {
+      "major": "1",
+      "minor": "37",
+      "emulationMajor": "1",
+      "emulationMinor": "37",
+      "minCompatibilityMajor": "1",
+      "minCompatibilityMinor": "36",
+      "gitVersion": "v1.37.0",
+      "gitCommit": "f54c212e3a2f75d674b717a9b29052b20b60aefc",
+      "gitTreeState": "clean",
+      "buildDate": "2026-08-26T10:44:25Z",
+      "goVersion": "go1.26.6",
+      "compiler": "gc",
+      "platform": "linux/arm64"
+    }
+  }
+}

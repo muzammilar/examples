@@ -12,7 +12,7 @@ full HA matrix or new performance ranking. Keep the original failed paths.
 | Tempo visibility/query reproducer | Separate filtered/unfiltered trace-ID queries from live-store/block discovery; preserve any wrong/empty successful response and unresolved attribution | Planned |
 | Original Loki history | Recheck the original 44,274 unreadable ACKs; inspect query windows and effective storage/query state, without replay/reset | Planned |
 | ClickStack operational follow-up | One metadata-primary failover with live application/telemetry reads and retained ACK verification | Planned |
-| Kubernetes: ClickStack, SigNoz, OpenObserve, Grafana stack | Each owns a separate kind cluster/private kubeconfig/context, local workload image, persistent state, lifecycle and results. Verify bootstrap/reapply, representative workload, one retained-state process/Pod recovery and cleanup | Planned |
+| Kubernetes: ClickStack, SigNoz, OpenObserve, Grafana stack | Each owns a separate kind cluster/private kubeconfig/context, local workload image, persistent state, lifecycle and results. Verify bootstrap/reapply, representative workload, one retained-state process/Pod recovery and cleanup | OpenObserve control/crash/reapply, cleanup and clean-recreation control passed. ClickStack, SigNoz and Grafana in progress |
 
 Run heavyweight labs serially within the Docker VM budget. Record effective
 images, CPU/memory limits, CPU utilization, memory, source/native compression
