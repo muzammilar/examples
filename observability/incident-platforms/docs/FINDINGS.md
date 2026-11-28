@@ -1,4 +1,4 @@
-# Initial native-path findings
+# Native platform findings
 
 OpenObserve OSS **1.2.0**, pinned native ARM64 image, one local SQLite/filesystem
 node at **8 CPU / 12 GiB**. Workload builds/vets/tests in Docker. Healthy native readback and a failed buffered recovery were executed below.
@@ -152,3 +152,64 @@ reports CPU, memory, compression scope, storage, disk I/O bytes, admission and
 query timing limitations. Unequal ACK/visibility contracts prevent an overall
 performance winner. These are completed bounded observations, not HA or full
 production qualification. All labs are stopped with evidence/state retained.
+
+
+## Why ClickStack and the Grafana stack failed
+
+### ClickStack: collector acceptance is not durable storage
+
+In the tested **ClickStack/collector 2.47.0** path, telemetry can be acknowledged
+while waiting in an in-memory batch, before export to ClickHouse. A SIGKILL can
+remove that volatile state. Another collector provides a route for new traffic;
+it does not replicate the killed collector's RAM. The supervisor's persistent
+configuration/identity volume is not a telemetry WAL. See the
+[pinned native configuration and ACK boundary](../docker-compose/deploy/clickstack/#native-data-and-acknowledgement-boundaries).
+
+The [fresh multi-instance retry](../../clickstack-multi-instance/reports/699929e0ad4a4da9843cef065cda2d7d.json)
+started with **12.75 GiB free** and still returned **5,000 fewer metric ACKs,
+5,000 fewer log ACKs and 120 fewer span ACKs** after a 10.616-second collector
+outage. Exact readback found no returned duplicates. The original single-node
+omissions also persisted after cleanup and retained restart.
+
+These observations fit loss at the collector's pre-export buffering/ACK boundary;
+they do **not** demonstrate that ClickHouse lost synchronously committed data.
+Disk cleanup did not eliminate the reproduced failure. A remedy must protect
+records **before the source receives success**: adding a disk queue downstream
+of an earlier volatile ACK is insufficient. A separately named durable-ingress
+configuration and its crash/reconciliation test remain future work, not a proven
+fix. Preserve the native failed configuration and results beside any replacement.
+
+### Grafana stack: Tempo trace visibility, not an isolated UI failure
+
+The tested stack uses **Grafana 13.3.2 / Tempo 3.1.1**. Its collector has fsynced
+persistent exporter queues without a volatile batch processor before them. In
+the original fault case, full readbacks temporarily omitted **6,693**, then
+**20,370 acknowledged spans**. Every ACK eventually reappeared without replay or
+reset; permanent trace loss was not established. The independent native Tempo API
+showed the gap, so this is not an isolated Grafana UI/dashboard failure.
+
+Empty exporter queues, native trace-created counts and changing readback
+populations suggest a recent-trace/live-store to historical-block discovery
+handoff. Tempo documents [how blocklist polling and query routing can create
+visibility gaps](https://grafana.com/docs/tempo/latest/configuration/polling/).
+That is a **working hypothesis**, not an isolated root cause for this monolithic
+local deployment; the collector crash's causal role also remains unresolved.
+
+The [fresh post-cleanup repeat](../docker-compose/reports/b4b4d51f0ac540089af9e35bea0fc63d.json)
+**passed**: all **947,000 metric / 949,000 log / 28,410 span ACKs** and all three
+older fixtures reconciled before/after the fault. Selected old/recent reads
+recovered in **11.951 seconds**, including the ten-second outage. This repeat
+did not reproduce the gap; it does not prove disk cleanup fixed its cause or
+erase the original failed availability verdict.
+
+A separate [time-filtered trace-ID lookup](../docker-compose/reports/GRAFANA_TRACE_ROUTING.json)
+**still fails after cleanup/restart**: the unfiltered lookup returns the trace,
+while bounded v1 returns 404 and bounded v2 returns an empty trace. Attribution
+remains unresolved. A minimal reproducer must compare identical trace IDs and
+bounds through both paths and observe live-store/block discovery before claiming
+a configuration fix or upstream defect.
+
+Loki's historical-query windows and Tempo's writable-storage mount were separate
+lab configuration mistakes already corrected. They are not established causes
+of the intermittent Tempo trace gap. [Post-cleanup evidence](../docker-compose/reports/POST_CLEANUP_RECHECK.json)
+keeps these outcomes separate; no experiments were rerun for this notes update.
