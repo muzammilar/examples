@@ -1,0 +1,333 @@
+fullnameOverride: signoz
+clickhouse:
+  enabled: false
+externalClickhouse:
+  host: signoz-clickhouse
+  cluster: cluster
+  tcpPort: 9000
+  httpPort: 8123
+  user: default
+  password: Local-Signoz-only
+  secure: false
+  verify: false
+signoz:
+  image:
+    repository: signoz/signoz
+    tag: v0.152.0@sha256:27ed50b3a022f72646675082c65b3011a00df28568488faada71a664651e5387
+    pullPolicy: Never
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: '1.5'
+      memory: 2Gi
+  env:
+    SIGNOZ_USER_ROOT_ENABLED: 'true'
+    SIGNOZ_USER_ROOT_EMAIL: incident@example.test
+    SIGNOZ_USER_ROOT_PASSWORD: Local-Incident-P4ssword!
+    SIGNOZ_USER_ROOT_ORG_ID: 11111111-2222-4333-8444-555555555555
+    SIGNOZ_USER_ROOT_ORG_NAME: incident-lab
+    TELEMETRY_ENABLED: 'false'
+    SIGNOZ_ANALYTICS_ENABLED: 'false'
+    AWS_EC2_METADATA_DISABLED: 'true'
+  persistence:
+    enabled: true
+    storageClass: standard
+    size: 1Gi
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+      - ALL
+  serviceAccount:
+    create: false
+    name: incident-application
+postgresql:
+  enabled: true
+  fullnameOverride: signoz-postgres
+  image:
+    repository: postgres
+    tag: 16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+    pullPolicy: Never
+  auth:
+    database: signoz
+    username: signoz
+    password: Local-Signoz-P4ssword!
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: '.5'
+      memory: 512Mi
+  persistence:
+    enabled: true
+    storageClass: standard
+    size: 2Gi
+  podSecurityContext:
+    fsGroup: 999
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+      - ALL
+      add:
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+  serviceAccount:
+    create: false
+    name: incident-application
+otelCollector:
+  name: collector
+  image:
+    repository: signoz/signoz-otel-collector
+    tag: v0.144.19@sha256:0d1fbafa9ee8aecc9fead3d577362d04a771158f3622d0e3fcde792017f5faae
+    pullPolicy: Never
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: '1.5'
+      memory: 2Gi
+  strategy: Recreate
+  config:
+    connectors:
+      signozmeter:
+        dimensions:
+        - name: service.name
+        - name: deployment.environment
+        - name: host.name
+        metrics_flush_interval: 1h
+    exporters:
+      clickhouselogsexporter:
+        dsn: tcp://default:Local-Signoz-only@signoz-clickhouse:9000/signoz_logs
+        sending_queue:
+          enabled: true
+          queue_size: 1000
+          num_consumers: 2
+          storage: file_storage
+          batch:
+            min_size: 10000
+            max_size: 20000
+            flush_timeout: 5s
+        timeout: 45s
+        use_new_schema: true
+      clickhousetraces:
+        datasource: tcp://default:Local-Signoz-only@signoz-clickhouse:9000/signoz_traces
+        low_cardinal_exception_grouping: ${env:LOW_CARDINAL_EXCEPTION_GROUPING}
+        sending_queue:
+          enabled: true
+          queue_size: 1000
+          num_consumers: 2
+          storage: file_storage
+          batch:
+            min_size: 10000
+            max_size: 20000
+            flush_timeout: 5s
+        timeout: 45s
+        use_new_schema: true
+      metadataexporter:
+        cache:
+          provider: in_memory
+        dsn: tcp://default:Local-Signoz-only@signoz-clickhouse:9000/signoz_metadata
+        enabled: true
+        timeout: 45s
+      signozclickhousemeter:
+        dsn: tcp://default:Local-Signoz-only@signoz-clickhouse:9000/signoz_meter
+        sending_queue:
+          enabled: true
+          queue_size: 1000
+          num_consumers: 2
+          storage: file_storage
+          batch:
+            min_size: 10000
+            max_size: 20000
+            flush_timeout: 5s
+        timeout: 45s
+      signozclickhousemetrics:
+        dsn: tcp://default:Local-Signoz-only@signoz-clickhouse:9000/signoz_metrics
+        sending_queue:
+          enabled: true
+          queue_size: 1000
+          num_consumers: 2
+          storage: file_storage
+          batch:
+            min_size: 10000
+            max_size: 20000
+            flush_timeout: 5s
+        timeout: 45s
+    extensions:
+      file_storage:
+        directory: /var/tmp/telemetry-queue
+        create_directory: true
+        fsync: true
+        compaction:
+          directory: /var/tmp/telemetry-queue/compaction
+          on_start: true
+      pprof:
+        endpoint: 0.0.0.0:1777
+      signoz_health_check:
+        endpoint: 0.0.0.0:13133
+    processors:
+      batch:
+        send_batch_max_size: 55000
+        send_batch_size: 50000
+        timeout: 5s
+      batch/meter:
+        send_batch_max_size: 25000
+        send_batch_size: 20000
+        timeout: 5s
+      filter/drop_stale:
+        error_mode: ignore
+        logs:
+          log_record:
+          - time_unix_nano != 0 and time < Now() - Duration("360h")
+          - time_unix_nano == 0 and observed_time_unix_nano != 0 and observed_time
+            < Now() - Duration("360h")
+        metrics:
+          datapoint:
+          - time_unix_nano != 0 and time < Now() - Duration("360h")
+        traces:
+          span:
+          - start_time_unix_nano != 0 and start_time < Now() - Duration("360h")
+      signozllmpricing:
+        attrs:
+          cache_read: gen_ai.usage.cache_read.input_tokens
+          cache_write: gen_ai.usage.cache_creation.input_tokens
+          in: gen_ai.usage.input_tokens
+          model: gen_ai.request.model
+          out: gen_ai.usage.output_tokens
+        default_pricing:
+          rules: []
+        output_attrs:
+          cache_read: signoz.gen_ai.usage.cache_read.input_tokens.cost
+          cache_write: signoz.gen_ai.usage.cache_write.input_tokens.cost
+          in: signoz.gen_ai.usage.input_tokens.cost
+          out: signoz.gen_ai.usage.output_tokens.cost
+          total: signoz.gen_ai.usage.tokens.cost
+      signozlogsnormalizer: {}
+      signozspanmapper:
+        groups: []
+      signozspanmetrics/delta:
+        aggregation_temporality: AGGREGATION_TEMPORALITY_DELTA
+        dimensions:
+        - default: default
+          name: service.namespace
+        - default: default
+          name: deployment.environment
+        - name: signoz.collector.id
+        - name: service.version
+        dimensions_cache_size: 100000
+        enable_exp_histogram: true
+        latency_histogram_buckets:
+        - 100us
+        - 1ms
+        - 2ms
+        - 6ms
+        - 10ms
+        - 50ms
+        - 100ms
+        - 250ms
+        - 500ms
+        - 1000ms
+        - 1400ms
+        - 2000ms
+        - 5s
+        - 10s
+        - 20s
+        - 40s
+        - 60s
+        metrics_exporter: signozclickhousemetrics
+        metrics_flush_interval: 60s
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+    service:
+      extensions:
+      - signoz_health_check
+      - pprof
+      - file_storage
+      pipelines:
+        logs:
+          exporters:
+          - clickhouselogsexporter
+          - signozmeter
+          - metadataexporter
+          processors:
+          - signozlogsnormalizer
+          - filter/drop_stale
+          receivers:
+          - otlp
+        metrics:
+          exporters:
+          - signozclickhousemetrics
+          - signozmeter
+          - metadataexporter
+          processors:
+          - filter/drop_stale
+          receivers:
+          - otlp
+        metrics/meter:
+          exporters:
+          - signozclickhousemeter
+          processors: []
+          receivers:
+          - signozmeter
+        traces:
+          exporters:
+          - clickhousetraces
+          - signozmeter
+          - metadataexporter
+          processors:
+          - signozspanmetrics/delta
+          - signozspanmapper
+          - signozllmpricing
+          - filter/drop_stale
+          receivers:
+          - otlp
+      telemetry:
+        logs:
+          encoding: json
+  additionalEnvs:
+    AWS_EC2_METADATA_DISABLED: 'true'
+  extraVolumes:
+  - name: queue
+    persistentVolumeClaim:
+      claimName: signoz-collector-queue
+  extraVolumeMounts:
+  - name: queue
+    mountPath: /var/tmp
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+      - ALL
+  serviceAccount:
+    create: false
+    name: incident-application
+  clusterRole:
+    create: false
+telemetryStoreMigrator:
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: '1.5'
+      memory: 2Gi
+  upgradeHelmHooks: false
+  enableReplication: true
+  timeout: 10m
+  serviceAccount:
+    create: false
+    name: incident-application

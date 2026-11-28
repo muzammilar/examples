@@ -8,7 +8,10 @@ one retained-storage recovery, not a full HA or performance matrix.
   small control, million-record live crash, retained reapply and verified cleanup.
 - [ClickStack](clickstack/): native Helm/external-backend mode passed control, live
   collector crash, retained reapply, verified cleanup and clean-recreation control.
-- SigNoz: native Kubernetes deployment in progress.
+- [SigNoz](signoz/): native Helm deployment passed its million-record collector
+  crash/reapply and original teardown. Separate fresh startup exposed migration
+  lock and ingress-readiness failures; retained-state fixes/small diagnostic passed,
+  but the original failed control and node remain preserved.
 - [Grafana stack](grafana/): executed native StatefulSets; collector crash exposed
   4,410 unreadable acknowledged spans at the first cut, all present on a later
   read-only cut. Original availability verdict failed; node/data retained.

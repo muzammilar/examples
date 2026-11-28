@@ -50,6 +50,8 @@ passed its bounded live crash and retained-state reapply. The [Grafana kind
 deployment](kubernetes/grafana/) also ran: its first post-crash trace cut missed
 4,410 acknowledged spans, while a later read-only cut found all ACKs.
 [ClickStack on kind](kubernetes/clickstack/) passed its bounded crash, reapply and
-clean-recreation checks. SigNoz and the focused Tempo/Loki investigations remain
-in the follow-up queue.
+clean-recreation checks. [SigNoz on kind](kubernetes/signoz/) passed its large
+collector recovery; separate fresh-start migration/ingress failures and a passing
+post-fix retained-state control are documented, with failed state preserved.
+The focused Tempo/Loki investigations remain in the follow-up queue.
 These deployments do not establish full HA qualification.

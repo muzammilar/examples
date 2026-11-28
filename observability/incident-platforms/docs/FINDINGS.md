@@ -268,3 +268,16 @@ verified teardown and a fresh-cluster control passed. Pre-input subnet-ACL,
 metadata bootstrap and Helm strategy failures are documented separately. Resource
 and gzip measurements are diagnostic; native table-codec statistics were not
 collected before that run's verified teardown and remain a measurement gap.
+
+
+SigNoz's [native Helm Kubernetes deployment](../kubernetes/signoz/) passed a live
+collector crash: all **994,000 metric / 994,000 log / 29,790 span ACKs** were present,
+zero duplicates, **11.485 s** to native readiness. Retained reapply and the original
+verified teardown passed. A separate fresh start failed: app SQL migration raced
+native ClickHouse schema migration, a liveness restart left a stale metadata lock,
+and after fenced lock repair a small control caught an OTLP-Service readiness gap
+(**2/10** batches accepted per signal). All **2,000 / 2,000 / 60** ACK records survived;
+**8,000 / 8,000 / 240** remained ambiguous/absent. The failed admission verdict and
+node are preserved. Native migration-first bootstrap plus actual empty OTLP probes
+passed a separate retained-state **10,000 / 10,000 / 300** diagnostic. The final
+cold-start path is not yet qualified; none of these runs establishes full HA.

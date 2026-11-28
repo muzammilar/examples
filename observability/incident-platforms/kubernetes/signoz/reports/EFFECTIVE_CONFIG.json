@@ -1,0 +1,102 @@
+{
+  "raw_sha256": "ee2b5e8014f9d339cf72c6adfda6caf64db9e88a43add7bf177986f493d30064",
+  "file_storage": {
+    "compaction": {
+      "directory": "/var/tmp/telemetry-queue/compaction",
+      "on_start": true
+    },
+    "create_directory": true,
+    "directory": "/var/tmp/telemetry-queue",
+    "fsync": true
+  },
+  "primary_exporters": {
+    "clickhouselogsexporter": {
+      "batch": {
+        "flush_timeout": "5s",
+        "max_size": 20000,
+        "min_size": 10000
+      },
+      "enabled": true,
+      "num_consumers": 2,
+      "queue_size": 1000,
+      "storage": "file_storage"
+    },
+    "clickhousetraces": {
+      "batch": {
+        "flush_timeout": "5s",
+        "max_size": 20000,
+        "min_size": 10000
+      },
+      "enabled": true,
+      "num_consumers": 2,
+      "queue_size": 1000,
+      "storage": "file_storage"
+    },
+    "signozclickhousemetrics": {
+      "batch": {
+        "flush_timeout": "5s",
+        "max_size": 20000,
+        "min_size": 10000
+      },
+      "enabled": true,
+      "num_consumers": 2,
+      "queue_size": 1000,
+      "storage": "file_storage"
+    }
+  },
+  "pipelines": {
+    "logs": {
+      "exporters": [
+        "clickhouselogsexporter",
+        "signozmeter",
+        "metadataexporter"
+      ],
+      "processors": [
+        "signozlogsnormalizer",
+        "filter/drop_stale"
+      ],
+      "receivers": [
+        "otlp"
+      ]
+    },
+    "metrics": {
+      "exporters": [
+        "signozclickhousemetrics",
+        "signozmeter",
+        "metadataexporter"
+      ],
+      "processors": [
+        "filter/drop_stale"
+      ],
+      "receivers": [
+        "otlp"
+      ]
+    },
+    "metrics/meter": {
+      "exporters": [
+        "signozclickhousemeter"
+      ],
+      "processors": [],
+      "receivers": [
+        "signozmeter"
+      ]
+    },
+    "traces": {
+      "exporters": [
+        "clickhousetraces",
+        "signozmeter",
+        "metadataexporter"
+      ],
+      "processors": [
+        "signozspanmetrics/delta",
+        "signozspanmapper",
+        "signozllmpricing",
+        "filter/drop_stale"
+      ],
+      "receivers": [
+        "otlp"
+      ]
+    }
+  },
+  "scope": "Primary OTLP logical signals; derived metadata/meter/aggregation is not lossless qualified."
+}

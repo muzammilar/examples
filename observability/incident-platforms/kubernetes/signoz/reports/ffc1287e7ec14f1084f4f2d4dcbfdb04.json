@@ -1,0 +1,1190 @@
+{
+  "run": "ffc1287e7ec14f1084f4f2d4dcbfdb04",
+  "case": {
+    "kind": "control",
+    "system": "signoz",
+    "cluster_generation": "fe163e26e5a3ba7e095be28996fe9cddb4a3840dd11b5282ef4c55b92d788603",
+    "performance_level": 3,
+    "scope": "Native logical projection; single-host Kubernetes recovery, not HA"
+  },
+  "status": {
+    "common_projection_passed": true,
+    "lossless_otlp_roundtrip": false,
+    "measurement_errors": []
+  },
+  "fixture": {
+    "run": "ffc1287e7ec14f1084f4f2d4dcbfdb04",
+    "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+    "start_ms": 1795893325000,
+    "requests": 100,
+    "logs_per_request": 100,
+    "metric_points": 100
+  },
+  "readback": {
+    "backend": "signoz",
+    "common_projection_passed": true,
+    "fixture": {
+      "run": "ffc1287e7ec14f1084f4f2d4dcbfdb04",
+      "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+      "start_ms": 1795893325000,
+      "requests": 100,
+      "logs_per_request": 100,
+      "metric_points": 100
+    },
+    "lossless_otlp_roundtrip": false,
+    "scope": "Native logical-value projection; millisecond metrics and nanosecond logs/traces; integer event attributes become strings; links become CHILD_OF/FOLLOWS_FROM references without OTLP link attributes/state/flags; not lossless OTLP",
+    "signals": {
+      "logs": {
+        "complete": true,
+        "counts": {
+          "acknowledged_records": 10000,
+          "acknowledged_present": 10000,
+          "ambiguous_records": 0,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 0,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_ids_count": 0,
+          "unexpected_ids_count": 0
+        },
+        "elapsed_s": 0.1145295,
+        "history_sha256": "5e3763e6c375ae79e4798f8e18cd03f1e9cfa9914e3488a8a81819a1b023041c"
+      },
+      "metrics": {
+        "complete": true,
+        "counts": {
+          "acknowledged_records": 10000,
+          "acknowledged_present": 10000,
+          "ambiguous_records": 0,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 0,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_ids_count": 0,
+          "unexpected_ids_count": 0
+        },
+        "elapsed_s": 0.210310459,
+        "history_sha256": "065e5db7ca70f9b429c24aed40f007042e314af97e70ed3b421de40e3544d063"
+      },
+      "traces": {
+        "complete": true,
+        "counts": {
+          "acknowledged_records": 300,
+          "acknowledged_present": 300,
+          "ambiguous_records": 0,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 0,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_ids_count": 0,
+          "unexpected_ids_count": 0
+        },
+        "elapsed_s": 0.008501875,
+        "history_sha256": "6fe9822a57f358e03d0b0b29cb514f0c5f9f31e76147dfc7408d2f42dc1adaf3"
+      }
+    },
+    "raw_report_sha256": "d2be53972e0294868bd6714190a10930e1237ca5d34e1cfc17f19822313446fb",
+    "raw_report_path": "ffc1287e7ec14f1084f4f2d4dcbfdb04/readbacks/d7d36b8e17c4406f8aa284ee3b68ee2f/readback.json"
+  },
+  "later_readbacks": [
+    {
+      "backend": "signoz",
+      "common_projection_passed": true,
+      "fixture": {
+        "run": "ffc1287e7ec14f1084f4f2d4dcbfdb04",
+        "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+        "start_ms": 1795893325000,
+        "requests": 100,
+        "logs_per_request": 100,
+        "metric_points": 100
+      },
+      "lossless_otlp_roundtrip": false,
+      "scope": "Native logical-value projection; millisecond metrics and nanosecond logs/traces; integer event attributes become strings; links become CHILD_OF/FOLLOWS_FROM references without OTLP link attributes/state/flags; not lossless OTLP",
+      "signals": {
+        "logs": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 10000,
+            "acknowledged_present": 10000,
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "duplicate_copies_returned_by_query": 0,
+            "missing_acknowledged_ids_count": 0,
+            "unexpected_ids_count": 0
+          },
+          "elapsed_s": 0.114975,
+          "history_sha256": "5e3763e6c375ae79e4798f8e18cd03f1e9cfa9914e3488a8a81819a1b023041c"
+        },
+        "metrics": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 10000,
+            "acknowledged_present": 10000,
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "duplicate_copies_returned_by_query": 0,
+            "missing_acknowledged_ids_count": 0,
+            "unexpected_ids_count": 0
+          },
+          "elapsed_s": 0.19208575,
+          "history_sha256": "065e5db7ca70f9b429c24aed40f007042e314af97e70ed3b421de40e3544d063"
+        },
+        "traces": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 300,
+            "acknowledged_present": 300,
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "duplicate_copies_returned_by_query": 0,
+            "missing_acknowledged_ids_count": 0,
+            "unexpected_ids_count": 0
+          },
+          "elapsed_s": 0.009356459,
+          "history_sha256": "6fe9822a57f358e03d0b0b29cb514f0c5f9f31e76147dfc7408d2f42dc1adaf3"
+        }
+      },
+      "raw_report_sha256": "3aac335b77b44cbae1c1aab1c9decff616dd6a492ed8a5fbe08de0025dbbdccc",
+      "raw_report_path": "ffc1287e7ec14f1084f4f2d4dcbfdb04/readbacks/9adc9efbcf0e406d94d883c990dd9d2e/readback.json"
+    },
+    {
+      "backend": "signoz",
+      "common_projection_passed": true,
+      "fixture": {
+        "run": "ffc1287e7ec14f1084f4f2d4dcbfdb04",
+        "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+        "start_ms": 1795893325000,
+        "requests": 100,
+        "logs_per_request": 100,
+        "metric_points": 100
+      },
+      "lossless_otlp_roundtrip": false,
+      "scope": "Native logical-value projection; millisecond metrics and nanosecond logs/traces; integer event attributes become strings; links become CHILD_OF/FOLLOWS_FROM references without OTLP link attributes/state/flags; not lossless OTLP",
+      "signals": {
+        "logs": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 10000,
+            "acknowledged_present": 10000,
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "duplicate_copies_returned_by_query": 0,
+            "missing_acknowledged_ids_count": 0,
+            "unexpected_ids_count": 0
+          },
+          "elapsed_s": 0.127348041,
+          "history_sha256": "5e3763e6c375ae79e4798f8e18cd03f1e9cfa9914e3488a8a81819a1b023041c"
+        },
+        "metrics": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 10000,
+            "acknowledged_present": 10000,
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "duplicate_copies_returned_by_query": 0,
+            "missing_acknowledged_ids_count": 0,
+            "unexpected_ids_count": 0
+          },
+          "elapsed_s": 0.568815709,
+          "history_sha256": "065e5db7ca70f9b429c24aed40f007042e314af97e70ed3b421de40e3544d063"
+        },
+        "traces": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 300,
+            "acknowledged_present": 300,
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "duplicate_copies_returned_by_query": 0,
+            "missing_acknowledged_ids_count": 0,
+            "unexpected_ids_count": 0
+          },
+          "elapsed_s": 0.018435083,
+          "history_sha256": "6fe9822a57f358e03d0b0b29cb514f0c5f9f31e76147dfc7408d2f42dc1adaf3"
+        }
+      },
+      "raw_report_sha256": "e7cde262950c6bf4fac50a95eef19141772bc4e76d2173d8cfc2737d0773148f",
+      "raw_report_path": "ffc1287e7ec14f1084f4f2d4dcbfdb04/readbacks/2fa8d7dce0964e01a99b187cfb789af5/readback.json"
+    },
+    {
+      "backend": "signoz",
+      "common_projection_passed": true,
+      "fixture": {
+        "run": "ffc1287e7ec14f1084f4f2d4dcbfdb04",
+        "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+        "start_ms": 1795893325000,
+        "requests": 100,
+        "logs_per_request": 100,
+        "metric_points": 100
+      },
+      "lossless_otlp_roundtrip": false,
+      "scope": "Native logical-value projection; millisecond metrics and nanosecond logs/traces; integer event attributes become strings; links become CHILD_OF/FOLLOWS_FROM references without OTLP link attributes/state/flags; not lossless OTLP",
+      "signals": {
+        "logs": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 10000,
+            "acknowledged_present": 10000,
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "duplicate_copies_returned_by_query": 0,
+            "missing_acknowledged_ids_count": 0,
+            "unexpected_ids_count": 0
+          },
+          "elapsed_s": 0.13264375,
+          "history_sha256": "5e3763e6c375ae79e4798f8e18cd03f1e9cfa9914e3488a8a81819a1b023041c"
+        },
+        "metrics": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 10000,
+            "acknowledged_present": 10000,
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "duplicate_copies_returned_by_query": 0,
+            "missing_acknowledged_ids_count": 0,
+            "unexpected_ids_count": 0
+          },
+          "elapsed_s": 0.560442709,
+          "history_sha256": "065e5db7ca70f9b429c24aed40f007042e314af97e70ed3b421de40e3544d063"
+        },
+        "traces": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 300,
+            "acknowledged_present": 300,
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "duplicate_copies_returned_by_query": 0,
+            "missing_acknowledged_ids_count": 0,
+            "unexpected_ids_count": 0
+          },
+          "elapsed_s": 0.019154708,
+          "history_sha256": "6fe9822a57f358e03d0b0b29cb514f0c5f9f31e76147dfc7408d2f42dc1adaf3"
+        }
+      },
+      "raw_report_sha256": "b0f23c9281477a01c557e12a03ea4a311ed0a65ab8d46e873788ce336bb0c807",
+      "raw_report_path": "ffc1287e7ec14f1084f4f2d4dcbfdb04/readbacks/5486d2f72d4d4c24a71cefb2a11bca9d/readback.json"
+    }
+  ],
+  "resources": {
+    "cpu_pct_one_core_per_container_interval": {
+      "count": 75,
+      "min": 0.0,
+      "max": 54.86205764574284,
+      "mean": 3.766625256976215,
+      "p50": 1.3649486728975928,
+      "p95": 14.838941879594703,
+      "p99": 54.86205764574284
+    },
+    "aggregate_sampled_memory_bytes": {
+      "count": 16,
+      "min": 1560268800,
+      "max": 1912954880,
+      "mean": 1761418240.0,
+      "p50": 1751994368,
+      "p95": 1912954880,
+      "p99": 1912954880
+    },
+    "sampled_counter_deltas": {
+      "cpu_core_seconds": 5.996232,
+      "rbytes": 0.0,
+      "wbytes": 111988736.0,
+      "rios": 0.0,
+      "wios": 1992.0,
+      "dbytes": 0.0,
+      "dios": 0.0
+    },
+    "image_ids": [
+      "docker.io/clickhouse/clickhouse-keeper@sha256:1512a05cfca9f2212325edcbf0e71114ff924025b28d11e3b58bba92623bf76b",
+      "docker.io/library/import-2026-11-28@sha256:0a0e0b1cf7713a0f25cfb69cb894ab510477aa831e3de1e3b1580bd44a85e768",
+      "docker.io/library/import-2026-11-28@sha256:5681ad2bb419a82948ab5b51506c6323795161c060a8095e7952875727268699",
+      "docker.io/library/import-2026-11-28@sha256:57606f273376b63a8fdce4a4de6679fa4c17fa5bba8a9c7eab09126f235aba69",
+      "docker.io/library/import-2026-11-28@sha256:5ca625c42ed0b24b82894d1079094d5abf237020e895a37b1608000aa07e8440",
+      "docker.io/library/import-2026-11-28@sha256:74f9486ef9ea7289ed02d8356fb129720e3f4546d0d8de19198ac26682aaec42"
+    ],
+    "unavailable": [
+      "No device I/O attribution for some containers",
+      "UNAVAILABLE cgroup"
+    ],
+    "scope": "All example namespace actors, not host overhead; same-container deltas only; excludes time before first/after last sample and restart gaps. Device counters are not proof of physical media I/O."
+  },
+  "signals": {
+    "metrics": {
+      "requests": 10,
+      "raw_bytes": 1014620,
+      "gzip_wire_bytes": 46073,
+      "raw_to_gzip_ratio": 22.0220085516463,
+      "request_latency_ms": {
+        "count": 10,
+        "min": 2.168917,
+        "max": 3.645,
+        "mean": 2.7520668,
+        "p50": 2.576875,
+        "p95": 3.645,
+        "p99": 3.645
+      },
+      "latency_scope": "HTTP admission per batch: 1000 metrics/logs or 30 spans, not per record or durable visibility",
+      "compression_scope": "OTLP request payload; not native on-disk codec ratio"
+    },
+    "logs": {
+      "requests": 10,
+      "raw_bytes": 5838652,
+      "gzip_wire_bytes": 345113,
+      "raw_to_gzip_ratio": 16.918087698811693,
+      "request_latency_ms": {
+        "count": 10,
+        "min": 7.147667,
+        "max": 17.300958,
+        "mean": 11.6225291,
+        "p50": 10.722708,
+        "p95": 17.300958,
+        "p99": 17.300958
+      },
+      "latency_scope": "HTTP admission per batch: 1000 metrics/logs or 30 spans, not per record or durable visibility",
+      "compression_scope": "OTLP request payload; not native on-disk codec ratio"
+    },
+    "traces": {
+      "requests": 10,
+      "raw_bytes": 86177,
+      "gzip_wire_bytes": 16893,
+      "raw_to_gzip_ratio": 5.101343751849878,
+      "request_latency_ms": {
+        "count": 10,
+        "min": 0.875042,
+        "max": 4.829208,
+        "mean": 2.0138417,
+        "p50": 1.584792,
+        "p95": 4.829208,
+        "p99": 4.829208
+      },
+      "latency_scope": "HTTP admission per batch: 1000 metrics/logs or 30 spans, not per record or durable visibility",
+      "compression_scope": "OTLP request payload; not native on-disk codec ratio"
+    }
+  },
+  "performance_scope": "Level-3 correctness/recovery diagnostics; not a repeated capacity benchmark",
+  "storage_before": {
+    "claims": {
+      "data-signoz-clickhouse-0": {
+        "uid": "da821e68-7ca1-4e86-a694-7801db1d4794",
+        "volume": "pvc-da821e68-7ca1-4e86-a694-7801db1d4794",
+        "phase": "Bound"
+      },
+      "data-signoz-keeper-0": {
+        "uid": "6f79f5b5-8980-4c33-9cf5-1a4966c82f3a",
+        "volume": "pvc-6f79f5b5-8980-4c33-9cf5-1a4966c82f3a",
+        "phase": "Bound"
+      },
+      "pgdata-signoz-postgres-0": {
+        "uid": "d64aba73-33d9-4318-9a8c-1b8c356aa2e9",
+        "volume": "pvc-d64aba73-33d9-4318-9a8c-1b8c356aa2e9",
+        "phase": "Bound"
+      },
+      "signoz-collector-queue": {
+        "uid": "7cb7d8ab-5a46-4a18-a1e0-e683d1de34c7",
+        "volume": "pvc-7cb7d8ab-5a46-4a18-a1e0-e683d1de34c7",
+        "phase": "Bound"
+      }
+    },
+    "volumes": {
+      "data-signoz-clickhouse-0": {
+        "allocated_bytes": 155205632,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8424603648,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 111997401,
+        "regular_files": 11108,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "data-signoz-keeper-0": {
+        "allocated_bytes": 104894464,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8424316928,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 4659227,
+        "regular_files": 4,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "pgdata-signoz-postgres-0": {
+        "allocated_bytes": 8192,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8423108608,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 0,
+        "regular_files": 0,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "signoz-collector-queue": {
+        "allocated_bytes": 118784,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8422514688,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 151937,
+        "regular_files": 6,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      }
+    },
+    "scope": "Read-only native PVC allocation; emptyDir/cache only where kubelet reports them",
+    "native_merge_tree_parts": {
+      "tables": [
+        {
+          "database": "signoz_analytics",
+          "table_name": "schema_migrations_v2",
+          "rows": 1,
+          "uncompressed_bytes": 50,
+          "compressed_bytes": 177,
+          "on_disk_bytes": 1541,
+          "uncompressed_to_compressed_ratio": 0.2824858757062147
+        },
+        {
+          "database": "signoz_audit",
+          "table_name": "schema_migrations_v2",
+          "rows": 1,
+          "uncompressed_bytes": 50,
+          "compressed_bytes": 177,
+          "on_disk_bytes": 1541,
+          "uncompressed_to_compressed_ratio": 0.2824858757062147
+        },
+        {
+          "database": "signoz_logs",
+          "table_name": "schema_migrations_v2",
+          "rows": 23,
+          "uncompressed_bytes": 754,
+          "compressed_bytes": 390,
+          "on_disk_bytes": 2077,
+          "uncompressed_to_compressed_ratio": 1.9333333333333333
+        },
+        {
+          "database": "signoz_metadata",
+          "table_name": "column_evolution_metadata",
+          "rows": 5,
+          "uncompressed_bytes": 522,
+          "compressed_bytes": 1793,
+          "on_disk_bytes": 11255,
+          "uncompressed_to_compressed_ratio": 0.29113218070273283
+        },
+        {
+          "database": "signoz_metadata",
+          "table_name": "schema_migrations_v2",
+          "rows": 3,
+          "uncompressed_bytes": 150,
+          "compressed_bytes": 531,
+          "on_disk_bytes": 4641,
+          "uncompressed_to_compressed_ratio": 0.2824858757062147
+        },
+        {
+          "database": "signoz_meter",
+          "table_name": "schema_migrations_v2",
+          "rows": 6,
+          "uncompressed_bytes": 228,
+          "compressed_bytes": 410,
+          "on_disk_bytes": 3204,
+          "uncompressed_to_compressed_ratio": 0.5560975609756098
+        },
+        {
+          "database": "signoz_metrics",
+          "table_name": "schema_migrations_v2",
+          "rows": 41,
+          "uncompressed_bytes": 1384,
+          "compressed_bytes": 1019,
+          "on_disk_bytes": 6965,
+          "uncompressed_to_compressed_ratio": 1.3581943081452403
+        },
+        {
+          "database": "signoz_traces",
+          "table_name": "schema_migrations_v2",
+          "rows": 46,
+          "uncompressed_bytes": 1508,
+          "compressed_bytes": 730,
+          "on_disk_bytes": 4035,
+          "uncompressed_to_compressed_ratio": 2.0657534246575344
+        }
+      ],
+      "scope": "Active native MergeTree parts in selected example tables across all runs/self telemetry; excludes queues, metadata databases, WAL and temporary files. Not a whole-platform or source-input compression ratio."
+    },
+    "kubelet_volumes": [
+      {
+        "pod": "signoz-0",
+        "pod_uid": "6c009057-80af-499e-9119-aa866eeb83c0",
+        "volume": []
+      },
+      {
+        "pod": "signoz-clickhouse-0",
+        "pod_uid": "b822ab01-6207-4c91-a8ed-d80465a921c7",
+        "volume": [
+          {
+            "time": "2026-11-28T21:15:19Z",
+            "availableBytes": 8425353216,
+            "capacityBytes": 83954712576,
+            "usedBytes": 8192,
+            "inodesFree": 4404410,
+            "inodes": 5242880,
+            "inodesUsed": 2,
+            "name": "temporary"
+          },
+          {
+            "time": "2026-11-28T21:15:19Z",
+            "availableBytes": 8425353216,
+            "capacityBytes": 83954712576,
+            "usedBytes": 16384,
+            "inodesFree": 4404410,
+            "inodes": 5242880,
+            "inodesUsed": 7,
+            "name": "configuration"
+          }
+        ]
+      },
+      {
+        "pod": "signoz-postgres-0",
+        "pod_uid": "e8ac138b-18c7-4dda-bf9a-47a3e991f767",
+        "volume": [
+          {
+            "time": "2026-11-28T21:14:34Z",
+            "availableBytes": 8432648192,
+            "capacityBytes": 83954712576,
+            "usedBytes": 16384,
+            "inodesFree": 4405045,
+            "inodes": 5242880,
+            "inodesUsed": 4,
+            "name": "empty-dir"
+          }
+        ]
+      },
+      {
+        "pod": "signoz-collector-b79d4d4bd-trqxk",
+        "pod_uid": "5ebd686e-3e70-48bc-a072-a8d667d33cd8",
+        "volume": [
+          {
+            "time": "2026-11-28T21:15:24Z",
+            "availableBytes": 8425230336,
+            "capacityBytes": 83954712576,
+            "usedBytes": 20480,
+            "inodesFree": 4404380,
+            "inodes": 5242880,
+            "inodesUsed": 7,
+            "name": "otel-collector-config-vol"
+          }
+        ]
+      },
+      {
+        "pod": "signoz-keeper-0",
+        "pod_uid": "70a792c2-fd5d-4ee0-8307-e8bfbde7e976",
+        "volume": [
+          {
+            "time": "2026-11-28T21:14:04Z",
+            "availableBytes": 8438722560,
+            "capacityBytes": 83954712576,
+            "usedBytes": 12288,
+            "inodesFree": 4405686,
+            "inodes": 5242880,
+            "inodesUsed": 5,
+            "name": "configuration"
+          },
+          {
+            "time": "2026-11-28T21:14:04Z",
+            "availableBytes": 8438722560,
+            "capacityBytes": 83954712576,
+            "usedBytes": 4096,
+            "inodesFree": 4405686,
+            "inodes": 5242880,
+            "inodesUsed": 1,
+            "name": "temporary"
+          }
+        ]
+      }
+    ]
+  },
+  "storage_after": {
+    "claims": {
+      "data-signoz-clickhouse-0": {
+        "uid": "da821e68-7ca1-4e86-a694-7801db1d4794",
+        "volume": "pvc-da821e68-7ca1-4e86-a694-7801db1d4794",
+        "phase": "Bound"
+      },
+      "data-signoz-keeper-0": {
+        "uid": "6f79f5b5-8980-4c33-9cf5-1a4966c82f3a",
+        "volume": "pvc-6f79f5b5-8980-4c33-9cf5-1a4966c82f3a",
+        "phase": "Bound"
+      },
+      "pgdata-signoz-postgres-0": {
+        "uid": "d64aba73-33d9-4318-9a8c-1b8c356aa2e9",
+        "volume": "pvc-d64aba73-33d9-4318-9a8c-1b8c356aa2e9",
+        "phase": "Bound"
+      },
+      "signoz-collector-queue": {
+        "uid": "7cb7d8ab-5a46-4a18-a1e0-e683d1de34c7",
+        "volume": "pvc-7cb7d8ab-5a46-4a18-a1e0-e683d1de34c7",
+        "phase": "Bound"
+      }
+    },
+    "volumes": {
+      "data-signoz-clickhouse-0": {
+        "allocated_bytes": 163282944,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8396029952,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 115265377,
+        "regular_files": 12474,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "data-signoz-keeper-0": {
+        "allocated_bytes": 104894464,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8395218944,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 4752314,
+        "regular_files": 4,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "pgdata-signoz-postgres-0": {
+        "allocated_bytes": 8192,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8394854400,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 0,
+        "regular_files": 0,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "signoz-collector-queue": {
+        "allocated_bytes": 19267584,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8394498048,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 36442497,
+        "regular_files": 6,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      }
+    },
+    "scope": "Read-only native PVC allocation; emptyDir/cache only where kubelet reports them",
+    "native_merge_tree_parts": {
+      "tables": [
+        {
+          "database": "signoz_analytics",
+          "table_name": "schema_migrations_v2",
+          "rows": 1,
+          "uncompressed_bytes": 50,
+          "compressed_bytes": 177,
+          "on_disk_bytes": 1541,
+          "uncompressed_to_compressed_ratio": 0.2824858757062147
+        },
+        {
+          "database": "signoz_audit",
+          "table_name": "schema_migrations_v2",
+          "rows": 1,
+          "uncompressed_bytes": 50,
+          "compressed_bytes": 177,
+          "on_disk_bytes": 1541,
+          "uncompressed_to_compressed_ratio": 0.2824858757062147
+        },
+        {
+          "database": "signoz_logs",
+          "table_name": "logs_attribute_keys",
+          "rows": 3,
+          "uncompressed_bytes": 94,
+          "compressed_bytes": 151,
+          "on_disk_bytes": 1161,
+          "uncompressed_to_compressed_ratio": 0.6225165562913907
+        },
+        {
+          "database": "signoz_logs",
+          "table_name": "logs_resource_keys",
+          "rows": 2,
+          "uncompressed_bytes": 91,
+          "compressed_bytes": 155,
+          "on_disk_bytes": 1167,
+          "uncompressed_to_compressed_ratio": 0.5870967741935483
+        },
+        {
+          "database": "signoz_logs",
+          "table_name": "logs_v2",
+          "rows": 10000,
+          "uncompressed_bytes": 19128083,
+          "compressed_bytes": 732334,
+          "on_disk_bytes": 876007,
+          "uncompressed_to_compressed_ratio": 26.119343086624408
+        },
+        {
+          "database": "signoz_logs",
+          "table_name": "logs_v2_resource",
+          "rows": 1,
+          "uncompressed_bytes": 150,
+          "compressed_bytes": 320,
+          "on_disk_bytes": 3311,
+          "uncompressed_to_compressed_ratio": 0.46875
+        },
+        {
+          "database": "signoz_logs",
+          "table_name": "schema_migrations_v2",
+          "rows": 23,
+          "uncompressed_bytes": 754,
+          "compressed_bytes": 390,
+          "on_disk_bytes": 2077,
+          "uncompressed_to_compressed_ratio": 1.9333333333333333
+        },
+        {
+          "database": "signoz_logs",
+          "table_name": "tag_attributes_v2",
+          "rows": 10056,
+          "uncompressed_bytes": 332998,
+          "compressed_bytes": 15853,
+          "on_disk_bytes": 22123,
+          "uncompressed_to_compressed_ratio": 21.00536176118085
+        },
+        {
+          "database": "signoz_metadata",
+          "table_name": "attributes_metadata",
+          "rows": 10400,
+          "uncompressed_bytes": 1521894,
+          "compressed_bytes": 204416,
+          "on_disk_bytes": 239077,
+          "uncompressed_to_compressed_ratio": 7.445082576706325
+        },
+        {
+          "database": "signoz_metadata",
+          "table_name": "column_evolution_metadata",
+          "rows": 5,
+          "uncompressed_bytes": 522,
+          "compressed_bytes": 1793,
+          "on_disk_bytes": 11255,
+          "uncompressed_to_compressed_ratio": 0.29113218070273283
+        },
+        {
+          "database": "signoz_metadata",
+          "table_name": "schema_migrations_v2",
+          "rows": 3,
+          "uncompressed_bytes": 150,
+          "compressed_bytes": 531,
+          "on_disk_bytes": 4641,
+          "uncompressed_to_compressed_ratio": 0.2824858757062147
+        },
+        {
+          "database": "signoz_meter",
+          "table_name": "schema_migrations_v2",
+          "rows": 6,
+          "uncompressed_bytes": 228,
+          "compressed_bytes": 410,
+          "on_disk_bytes": 3204,
+          "uncompressed_to_compressed_ratio": 0.5560975609756098
+        },
+        {
+          "database": "signoz_metrics",
+          "table_name": "metadata",
+          "rows": 262,
+          "uncompressed_bytes": 11271,
+          "compressed_bytes": 2669,
+          "on_disk_bytes": 9779,
+          "uncompressed_to_compressed_ratio": 4.222929936305732
+        },
+        {
+          "database": "signoz_metrics",
+          "table_name": "samples_v4",
+          "rows": 10063,
+          "uncompressed_bytes": 352550,
+          "compressed_bytes": 4252,
+          "on_disk_bytes": 11383,
+          "uncompressed_to_compressed_ratio": 82.91392285983066
+        },
+        {
+          "database": "signoz_metrics",
+          "table_name": "samples_v4_agg_30m",
+          "rows": 163,
+          "uncompressed_bytes": 9944,
+          "compressed_bytes": 3167,
+          "on_disk_bytes": 10019,
+          "uncompressed_to_compressed_ratio": 3.1398800126302495
+        },
+        {
+          "database": "signoz_metrics",
+          "table_name": "samples_v4_agg_5m",
+          "rows": 163,
+          "uncompressed_bytes": 9944,
+          "compressed_bytes": 3167,
+          "on_disk_bytes": 10016,
+          "uncompressed_to_compressed_ratio": 3.1398800126302495
+        },
+        {
+          "database": "signoz_metrics",
+          "table_name": "schema_migrations_v2",
+          "rows": 41,
+          "uncompressed_bytes": 1384,
+          "compressed_bytes": 1019,
+          "on_disk_bytes": 6965,
+          "uncompressed_to_compressed_ratio": 1.3581943081452403
+        },
+        {
+          "database": "signoz_metrics",
+          "table_name": "time_series_v4",
+          "rows": 163,
+          "uncompressed_bytes": 107733,
+          "compressed_bytes": 9315,
+          "on_disk_bytes": 18207,
+          "uncompressed_to_compressed_ratio": 11.565539452495974
+        },
+        {
+          "database": "signoz_metrics",
+          "table_name": "time_series_v4_1day",
+          "rows": 163,
+          "uncompressed_bytes": 106429,
+          "compressed_bytes": 9215,
+          "on_disk_bytes": 17623,
+          "uncompressed_to_compressed_ratio": 11.549538795442214
+        },
+        {
+          "database": "signoz_metrics",
+          "table_name": "time_series_v4_1week",
+          "rows": 163,
+          "uncompressed_bytes": 106429,
+          "compressed_bytes": 9215,
+          "on_disk_bytes": 17623,
+          "uncompressed_to_compressed_ratio": 11.549538795442214
+        },
+        {
+          "database": "signoz_metrics",
+          "table_name": "time_series_v4_6hrs",
+          "rows": 163,
+          "uncompressed_bytes": 106429,
+          "compressed_bytes": 9215,
+          "on_disk_bytes": 17623,
+          "uncompressed_to_compressed_ratio": 11.549538795442214
+        },
+        {
+          "database": "signoz_traces",
+          "table_name": "dependency_graph_minutes_v2",
+          "rows": 2,
+          "uncompressed_bytes": 1925,
+          "compressed_bytes": 584,
+          "on_disk_bytes": 2607,
+          "uncompressed_to_compressed_ratio": 3.296232876712329
+        },
+        {
+          "database": "signoz_traces",
+          "table_name": "schema_migrations_v2",
+          "rows": 46,
+          "uncompressed_bytes": 1508,
+          "compressed_bytes": 730,
+          "on_disk_bytes": 4035,
+          "uncompressed_to_compressed_ratio": 2.0657534246575344
+        },
+        {
+          "database": "signoz_traces",
+          "table_name": "signoz_index_v3",
+          "rows": 300,
+          "uncompressed_bytes": 338845,
+          "compressed_bytes": 21725,
+          "on_disk_bytes": 58744,
+          "uncompressed_to_compressed_ratio": 15.597008055235904
+        },
+        {
+          "database": "signoz_traces",
+          "table_name": "span_attributes_keys",
+          "rows": 8,
+          "uncompressed_bytes": 205,
+          "compressed_bytes": 310,
+          "on_disk_bytes": 1832,
+          "uncompressed_to_compressed_ratio": 0.6612903225806451
+        },
+        {
+          "database": "signoz_traces",
+          "table_name": "tag_attributes_v2",
+          "rows": 269,
+          "uncompressed_bytes": 13412,
+          "compressed_bytes": 1406,
+          "on_disk_bytes": 5640,
+          "uncompressed_to_compressed_ratio": 9.539118065433854
+        },
+        {
+          "database": "signoz_traces",
+          "table_name": "top_level_operations",
+          "rows": 3,
+          "uncompressed_bytes": 222,
+          "compressed_bytes": 380,
+          "on_disk_bytes": 2100,
+          "uncompressed_to_compressed_ratio": 0.5842105263157895
+        },
+        {
+          "database": "signoz_traces",
+          "table_name": "trace_summary",
+          "rows": 100,
+          "uncompressed_bytes": 6400,
+          "compressed_bytes": 2831,
+          "on_disk_bytes": 6609,
+          "uncompressed_to_compressed_ratio": 2.2606852702225364
+        },
+        {
+          "database": "signoz_traces",
+          "table_name": "traces_v3_resource",
+          "rows": 3,
+          "uncompressed_bytes": 418,
+          "compressed_bytes": 338,
+          "on_disk_bytes": 3026,
+          "uncompressed_to_compressed_ratio": 1.2366863905325445
+        }
+      ],
+      "scope": "Active native MergeTree parts in selected example tables across all runs/self telemetry; excludes queues, metadata databases, WAL and temporary files. Not a whole-platform or source-input compression ratio."
+    },
+    "kubelet_volumes": [
+      {
+        "pod": "signoz-0",
+        "pod_uid": "6c009057-80af-499e-9119-aa866eeb83c0",
+        "volume": []
+      },
+      {
+        "pod": "signoz-keeper-0",
+        "pod_uid": "70a792c2-fd5d-4ee0-8307-e8bfbde7e976",
+        "volume": [
+          {
+            "time": "2026-11-28T21:15:54Z",
+            "availableBytes": 8396677120,
+            "capacityBytes": 83954712576,
+            "usedBytes": 4096,
+            "inodesFree": 4402693,
+            "inodes": 5242880,
+            "inodesUsed": 1,
+            "name": "temporary"
+          },
+          {
+            "time": "2026-11-28T21:15:54Z",
+            "availableBytes": 8396677120,
+            "capacityBytes": 83954712576,
+            "usedBytes": 12288,
+            "inodesFree": 4402693,
+            "inodes": 5242880,
+            "inodesUsed": 5,
+            "name": "configuration"
+          }
+        ]
+      },
+      {
+        "pod": "signoz-clickhouse-0",
+        "pod_uid": "b822ab01-6207-4c91-a8ed-d80465a921c7",
+        "volume": [
+          {
+            "time": "2026-11-28T21:15:19Z",
+            "availableBytes": 8425353216,
+            "capacityBytes": 83954712576,
+            "usedBytes": 8192,
+            "inodesFree": 4404410,
+            "inodes": 5242880,
+            "inodesUsed": 2,
+            "name": "temporary"
+          },
+          {
+            "time": "2026-11-28T21:15:19Z",
+            "availableBytes": 8425353216,
+            "capacityBytes": 83954712576,
+            "usedBytes": 16384,
+            "inodesFree": 4404410,
+            "inodes": 5242880,
+            "inodesUsed": 7,
+            "name": "configuration"
+          }
+        ]
+      },
+      {
+        "pod": "signoz-postgres-0",
+        "pod_uid": "e8ac138b-18c7-4dda-bf9a-47a3e991f767",
+        "volume": [
+          {
+            "time": "2026-11-28T21:16:01Z",
+            "availableBytes": 8396271616,
+            "capacityBytes": 83954712576,
+            "usedBytes": 16384,
+            "inodesFree": 4402608,
+            "inodes": 5242880,
+            "inodesUsed": 4,
+            "name": "empty-dir"
+          }
+        ]
+      },
+      {
+        "pod": "signoz-collector-b79d4d4bd-trqxk",
+        "pod_uid": "5ebd686e-3e70-48bc-a072-a8d667d33cd8",
+        "volume": [
+          {
+            "time": "2026-11-28T21:15:24Z",
+            "availableBytes": 8425230336,
+            "capacityBytes": 83954712576,
+            "usedBytes": 20480,
+            "inodesFree": 4404380,
+            "inodes": 5242880,
+            "inodesUsed": 7,
+            "name": "otel-collector-config-vol"
+          }
+        ]
+      }
+    ]
+  },
+  "environment": {
+    "docker": {
+      "NCPU": 11,
+      "MemTotal": 26216296448,
+      "Architecture": "aarch64",
+      "KernelVersion": "6.12.76-linuxkit",
+      "ServerVersion": "29.5.3",
+      "Driver": "overlayfs"
+    },
+    "roles": [
+      {
+        "selector": "app.kubernetes.io/name=signoz-clickhouse",
+        "container": "signoz-clickhouse",
+        "cpu_limit": 4,
+        "memory_limit_bytes": 7516192768
+      },
+      {
+        "selector": "app.kubernetes.io/name=signoz-keeper",
+        "container": "signoz-keeper",
+        "cpu_limit": 0.5,
+        "memory_limit_bytes": 536870912
+      },
+      {
+        "selector": "app.kubernetes.io/instance=signoz,app.kubernetes.io/component=signoz",
+        "container": "signoz",
+        "cpu_limit": 1.5,
+        "memory_limit_bytes": 2147483648
+      },
+      {
+        "selector": "app.kubernetes.io/name=postgresql,app.kubernetes.io/instance=signoz",
+        "container": "postgres",
+        "cpu_limit": 0.5,
+        "memory_limit_bytes": 536870912
+      },
+      {
+        "selector": "app.kubernetes.io/instance=signoz,app.kubernetes.io/component=collector",
+        "container": "collector",
+        "cpu_limit": 1.5,
+        "memory_limit_bytes": 2147483648
+      }
+    ],
+    "backend_images": [
+      "obs-k8s-signoz-clickhouse:local",
+      "clickhouse/clickhouse-keeper:26.11.4.11@sha256:1512a05cfca9f2212325edcbf0e71114ff924025b28d11e3b58bba92623bf76b",
+      "postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+      "signoz/signoz:v0.152.0@sha256:27ed50b3a022f72646675082c65b3011a00df28568488faada71a664651e5387",
+      "signoz/signoz-otel-collector:v0.144.19@sha256:0d1fbafa9ee8aecc9fead3d577362d04a771158f3622d0e3fcde792017f5faae"
+    ],
+    "topology": "One owned kind control-plane worker on one local Docker VM; no independent host/disk failure domains",
+    "disk_class": "Local Docker VM filesystem; physical device class unverified",
+    "client": {
+      "implementation": "Go incident-workload, pinned go.mod/go.sum",
+      "http_timeout_s": 30,
+      "connect_timeout_s": 5,
+      "connections_per_host": 4,
+      "max_idle_connections_per_host": 4,
+      "retries": "No application replay; ambiguous requests reconciled from source history",
+      "batch_items": {
+        "metrics": 1000,
+        "logs": 1000,
+        "traces": 30
+      }
+    }
+  },
+  "kubernetes-version": {
+    "clientVersion": {
+      "major": "1",
+      "minor": "34",
+      "gitVersion": "v1.34.1",
+      "gitCommit": "93248f9ae092f571eb870b7664c534bfc7d00f03",
+      "gitTreeState": "clean",
+      "buildDate": "2025-09-09T19:44:50Z",
+      "goVersion": "go1.24.6",
+      "compiler": "gc",
+      "platform": "darwin/arm64"
+    },
+    "kustomizeVersion": "v5.7.1",
+    "serverVersion": {
+      "major": "1",
+      "minor": "37",
+      "emulationMajor": "1",
+      "emulationMinor": "37",
+      "minCompatibilityMajor": "1",
+      "minCompatibilityMinor": "36",
+      "gitVersion": "v1.37.0",
+      "gitCommit": "f54c212e3a2f75d674b717a9b29052b20b60aefc",
+      "gitTreeState": "clean",
+      "buildDate": "2026-08-26T10:44:25Z",
+      "goVersion": "go1.26.6",
+      "compiler": "gc",
+      "platform": "linux/arm64"
+    }
+  },
+  "contract": {
+    "supported_operations": [
+      "OTLP/HTTP protobuf+gzip ingestion for metrics/logs/traces",
+      "native exact logical-value readback",
+      "live old/recent point queries",
+      "retained-container SIGKILL recovery"
+    ],
+    "consistency_scope": "Asynchronous telemetry ingestion/query visibility; no linearizability or multi-signal atomicity claim",
+    "atomicity": "No cross-signal transaction or all-batch atomicity assumed",
+    "idempotency": "Publisher sends once; no automatic application replay; exporter retries retain native semantics; duplicates are checked independently",
+    "delete_ttl": "Native backend retention settings only; expiry/reclamation not qualified by this bounded case",
+    "durability": "Collector fsynced file_storage on retained PVC; native backends keep their own storage semantics",
+    "replication": "One local native role instance; no independent-host HA/quorum qualification",
+    "fault_boundary": "SIGKILL ingress container, same Pod and PVC identities; readiness within 120 seconds, then exact frozen ACK-history readback",
+    "final_cut": "After complete publication plus declared drain observation; unreadable ACKs at that cut fail the original case; later convergence is a separate cut",
+    "post_publish_observation_s": 10,
+    "payload": "Deterministic correlated checkout corpus; large case 1000000 metric points, 1000000 logs, 30000 spans",
+    "client": {
+      "go": "1.27.4",
+      "otlp": "1.11.1",
+      "protobuf": "1.36.12",
+      "http_timeout_s": 30,
+      "connect_timeout_s": 5,
+      "max_connections_per_host": 4,
+      "max_idle_connections_per_host": 4,
+      "retries": "No publisher retries; ambiguous requests preserved separately",
+      "inter_batch_delay_ms": 200,
+      "batch_items": {
+        "metrics": 1000,
+        "logs": 1000,
+        "traces": 30
+      }
+    },
+    "unqualified": [
+      "Permanent disk/node loss",
+      "Physical power-loss durability",
+      "Independent backup/restore",
+      "Linearizable histories",
+      "Sustained comparative performance"
+    ]
+  }
+}

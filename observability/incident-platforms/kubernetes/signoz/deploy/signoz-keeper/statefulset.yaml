@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: signoz-keeper
+spec:
+  serviceName: signoz-keeper
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: signoz-keeper
+      examples.lab: signoz-incident
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: signoz-keeper
+        examples.lab: signoz-incident
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+      containers:
+      - name: signoz-keeper
+        image: clickhouse/clickhouse-keeper:26.11.4.11@sha256:1512a05cfca9f2212325edcbf0e71114ff924025b28d11e3b58bba92623bf76b
+        imagePullPolicy: Never
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '.5'
+            memory: 512Mi
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        env:
+        - name: AWS_EC2_METADATA_DISABLED
+          value: 'true'
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/clickhouse-keeper
+        - name: temporary
+          mountPath: /tmp
+        - name: configuration
+          mountPath: /etc/clickhouse-keeper/keeper.yaml
+          subPath: keeper.yaml
+          readOnly: true
+        command:
+        - /usr/bin/clickhouse-keeper
+        args:
+        - --config-file=/etc/clickhouse-keeper/keeper.yaml
+        readinessProbe:
+          tcpSocket:
+            port: 9181
+          periodSeconds: 3
+          timeoutSeconds: 2
+        startupProbe:
+          tcpSocket:
+            port: 9181
+          periodSeconds: 3
+          failureThreshold: 80
+      volumes:
+      - name: temporary
+        emptyDir:
+          sizeLimit: 128Mi
+      - name: configuration
+        configMap:
+          name: signoz-keeper-config
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      storageClassName: standard
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 8Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: signoz-keeper
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: signoz-keeper
+    examples.lab: signoz-incident
+  ports:
+  - name: p9181
+    port: 9181
+    targetPort: 9181
+  - name: p9234
+    port: 9234
+    targetPort: 9234

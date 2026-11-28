@@ -1,0 +1,80 @@
+{
+  "system": "signoz",
+  "cluster": "signoz-incident",
+  "namespace": "incident-lab",
+  "workload_image": "obs-k8s-signoz-workload:local",
+  "backend_images": [
+    "obs-k8s-signoz-clickhouse:local",
+    "clickhouse/clickhouse-keeper:26.11.4.11@sha256:1512a05cfca9f2212325edcbf0e71114ff924025b28d11e3b58bba92623bf76b",
+    "postgres:16.16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+    "signoz/signoz:v0.152.0@sha256:27ed50b3a022f72646675082c65b3011a00df28568488faada71a664651e5387",
+    "signoz/signoz-otel-collector:v0.144.19@sha256:0d1fbafa9ee8aecc9fead3d577362d04a771158f3622d0e3fcde792017f5faae"
+  ],
+  "service_builds": [
+    {
+      "image": "obs-k8s-signoz-clickhouse:local",
+      "dockerfile": "docker/Dockerfile.clickhouse",
+      "context": "docker"
+    }
+  ],
+  "roles": [
+    {
+      "selector": "app.kubernetes.io/name=signoz-clickhouse",
+      "container": "signoz-clickhouse",
+      "cpu_limit": 4,
+      "memory_limit_bytes": 7516192768
+    },
+    {
+      "selector": "app.kubernetes.io/name=signoz-keeper",
+      "container": "signoz-keeper",
+      "cpu_limit": 0.5,
+      "memory_limit_bytes": 536870912
+    },
+    {
+      "selector": "app.kubernetes.io/instance=signoz,app.kubernetes.io/component=signoz",
+      "container": "signoz",
+      "cpu_limit": 1.5,
+      "memory_limit_bytes": 2147483648
+    },
+    {
+      "selector": "app.kubernetes.io/name=postgresql,app.kubernetes.io/instance=signoz",
+      "container": "postgres",
+      "cpu_limit": 0.5,
+      "memory_limit_bytes": 536870912
+    },
+    {
+      "selector": "app.kubernetes.io/instance=signoz,app.kubernetes.io/component=collector",
+      "container": "collector",
+      "cpu_limit": 1.5,
+      "memory_limit_bytes": 2147483648
+    }
+  ],
+  "fault_selector": "app.kubernetes.io/instance=signoz,app.kubernetes.io/component=collector",
+  "fault_container": "collector",
+  "manifests": "deploy",
+  "rollouts": [
+    "statefulset/signoz-keeper",
+    "statefulset/signoz-clickhouse"
+  ],
+  "releases": [
+    {
+      "name": "signoz",
+      "url": "https://github.com/SigNoz/charts/releases/download/signoz-0.151.0/signoz-0.151.0.tgz",
+      "sha256": "c09021f5c095eba3d273b3484a154ebc8ddf668f07a775ba4f357ba93ea87004",
+      "values": "deploy/values.yaml",
+      "wait": false,
+      "initial_set": {
+        "signoz.replicaCount": 0
+      }
+    }
+  ],
+  "post_publish_observation_s": 10,
+  "native_storage_metrics": {
+    "statefulset": "signoz-clickhouse",
+    "container": "signoz-clickhouse",
+    "user": "default",
+    "password": "Local-Signoz-only",
+    "sql": "deploy/storage-metrics.sql"
+  },
+  "bootstrap_script": "scripts/bootstrap.py"
+}

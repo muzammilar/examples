@@ -320,6 +320,22 @@ def install():
                 raise RuntimeError("Native rollout failed: " + resource)
     for release in CONFIG["releases"]:
         archive = chart(release)
+        initial_overrides = []
+        if release.get("initial_set"):
+            installed = json.loads(
+                run(
+                    [
+                        *HELM,
+                        "list",
+                        "--filter",
+                        "^" + release["name"] + "$",
+                        "--output=json",
+                    ]
+                ).stdout
+            )
+            if not installed:
+                for key, value in release["initial_set"].items():
+                    initial_overrides.extend(["--set", key + "=" + str(value)])
         result = run(
             [
                 *HELM,
@@ -330,6 +346,7 @@ def install():
                 "--create-namespace",
                 "--values",
                 str(ROOT / release["values"]),
+                *initial_overrides,
                 *(["--wait"] if release.get("wait", True) else []),
                 "--timeout",
                 "5m",
