@@ -1,0 +1,7 @@
+# Same owned project and retained volume; no replacement backend or new data.
+services:
+  loki:
+    command:
+      - -config.file=/config/loki.yaml
+      - -querier.query-ingesters-within=168h
+      - -ingester.query-store-max-look-back-period=168h

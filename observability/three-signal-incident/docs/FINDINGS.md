@@ -200,3 +200,17 @@ is explicitly **not authorized for destruction**. `down`/`docker-down` stay gate
 until failed data is reconciled; no reset or cleanup turned a failed run into a
 pass. Further Loki isolation/recovery and clustered/disk/partition/upgrade/restore
 cases remain future work outside this bounded level-3 pass.
+
+
+## Bounded original-history recovery follow-up
+
+[New retained cuts](../docker-compose/reports/LOKI_RETAINED_RECHECK.json), no source
+replay/reset: native Loki **3.7.11** returned **993,000/1,000,000** original log ACKs,
+still **7,000 unreadable**. A named **168h query-window configuration plus restart**
+returned **all 1,000,000**; metrics **1,000,000** and spans **30,000** passed in both.
+Source/ACK/verdict hashes stayed unchanged, with zero returned duplicates.
+Effective native windows were **3h / 2h41m**; both became **168h** in the variant.
+This demonstrates read-visibility recovery on retained data, not one-flag causal
+isolation or physical power-loss durability. The original **44,274-missing** cut
+and new native **7,000-missing** cut remain failed. All native/variant state is
+preserved and stopped; the base lab's collector fault remains unrun.

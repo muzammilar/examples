@@ -290,3 +290,11 @@ range; bounded v1 returns **404**, bounded v2 **200 with 0 spans**. Four queries
 no application replay/reset; original failure retained. This does not establish
 permanent loss or isolate live-store/block/query-routing responsibility. A separate
 fresh minimal input and store/live-store isolation remain unrun.
+
+
+The separate [original Loki history follow-up](../../three-signal-incident/docker-compose/reports/LOKI_RETAINED_RECHECK.json)
+returned **993,000/1,000,000** log ACKs under native settings, then **all 1,000,000**
+after explicit **168h query windows plus restart**. Metrics/spans stayed complete;
+source hashes unchanged and no application replay/reset. Original **44,274-missing**
+and new **7,000-missing** cuts remain failed. This is retained-data query visibility
+recovery, not isolated one-setting causality or another-outage durability proof.

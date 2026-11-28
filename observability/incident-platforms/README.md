@@ -53,5 +53,8 @@ deployment](kubernetes/grafana/) also ran: its first post-crash trace cut missed
 clean-recreation checks. [SigNoz on kind](kubernetes/signoz/) passed its large
 collector recovery; separate fresh-start migration/ingress failures and a passing
 post-fix retained-state control are documented, with failed state preserved.
-The focused Tempo/Loki investigations remain in the follow-up queue.
+The [retained Tempo probe](docker-compose/reports/TEMPO_ROUTING_RECHECK.json) still
+fails filtered/unfiltered equivalence. A separate [original Loki history recheck](../three-signal-incident/docker-compose/reports/LOKI_RETAINED_RECHECK.json)
+recovered every log ACK with an explicit query-window-plus-restart variant, while
+preserving both failed native cuts. Further mechanism isolation remains unrun.
 These deployments do not establish full HA qualification.

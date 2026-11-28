@@ -1,8 +1,11 @@
 # Three-signal checkout incident lab
 
-**Restart qualification failed:** Loki omits 44,274 previously verified log ACKs
-after retained stop/start. No collector fault was injected into Grafana; data
-remains preserved. [Failure evidence](../docs/FINDINGS.md).
+**Historical restart qualification failed:** Loki's original cut omitted 44,274
+previously verified log ACKs. A bounded native recheck still missed **7,000**;
+a separate **168-hour query-window configuration plus restart** recovered every
+original ACK without source replay/reset. Original failures and data remain
+preserved. This is a visibility-recovery observation, not physical-loss or full
+durability qualification. [Evidence](reports/LOKI_RETAINED_RECHECK.json).
 
 Level 3 local comparison. All full healthy cases reconciled one million metric
 points, one million logs and 30,000 spans. Victoria's exact trace attribute types
@@ -144,3 +147,65 @@ networks and data volumes. This is **not** a verified teardown receipt or a pass
 recovery. The Loki restart failure currently prevents `make down` from producing
 that receipt, so `make docker-down` must remain blocked. Do not replay/reset Loki
 or remove its data to make cleanup appear successful.
+
+
+## Original Loki history: one native cut and one recovery variant
+
+Both [bounded cuts](reports/LOKI_RETAINED_RECHECK.json) use the original fenced
+case **9bae05ff7ecb4206a821c9cfd82f925d**, Loki **3.7.11**, the same retained volumes
+and exact logical-value oracle. Source fixture, ACK journals and existing verdict
+hashes stayed unchanged. No application publication/replay or data reset occurred.
+
+| Cut | Log ACKs present | Missing log ACKs | Metrics / spans present | Verdict |
+|---|---:|---:|---:|---|
+| Original historical restart cut | 955,726 | 44,274 | 1,000,000 / 30,000 | Failed, retained |
+| New native-configuration cut | 993,000 | 7,000 | 1,000,000 / 30,000 | Failed, retained |
+| Explicit 168h windows plus Loki restart | 1,000,000 | 0 | 1,000,000 / 30,000 | All ACK values recovered |
+
+No returned duplicates, ambiguous original source requests or unexpected IDs were
+found. The improvement before the configuration variant is not causally isolated.
+The final result demonstrates a supported **query-window-plus-restart recovery**;
+it does not prove that one flag alone caused recovery or that another outage will
+preserve these results. Original failed cuts remain failed, and the lab is stopped
+with all data retained. Collector fault injection here remains unrun.
+
+Native effective readback showed `query_ingesters_within: 3h` and
+`query_store_max_look_back_period: 2h41m`; the variant verified **168h for both**.
+`max_query_lookback` stayed **0s**. These are query-path windows, not evidence of
+TTL deletion or physical reclamation. The [named override](deploy/loki-read-window/)
+uses this example's owned project/volume; it is not another backend or shared lab.
+
+- `make loki-retained-recheck` audits the original history under native settings.
+- `make loki-window-recheck` restarts only owned Loki with the named native flags,
+  waits for health, then audits the same history. It does not replace the source.
+- `CASE=<fenced-case-id>` explicitly selects another history from this example;
+  the default is the original failed case. Missing histories fail rather than seed.
+- `make preserve-stop` retains the resulting state. Ordinary setup uses the original
+  configuration; do not treat this variant's passing cut as permission to delete
+  failed data or as a full destructive-lifecycle qualification.
+
+The source guard first rejected the old verifier image. That image was preserved;
+the current one passed Go vet/tests/build in Docker. Embedded manifests differ
+**only in storage-observer.go**; query/oracle/module inputs are unchanged. Five
+Python safety tests passed. The controllers extend the existing Python harness
+rather than replacing the Go application/oracle.
+
+Measured whole-command CPU was **148.523 / 153.274 core-s** (native / variant),
+aggregate sampled memory peaks **1,746,907,136 / 1,888,604,160 B**, attributed disk
+read bytes **59,715,584 / 364,544**, write bytes **1,896,448 / 102,400**.
+Full log fetch/verification took **38.002 / 40.001 s**; trace audits
+**68.716 / 69.562 s**, metrics **0.804 / 0.875 s**. These include many API calls
+and client verification, not single-query engine latency. Sequential cache state
+and startup differ: **no performance winner** follows from this recovery exercise.
+Counters include setup/oracle/measurement actors and miss sampling boundaries and
+restart gaps; physical-media IOPS/latency remain unavailable. One post-variant
+owned-volume snapshot measured **59,920,384 allocated / 59,479,011 logical file
+bytes**. No before/growth/peak or native compression ratio was measured for these
+read-only audits; earlier ingestion compression results remain separate.
+
+References: [query/storage configuration](https://grafana.com/docs/loki/latest/configure/),
+[filesystem-store production limitation](https://grafana.com/docs/loki/latest/operations/storage/filesystem/).
+This local filesystem investigation is not production filesystem-storage guidance,
+HA qualification or a universal 168h tuning recommendation. Further fault tests,
+independent restore and post-restart verification of the retained variant remain
+unrun at this bounded level.

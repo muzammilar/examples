@@ -82,3 +82,15 @@ report:
 .PHONY: preserve-stop
 preserve-stop:
 	$(PYTHON) scripts/control.py preserve-stop
+
+.PHONY: loki-retained-recheck loki-retained-case
+loki-retained-recheck:
+	$(PYTHON) scripts/observe.py loki-retained-case PYTHON=$(PYTHON)
+loki-retained-case:
+	$(PYTHON) scripts/loki_retained.py
+
+.PHONY: loki-window-recheck loki-window-case
+loki-window-recheck:
+	$(PYTHON) scripts/observe.py loki-window-case PYTHON=$(PYTHON)
+loki-window-case:
+	$(PYTHON) scripts/loki_retained.py --read-window-168h
