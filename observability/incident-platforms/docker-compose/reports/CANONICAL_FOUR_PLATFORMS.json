@@ -1,0 +1,21 @@
+{
+  "scope": "Same canonical healthy OTLP protobuf/gzip input; excludes delivery timing and native backend transformations",
+  "profiles": {
+    "openobserve-sync": {
+      "case": "bd209e76f1ee4eacb0cdfb16d8d1381c",
+      "all_3000_batch_boundaries_raw_hashes_and_raw_gzip_sizes_match": true
+    },
+    "clickstack": {
+      "case": "7957dd7b3a064fe4b6c974570015f9b1",
+      "all_3000_batch_boundaries_raw_hashes_and_raw_gzip_sizes_match": true
+    },
+    "signoz": {
+      "case": "8e8139a3f08d4121a27bd12d4d4e6893",
+      "all_3000_batch_boundaries_raw_hashes_and_raw_gzip_sizes_match": true
+    },
+    "grafana": {
+      "case": "d4ca1e15ea474a01bb6d42bfdb5dbd5c",
+      "all_3000_batch_boundaries_raw_hashes_and_raw_gzip_sizes_match": true
+    }
+  }
+}

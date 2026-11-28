@@ -12,15 +12,16 @@ corrected full Victoria values reconcile. A later Loki restart omits 44,274
 previously verified log ACKs; that unresolved failure blocks Grafana collector
 qualification. Greptime collector recovery passed; Victoria value recovery passed with its
 known failed type projection. The lab is stopped with failed data retained. The broader
-[incident-platform comparison](incident-platforms/) is active, with all metadata/collector/UI roles
+[incident-platform comparison](incident-platforms/docs/COMPARISON.md) has completed its bounded level-3 cases, with all metadata/collector/UI roles
 included. OpenObserve healthy native controls passed; the default-buffered crash
 left **30 acknowledged spans missing**. Its separate synchronous-WAL reference
 passed the bounded crash/readback gate; ClickStack
 [healthy full and failed collector results](incident-platforms/docker-compose/deploy/clickstack/)
 are recorded: 4,000 metric, 3,000 log and 90 span ACKs are missing after its
 collector crash. SigNoz healthy projection passes, but its collector crash loses
-3,000 metric, 9,000 log and 210 span ACKs; the new whole-platform Grafana profile
-remains unrun. A separate [multi-instance ClickStack lab](clickstack-multi-instance/)
+3,000 metric, 9,000 log and 210 span ACKs; the whole-platform Grafana healthy corpus also passes. Its collector case exposed
+nonmonotonic trace visibility before all ACKs eventually reconciled without
+replay; the original availability verdict remains failed. Labs are stopped with state retained. A separate [multi-instance ClickStack lab](clickstack-multi-instance/)
 now has two apps, two collectors and three metadata members: healthy full values
 pass and the app crash preserves source ACKs. The collector crash still loses
 5,000 metric, 6,000 log and 120 span ACKs; failed data and results are retained. ClickStack

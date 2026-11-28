@@ -1,0 +1,38 @@
+{
+  "native_metrics": {
+    "prometheus": {
+      "status": 0,
+      "metrics": [
+        "prometheus_tsdb_head_chunks_storage_size_bytes 131072",
+        "prometheus_tsdb_wal_storage_size_bytes 1.005197e+07"
+      ],
+      "scope": "Point-in-time cumulative native metrics after healthy control / during collector-fault case; not a per-run compression ratio"
+    },
+    "loki": {
+      "status": 0,
+      "metrics": [
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"0.75\"} 0",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"2.75\"} 0",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"4.75\"} 0",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"6.75\"} 0",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"8.75\"} 0",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"10.75\"} 0",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"12.75\"} 18",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"14.75\"} 50",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"16.75\"} 51",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"18.75\"} 51",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"+Inf\"} 51",
+        "loki_ingester_chunk_compression_ratio_sum 703.6114042135576",
+        "loki_ingester_chunk_compression_ratio_count 51",
+        "prometheus_tsdb_wal_storage_size_bytes 4.56599666e+08"
+      ],
+      "scope": "Point-in-time cumulative native metrics after healthy control / during collector-fault case; not a per-run compression ratio"
+    },
+    "tempo": {
+      "status": 0,
+      "metrics": [],
+      "scope": "Point-in-time cumulative native metrics after healthy control / during collector-fault case; not a per-run compression ratio"
+    }
+  },
+  "combined_codec_ratio": "unavailable: heterogeneous TSDB/log/trace/queue/index encodings expose no common uncompressed-byte denominator; source protobuf gzip and owned-volume allocation are reported separately"
+}

@@ -6,7 +6,7 @@ Run from this directory. Requires local Docker Compose and Python 3.13; workload
 Go, official OTLP protobufs, vet and tests build inside Docker. The default is the
 separate OpenObserve **synchronous-WAL** profile. Select the native
 [ClickStack component](deploy/clickstack/) with `export PLATFORM=clickstack` before
-the lifecycle sequence. Select `export PLATFORM=signoz` for the [native SigNoz results](deploy/signoz/). Its healthy corpus passes but collector recovery fails; the new Grafana profile remains unrun. Run profiles serially; backend budget is 8 CPU / 12 GiB, with
+the lifecycle sequence. Select `export PLATFORM=signoz` for the [native SigNoz results](deploy/signoz/). Its healthy corpus passes but collector recovery fails; the [whole-platform Grafana profile](deploy/grafana/) passes its healthy million-record corpus; collector recovery exposed a trace-visibility gap before all ACKs eventually reconciled. The original fault verdict stays failed. Select `export PLATFORM=grafana` for it. Run profiles serially; backend budget is 8 CPU / 12 GiB, with
 another 1 CPU / 512 MiB for publisher/reader and additional measurement overhead.
 
 1. `make docker-up` — validate/build and start the pinned native platform.
@@ -134,8 +134,7 @@ This level-3 native local path does not cover HA/operator scaling, quorum or dis
 loss, partitions, rolling upgrades, independent restore, retention/TTL reclamation
 or sustained compaction/pressure. No cluster topology is claimed from a single
 monolith. Trace scope/state/type losses remain documented even when selected
-logical values pass. Other-platform comparisons remain
-pending; no winner follows from these one-off paced runs.
+logical values pass. The [four-platform matched-input comparison](../docs/COMPARISON.md) records all healthy and failed outcomes; no winner follows from these one-off paced runs.
 
 The synchronous crash case preserved **941,000 / 941,000 metric ACKs**,
 **966,000 / 966,000 log ACKs** and **28,230 / 28,230 span ACKs**. The remaining
@@ -161,4 +160,16 @@ parsing. Per-trial observations, source hashes and sampled CPU/memory/disk/netwo
 counters remain in the report; short-lived worker intervals have incomplete
 utilization deltas. Dataset, stored fixtures and warmed server state remain the
 same across these trials. Native storage compression and device I/O latency are
-still unavailable. Alternating cross-platform trials remain pending.
+still unavailable. Repeated alternating cross-platform performance trials are outside this completed bounded level-3 screen and remain unrun.
+
+## Final whole-platform Grafana result
+
+The [native Grafana profile](deploy/grafana/) reconciled the same healthy
+1,000,000 metrics / 1,000,000 logs / 30,000 spans. The ten-second collector
+crash recovered selected old/new reads in 12.026 seconds, but full trace audits
+first omitted 6,693, then 20,370 ACK spans. A later retained-history audit found
+all 947,000 metric / 949,000 log / 28,410 span ACKs, without replay or reset.
+The original availability failure remains failed. Historical Loki query-window
+recovery and a negative time-filtered Tempo lookup are documented separately.
+All native profiles are stopped with their data retained; no destructive teardown
+is qualified. See the [comparison and remaining boundaries](../docs/COMPARISON.md).

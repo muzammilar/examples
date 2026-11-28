@@ -1,7 +1,8 @@
 # Shared incident: ClickStack, OpenObserve, SigNoz and Grafana
 
-Implementation in progress, **performance level 3**. OpenObserve and ClickStack native controls and crash cases
-have run; no cross-platform winner is qualified. The earlier [three-signal lab](../three-signal-incident/) qualifies
+Bounded **performance level 3** controls and ingress-crash cases have run for all
+four native platforms; no cross-platform winner is qualified. See the
+[matched-input comparison](docs/COMPARISON.md). The earlier [three-signal lab](../three-signal-incident/) qualifies
 a different set of backend paths and does not qualify these products.
 
 Use the same deterministic checkout corpus: **10,000 requests, 1 million gauge
@@ -9,7 +10,7 @@ points, 1 million correlated logs and 30,000 spans**. Investigate the same payme
 incident: 250 failed requests, 500 error spans and 25,000 error logs, with tenant
 skew, trace trees, typed attributes, events and links checked independently.
 
-The local Compose comparison will run one platform at a time. Each profile must
+The local Compose comparison ran one platform at a time. Each profile must
 include its native collector, metadata, coordination, storage and API/UI services
 within the same **8 CPU / 12 GiB** backend budget; workload actors get another
 1 CPU / 512 MiB. These are local single-host deployments, not HA qualification.
@@ -26,4 +27,4 @@ Only compact curated evidence will be committed. Raw evidence and materialized
 build contexts remain ignored. The Compose README documents the five
 lifecycle commands and failed-data preservation guards. ClickStack
 [healthy/full and failed collector results](docker-compose/deploy/clickstack/)
-are recorded. SigNoz healthy full projection passes, but its collector crash loses acknowledged records; see the [native SigNoz results](docker-compose/deploy/signoz/). The new whole-platform Grafana profile and final comparison remain pending.
+are recorded. SigNoz healthy full projection passes, but its collector crash loses acknowledged records; see the [native SigNoz results](docker-compose/deploy/signoz/). The [whole-platform Grafana profile](docker-compose/deploy/grafana/) passes the healthy full corpus. Its fault exposed nonmonotonic trace visibility; all ACKs eventually reconciled without replay, while the original availability verdict remains failed. Labs are stopped with state preserved.

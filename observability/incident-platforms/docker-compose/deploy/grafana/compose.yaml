@@ -1,0 +1,93 @@
+x-native: &native
+  profiles: [grafana]
+  pull_policy: never
+  networks: [lab]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  stop_grace_period: 60s
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: '2'}
+x-init: &init
+  image: obs-incident-platforms-workload:local
+  profiles: [tools]
+  pull_policy: never
+  user: '0:0'
+  network_mode: none
+  read_only: true
+  cap_drop: [ALL]
+  cap_add: [CHOWN]
+  security_opt: [no-new-privileges:true]
+  cpus: 0.25
+  mem_limit: 64m
+services:
+  prometheus:
+    <<: *native
+    image: prom/prometheus:v3.16.0@sha256:e04987641b57704f408e31f6373ba4138ecf27cb4a165d24aabb6c38fddd0f06
+    cpus: 2
+    mem_limit: 3g
+    user: '65534:65534'
+    read_only: true
+    command: [--config.file=/config/prometheus.yaml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=7d, --web.enable-otlp-receiver]
+    volumes: [./prometheus.yaml:/config/prometheus.yaml:ro, grafana-prometheus:/prometheus]
+  loki:
+    <<: *native
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+    cpus: 2
+    mem_limit: 4g
+    read_only: true
+    tmpfs: [/tmp:size=64m]
+    command: [-config.file=/config/loki.yaml]
+    volumes: [./loki.yaml:/config/loki.yaml:ro, grafana-loki:/data]
+  tempo:
+    <<: *native
+    image: grafana/tempo:3.1.1@sha256:64e2fbd56d9c2b3412a4b430a58ea59e91a670b1e75f920a0c702213ad145044
+    cpus: 2
+    mem_limit: 3g
+    read_only: true
+    tmpfs: [/tmp:size=64m]
+    command: [-config.file=/config/tempo.yaml]
+    volumes: [./tempo.yaml:/config/tempo.yaml:ro, grafana-tempo:/var/tempo]
+  grafana:
+    <<: *native
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    cpus: 1.5
+    mem_limit: 1536m
+    user: '472:472'
+    read_only: true
+    tmpfs: [/tmp:size=64m]
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: Local-Grafana-only
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      AWS_EC2_METADATA_DISABLED: 'true'
+    volumes: [grafana-app:/var/lib/grafana, ./datasources.yaml:/etc/grafana/provisioning/datasources/incident.yaml:ro]
+  grafana-collector:
+    <<: *native
+    image: otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
+    cpus: 0.5
+    mem_limit: 512m
+    user: '0:0'
+    read_only: true
+    command: [--config=/config/collector.yaml]
+    volumes: [./collector.yaml:/config/collector.yaml:ro, grafana-queue:/data/queue]
+  grafana-prometheus-init:
+    <<: *init
+    command: [--mode=prepare-data, --data-uid=65534]
+    volumes: [grafana-prometheus:/data]
+  grafana-loki-init:
+    <<: *init
+    command: [--mode=prepare-data, --data-uid=10001]
+    volumes: [grafana-loki:/data]
+  grafana-tempo-init:
+    <<: *init
+    command: [--mode=prepare-data, --data-uid=10001]
+    volumes: [grafana-tempo:/data]
+  grafana-app-init:
+    <<: *init
+    command: [--mode=prepare-data, --data-uid=472]
+    volumes: [grafana-app:/data]

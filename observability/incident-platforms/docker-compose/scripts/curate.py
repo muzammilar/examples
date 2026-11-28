@@ -98,6 +98,40 @@ def main():
         str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
         for path in sorted(case.rglob("requests.jsonl"))
     }
+    reads = case / result["metadata"]["backend"] / "reader/reads.jsonl"
+    if reads.exists():
+        from collections import Counter
+
+        rows = [json.loads(line) for line in reads.read_text().splitlines()]
+        counts = Counter()
+        timings = {}
+        ages = {}
+        for row in rows:
+            key = row["signal"] + ":" + row["kind"] + ":" + row["result"]
+            counts[key] += 1
+            timings.setdefault(key, []).append(row["query_ms"])
+            if "sampled_ack_age_ms" in row:
+                ages.setdefault(key, []).append(row["sampled_ack_age_ms"])
+
+        def quantiles(groups):
+            return {
+                key: {
+                    "p"
+                    + str(p): sorted(values)[
+                        max(0, math.ceil(len(values) * p / 100) - 1)
+                    ]
+                    for p in [50, 95, 99, 99.9]
+                }
+                for key, values in groups.items()
+            }
+
+        result["live_reader"] = {
+            "history_sha256": hashlib.sha256(reads.read_bytes()).hexdigest(),
+            "counts": dict(counts),
+            "native_query_ms": quantiles(timings),
+            "sampled_ack_age_ms": quantiles(ages),
+            "scope": "Polled old/hot and selected recent ACK point queries; observed ACK age is not exact visibility latency or physical cold-read timing",
+        }
     result["source_batches"] = {}
     for path in sorted(case.rglob("requests.jsonl")):
         rows = [json.loads(line) for line in path.read_text().splitlines()]

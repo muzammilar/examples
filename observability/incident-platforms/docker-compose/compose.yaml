@@ -60,6 +60,42 @@ services:
     extends:
       file: ./deploy/signoz/compose.yaml
       service: signoz-migrator
+  prometheus:
+    extends:
+      file: ./deploy/grafana/compose.yaml
+      service: prometheus
+  loki:
+    extends:
+      file: ./deploy/grafana/compose.yaml
+      service: loki
+  tempo:
+    extends:
+      file: ./deploy/grafana/compose.yaml
+      service: tempo
+  grafana:
+    extends:
+      file: ./deploy/grafana/compose.yaml
+      service: grafana
+  grafana-collector:
+    extends:
+      file: ./deploy/grafana/compose.yaml
+      service: grafana-collector
+  grafana-prometheus-init:
+    extends:
+      file: ./deploy/grafana/compose.yaml
+      service: grafana-prometheus-init
+  grafana-loki-init:
+    extends:
+      file: ./deploy/grafana/compose.yaml
+      service: grafana-loki-init
+  grafana-tempo-init:
+    extends:
+      file: ./deploy/grafana/compose.yaml
+      service: grafana-tempo-init
+  grafana-app-init:
+    extends:
+      file: ./deploy/grafana/compose.yaml
+      service: grafana-app-init
   incident-workload:
     <<: *workload
     build:
@@ -90,3 +126,8 @@ volumes:
   signoz-postgres:
   signoz-collector:
   signoz-keeper-image-data:
+  grafana-prometheus:
+  grafana-loki:
+  grafana-tempo:
+  grafana-app:
+  grafana-queue:

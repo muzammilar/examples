@@ -30,6 +30,7 @@ func validateFixture(f Fixture) error {
 
 func execute(ctx context.Context, args []string) error {
 	flags := flag.NewFlagSet("incident-platform", flag.ContinueOnError)
+	dataUID := flags.Int("data-uid", 0, "Initialize empty owned native-service storage")
 	mode := flags.String("mode", "publish", "publish, manifest, health, schema, sample, verify, queries, filesystem or disk")
 	report := flags.String("report", "", "Exclusive verification result JSON")
 	priorPath := flags.String("prior-fixture", "", "Previously verified fixture for live old-data reads")
@@ -42,6 +43,12 @@ func execute(ctx context.Context, args []string) error {
 	}
 	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments")
+	}
+	if *mode == "prepare-data" {
+		return prepareNativeData(*dataUID)
+	}
+	if *mode == "health" && *backend == "grafana" {
+		return healthGrafana(ctx)
 	}
 	if *mode == "filesystem" {
 		return filesystemSnapshot()
@@ -91,7 +98,7 @@ func execute(ctx context.Context, args []string) error {
 		return errors.New("negative source pace")
 	}
 	if *mode == "watch" {
-		if *backend != "openobserve" && *backend != "clickstack" && *backend != "signoz" {
+		if *backend != "openobserve" && *backend != "clickstack" && *backend != "signoz" && *backend != "grafana" {
 			return errors.New("live native reader is not implemented for this backend yet")
 		}
 		priorRaw, err := os.ReadFile(*priorPath)
@@ -107,6 +114,9 @@ func execute(ctx context.Context, args []string) error {
 		}
 		ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 		defer cancel()
+		if *backend == "grafana" {
+			return watchNative(ctx, f, prior, *output, "Grafana", grafanaPoint)
+		}
 		if *backend == "signoz" {
 			return watchNative(ctx, f, prior, *output, "SigNoz", sigNozPoint)
 		}
@@ -116,6 +126,14 @@ func execute(ctx context.Context, args []string) error {
 		return watchOpenObserve(ctx, f, prior, *output)
 	}
 	if *mode == "sample" || *mode == "verify" || *mode == "queries" {
+		if *mode == "verify" && *backend == "grafana" {
+			if *report == "" {
+				return errors.New("verification requires report")
+			}
+			ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+			defer cancel()
+			return verifyNative(ctx, f, *output, *report, "grafana", "Native Prometheus/Loki/Tempo common logical projection; typed trace fields; span flags and lossless OTLP export unqualified", readGrafana)
+		}
 		if *mode == "sample" && *backend == "signoz" {
 			return sampleSigNoz(ctx, f)
 		}

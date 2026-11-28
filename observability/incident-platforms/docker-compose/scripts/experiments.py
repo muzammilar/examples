@@ -246,6 +246,13 @@ def run(kind, backend_name="openobserve"):
             list(ROLES),
         )
         fault_label = "native-collector"
+    elif backend_name == "grafana":
+        from grafana import active, ROLES
+
+        active()
+        variant, sut_service = "grafana", "grafana-collector"
+        storage_roles = list(ROLES)
+        fault_label = "native-collector"
     elif backend_name == "signoz":
         from signoz import active, ROLES
 

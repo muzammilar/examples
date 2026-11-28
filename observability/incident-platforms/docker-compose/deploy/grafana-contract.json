@@ -1,0 +1,56 @@
+{
+  "backend": "Grafana 13.3.2 + Prometheus 3.16.0 + Loki 3.7.11 + Tempo 3.1.1 + OTel Collector 0.166.0",
+  "operations": [
+    "OTLP gauges/logs/traces",
+    "independent native readback",
+    "native Grafana metadata/datasource API"
+  ],
+  "consistency": "Eventual telemetry visibility; preserved source ACKs must reconcile at the bounded audit cut",
+  "atomicity": "No cross-signal/batch atomicity claim",
+  "idempotency": "Not claimed; source retries disabled; unexpected duplicates fail the logical oracle",
+  "durability": "Collector exporter queues use fsynced local file storage, without a volatile batch processor before them. This is a process-crash experiment, not power-loss or independent backup qualification.",
+  "retention": "Seven-day native backend retention; source fixtures inside the window; equal-retention/physical reclamation comparison unqualified",
+  "replication": {
+    "hosts": 1,
+    "copies_per_backend": 1,
+    "grafana_metadata": "single SQLite database",
+    "ha_qualified": false
+  },
+  "client": {
+    "driver": "Go net/http and official OTLP protobuf 1.11.1",
+    "retries": 0,
+    "connect_timeout_s": 5,
+    "request_timeout_s": 30,
+    "max_connections_per_host": 4,
+    "metric_log_batch": 1000,
+    "span_batch": 30,
+    "pace_ms": 200
+  },
+  "budgets": {
+    "backend_cpu": 8,
+    "backend_memory_gib": 12,
+    "workload_cpu": 1,
+    "workload_memory_mib": 512
+  },
+  "fault": {
+    "role": "grafana-collector",
+    "signal": "SIGKILL",
+    "hold_s": 10,
+    "old_new_visibility_deadline_s": 120,
+    "other_roles": "must remain running"
+  },
+  "event_time": "The small control and faults reuse the canonical healthy event-time window with fresh run IDs; old means previously published, not an earlier event timestamp. Avoid target_info out-of-order metadata effects while keeping the shared healthy protobuf corpus unchanged.",
+  "projection_limits": [
+    "Native Prometheus metadata projection",
+    "Trace canonical comparison does not qualify every OTLP flag/transport field",
+    "Not lossless OTLP export"
+  ],
+  "known_unresolved": "An older separate three-signal lab lost 44,274 verified Loki log ACKs after a retained-state stop/start. This new collector-only experiment neither reproduces nor resolves that backend restart failure.",
+  "performance_level": 3,
+  "limits": "Single-host local isolated lab; no cloud/S3 dependency; no backend restart/disk loss, HA, upgrade, independent restore or production security qualification",
+  "query_windows": {
+    "querier": "168h",
+    "filesystem_ingester_store": "168h",
+    "reason": "The derived filesystem/TSDB ingester bound overrides the querier setting; both cover the historical retained corpus"
+  }
+}

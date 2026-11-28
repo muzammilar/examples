@@ -8,7 +8,16 @@ import time
 import traceback
 import uuid
 
-from control import ROOT, DOCKER, command, owned, save, tool, source_manifest
+from control import (
+    ROOT,
+    DOCKER,
+    ALL_BACKENDS,
+    command,
+    owned,
+    save,
+    tool,
+    source_manifest,
+)
 
 ROLES = {
     "clickstack-clickhouse": (4000000000, 7 * 2**30),
@@ -71,7 +80,7 @@ def bootstrap():
         "ps", "--quiet", "incident-publisher", "incident-reader", "incident-workload"
     ).stdout.strip():
         raise RuntimeError("Live actors prevent switching native platforms")
-    for service in ["openobserve", "openobserve-sync"]:
+    for service in (role for role in ALL_BACKENDS if role not in ROLES):
         if command("ps", "--quiet", service).stdout.strip():
             raise RuntimeError(
                 "Stop/reconcile the OpenObserve variant before switching"

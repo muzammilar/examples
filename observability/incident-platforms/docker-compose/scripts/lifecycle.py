@@ -106,6 +106,11 @@ def remove():
 def destroy():
     # A profile cannot authorize deleting another platform's volumes.
     for role in [
+        "prometheus",
+        "loki",
+        "tempo",
+        "grafana",
+        "grafana-collector",
         "signoz-clickhouse",
         "signoz-keeper",
         "signoz-postgres",

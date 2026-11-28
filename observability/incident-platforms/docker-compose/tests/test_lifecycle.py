@@ -18,7 +18,11 @@ class TeardownSafety(unittest.TestCase):
             side_effect=lambda *args: SimpleNamespace(
                 stdout=(
                     ""
-                    if any(str(arg).startswith(("clickstack-", "signoz-")) for arg in args)
+                    if any(
+                        str(arg).startswith(("clickstack-", "signoz-", "grafana"))
+                        or str(arg) in ["prometheus", "loki", "tempo"]
+                        for arg in args
+                    )
                     else "owned-id"
                 )
             )

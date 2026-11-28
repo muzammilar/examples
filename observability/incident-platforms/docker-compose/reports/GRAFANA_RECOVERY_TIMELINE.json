@@ -1,0 +1,93 @@
+{
+  "case": "cbd52958cb634d479a6d1ce3a9ba386c",
+  "original_case_verdict": "failed; unchanged",
+  "recovery": "All ACKs eventually reconciled without input replay or data reset",
+  "cuts": [
+    {
+      "path": "results/cases/cbd52958cb634d479a6d1ce3a9ba386c/grafana/final/readback.json",
+      "report_completed_utc": "2026-11-28T16:44:41.724124+00:00",
+      "passed": false,
+      "signals": {
+        "logs": {
+          "acknowledged": 949000,
+          "present": 949000,
+          "missing_count": 0,
+          "checker_elapsed_s": 39.103396976
+        },
+        "metrics": {
+          "acknowledged": 947000,
+          "present": 947000,
+          "missing_count": 0,
+          "checker_elapsed_s": 0.732319751
+        },
+        "traces": {
+          "acknowledged": 28410,
+          "present": 21717,
+          "missing_count": 6693,
+          "checker_elapsed_s": 32.832695265
+        }
+      }
+    },
+    {
+      "path": "results/cases/cbd52958cb634d479a6d1ce3a9ba386c/failure-audits/cbd52958cb634d479a6d1ce3a9ba386c/readback.json",
+      "report_completed_utc": "2026-11-28T16:45:44.723440+00:00",
+      "passed": false,
+      "signals": {
+        "logs": {
+          "acknowledged": 949000,
+          "present": 949000,
+          "missing_count": 0,
+          "checker_elapsed_s": 40.662332685
+        },
+        "metrics": {
+          "acknowledged": 947000,
+          "present": 947000,
+          "missing_count": 0,
+          "checker_elapsed_s": 0.786357042
+        },
+        "traces": {
+          "acknowledged": 28410,
+          "present": 8040,
+          "missing_count": 20370,
+          "checker_elapsed_s": 21.07590551
+        }
+      }
+    },
+    {
+      "path": "results/cases/cbd52958cb634d479a6d1ce3a9ba386c/readbacks/77a4b14d085e4bb89df052e121d7040d/readback.json",
+      "report_completed_utc": "2026-11-28T16:52:01.030257+00:00",
+      "passed": true,
+      "signals": {
+        "logs": {
+          "acknowledged": 949000,
+          "present": 949000,
+          "missing_count": 0,
+          "checker_elapsed_s": 39.313545267
+        },
+        "metrics": {
+          "acknowledged": 947000,
+          "present": 947000,
+          "missing_count": 0,
+          "checker_elapsed_s": 0.763649209
+        },
+        "traces": {
+          "acknowledged": 28410,
+          "present": 28410,
+          "missing_count": 0,
+          "checker_elapsed_s": 44.011924354
+        }
+      }
+    }
+  ],
+  "scope": "Each checker scans over time; report completion is not an atomic snapshot or exact recovery latency. The gap occurred after the collector fault; the fault has not been isolated as its cause.",
+  "native_evidence": {
+    "collector_queues_at_probe": 0,
+    "tempo_refused_spans_at_probe": 0,
+    "tempo_traces_created_total": 19570,
+    "expected_control_plus_healthy_plus_fault_ack_traces": 19570,
+    "tempo_live_traces_at_probe": 0,
+    "tempo_local_blocks_flushed_total": 16,
+    "tempo_blocklist_length": 7,
+    "attribution": "Consistent with live-store/block-list handoff; not a proven permanent loss or proven sole cause"
+  }
+}

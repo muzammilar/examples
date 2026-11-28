@@ -1,0 +1,803 @@
+{
+  "case": "cbd52958cb634d479a6d1ce3a9ba386c",
+  "metadata": {
+    "kind": "ingress-crash",
+    "backend": "grafana",
+    "service": "grafana",
+    "backends_planned": [
+      "clickstack",
+      "openobserve",
+      "signoz",
+      "grafana"
+    ],
+    "prior": "results/cases/2e24b79b9d5c464b875321ea46fe2421",
+    "scope": "Shared logical incident projection, not lossless OTLP or a capacity winner"
+  },
+  "fixture": {
+    "run": "cbd52958cb634d479a6d1ce3a9ba386c",
+    "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+    "start_ms": 1795865479000,
+    "requests": 10000,
+    "logs_per_request": 100,
+    "metric_points": 100
+  },
+  "status.json": {
+    "common_projection_passed": false,
+    "lossless_otlp_roundtrip": false,
+    "measurement_errors": [],
+    "scope": "Common logical values only; native trace projection limits are unchanged"
+  },
+  "source.json": {
+    "admission-history.go": "4903f0e4af40a86781b8de8bebd77e309e1a73d6279d2ee12a68a0558f23c780",
+    "clickstack_oracle.go": "223a53f6e0f07dae391b566476dae219157e15b3040a1cd503988b099dd17fce",
+    "clickstack_query.go": "1a8fee51005977ca67ad2216a4a7d77497444fd9953d32e0ac1bc4ce3e8dc6c7",
+    "corpus.go": "3d455e48b883f256a7e170fafa3576e99caf2e91b661339982714c3c89d3cd0c",
+    "grafana.go": "7b524c593925327e62742c970f70ccbf584d715b9d2b69b73a12c702ab3e0d1b",
+    "incident_queries.go": "bee17ad3f4dbbdfb54448a14ffe3871e4d39eb451fca417d864e1deb660f14e9",
+    "logs_reader.go": "096bde635ebc53872eb10b0b528c7e9a18180b02ebb9d4bd2ed168208867b729",
+    "main.go": "5684f9fe64b6a17caf566407e74988f9a6e93836f4ba160e3e7681b34aa70f09",
+    "metrics_reader.go": "16a0fbea6fc6901433125a907f1d59040e69b24a8b8dfff0a8b8b65029739787",
+    "native_clickhouse.go": "83f2ffcf5d1176036032bb587a2977fcf51a63200f5185472e6794ecf0250715",
+    "native_fields.go": "923d6b98e8a5787768945fc2852a788afe4ada17e4651541422ebde64c8c067e",
+    "openobserve.go": "bb5f1df83dd6ed1a8125fb15f70950897657ba6f9ad9e6608ecc18351698d92e",
+    "openobserve_oracle.go": "0898d7e335d426947e9d4b07ee9be55a1feecf68cfd1dc7a92d97e03709dc210",
+    "openobserve_oracle_test.go": "48bcccfe7e9f4d4248905301ddaa3dad8134c099399ee7724b9315fe9683a076",
+    "publisher.go": "68189a4193c1ead05a0f672e58c7f6e5f4c4599e37478638dde5099d5d3bd083",
+    "publisher_test.go": "f1bd2fe1f2e55a91b66db32c443ea42a400d8ba3d3baf1437be2403258656b0d",
+    "resources.go": "5beca55107018a2aa3eca9a2624b5018e270db6deab951e0d671d00b0373af86",
+    "signoz_oracle.go": "52aa8e84d5b0b08efad5c10ae20a18ce931a84fac517ef6243ce5cc2322e07a1",
+    "signoz_query.go": "aef8905850f8025842aef86726cca7a10d4bd416a1980b5b1d61c8975b3c374a",
+    "storage-observer.go": "b214df571d2f50b3b57fd5d66e617e028e70f466b4c0442d771cd224973eeb9f",
+    "traces_reader.go": "2391c30042d914b4fe667d23f386241616937c9d5892089d0e3cff63c9b5aa93",
+    "verify.go": "e8354cc4507fc4f1de71237f67c9927936e4d124803a11abe2c730acc2c1e3ed",
+    "watch.go": "9eac1e62af11654f67d231e1de1c6ee4cb25a78b8f10047c13e8946313d99371",
+    "go.mod": "1c5602d9aa19331922bd05ee7facde1660db55488bf6f7f0818ae4a503ae4c38",
+    "go.sum": "2c01bdcd45c6b5012d9881b961a487fcdc0c1042f23716b35bc14d313e86e8aa"
+  },
+  "native-collector-recovery.json": {
+    "kill_to_new_ack_visible_s": 12.02640491600323,
+    "started_at": "2026-11-28T16:40:05.559478592Z",
+    "same_container": true,
+    "scope": "Only native collector/supervisor; storage, metadata and app stay up; not equivalent to a monolith outage"
+  },
+  "disk-before-ingest.json": {
+    "volumes": {
+      "obs-incident-platforms_grafana-prometheus": {
+        "allocated_bytes": 6332416,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8557674496,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 6309804,
+        "regular_files": 7,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-incident-platforms_grafana-loki": {
+        "allocated_bytes": 782868480,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8557674496,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 782698179,
+        "regular_files": 41,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-incident-platforms_grafana-tempo": {
+        "allocated_bytes": 9601024,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8557670400,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 9295232,
+        "regular_files": 61,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-incident-platforms_grafana-app": {
+        "allocated_bytes": 1695744,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8557670400,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 1662976,
+        "regular_files": 1,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-incident-platforms_grafana-queue": {
+        "allocated_bytes": 2748416,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8557670400,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 4784128,
+        "regular_files": 3,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      }
+    },
+    "allocated_data_bytes": 803246080,
+    "logical_file_bytes": 804750319,
+    "scope": "Read-only sampled allocation including retained fixtures; not continuous peak or codec ratio"
+  },
+  "proven_fault": {
+    "state": {
+      "Status": "exited",
+      "Running": false,
+      "Paused": false,
+      "Restarting": false,
+      "OOMKilled": false,
+      "Dead": false,
+      "Pid": 0,
+      "ExitCode": 137,
+      "Error": "",
+      "StartedAt": "2026-11-28T16:14:21.45294346Z",
+      "FinishedAt": "2026-11-28T16:39:54.795689503Z"
+    },
+    "image": "sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f",
+    "reference": "otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f",
+    "mounts": [
+      {
+        "Type": "volume",
+        "Name": "obs-incident-platforms_grafana-queue",
+        "Source": "/var/lib/docker/volumes/obs-incident-platforms_grafana-queue/_data",
+        "Destination": "/data/queue",
+        "Driver": "local",
+        "Mode": "rw",
+        "RW": true,
+        "Propagation": ""
+      },
+      {
+        "Type": "bind",
+        "Source": "/host_mnt/Users/muzammil/github.com/muzammilar/examples/observability/incident-platforms/docker-compose/deploy/grafana/collector.yaml",
+        "Destination": "/config/collector.yaml",
+        "Mode": "ro",
+        "RW": false,
+        "Propagation": "rprivate"
+      }
+    ]
+  },
+  "failure": "Traceback (most recent call last):\n  File \"/Users/muzammil/github.com/muzammilar/examples/observability/incident-platforms/docker-compose/scripts/experiments.py\", line 511, in run\n    readback(path / \"fixture.json\", directory, directory / \"final\", backend_name)\n    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/muzammil/github.com/muzammilar/examples/observability/incident-platforms/docker-compose/scripts/experiments.py\", line 111, in readback\n    raise RuntimeError(\n        \"Uncached native oracle failed; preserve report and original data\"\n    )\nRuntimeError: Uncached native oracle failed; preserve report and original data\n",
+  "readbacks": {
+    "results/cases/cbd52958cb634d479a6d1ce3a9ba386c/readbacks/77a4b14d085e4bb89df052e121d7040d/readback.json": {
+      "backend": "grafana",
+      "common_projection_passed": true,
+      "fixture": {
+        "run": "cbd52958cb634d479a6d1ce3a9ba386c",
+        "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+        "start_ms": 1795865479000,
+        "requests": 10000,
+        "logs_per_request": 100,
+        "metric_points": 100
+      },
+      "lossless_otlp_roundtrip": false,
+      "scope": "Native Prometheus/Loki/Tempo common logical projection; typed trace fields; span flags and lossless OTLP export unqualified",
+      "signals": {
+        "logs": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 949000,
+            "acknowledged_present": 949000,
+            "missing_acknowledged_ids": [],
+            "ambiguous_records": 51000,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 51000,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0
+          },
+          "elapsed_s": 39.313545267,
+          "history_sha256": "bfc9e1246ec000cd4a83f0a68e8ad7b54e2f1c7a3f46cfc9b03527ec665b7f86"
+        },
+        "metrics": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 947000,
+            "acknowledged_present": 947000,
+            "missing_acknowledged_ids": [],
+            "ambiguous_records": 53000,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 53000,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0
+          },
+          "elapsed_s": 0.763649209,
+          "history_sha256": "e041b04c060ff2eebc34298ca4242eabb7e0672105773b5d7e9b04da55d66bab"
+        },
+        "traces": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 28410,
+            "acknowledged_present": 28410,
+            "missing_acknowledged_ids": [],
+            "ambiguous_records": 1590,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 1590,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0
+          },
+          "elapsed_s": 44.011924354,
+          "history_sha256": "7bcdccdb11c23abfb6bd87c14aa6b0a2f3c5981268a2302cd25560394bb8e044"
+        }
+      },
+      "raw_report_sha256": "f66beeae73a74861b0fad937c9fb4b7fa68830add706fc07cdc2ad436de51773"
+    },
+    "results/cases/cbd52958cb634d479a6d1ce3a9ba386c/grafana/final/readback.json": {
+      "backend": "grafana",
+      "common_projection_passed": false,
+      "fixture": {
+        "run": "cbd52958cb634d479a6d1ce3a9ba386c",
+        "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+        "start_ms": 1795865479000,
+        "requests": 10000,
+        "logs_per_request": 100,
+        "metric_points": 100
+      },
+      "lossless_otlp_roundtrip": false,
+      "scope": "Native Prometheus/Loki/Tempo common logical projection; typed trace fields; span flags and lossless OTLP export unqualified",
+      "signals": {
+        "logs": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 949000,
+            "acknowledged_present": 949000,
+            "missing_acknowledged_ids": [],
+            "ambiguous_records": 51000,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 51000,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0
+          },
+          "elapsed_s": 39.103396976,
+          "history_sha256": "bfc9e1246ec000cd4a83f0a68e8ad7b54e2f1c7a3f46cfc9b03527ec665b7f86"
+        },
+        "metrics": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 947000,
+            "acknowledged_present": 947000,
+            "missing_acknowledged_ids": [],
+            "ambiguous_records": 53000,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 53000,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0
+          },
+          "elapsed_s": 0.732319751,
+          "history_sha256": "e041b04c060ff2eebc34298ca4242eabb7e0672105773b5d7e9b04da55d66bab"
+        },
+        "traces": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 28410,
+            "acknowledged_present": 21717,
+            "ambiguous_records": 1590,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 1590,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0,
+            "missing_acknowledged_ids_count": 6693,
+            "missing_acknowledged_ids_ranges_start_inclusive_end_exclusive": [
+              [
+                23307,
+                30000
+              ]
+            ],
+            "missing_acknowledged_ids_ranges_truncated": false
+          },
+          "elapsed_s": 32.832695265,
+          "error": "missing ACKs, unexpected logical IDs or duplicate returned copies",
+          "history_sha256": "7bcdccdb11c23abfb6bd87c14aa6b0a2f3c5981268a2302cd25560394bb8e044"
+        }
+      },
+      "raw_report_sha256": "b46753a47c3329ed65a759cf8a4730c91be9f4c8960bc4612dc15746e8158e36"
+    },
+    "results/cases/cbd52958cb634d479a6d1ce3a9ba386c/failure-audits/cbd52958cb634d479a6d1ce3a9ba386c/readback.json": {
+      "backend": "grafana",
+      "common_projection_passed": false,
+      "fixture": {
+        "run": "cbd52958cb634d479a6d1ce3a9ba386c",
+        "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+        "start_ms": 1795865479000,
+        "requests": 10000,
+        "logs_per_request": 100,
+        "metric_points": 100
+      },
+      "lossless_otlp_roundtrip": false,
+      "scope": "Native Prometheus/Loki/Tempo common logical projection; typed trace fields; span flags and lossless OTLP export unqualified",
+      "signals": {
+        "logs": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 949000,
+            "acknowledged_present": 949000,
+            "missing_acknowledged_ids": [],
+            "ambiguous_records": 51000,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 51000,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0
+          },
+          "elapsed_s": 40.662332685,
+          "history_sha256": "bfc9e1246ec000cd4a83f0a68e8ad7b54e2f1c7a3f46cfc9b03527ec665b7f86"
+        },
+        "metrics": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 947000,
+            "acknowledged_present": 947000,
+            "missing_acknowledged_ids": [],
+            "ambiguous_records": 53000,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 53000,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0
+          },
+          "elapsed_s": 0.786357042,
+          "history_sha256": "e041b04c060ff2eebc34298ca4242eabb7e0672105773b5d7e9b04da55d66bab"
+        },
+        "traces": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 28410,
+            "acknowledged_present": 8040,
+            "ambiguous_records": 1590,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 1590,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0,
+            "missing_acknowledged_ids_count": 20370,
+            "missing_acknowledged_ids_ranges_start_inclusive_end_exclusive": [
+              [
+                9630,
+                30000
+              ]
+            ],
+            "missing_acknowledged_ids_ranges_truncated": false
+          },
+          "elapsed_s": 21.07590551,
+          "error": "missing ACKs, unexpected logical IDs or duplicate returned copies",
+          "history_sha256": "7bcdccdb11c23abfb6bd87c14aa6b0a2f3c5981268a2302cd25560394bb8e044"
+        }
+      },
+      "raw_report_sha256": "555d9102deb2d64c49c1511796b0a8588d58a3a4c12330656ef9f74d72abf03e"
+    }
+  },
+  "resources": [
+    {
+      "evidence": "/Users/muzammil/github.com/muzammilar/examples/observability/incident-platforms/docker-compose/results/resources-1795883888298436000.jsonl",
+      "phase_prefix": "live-publish:,fault:,recovery:",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795883888298436000,
+        "fixture": null,
+        "command": [
+          "make",
+          "ingress-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this isolated incident-platform lab; profiles run serially; previous lab stopped with data retained."
+      },
+      "sampled_aggregate_memory_peak_bytes": 4360056832,
+      "sampled_aggregate_memory_mean_bytes": 3568059293.5384617,
+      "actors": [
+        {
+          "name": "/obs-incident-platforms-cbd52958cb634d479a6d1ce3a9ba386c-watch",
+          "samples": 208,
+          "peak_memory_bytes": 12742656,
+          "configuration": {
+            "image_id": "sha256:777c176add2c7547203c21c669eec139f3aeb68c1bab5155e51dc7f8fe725734",
+            "image_reference": "obs-incident-platforms-workload:local",
+            "memory_limit_bytes": 134217728,
+            "nano_cpus": 250000000,
+            "started_at": "2026-11-28T16:39:53.547254045Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 1.1190330000000002,
+            "network_rx_bytes": 41836962,
+            "network_tx_bytes": 587892
+          },
+          "cpu_utilization_pct_one_core_min": 0.11512494672522414,
+          "cpu_utilization_pct_one_core_max": 0.9743331921046123,
+          "observed_s": 214.0785038471222,
+          "sampled_mean_memory_bytes": 12014572.307692308,
+          "cpu_utilization_pct_one_core_average": 0.5227208616887216,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 1.129212,
+            "network_rx_bytes": 41837114,
+            "network_tx_bytes": 587934
+          }
+        },
+        {
+          "name": "/obs-incident-platforms-cbd52958cb634d479a6d1ce3a9ba386c-publish",
+          "samples": 207,
+          "peak_memory_bytes": 18591744,
+          "configuration": {
+            "image_id": "sha256:777c176add2c7547203c21c669eec139f3aeb68c1bab5155e51dc7f8fe725734",
+            "image_reference": "obs-incident-platforms-workload:local",
+            "memory_limit_bytes": 402653184,
+            "nano_cpus": 750000000,
+            "started_at": "2026-11-28T16:39:53.233511419Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 16.559653,
+            "network_rx_bytes": 714039,
+            "network_tx_bytes": 39537965
+          },
+          "cpu_utilization_pct_one_core_min": 4.602800760198696,
+          "cpu_utilization_pct_one_core_max": 10.128135487229478,
+          "observed_s": 213.0447371006012,
+          "sampled_mean_memory_bytes": 15555341.603864735,
+          "cpu_utilization_pct_one_core_average": 7.772852418400938,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 16.6117,
+            "network_rx_bytes": 717619,
+            "network_tx_bytes": 39705276
+          }
+        },
+        {
+          "name": "/obs-incident-platforms-prometheus-1",
+          "samples": 208,
+          "peak_memory_bytes": 133292032,
+          "counter_deltas": {
+            "cpu_core_s": 3.2263129999999993,
+            "network_rx_bytes": 4786936,
+            "network_tx_bytes": 478855,
+            "disk_read_bytes": 131072,
+            "disk_write_bytes": 6361088
+          },
+          "cpu_utilization_pct_one_core_min": 0.22549700284576793,
+          "cpu_utilization_pct_one_core_max": 3.6731454020421994,
+          "observed_s": 214.0758638381958,
+          "sampled_mean_memory_bytes": 125167616.0,
+          "cpu_utilization_pct_one_core_average": 1.5070886283745337,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 10.30079,
+            "network_rx_bytes": 9965828,
+            "network_tx_bytes": 1819793,
+            "disk_read_bytes": 2220032,
+            "disk_write_bytes": 13193216
+          }
+        },
+        {
+          "name": "/obs-incident-platforms-tempo-1",
+          "samples": 208,
+          "peak_memory_bytes": 2349797376,
+          "counter_deltas": {
+            "cpu_core_s": 5.9030819999999835,
+            "network_rx_bytes": 2094847,
+            "network_tx_bytes": 668388,
+            "disk_read_bytes": 81920,
+            "disk_write_bytes": 18931712
+          },
+          "cpu_utilization_pct_one_core_min": 1.2430124243634098,
+          "cpu_utilization_pct_one_core_max": 17.508955739126822,
+          "observed_s": 214.0765290260315,
+          "sampled_mean_memory_bytes": 1875880172.3076923,
+          "cpu_utilization_pct_one_core_average": 2.7574634299504055,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 227.765371,
+            "network_rx_bytes": 9093037,
+            "network_tx_bytes": 16654902,
+            "disk_read_bytes": 7348224,
+            "disk_write_bytes": 38449152
+          }
+        },
+        {
+          "name": "/obs-incident-platforms-loki-1",
+          "samples": 208,
+          "peak_memory_bytes": 1456754688,
+          "counter_deltas": {
+            "cpu_core_s": 24.198770999999994,
+            "network_rx_bytes": 34297409,
+            "network_tx_bytes": 41837846,
+            "disk_read_bytes": 188416,
+            "disk_write_bytes": 734576640
+          },
+          "cpu_utilization_pct_one_core_min": 2.079129611254893,
+          "cpu_utilization_pct_one_core_max": 26.442668559445153,
+          "observed_s": 214.07685112953186,
+          "sampled_mean_memory_bytes": 1105778274.4615386,
+          "cpu_utilization_pct_one_core_average": 11.303777532376913,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 116.480758,
+            "network_rx_bytes": 71281562,
+            "network_tx_bytes": 1995608259,
+            "disk_read_bytes": 1896448,
+            "disk_write_bytes": 1511747584
+          }
+        },
+        {
+          "name": "/obs-incident-platforms-grafana-1",
+          "samples": 208,
+          "peak_memory_bytes": 349904896,
+          "counter_deltas": {
+            "cpu_core_s": 1.5059210000000007,
+            "network_rx_bytes": 473039,
+            "network_tx_bytes": 8809,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 196608
+          },
+          "cpu_utilization_pct_one_core_min": 0.4270592353040326,
+          "cpu_utilization_pct_one_core_max": 4.752634682973994,
+          "observed_s": 214.07743787765503,
+          "sampled_mean_memory_bytes": 349648285.53846157,
+          "cpu_utilization_pct_one_core_average": 0.7034468531245374,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 19.747609,
+            "network_rx_bytes": 1483746,
+            "network_tx_bytes": 311295,
+            "disk_read_bytes": 4096,
+            "disk_write_bytes": 54132736
+          }
+        },
+        {
+          "name": "/obs-incident-platforms-grafana-collector-1",
+          "samples": 197,
+          "peak_memory_bytes": 279838720,
+          "counter_deltas": {
+            "cpu_core_s": 12.713767,
+            "network_rx_bytes": 40116248,
+            "network_tx_bytes": 41119847,
+            "disk_read_bytes": 4251648,
+            "disk_write_bytes": 1403310080
+          },
+          "counter_resets": 5,
+          "cpu_utilization_pct_one_core_min": 2.7352858761603276,
+          "cpu_utilization_pct_one_core_max": 8.084500255465398,
+          "observed_s": 214.077800989151,
+          "sampled_mean_memory_bytes": 88758656.6497462,
+          "cpu_utilization_pct_one_core_average": 5.93885351085249,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 12.713767,
+            "network_rx_bytes": 40116248,
+            "network_tx_bytes": 41119847,
+            "disk_read_bytes": 4251648,
+            "disk_write_bytes": 1403310080
+          }
+        },
+        {
+          "name": "/peaceful_matsumoto",
+          "samples": 1,
+          "peak_memory_bytes": 0,
+          "configuration": {
+            "image_id": "sha256:777c176add2c7547203c21c669eec139f3aeb68c1bab5155e51dc7f8fe725734",
+            "image_reference": "obs-incident-platforms-workload:local",
+            "memory_limit_bytes": 67108864,
+            "nano_cpus": 100000000,
+            "started_at": "2026-11-28T16:40:54.832528795Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 0.0,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 0.0,
+            "network_rx_bytes": 0,
+            "network_tx_bytes": 0
+          },
+          "counter_deltas": {}
+        },
+        {
+          "name": "/musing_bouman",
+          "samples": 1,
+          "peak_memory_bytes": 5226496,
+          "configuration": {
+            "image_id": "sha256:777c176add2c7547203c21c669eec139f3aeb68c1bab5155e51dc7f8fe725734",
+            "image_reference": "obs-incident-platforms-workload:local",
+            "memory_limit_bytes": 67108864,
+            "nano_cpus": 100000000,
+            "started_at": "2026-11-28T16:41:25.937712796Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 5226496.0,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 0.00948,
+            "network_rx_bytes": 0,
+            "network_tx_bytes": 0
+          },
+          "counter_deltas": {}
+        },
+        {
+          "name": "/musing_brahmagupta",
+          "samples": 1,
+          "peak_memory_bytes": 0,
+          "configuration": {
+            "image_id": "sha256:777c176add2c7547203c21c669eec139f3aeb68c1bab5155e51dc7f8fe725734",
+            "image_reference": "obs-incident-platforms-workload:local",
+            "memory_limit_bytes": 67108864,
+            "nano_cpus": 100000000,
+            "started_at": "2026-11-28T16:42:28.940249714Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 0.0,
+          "container_lifetime_counters_at_last_sample": {
+            "cpu_core_s": 0.0,
+            "network_rx_bytes": 0,
+            "network_tx_bytes": 0
+          },
+          "counter_deltas": {}
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    }
+  ],
+  "raw_witnesses": {
+    "results/cases/cbd52958cb634d479a6d1ce3a9ba386c/grafana/logs/requests.jsonl": "bfc9e1246ec000cd4a83f0a68e8ad7b54e2f1c7a3f46cfc9b03527ec665b7f86",
+    "results/cases/cbd52958cb634d479a6d1ce3a9ba386c/grafana/metrics/requests.jsonl": "e041b04c060ff2eebc34298ca4242eabb7e0672105773b5d7e9b04da55d66bab",
+    "results/cases/cbd52958cb634d479a6d1ce3a9ba386c/grafana/traces/requests.jsonl": "7bcdccdb11c23abfb6bd87c14aa6b0a2f3c5981268a2302cd25560394bb8e044"
+  },
+  "live_reader": {
+    "history_sha256": "fc5afcf0fd15aaec7fd3d8d0abd1a87e3def585963cbaa4cbcb47aba45f8a816",
+    "counts": {
+      "metrics:old:visible": 214,
+      "metrics:recent:visible": 214,
+      "logs:old:visible": 214,
+      "logs:recent:visible": 214,
+      "traces:old:visible": 214,
+      "traces:recent:visible": 214
+    },
+    "native_query_ms": {
+      "metrics:old:visible": {
+        "p50": 0.636667,
+        "p95": 2.134709,
+        "p99": 2.803,
+        "p99.9": 4.684833
+      },
+      "metrics:recent:visible": {
+        "p50": 0.41425,
+        "p95": 2.045292,
+        "p99": 3.328875,
+        "p99.9": 5.358917
+      },
+      "logs:old:visible": {
+        "p50": 15.014458,
+        "p95": 29.024917,
+        "p99": 35.436,
+        "p99.9": 83.881917
+      },
+      "logs:recent:visible": {
+        "p50": 19.761459,
+        "p95": 27.135542,
+        "p99": 34.376251,
+        "p99.9": 36.242291
+      },
+      "traces:old:visible": {
+        "p50": 6.564125,
+        "p95": 13.187625,
+        "p99": 16.515,
+        "p99.9": 16.708041
+      },
+      "traces:recent:visible": {
+        "p50": 1.461459,
+        "p95": 2.977958,
+        "p99": 3.469291,
+        "p99.9": 4.266417
+      }
+    },
+    "sampled_ack_age_ms": {
+      "metrics:recent:visible": {
+        "p50": 116.043875,
+        "p95": 4861.499169,
+        "p99": 8863.246004,
+        "p99.9": 10862.703047
+      },
+      "logs:recent:visible": {
+        "p50": 150.26025,
+        "p95": 856.665792,
+        "p99": 8852.721296,
+        "p99.9": 10846.029297
+      },
+      "traces:recent:visible": {
+        "p50": 113.486709,
+        "p95": 4894.346961,
+        "p99": 8906.19388,
+        "p99.9": 10903.178381
+      }
+    },
+    "scope": "Polled old/hot and selected recent ACK point queries; observed ACK age is not exact visibility latency or physical cold-read timing"
+  },
+  "source_batches": {
+    "logs": {
+      "timing_scope": "HTTP batch admission, not durable commit, visibility or per-record latency",
+      "timer": "Go monotonic duration, reported ms; nanosecond representation does not establish nanosecond accuracy",
+      "accepted": {
+        "batches": 949,
+        "http_ms_mean": 2.9801405932560594,
+        "raw_bytes": 559303843,
+        "gzip_bytes": 32839810,
+        "http_ms_p50": 2.797125,
+        "http_ms_p95": 4.337583,
+        "http_ms_p99": 6.088458,
+        "http_ms_p99.9": 23.332792,
+        "source_wire_compression_ratio": 17.03127524184823
+      },
+      "unacknowledged": {
+        "batches": 51,
+        "http_ms_mean": 0.5248252352941176,
+        "raw_bytes": 29934735,
+        "gzip_bytes": 1761232,
+        "http_ms_p50": 0.473375,
+        "http_ms_p95": 0.804708,
+        "http_ms_p99": 0.845875,
+        "http_ms_p99.9": 0.845875,
+        "source_wire_compression_ratio": 16.996474626852113
+      }
+    },
+    "metrics": {
+      "timing_scope": "HTTP batch admission, not durable commit, visibility or per-record latency",
+      "timer": "Go monotonic duration, reported ms; nanosecond representation does not establish nanosecond accuracy",
+      "accepted": {
+        "batches": 947,
+        "http_ms_mean": 1.8016887486800424,
+        "raw_bytes": 98010639,
+        "gzip_bytes": 4249840,
+        "http_ms_p50": 1.568708,
+        "http_ms_p95": 3.409417,
+        "http_ms_p99": 4.168458,
+        "http_ms_p99.9": 14.520083,
+        "source_wire_compression_ratio": 23.062195047342957
+      },
+      "unacknowledged": {
+        "batches": 53,
+        "http_ms_mean": 0.4260794528301887,
+        "raw_bytes": 5484461,
+        "gzip_bytes": 238199,
+        "http_ms_p50": 0.367625,
+        "http_ms_p95": 0.822042,
+        "http_ms_p99": 1.179042,
+        "http_ms_p99.9": 1.179042,
+        "source_wire_compression_ratio": 23.02470203485321
+      }
+    },
+    "traces": {
+      "timing_scope": "HTTP batch admission, not durable commit, visibility or per-record latency",
+      "timer": "Go monotonic duration, reported ms; nanosecond representation does not establish nanosecond accuracy",
+      "accepted": {
+        "batches": 947,
+        "http_ms_mean": 1.5771022185850052,
+        "raw_bytes": 8246677,
+        "gzip_bytes": 1610537,
+        "http_ms_p50": 1.18375,
+        "http_ms_p95": 3.508833,
+        "http_ms_p99": 5.480458,
+        "http_ms_p99.9": 18.196542,
+        "source_wire_compression_ratio": 5.120451749944273
+      },
+      "unacknowledged": {
+        "batches": 53,
+        "http_ms_mean": 1.0526306037735849,
+        "raw_bytes": 460522,
+        "gzip_bytes": 89803,
+        "http_ms_p50": 0.774917,
+        "http_ms_p95": 2.374834,
+        "http_ms_p99": 4.976458,
+        "http_ms_p99.9": 4.976458,
+        "source_wire_compression_ratio": 5.128136031090276
+      }
+    }
+  }
+}

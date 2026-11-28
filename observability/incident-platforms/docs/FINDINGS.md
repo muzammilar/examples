@@ -118,3 +118,37 @@ crash failed the 120-second recovery gate; the final independent audit found
 retained. The metadata-cap and live disk-walk harness issues are separately
 documented, with original failed and corrected audits preserved. No qualified
 durability-equivalent performance ranking follows from these runs.
+
+
+## Native Grafana: healthy values pass, trace availability fails then recovers
+
+The [native profile](../docker-compose/deploy/grafana/) includes Prometheus,
+Loki, Tempo, Grafana and a collector with fsynced persistent exporter queues,
+within 8 CPU / 12 GiB. All 1,000,000 metrics, 1,000,000 logs and 30,000 spans
+reconcile on the byte-identical healthy fixture. This ACK boundary differs from
+native volatile batching in the ClickStack/SigNoz profiles.
+
+The ten-second collector SIGKILL recovered selected old/new reads in 12.026 s.
+Full-history trace audits nevertheless returned 6,693, then 20,370 fewer ACK
+spans. A final audit recovered all 947,000 metrics, 949,000 logs and 28,410 spans
+without input replay or reset. The strict original verdict stays failed. Native
+counters and changing returned populations are consistent with live-store/block-
+list handoff; the mechanism and causal role of the fault remain unisolated.
+[Every audit cut](../docker-compose/reports/GRAFANA_RECOVERY_TIMELINE.json)
+is preserved; checker completion time is not exact recovery latency.
+
+The small historical control initially returned zero of 10,000 acknowledged
+logs. Loki's filesystem/TSDB-derived ingester lookback overrode the querier
+window. Explicitly setting both relevant windows recovered the same data after
+a retained restart, without reingestion. Keep the [failed configuration](../docker-compose/deploy/grafana/default-query-window/)
+beside the corrected profile. This establishes query invisibility, not physical
+erasure; it does not resolve the older three-signal lab's 44,274 unreadable logs.
+A separate [time-filtered Tempo lookup](../docker-compose/reports/GRAFANA_TRACE_ROUTING.json)
+missed a known trace returned by the unfiltered lookup; attribution is unresolved.
+
+[All four healthy fixtures](../docker-compose/reports/CANONICAL_FOUR_PLATFORMS.json)
+match at every batch boundary and raw protobuf hash. The [comparison](COMPARISON.md)
+reports CPU, memory, compression scope, storage, disk I/O bytes, admission and
+query timing limitations. Unequal ACK/visibility contracts prevent an overall
+performance winner. These are completed bounded observations, not HA or full
+production qualification. All labs are stopped with evidence/state retained.

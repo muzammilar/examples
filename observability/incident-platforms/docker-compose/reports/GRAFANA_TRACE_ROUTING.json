@@ -1,0 +1,29 @@
+{
+  "scope": "One known synthetic trace; default lookup returns data, event-time-filtered variants do not; unresolved attribution, not a passing query variant",
+  "probes": [
+    {
+      "path": "/api/traces/5d74bad6f56b6f6f62a2f400b0a00d11",
+      "exit": 0,
+      "headers": "  HTTP/1.1 200 OK\n  Content-Type: application/json\n  Vary: Accept-Encoding\n  Date: Sat, 28 Nov 2026 16:49:31 GMT\n  Connection: close\n  Transfer-Encoding: chunked\n  \n",
+      "body_bytes": 2883
+    },
+    {
+      "path": "/api/traces/5d74bad6f56b6f6f62a2f400b0a00d11?start=1795865419&end=1795866079",
+      "exit": 1,
+      "headers": "  HTTP/1.1 404 Not Found\nwget: server returned error: HTTP/1.1 404 Not Found\n",
+      "body_bytes": 0
+    },
+    {
+      "path": "/api/v2/traces/5d74bad6f56b6f6f62a2f400b0a00d11?start=1795865419&end=1795866079",
+      "exit": 0,
+      "headers": "  HTTP/1.1 200 OK\n  Content-Type: application/json\n  Vary: Accept-Encoding\n  Date: Sat, 28 Nov 2026 16:49:32 GMT\n  Content-Length: 25\n  Connection: close\n  \n",
+      "body_bytes": 25
+    },
+    {
+      "path": "/querier/api/traces/5d74bad6f56b6f6f62a2f400b0a00d11?mode=all&start=1795865419&end=1795866079",
+      "exit": 1,
+      "headers": "  HTTP/1.1 404 Not Found\nwget: server returned error: HTTP/1.1 404 Not Found\n",
+      "body_bytes": 0
+    }
+  ]
+}

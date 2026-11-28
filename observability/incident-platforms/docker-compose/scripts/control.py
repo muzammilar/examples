@@ -13,6 +13,11 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "obs-incident-platforms"
 ALL_BACKENDS = [
+    "prometheus",
+    "loki",
+    "tempo",
+    "grafana",
+    "grafana-collector",
     "openobserve",
     "openobserve-sync",
     "clickstack-clickhouse",
@@ -467,8 +472,13 @@ def main():
         mode = sys.argv[1]
         (ROOT / "results/phase").write_text(mode)
         platform = os.environ.get("PLATFORM", "openobserve")
-        if platform not in ["openobserve", "clickstack", "signoz"]:
+        if platform not in ["openobserve", "clickstack", "signoz", "grafana"]:
             raise ValueError("Unknown isolated platform")
+        if platform == "grafana" and mode != "check":
+            from grafana import execute
+
+            execute(mode)
+            return
         if platform == "signoz" and mode != "check":
             from signoz import execute
 
