@@ -1,0 +1,29 @@
+{
+  "app1:8000": {
+    "status": 200,
+    "replica": null,
+    "records": {
+      "traces": 30000,
+      "metrics": 1000000,
+      "logs": 1000000
+    }
+  },
+  "app2:8000": {
+    "status": 200,
+    "replica": null,
+    "records": {
+      "traces": 30000,
+      "metrics": 1000000,
+      "logs": 1000000
+    }
+  },
+  "gateway:8000": {
+    "status": 200,
+    "replica": "app1",
+    "records": {
+      "traces": 30000,
+      "metrics": 1000000,
+      "logs": 1000000
+    }
+  }
+}

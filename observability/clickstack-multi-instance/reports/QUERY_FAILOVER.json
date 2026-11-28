@@ -1,0 +1,137 @@
+{
+  "fixture": {
+    "run": "075ade93976245e8bc9179450c678c8e",
+    "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+    "start_ms": 1795873074000,
+    "requests": 10000,
+    "logs_per_request": 100,
+    "metric_points": 100
+  },
+  "baseline": {
+    "status": 200,
+    "replica": "app1",
+    "records": {
+      "metrics": 1000000,
+      "traces": 30000,
+      "logs": 1000000
+    }
+  },
+  "probes": [
+    {
+      "index": 0,
+      "ok": false,
+      "error": "Native analytical query failed: 503",
+      "elapsed_ms": 2357.105583010707
+    },
+    {
+      "index": 1,
+      "ok": true,
+      "status": 200,
+      "replica": "app2",
+      "records": {
+        "traces": 30000,
+        "metrics": 1000000,
+        "logs": 1000000
+      },
+      "elapsed_ms": 505.9790840023197
+    },
+    {
+      "index": 2,
+      "ok": true,
+      "status": 200,
+      "replica": "app2",
+      "records": {
+        "traces": 30000,
+        "metrics": 1000000,
+        "logs": 1000000
+      },
+      "elapsed_ms": 514.9766660033492
+    },
+    {
+      "index": 3,
+      "ok": true,
+      "status": 200,
+      "replica": "app2",
+      "records": {
+        "metrics": 1000000,
+        "traces": 30000,
+        "logs": 1000000
+      },
+      "elapsed_ms": 515.8711670082994
+    },
+    {
+      "index": 4,
+      "ok": true,
+      "status": 200,
+      "replica": "app2",
+      "records": {
+        "traces": 30000,
+        "metrics": 1000000,
+        "logs": 1000000
+      },
+      "elapsed_ms": 509.05458300258033
+    },
+    {
+      "index": 5,
+      "ok": true,
+      "status": 200,
+      "replica": "app2",
+      "records": {
+        "traces": 30000,
+        "metrics": 1000000,
+        "logs": 1000000
+      },
+      "elapsed_ms": 489.74799999268726
+    },
+    {
+      "index": 6,
+      "ok": true,
+      "status": 200,
+      "replica": "app2",
+      "records": {
+        "metrics": 1000000,
+        "traces": 30000,
+        "logs": 1000000
+      },
+      "elapsed_ms": 492.7299580012914
+    },
+    {
+      "index": 7,
+      "ok": true,
+      "status": 200,
+      "replica": "app2",
+      "records": {
+        "metrics": 1000000,
+        "traces": 30000,
+        "logs": 1000000
+      },
+      "elapsed_ms": 498.00737500481773
+    },
+    {
+      "index": 8,
+      "ok": true,
+      "status": 200,
+      "replica": "app2",
+      "records": {
+        "traces": 30000,
+        "metrics": 1000000,
+        "logs": 1000000
+      },
+      "elapsed_ms": 510.7789580069948
+    },
+    {
+      "index": 9,
+      "ok": true,
+      "status": 200,
+      "replica": "app2",
+      "records": {
+        "metrics": 1000000,
+        "traces": 30000,
+        "logs": 1000000
+      },
+      "elapsed_ms": 519.6458340069512
+    }
+  ],
+  "same_container": true,
+  "scope": "Retained-data native API query routing; no writer during this additional probe"
+}

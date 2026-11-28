@@ -1,0 +1,25 @@
+{
+  "host_cpu": "Apple M4 Pro",
+  "docker_vm": {
+    "Architecture": "aarch64",
+    "NCPU": 11,
+    "MemTotal": 26216296448,
+    "KernelVersion": "6.12.76-linuxkit",
+    "Driver": "overlayfs",
+    "OperatingSystem": "Docker Desktop",
+    "ServerVersion": "29.5.3"
+  },
+  "placement": "One local Docker Desktop VM; no independent failure domains or AZs",
+  "disk_class": "Local Docker VM filesystem; native volume scans report filesystem type; device latency/IOPS not collected",
+  "cotenancy": "Only this lab active; prior incident-platform services stopped with failed data retained",
+  "backend_limits": {
+    "cpu": 8,
+    "memory_gib": 11.25,
+    "maximum_memory_budget_gib": 12
+  },
+  "workload_limits": {
+    "cpu": 1,
+    "memory_mib": 512
+  },
+  "no_real_cloud_resources": true
+}

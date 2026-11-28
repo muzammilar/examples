@@ -1,0 +1,66 @@
+[
+  {
+    "name": "Incident logs",
+    "kind": "log",
+    "from": {
+      "databaseName": "default",
+      "tableName": "otel_logs"
+    },
+    "timestampValueExpression": "Timestamp",
+    "displayedTimestampValueExpression": "Timestamp",
+    "bodyExpression": "Body",
+    "implicitColumnExpression": "Body",
+    "serviceNameExpression": "ServiceName",
+    "severityTextExpression": "SeverityText",
+    "severityNumberExpression": "SeverityNumber",
+    "eventAttributesExpression": "LogAttributes",
+    "resourceAttributesExpression": "ResourceAttributes",
+    "traceIdExpression": "TraceId",
+    "spanIdExpression": "SpanId",
+    "defaultTableSelectExpression": "Timestamp,ServiceName,SeverityText,Body"
+  },
+  {
+    "name": "Incident traces",
+    "kind": "trace",
+    "from": {
+      "databaseName": "default",
+      "tableName": "otel_traces"
+    },
+    "timestampValueExpression": "Timestamp",
+    "displayedTimestampValueExpression": "Timestamp",
+    "implicitColumnExpression": "SpanName",
+    "serviceNameExpression": "ServiceName",
+    "eventAttributesExpression": "SpanAttributes",
+    "resourceAttributesExpression": "ResourceAttributes",
+    "traceIdExpression": "TraceId",
+    "spanIdExpression": "SpanId",
+    "durationExpression": "Duration",
+    "durationPrecision": 9,
+    "parentSpanIdExpression": "ParentSpanId",
+    "spanNameExpression": "SpanName",
+    "spanKindExpression": "SpanKind",
+    "statusCodeExpression": "StatusCode",
+    "statusMessageExpression": "StatusMessage",
+    "spanEventsValueExpression": "Events",
+    "spanLinksValueExpression": "Links",
+    "defaultTableSelectExpression": "Timestamp,ServiceName,StatusCode,Duration,SpanName"
+  },
+  {
+    "name": "Incident metrics",
+    "kind": "metric",
+    "from": {
+      "databaseName": "default",
+      "tableName": ""
+    },
+    "timestampValueExpression": "TimeUnix",
+    "resourceAttributesExpression": "ResourceAttributes",
+    "metricTables": {
+      "gauge": "otel_metrics_gauge",
+      "histogram": "otel_metrics_histogram",
+      "sum": "otel_metrics_sum",
+      "summary": "otel_metrics_summary",
+      "exponential histogram": "otel_metrics_exponential_histogram"
+    },
+    "defaultTableSelectExpression": ""
+  }
+]

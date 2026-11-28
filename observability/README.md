@@ -18,8 +18,13 @@ left **30 acknowledged spans missing**. Its separate synchronous-WAL reference
 passed the bounded crash/readback gate; ClickStack
 [healthy full and failed collector results](incident-platforms/docker-compose/deploy/clickstack/)
 are recorded: 4,000 metric, 3,000 log and 90 span ACKs are missing after its
-collector crash. SigNoz/new Grafana profiles remain unrun. ClickStack clustered
-storage and Kubernetes deployment are not implemented.
+collector crash. SigNoz healthy projection passes, but its collector crash loses
+3,000 metric, 9,000 log and 210 span ACKs; the new whole-platform Grafana profile
+remains unrun. A separate [multi-instance ClickStack lab](clickstack-multi-instance/)
+now has two apps, two collectors and three metadata members: healthy full values
+pass and the app crash preserves source ACKs. The collector crash still loses
+5,000 metric, 6,000 log and 120 span ACKs; failed data and results are retained. ClickStack
+clustered storage and Kubernetes deployment remain unimplemented.
 
 The [per-system example plans](../docs/example-plans/streaming-and-observability.md#observability) specify the incident, failure and data checks for each component.
 

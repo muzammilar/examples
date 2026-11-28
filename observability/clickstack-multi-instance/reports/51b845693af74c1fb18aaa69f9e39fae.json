@@ -1,0 +1,1336 @@
+{
+  "case": "51b845693af74c1fb18aaa69f9e39fae",
+  "metadata": {
+    "kind": "failover-app",
+    "single_clickhouse_copy": true,
+    "whole_platform_cpu": 8,
+    "whole_platform_memory_limit_gib": 12,
+    "performance_level": 3
+  },
+  "fixture": {
+    "run": "51b845693af74c1fb18aaa69f9e39fae",
+    "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+    "start_ms": 1795873444000,
+    "requests": 10000,
+    "logs_per_request": 100,
+    "metric_points": 100
+  },
+  "status": {
+    "passed": true,
+    "lossless_otlp": false,
+    "scope": "Bounded native logical telemetry projection and ACK reconciliation"
+  },
+  "source.json": {
+    "signoz_oracle.go": "52aa8e84d5b0b08efad5c10ae20a18ce931a84fac517ef6243ce5cc2322e07a1",
+    "publisher_test.go": "f1bd2fe1f2e55a91b66db32c443ea42a400d8ba3d3baf1437be2403258656b0d",
+    "clickstack_oracle.go": "223a53f6e0f07dae391b566476dae219157e15b3040a1cd503988b099dd17fce",
+    "openobserve_oracle.go": "0898d7e335d426947e9d4b07ee9be55a1feecf68cfd1dc7a92d97e03709dc210",
+    "native_fields.go": "923d6b98e8a5787768945fc2852a788afe4ada17e4651541422ebde64c8c067e",
+    "admission-history.go": "4903f0e4af40a86781b8de8bebd77e309e1a73d6279d2ee12a68a0558f23c780",
+    "signoz_query.go": "aef8905850f8025842aef86726cca7a10d4bd416a1980b5b1d61c8975b3c374a",
+    "openobserve_oracle_test.go": "48bcccfe7e9f4d4248905301ddaa3dad8134c099399ee7724b9315fe9683a076",
+    "native_clickhouse.go": "83f2ffcf5d1176036032bb587a2977fcf51a63200f5185472e6794ecf0250715",
+    "storage-observer.go": "b214df571d2f50b3b57fd5d66e617e028e70f466b4c0442d771cd224973eeb9f",
+    "resources.go": "5beca55107018a2aa3eca9a2624b5018e270db6deab951e0d671d00b0373af86",
+    "incident_queries.go": "bee17ad3f4dbbdfb54448a14ffe3871e4d39eb451fca417d864e1deb660f14e9",
+    "clickstack_query.go": "1a8fee51005977ca67ad2216a4a7d77497444fd9953d32e0ac1bc4ce3e8dc6c7",
+    "corpus.go": "3d455e48b883f256a7e170fafa3576e99caf2e91b661339982714c3c89d3cd0c",
+    "openobserve.go": "bb5f1df83dd6ed1a8125fb15f70950897657ba6f9ad9e6608ecc18351698d92e",
+    "main.go": "ad86051e3db076cc0f755b1dc87391347ce5a7f074ec4b1a634e3db4dafb527e",
+    "publisher.go": "68189a4193c1ead05a0f672e58c7f6e5f4c4599e37478638dde5099d5d3bd083",
+    "verify.go": "e8354cc4507fc4f1de71237f67c9927936e4d124803a11abe2c730acc2c1e3ed",
+    "watch.go": "9eac1e62af11654f67d231e1de1c6ee4cb25a78b8f10047c13e8946313d99371",
+    "go.mod": "1c5602d9aa19331922bd05ee7facde1660db55488bf6f7f0818ae4a503ae4c38",
+    "go.sum": "2c01bdcd45c6b5012d9881b961a487fcdc0c1042f23716b35bc14d313e86e8aa"
+  },
+  "publication.json": [
+    {
+      "emitted_items": 10000,
+      "planned_items": 10000,
+      "signal": "traces",
+      "completed": true,
+      "requests": 1000,
+      "acknowledged_requests": 1000,
+      "unacknowledged_requests": 0,
+      "elapsed_s": 203.351394468
+    },
+    {
+      "emitted_items": 1000000,
+      "planned_items": 1000000,
+      "signal": "metrics",
+      "completed": true,
+      "requests": 1000,
+      "acknowledged_requests": 1000,
+      "unacknowledged_requests": 0,
+      "elapsed_s": 205.141300302
+    },
+    {
+      "emitted_items": 1000000,
+      "planned_items": 1000000,
+      "signal": "logs",
+      "completed": true,
+      "requests": 1000,
+      "acknowledged_requests": 1000,
+      "unacknowledged_requests": 0,
+      "elapsed_s": 218.655065849
+    }
+  ],
+  "fault.json": {
+    "victim": "app1",
+    "state": {
+      "Status": "exited",
+      "Running": false,
+      "Paused": false,
+      "Restarting": false,
+      "OOMKilled": false,
+      "Dead": false,
+      "Pid": 0,
+      "ExitCode": 137,
+      "Error": "",
+      "StartedAt": "2026-11-28T15:33:18.541538542Z",
+      "FinishedAt": "2026-11-28T15:44:15.284718305Z",
+      "Health": {
+        "Status": "unhealthy",
+        "FailingStreak": 0,
+        "Log": [
+          {
+            "Start": "2026-11-28T15:41:54.609041879Z",
+            "End": "2026-11-28T15:41:54.652526629Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:42:24.653226629Z",
+            "End": "2026-11-28T15:42:24.698798004Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:42:54.699866962Z",
+            "End": "2026-11-28T15:42:54.749344504Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:43:24.75092692Z",
+            "End": "2026-11-28T15:43:24.803917379Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:43:54.804505712Z",
+            "End": "2026-11-28T15:43:54.893167004Z",
+            "ExitCode": 0,
+            "Output": ""
+          }
+        ]
+      }
+    },
+    "hold_s": 10.23930187500082,
+    "api_probes": [
+      {
+        "status": 200,
+        "replica": "app2"
+      },
+      {
+        "status": 503,
+        "replica": null
+      },
+      {
+        "status": 200,
+        "replica": "app2"
+      },
+      {
+        "status": 200,
+        "replica": "app2"
+      },
+      {
+        "status": 200,
+        "replica": "app2"
+      },
+      {
+        "status": 200,
+        "replica": "app2"
+      }
+    ]
+  },
+  "fault-other-roles.json": {
+    "clickstack-clickhouse": {
+      "Status": "running",
+      "Running": true,
+      "Paused": false,
+      "Restarting": false,
+      "OOMKilled": false,
+      "Dead": false,
+      "Pid": 12732,
+      "ExitCode": 0,
+      "Error": "",
+      "StartedAt": "2026-11-28T15:32:22.233540169Z",
+      "FinishedAt": "0001-01-01T00:00:00Z"
+    },
+    "mongo1": {
+      "Status": "running",
+      "Running": true,
+      "Paused": false,
+      "Restarting": false,
+      "OOMKilled": false,
+      "Dead": false,
+      "Pid": 12733,
+      "ExitCode": 0,
+      "Error": "",
+      "StartedAt": "2026-11-28T15:32:22.228296919Z",
+      "FinishedAt": "0001-01-01T00:00:00Z"
+    },
+    "mongo2": {
+      "Status": "running",
+      "Running": true,
+      "Paused": false,
+      "Restarting": false,
+      "OOMKilled": false,
+      "Dead": false,
+      "Pid": 12731,
+      "ExitCode": 0,
+      "Error": "",
+      "StartedAt": "2026-11-28T15:32:22.227924586Z",
+      "FinishedAt": "0001-01-01T00:00:00Z"
+    },
+    "mongo3": {
+      "Status": "running",
+      "Running": true,
+      "Paused": false,
+      "Restarting": false,
+      "OOMKilled": false,
+      "Dead": false,
+      "Pid": 12734,
+      "ExitCode": 0,
+      "Error": "",
+      "StartedAt": "2026-11-28T15:32:22.227284753Z",
+      "FinishedAt": "0001-01-01T00:00:00Z"
+    },
+    "app2": {
+      "Status": "running",
+      "Running": true,
+      "Paused": false,
+      "Restarting": false,
+      "OOMKilled": false,
+      "Dead": false,
+      "Pid": 14523,
+      "ExitCode": 0,
+      "Error": "",
+      "StartedAt": "2026-11-28T15:33:18.542862542Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": [
+          {
+            "Start": "2026-11-28T15:41:54.610925504Z",
+            "End": "2026-11-28T15:41:54.652285462Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:42:24.653260004Z",
+            "End": "2026-11-28T15:42:24.69867942Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:42:54.699843795Z",
+            "End": "2026-11-28T15:42:54.74924692Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:43:24.75094742Z",
+            "End": "2026-11-28T15:43:24.803919045Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:43:54.804416462Z",
+            "End": "2026-11-28T15:43:54.894170295Z",
+            "ExitCode": 0,
+            "Output": ""
+          }
+        ]
+      }
+    },
+    "alert-scheduler": {
+      "Status": "running",
+      "Running": true,
+      "Paused": false,
+      "Restarting": false,
+      "OOMKilled": false,
+      "Dead": false,
+      "Pid": 13497,
+      "ExitCode": 0,
+      "Error": "",
+      "StartedAt": "2026-11-28T15:32:23.45123267Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Health": {
+        "Status": "unhealthy",
+        "FailingStreak": 23,
+        "Log": [
+          {
+            "Start": "2026-11-28T15:41:54.908064754Z",
+            "End": "2026-11-28T15:41:54.959148337Z",
+            "ExitCode": 1,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:42:24.959339587Z",
+            "End": "2026-11-28T15:42:25.009313754Z",
+            "ExitCode": 1,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:42:55.009945462Z",
+            "End": "2026-11-28T15:42:55.061717504Z",
+            "ExitCode": 1,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:43:25.063051629Z",
+            "End": "2026-11-28T15:43:25.120762462Z",
+            "ExitCode": 1,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:43:55.120323504Z",
+            "End": "2026-11-28T15:43:55.191956004Z",
+            "ExitCode": 1,
+            "Output": ""
+          }
+        ]
+      }
+    },
+    "collector1": {
+      "Status": "running",
+      "Running": true,
+      "Paused": false,
+      "Restarting": false,
+      "OOMKilled": false,
+      "Dead": false,
+      "Pid": 13515,
+      "ExitCode": 0,
+      "Error": "",
+      "StartedAt": "2026-11-28T15:32:23.453099961Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": [
+          {
+            "Start": "2026-11-28T15:42:09.337063844Z",
+            "End": "2026-11-28T15:42:09.368641261Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:42:39.369198677Z",
+            "End": "2026-11-28T15:42:39.398619177Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:43:09.399434052Z",
+            "End": "2026-11-28T15:43:09.429708136Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:43:39.430078927Z",
+            "End": "2026-11-28T15:43:39.482286427Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:44:09.481933011Z",
+            "End": "2026-11-28T15:44:09.518344594Z",
+            "ExitCode": 0,
+            "Output": ""
+          }
+        ]
+      }
+    },
+    "collector2": {
+      "Status": "running",
+      "Running": true,
+      "Paused": false,
+      "Restarting": false,
+      "OOMKilled": false,
+      "Dead": false,
+      "Pid": 13500,
+      "ExitCode": 0,
+      "Error": "",
+      "StartedAt": "2026-11-28T15:32:23.452302545Z",
+      "FinishedAt": "0001-01-01T00:00:00Z",
+      "Health": {
+        "Status": "healthy",
+        "FailingStreak": 0,
+        "Log": [
+          {
+            "Start": "2026-11-28T15:42:09.336053844Z",
+            "End": "2026-11-28T15:42:09.367898886Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:42:39.369217802Z",
+            "End": "2026-11-28T15:42:39.398583261Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:43:09.399412927Z",
+            "End": "2026-11-28T15:43:09.429731052Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:43:39.430035844Z",
+            "End": "2026-11-28T15:43:39.480896844Z",
+            "ExitCode": 0,
+            "Output": ""
+          },
+          {
+            "Start": "2026-11-28T15:44:09.481381261Z",
+            "End": "2026-11-28T15:44:09.519280011Z",
+            "ExitCode": 0,
+            "Output": ""
+          }
+        ]
+      }
+    },
+    "gateway": {
+      "Status": "running",
+      "Running": true,
+      "Paused": false,
+      "Restarting": false,
+      "OOMKilled": false,
+      "Dead": false,
+      "Pid": 13499,
+      "ExitCode": 0,
+      "Error": "",
+      "StartedAt": "2026-11-28T15:32:23.453032586Z",
+      "FinishedAt": "0001-01-01T00:00:00Z"
+    }
+  },
+  "before/disk.json": {
+    "volumes": {
+      "obs-clickstack-multi-instance_clickhouse": {
+        "allocated_bytes": 745574400,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9607155712,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 599741460,
+        "regular_files": 40000,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_mongo1": {
+        "allocated_bytes": 212197376,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9607147520,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 212091888,
+        "regular_files": 112,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_mongo1-config": {
+        "allocated_bytes": 4096,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9606955008,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 0,
+        "regular_files": 0,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_mongo2": {
+        "allocated_bytes": 212189184,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9606959104,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 212105716,
+        "regular_files": 107,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_mongo2-config": {
+        "allocated_bytes": 4096,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9606885376,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 0,
+        "regular_files": 0,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_mongo3": {
+        "allocated_bytes": 212185088,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9606889472,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 212105716,
+        "regular_files": 107,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_mongo3-config": {
+        "allocated_bytes": 4096,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9606889472,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 0,
+        "regular_files": 0,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_collector1": {
+        "allocated_bytes": 36864,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9606885376,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 17386,
+        "regular_files": 5,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_collector2": {
+        "allocated_bytes": 36864,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 9606889472,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 17386,
+        "regular_files": 5,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      }
+    },
+    "allocated_bytes": 1382232064,
+    "scope": "Non-atomic read-only owned-volume scan; not codec ratio or transient peak"
+  },
+  "after/disk.json": {
+    "volumes": {
+      "obs-clickstack-multi-instance_clickhouse": {
+        "allocated_bytes": 1388503040,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8961802240,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 1125444925,
+        "regular_files": 72867,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_mongo1": {
+        "allocated_bytes": 212410368,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8961802240,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 212293071,
+        "regular_files": 112,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_mongo1-config": {
+        "allocated_bytes": 4096,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8961802240,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 0,
+        "regular_files": 0,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_mongo2": {
+        "allocated_bytes": 212393984,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8961736704,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 212297300,
+        "regular_files": 107,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_mongo2-config": {
+        "allocated_bytes": 4096,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8961736704,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 0,
+        "regular_files": 0,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_mongo3": {
+        "allocated_bytes": 212389888,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8961732608,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 212297090,
+        "regular_files": 107,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_mongo3-config": {
+        "allocated_bytes": 4096,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8961736704,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 0,
+        "regular_files": 0,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_collector1": {
+        "allocated_bytes": 36864,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8961552384,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 17386,
+        "regular_files": 5,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      },
+      "obs-clickstack-multi-instance_collector2": {
+        "allocated_bytes": 36864,
+        "disappeared_during_scan": 0,
+        "event": "data-volume-snapshot",
+        "filesystem": {
+          "filesystem_available_bytes": 8961089536,
+          "filesystem_total_bytes": 83954712576,
+          "filesystem_type": "0xef53"
+        },
+        "logical_regular_file_bytes": 17386,
+        "regular_files": 5,
+        "scope": "read-only mounted owned data volume; inode-deduplicated; not a transient peak or native codec ratio"
+      }
+    },
+    "allocated_bytes": 2025783296,
+    "scope": "Non-atomic read-only owned-volume scan; not codec ratio or transient peak"
+  },
+  "before/native-parts.json": {
+    "scope": "Native ClickHouse parts; includes retained fixtures and self-telemetry, excludes metadata/collector volumes",
+    "tables": [
+      {
+        "table": "otel_traces",
+        "rows": 30300,
+        "compressed_bytes": 1524724,
+        "uncompressed_bytes": 11818686,
+        "bytes_on_disk": 1658167
+      },
+      {
+        "table": "otel_metrics_gauge",
+        "rows": 1059787,
+        "compressed_bytes": 1198636,
+        "uncompressed_bytes": 235516664,
+        "bytes_on_disk": 1244884
+      },
+      {
+        "table": "otel_metrics_sum",
+        "rows": 85780,
+        "compressed_bytes": 283021,
+        "uncompressed_bytes": 32208479,
+        "bytes_on_disk": 302002
+      },
+      {
+        "table": "otel_logs",
+        "rows": 1010000,
+        "compressed_bytes": 52367375,
+        "uncompressed_bytes": 1113180206,
+        "bytes_on_disk": 106033565
+      },
+      {
+        "table": "otel_traces_trace_id_ts",
+        "rows": 10100,
+        "compressed_bytes": 194902,
+        "uncompressed_bytes": 484800,
+        "bytes_on_disk": 221548
+      },
+      {
+        "table": "otel_metrics_histogram",
+        "rows": 757,
+        "compressed_bytes": 14418,
+        "uncompressed_bytes": 428322,
+        "bytes_on_disk": 49907
+      }
+    ]
+  },
+  "after/native-parts.json": {
+    "scope": "Native ClickHouse parts; includes retained fixtures and self-telemetry, excludes metadata/collector volumes",
+    "tables": [
+      {
+        "table": "otel_traces",
+        "rows": 60300,
+        "compressed_bytes": 2891767,
+        "uncompressed_bytes": 23932607,
+        "bytes_on_disk": 3113122
+      },
+      {
+        "table": "otel_metrics_gauge",
+        "rows": 2096071,
+        "compressed_bytes": 2423208,
+        "uncompressed_bytes": 461992450,
+        "bytes_on_disk": 2512486
+      },
+      {
+        "table": "otel_metrics_sum",
+        "rows": 148300,
+        "compressed_bytes": 667812,
+        "uncompressed_bytes": 56198171,
+        "bytes_on_disk": 733121
+      },
+      {
+        "table": "otel_logs",
+        "rows": 2010000,
+        "compressed_bytes": 104190969,
+        "uncompressed_bytes": 2215451571,
+        "bytes_on_disk": 255038769
+      },
+      {
+        "table": "otel_traces_trace_id_ts",
+        "rows": 20100,
+        "compressed_bytes": 403395,
+        "uncompressed_bytes": 964800,
+        "bytes_on_disk": 439506
+      },
+      {
+        "table": "otel_metrics_histogram",
+        "rows": 1309,
+        "compressed_bytes": 9115,
+        "uncompressed_bytes": 735192,
+        "bytes_on_disk": 24795
+      }
+    ]
+  },
+  "roles": {
+    "clickstack-clickhouse": {
+      "image_id": "sha256:630693b4a8bce41954fe497ed371918aefe99434139d2da5786276459722fbb6",
+      "container_id": "ab5e47c15a8b7ae72e078803c2e91f019c090c5925b568688072c9d8f2caa80b",
+      "cpu_limit": 2.0,
+      "memory_limit_bytes": 4294967296
+    },
+    "mongo1": {
+      "image_id": "sha256:b0c835c26e5997413e985000f1013c275377cd9607761c1784d486f6dd620b7f",
+      "container_id": "35557af874e514bd020ecfb0e921dee20196b798e4779cbc3673acc05671ab58",
+      "cpu_limit": 0.5,
+      "memory_limit_bytes": 536870912
+    },
+    "mongo2": {
+      "image_id": "sha256:b0c835c26e5997413e985000f1013c275377cd9607761c1784d486f6dd620b7f",
+      "container_id": "5d8e8c7e926b3603b339a117e687e94a46b3876ce94049224ae81368c985a330",
+      "cpu_limit": 0.5,
+      "memory_limit_bytes": 536870912
+    },
+    "mongo3": {
+      "image_id": "sha256:b0c835c26e5997413e985000f1013c275377cd9607761c1784d486f6dd620b7f",
+      "container_id": "4d3934d8e93d718162efc979aefa3d1cad88b03de20a28368722cf24d61ec1a6",
+      "cpu_limit": 0.5,
+      "memory_limit_bytes": 536870912
+    },
+    "app1": {
+      "image_id": "sha256:adf415d369d060e44615d59e1c809cc292f1add4c3c44677e532606465f6bb9a",
+      "container_id": "9918c76fa456a13f2468445918616ba78b568af1b3845371368cc202b10936f7",
+      "cpu_limit": 1.0,
+      "memory_limit_bytes": 1610612736
+    },
+    "app2": {
+      "image_id": "sha256:adf415d369d060e44615d59e1c809cc292f1add4c3c44677e532606465f6bb9a",
+      "container_id": "2cb6b780cb014d3160d926c649d0743566ba8c9a9702ae9c8f3b8fcafd3cc556",
+      "cpu_limit": 1.0,
+      "memory_limit_bytes": 1610612736
+    },
+    "alert-scheduler": {
+      "image_id": "sha256:adf415d369d060e44615d59e1c809cc292f1add4c3c44677e532606465f6bb9a",
+      "container_id": "bb293a03a7a4ab8b434f420df28ab94c0f375a18897183787f888aa16840550e",
+      "cpu_limit": 0.5,
+      "memory_limit_bytes": 536870912
+    },
+    "collector1": {
+      "image_id": "sha256:90efc9abe92b3f1ae6ba9032bd22bfdf8a0d9ddfb46d86178aaebe22ba68cdd0",
+      "container_id": "a65ef7c7dbf67ea33ba7dc5e763b0d1f210f5c8e2f09599ada3ce1be2c20063c",
+      "cpu_limit": 0.75,
+      "memory_limit_bytes": 1073741824
+    },
+    "collector2": {
+      "image_id": "sha256:90efc9abe92b3f1ae6ba9032bd22bfdf8a0d9ddfb46d86178aaebe22ba68cdd0",
+      "container_id": "1fdb32873b998df0bb4ea797da6f5de2a480c38aa2bb53a2d82ce3595a8f2806",
+      "cpu_limit": 0.75,
+      "memory_limit_bytes": 1073741824
+    },
+    "gateway": {
+      "image_id": "sha256:3e4e390ccc7208326607be371f4d14f6296af5cdb414315fadff50c5d785a478",
+      "container_id": "434eb47c2f33888d1890d5e81156e9ee73660fa106a2a3e99d0447548e791ac1",
+      "cpu_limit": 0.5,
+      "memory_limit_bytes": 268435456
+    }
+  },
+  "effective_backend_limits": {
+    "cpu": 8.0,
+    "memory_bytes": 12079595520,
+    "note": "Original case metadata memory value 12 GiB denotes the maximum budget; effective sum is 11.25 GiB, not an equal-memory performance comparison"
+  },
+  "readbacks": {
+    "readbacks/11c38ca5bee74c36a5f5d49aaeb13af7/readback.json": {
+      "backend": "clickstack",
+      "common_projection_passed": true,
+      "fixture": {
+        "run": "51b845693af74c1fb18aaa69f9e39fae",
+        "payload_seed": "b4587bd2c2314cc7a7c4062660ad874c",
+        "start_ms": 1795873444000,
+        "requests": 10000,
+        "logs_per_request": 100,
+        "metric_points": 100
+      },
+      "lossless_otlp_roundtrip": false,
+      "scope": "Native logical projection, result cache disabled; integer attributes are strings; log severity text is lowercased by the native processor; gauge schema uses whole-second DateTime; subsecond gauge precision is not qualified; main-span/link flags and log observed-time are absent from this native schema; not lossless OTLP",
+      "signals": {
+        "logs": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 1000000,
+            "acknowledged_present": 1000000,
+            "missing_acknowledged_ids": [],
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0
+          },
+          "elapsed_s": 67.103303364,
+          "history_sha256": "8e74eea9fbb9001642128f04bd6081c3a9a72cca40ca5d4399c9b5c5d2c010a0"
+        },
+        "metrics": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 1000000,
+            "acknowledged_present": 1000000,
+            "missing_acknowledged_ids": [],
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0
+          },
+          "elapsed_s": 73.348318408,
+          "history_sha256": "6fb3dd62c5c2e242c73aa89983b8ee5633bab04d493e4d7987da374521ca0b5d"
+        },
+        "traces": {
+          "complete": true,
+          "counts": {
+            "acknowledged_records": 30000,
+            "acknowledged_present": 30000,
+            "missing_acknowledged_ids": [],
+            "ambiguous_records": 0,
+            "ambiguous_present": 0,
+            "ambiguous_absent_at_cut": 0,
+            "unexpected_ids": [],
+            "duplicate_copies_returned_by_query": 0
+          },
+          "elapsed_s": 0.511963,
+          "history_sha256": "5c04ce4fe1a942e9fbd71ad1b7b3b98043ef1b284f7b057132f14361511d11fd"
+        }
+      },
+      "raw_report_sha256": "aac7d9637ed7c20650dc61304bd5dae071d4b12126b21063fc409fef380abdfb"
+    }
+  },
+  "live_reader": {
+    "history_sha256": "2c895b18fe9089a2ead6a53b54770432fbf7cfeca915e77468d9b5b58e7c8be5",
+    "counts": {
+      "metrics:old:visible": 218,
+      "metrics:recent:pending": 150,
+      "logs:old:visible": 218,
+      "logs:recent:pending": 158,
+      "traces:old:visible": 218,
+      "traces:recent:pending": 165,
+      "metrics:recent:visible": 68,
+      "traces:recent:visible": 53,
+      "logs:recent:visible": 60
+    },
+    "scope": "Sampled direct native data reads, independent of the UI/API",
+    "query_ms": {
+      "metrics:old:visible": {
+        "p50": 17.246625,
+        "p95": 28.995209,
+        "p99": 37.226041,
+        "p99.9": 39.219792
+      },
+      "metrics:recent:pending": {
+        "p50": 4.257083,
+        "p95": 23.81175,
+        "p99": 32.926333,
+        "p99.9": 48.931042
+      },
+      "logs:old:visible": {
+        "p50": 6.745583,
+        "p95": 9.115334,
+        "p99": 10.050791,
+        "p99.9": 11.387458
+      },
+      "logs:recent:pending": {
+        "p50": 31.452208,
+        "p95": 50.624542,
+        "p99": 82.939833,
+        "p99.9": 89.06575
+      },
+      "traces:old:visible": {
+        "p50": 8.689708,
+        "p95": 9.8015,
+        "p99": 10.230125,
+        "p99.9": 10.671083
+      },
+      "traces:recent:pending": {
+        "p50": 4.558791,
+        "p95": 5.497208,
+        "p99": 5.875458,
+        "p99.9": 6.007792
+      },
+      "metrics:recent:visible": {
+        "p50": 5.495042,
+        "p95": 38.285042,
+        "p99": 58.304333,
+        "p99.9": 58.304333
+      },
+      "traces:recent:visible": {
+        "p50": 4.739958,
+        "p95": 5.948,
+        "p99": 7.38975,
+        "p99.9": 7.38975
+      },
+      "logs:recent:visible": {
+        "p50": 28.762709,
+        "p95": 86.430292,
+        "p99": 95.721624,
+        "p99.9": 95.721624
+      }
+    }
+  },
+  "source_batches": {
+    "logs": {
+      "history_sha256": "8e74eea9fbb9001642128f04bd6081c3a9a72cca40ca5d4399c9b5c5d2c010a0",
+      "scope": "HTTP batch admission ms; not per-record durable commit",
+      "accepted": {
+        "batches": 1000,
+        "raw_bytes": 589238578,
+        "gzip_bytes": 34609354,
+        "protobuf_gzip_ratio": 17.02541393867103,
+        "http_ms_p50": 8.963375,
+        "http_ms_p95": 14.614417,
+        "http_ms_p99": 17.120375,
+        "http_ms_p99.9": 18.949917
+      }
+    },
+    "metrics": {
+      "history_sha256": "6fb3dd62c5c2e242c73aa89983b8ee5633bab04d493e4d7987da374521ca0b5d",
+      "scope": "HTTP batch admission ms; not per-record durable commit",
+      "accepted": {
+        "batches": 1000,
+        "raw_bytes": 103495100,
+        "gzip_bytes": 4489272,
+        "protobuf_gzip_ratio": 23.05387154086453,
+        "http_ms_p50": 0.936291,
+        "http_ms_p95": 2.274791,
+        "http_ms_p99": 2.658542,
+        "http_ms_p99.9": 4.183959
+      }
+    },
+    "traces": {
+      "history_sha256": "5c04ce4fe1a942e9fbd71ad1b7b3b98043ef1b284f7b057132f14361511d11fd",
+      "scope": "HTTP batch admission ms; not per-record durable commit",
+      "accepted": {
+        "batches": 1000,
+        "raw_bytes": 8707199,
+        "gzip_bytes": 1700525,
+        "protobuf_gzip_ratio": 5.120300495435234,
+        "http_ms_p50": 0.541458,
+        "http_ms_p95": 1.68225,
+        "http_ms_p99": 2.214666,
+        "http_ms_p99.9": 2.842458
+      }
+    }
+  },
+  "resources": {
+    "evidence": "/Users/muzammil/github.com/muzammilar/examples/observability/clickstack-multi-instance/results/resources-1795880643894658000.jsonl",
+    "phase_prefix": "failover-app:publish,failover-app:kill,failover-app:recovery",
+    "environment": {
+      "type": "environment",
+      "run_id": 1795880643894658000,
+      "fixture": null,
+      "command": [
+        "make",
+        "failover-app-case",
+        "PYTHON=/Users/muzammil/.local/bin/python3.13"
+      ],
+      "environment": {
+        "NCPU": 11,
+        "MemTotal": 26216296448,
+        "KernelVersion": "6.12.76-linuxkit",
+        "OperatingSystem": "Docker Desktop",
+        "Driver": "overlayfs",
+        "ServerVersion": "29.5.3",
+        "docker_api": "1.54"
+      },
+      "cotenancy": "Only this isolated incident-platform lab; profiles run serially; previous lab stopped with data retained."
+    },
+    "sampled_aggregate_memory_peak_bytes": 5032009728,
+    "sampled_aggregate_memory_mean_bytes": 4562025437.703349,
+    "actors": [
+      {
+        "name": "/obs-clickstack-multi-instance-incident-reader-run-5fe7884e0e7d",
+        "samples": 209,
+        "peak_memory_bytes": 12316672,
+        "configuration": {
+          "image_id": "sha256:9ade9b410b88d5cf734ec4f173758b7403799ba5a60e356ef33e2daa1254d3fc",
+          "image_reference": "obs-clickstack-multi-workload:local",
+          "memory_limit_bytes": 134217728,
+          "nano_cpus": 250000000,
+          "started_at": "2026-11-28T15:44:08.789594677Z"
+        },
+        "counter_deltas": {
+          "cpu_core_s": 0.431877,
+          "network_rx_bytes": 2366996,
+          "network_tx_bytes": 1224158
+        },
+        "cpu_utilization_pct_one_core_min": 0.13142439067389466,
+        "cpu_utilization_pct_one_core_max": 0.43985820453199825,
+        "observed_s": 218.15864300727844,
+        "sampled_mean_memory_bytes": 11438952.114832535,
+        "cpu_utilization_pct_one_core_average": 0.19796465271632224,
+        "container_lifetime_counters_at_last_sample": {
+          "cpu_core_s": 0.442398,
+          "network_rx_bytes": 2367258,
+          "network_tx_bytes": 1224200
+        }
+      },
+      {
+        "name": "/obs-clickstack-multi-instance-incident-publisher-run-33b33a6fbc20",
+        "samples": 209,
+        "peak_memory_bytes": 16642048,
+        "configuration": {
+          "image_id": "sha256:9ade9b410b88d5cf734ec4f173758b7403799ba5a60e356ef33e2daa1254d3fc",
+          "image_reference": "obs-clickstack-multi-workload:local",
+          "memory_limit_bytes": 402653184,
+          "nano_cpus": 750000000,
+          "started_at": "2026-11-28T15:44:08.588235302Z"
+        },
+        "counter_deltas": {
+          "cpu_core_s": 13.884309,
+          "network_rx_bytes": 868316,
+          "network_tx_bytes": 41812224
+        },
+        "cpu_utilization_pct_one_core_min": 2.902115747465786,
+        "cpu_utilization_pct_one_core_max": 9.354561482681495,
+        "counter_resets": 3,
+        "observed_s": -63931477449.19008,
+        "sampled_mean_memory_bytes": 14114659.215311006,
+        "container_lifetime_counters_at_last_sample": {
+          "cpu_core_s": 0.0,
+          "network_rx_bytes": 0,
+          "network_tx_bytes": 0
+        }
+      },
+      {
+        "name": "/obs-clickstack-multi-instance-app1-1",
+        "samples": 199,
+        "peak_memory_bytes": 268419072,
+        "counter_deltas": {
+          "cpu_core_s": 3.202091,
+          "network_rx_bytes": 337856,
+          "network_tx_bytes": 250142,
+          "disk_read_bytes": 0,
+          "disk_write_bytes": 0
+        },
+        "cpu_utilization_pct_one_core_min": 0.0881528103105931,
+        "cpu_utilization_pct_one_core_max": 95.73749404205755,
+        "counter_resets": 5,
+        "observed_s": 218.26409602165222,
+        "sampled_mean_memory_bytes": 221453944.9246231,
+        "cpu_utilization_pct_one_core_average": 1.467071798965207,
+        "container_lifetime_counters_at_last_sample": {
+          "cpu_core_s": 3.076703,
+          "network_rx_bytes": 325097,
+          "network_tx_bytes": 244220,
+          "disk_read_bytes": 0,
+          "disk_write_bytes": 0
+        }
+      },
+      {
+        "name": "/obs-clickstack-multi-instance-app2-1",
+        "samples": 209,
+        "peak_memory_bytes": 248307712,
+        "counter_deltas": {
+          "cpu_core_s": 1.5822489999999991,
+          "network_rx_bytes": 360128,
+          "network_tx_bytes": 264680,
+          "disk_read_bytes": 0,
+          "disk_write_bytes": 0
+        },
+        "cpu_utilization_pct_one_core_min": 0.07962705858534383,
+        "cpu_utilization_pct_one_core_max": 10.775260074254625,
+        "observed_s": 218.2648799419403,
+        "sampled_mean_memory_bytes": 233066574.3923445,
+        "cpu_utilization_pct_one_core_average": 0.7249214809184539,
+        "container_lifetime_counters_at_last_sample": {
+          "cpu_core_s": 17.130895,
+          "network_rx_bytes": 2679361,
+          "network_tx_bytes": 1383160,
+          "disk_read_bytes": 10129408,
+          "disk_write_bytes": 4096
+        }
+      },
+      {
+        "name": "/obs-clickstack-multi-instance-alert-scheduler-1",
+        "samples": 209,
+        "peak_memory_bytes": 193179648,
+        "counter_deltas": {
+          "cpu_core_s": 0.34040399999999993,
+          "network_rx_bytes": 40092,
+          "network_tx_bytes": 31146,
+          "disk_read_bytes": 0,
+          "disk_write_bytes": 0
+        },
+        "cpu_utilization_pct_one_core_min": 0.005458160129399594,
+        "cpu_utilization_pct_one_core_max": 3.670743952036222,
+        "observed_s": 218.26499104499817,
+        "sampled_mean_memory_bytes": 183550794.71770334,
+        "cpu_utilization_pct_one_core_average": 0.15595904701447114,
+        "container_lifetime_counters_at_last_sample": {
+          "cpu_core_s": 2.540407,
+          "network_rx_bytes": 188767,
+          "network_tx_bytes": 151851,
+          "disk_read_bytes": 96768000,
+          "disk_write_bytes": 0
+        }
+      },
+      {
+        "name": "/obs-clickstack-multi-instance-gateway-1",
+        "samples": 209,
+        "peak_memory_bytes": 20152320,
+        "counter_deltas": {
+          "cpu_core_s": 0.9204669999999999,
+          "network_rx_bytes": 43421346,
+          "network_tx_bytes": 43298691,
+          "disk_read_bytes": 0,
+          "disk_write_bytes": 0
+        },
+        "cpu_utilization_pct_one_core_min": 0.1843488717416492,
+        "cpu_utilization_pct_one_core_max": 0.6797564163034946,
+        "observed_s": 218.26510000228882,
+        "sampled_mean_memory_bytes": 19652176.842105262,
+        "cpu_utilization_pct_one_core_average": 0.42171973439196075,
+        "container_lifetime_counters_at_last_sample": {
+          "cpu_core_s": 3.28889,
+          "network_rx_bytes": 91644671,
+          "network_tx_bytes": 91016907,
+          "disk_read_bytes": 622592,
+          "disk_write_bytes": 0
+        }
+      },
+      {
+        "name": "/obs-clickstack-multi-instance-collector1-1",
+        "samples": 209,
+        "peak_memory_bytes": 360202240,
+        "counter_deltas": {
+          "cpu_core_s": 9.318903,
+          "network_rx_bytes": 28601701,
+          "network_tx_bytes": 65436604,
+          "disk_read_bytes": 16384,
+          "disk_write_bytes": 65536
+        },
+        "cpu_utilization_pct_one_core_min": 1.0839122191452502,
+        "cpu_utilization_pct_one_core_max": 10.445420028915885,
+        "observed_s": 218.26527214050293,
+        "sampled_mean_memory_bytes": 324735269.97129184,
+        "cpu_utilization_pct_one_core_average": 4.269530790954772,
+        "container_lifetime_counters_at_last_sample": {
+          "cpu_core_s": 24.74903,
+          "network_rx_bytes": 67610203,
+          "network_tx_bytes": 136938960,
+          "disk_read_bytes": 98267136,
+          "disk_write_bytes": 1167360
+        }
+      },
+      {
+        "name": "/obs-clickstack-multi-instance-collector2-1",
+        "samples": 209,
+        "peak_memory_bytes": 371978240,
+        "counter_deltas": {
+          "cpu_core_s": 9.599592000000001,
+          "network_rx_bytes": 29463934,
+          "network_tx_bytes": 67810569,
+          "disk_read_bytes": 0,
+          "disk_write_bytes": 65536
+        },
+        "cpu_utilization_pct_one_core_min": 1.0387431211104952,
+        "cpu_utilization_pct_one_core_max": 10.466222865743852,
+        "observed_s": 218.26573610305786,
+        "sampled_mean_memory_bytes": 333414008.0382775,
+        "cpu_utilization_pct_one_core_average": 4.398121377817813,
+        "container_lifetime_counters_at_last_sample": {
+          "cpu_core_s": 24.670735,
+          "network_rx_bytes": 69485401,
+          "network_tx_bytes": 139457711,
+          "disk_read_bytes": 95768576,
+          "disk_write_bytes": 1167360
+        }
+      },
+      {
+        "name": "/obs-clickstack-multi-instance-mongo1-1",
+        "samples": 209,
+        "peak_memory_bytes": 351932416,
+        "counter_deltas": {
+          "cpu_core_s": 1.9121550000000003,
+          "network_rx_bytes": 586038,
+          "network_tx_bytes": 705297,
+          "disk_read_bytes": 0,
+          "disk_write_bytes": 3223552
+        },
+        "cpu_utilization_pct_one_core_min": 0.4981498666199976,
+        "cpu_utilization_pct_one_core_max": 1.860719094469922,
+        "observed_s": 218.26594400405884,
+        "sampled_mean_memory_bytes": 351127365.8181818,
+        "cpu_utilization_pct_one_core_average": 0.8760665841504078,
+        "container_lifetime_counters_at_last_sample": {
+          "cpu_core_s": 11.95368,
+          "network_rx_bytes": 2800217,
+          "network_tx_bytes": 3314458,
+          "disk_read_bytes": 152231936,
+          "disk_write_bytes": 14700544
+        }
+      },
+      {
+        "name": "/obs-clickstack-multi-instance-clickstack-clickhouse-1",
+        "samples": 209,
+        "peak_memory_bytes": 2856984576,
+        "counter_deltas": {
+          "cpu_core_s": 95.209948,
+          "network_rx_bytes": 133389992,
+          "network_tx_bytes": 18227771,
+          "disk_read_bytes": 1556480,
+          "disk_write_bytes": 663728128
+        },
+        "cpu_utilization_pct_one_core_min": 9.75899187231297,
+        "cpu_utilization_pct_one_core_max": 156.14351755498237,
+        "observed_s": 218.26747393608093,
+        "sampled_mean_memory_bytes": 2416848425.645933,
+        "cpu_utilization_pct_one_core_average": 43.620767805230564,
+        "container_lifetime_counters_at_last_sample": {
+          "cpu_core_s": 421.078031,
+          "network_rx_bytes": 276073525,
+          "network_tx_bytes": 141146492,
+          "disk_read_bytes": 8462336,
+          "disk_write_bytes": 1443528704
+        }
+      },
+      {
+        "name": "/obs-clickstack-multi-instance-mongo3-1",
+        "samples": 209,
+        "peak_memory_bytes": 231186432,
+        "counter_deltas": {
+          "cpu_core_s": 1.8558219999999999,
+          "network_rx_bytes": 536655,
+          "network_tx_bytes": 660547,
+          "disk_read_bytes": 0,
+          "disk_write_bytes": 3137536
+        },
+        "cpu_utilization_pct_one_core_min": 0.4497456128070987,
+        "cpu_utilization_pct_one_core_max": 1.8426022917883678,
+        "observed_s": 218.26776385307312,
+        "sampled_mean_memory_bytes": 230770423.4258373,
+        "cpu_utilization_pct_one_core_average": 0.8502501547820163,
+        "container_lifetime_counters_at_last_sample": {
+          "cpu_core_s": 10.759583,
+          "network_rx_bytes": 2390254,
+          "network_tx_bytes": 2873828,
+          "disk_read_bytes": 41775104,
+          "disk_write_bytes": 13651968
+        }
+      },
+      {
+        "name": "/obs-clickstack-multi-instance-mongo2-1",
+        "samples": 209,
+        "peak_memory_bytes": 233181184,
+        "counter_deltas": {
+          "cpu_core_s": 1.8556370000000015,
+          "network_rx_bytes": 554726,
+          "network_tx_bytes": 642061,
+          "disk_read_bytes": 0,
+          "disk_write_bytes": 3145728
+        },
+        "cpu_utilization_pct_one_core_min": 0.452362422735425,
+        "cpu_utilization_pct_one_core_max": 1.8032335245902147,
+        "observed_s": 218.26794600486755,
+        "sampled_mean_memory_bytes": 232448725.1291866,
+        "cpu_utilization_pct_one_core_average": 0.8501646870120908,
+        "container_lifetime_counters_at_last_sample": {
+          "cpu_core_s": 10.686934,
+          "network_rx_bytes": 2471672,
+          "network_tx_bytes": 2809800,
+          "disk_read_bytes": 41308160,
+          "disk_write_bytes": 13701120
+        }
+      }
+    ],
+    "limits": [
+      "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+      "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+      "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+      "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+    ]
+  },
+  "resource_history_sha256": "9692d931def7723467ba7c42bc84ad3c5d4ed2d2f319e72b1dd595942c1161ce"
+}

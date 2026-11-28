@@ -1,0 +1,158 @@
+name: obs-clickstack-multi-instance
+x-native: &native
+  restart: 'no'
+  networks: [lab]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: '2'}
+x-app-env: &app-env
+  HYPERDX_API_PORT: '8000'
+  PORT: '8000'
+  HYPERDX_APP_PORT: '8080'
+  FRONTEND_URL: http://gateway:8080
+  SERVER_URL: http://127.0.0.1:8000
+  OPAMP_PORT: '4320'
+  MONGO_URI: mongodb://mongo1:27017,mongo2:27017,mongo3:27017/hyperdx?replicaSet=lab
+  HYPERDX_LOG_LEVEL: warn
+  USAGE_STATS_ENABLED: 'false'
+  NEXT_TELEMETRY_DISABLED: '1'
+  AWS_EC2_METADATA_DISABLED: 'true'
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://gateway:4318
+  HYPERDX_API_KEY: ''
+  INGESTION_API_KEY: local-incident-ingestion-token-only
+  ENABLE_INGESTION_API_KEY: 'true'
+  EXPRESS_SESSION_SECRET: Local-incident-session-secret-only-2026
+  TOKEN_ENCRYPTION_KEY: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  RUN_SCHEDULED_TASKS_EXTERNALLY: 'true'
+x-app: &app
+  <<: *native
+  image: docker.clickhouse.com/clickhouse/clickstack:2.47.0@sha256:adf415d369d060e44615d59e1c809cc292f1add4c3c44677e532606465f6bb9a
+  cpus: 1
+  mem_limit: 1536m
+  cap_drop: [ALL]
+  entrypoint: [/bin/sh, /lab/app-entrypoint.sh]
+  volumes: [./deploy/app-entrypoint.sh:/lab/app-entrypoint.sh:ro]
+x-mongo: &mongo
+  <<: *native
+  image: mongo:9.0@sha256:b0c835c26e5997413e985000f1013c275377cd9607761c1784d486f6dd620b7f
+  cpus: 0.5
+  mem_limit: 512m
+  cap_drop: [ALL]
+  cap_add: [CHOWN, SETUID, SETGID, DAC_OVERRIDE]
+  command: [mongod, --bind_ip_all, --replSet, lab, --wiredTigerCacheSizeGB, '0.25']
+x-collector: &collector
+  <<: *native
+  image: docker.clickhouse.com/clickhouse/clickstack-otel-collector:2.47.0@sha256:90efc9abe92b3f1ae6ba9032bd22bfdf8a0d9ddfb46d86178aaebe22ba68cdd0
+  cpus: 0.75
+  mem_limit: 1g
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp:size=64m]
+  environment:
+    CLICKHOUSE_PROMETHEUS_METRICS_ENDPOINT: clickstack-clickhouse:9363
+    CLICKHOUSE_ENDPOINT: tcp://clickstack-clickhouse:9000?dial_timeout=10s
+    CLICKHOUSE_USER: lab
+    CLICKHOUSE_PASSWORD: Local-clickstack-only
+    HYPERDX_OTEL_EXPORTER_CLICKHOUSE_DATABASE: default
+    HYPERDX_OTEL_EXPORTER_CREATE_LEGACY_SCHEMA: 'true'
+    HYPERDX_LOG_LEVEL: warn
+    OPAMP_SERVER_URL: http://gateway:4320
+    AWS_EC2_METADATA_DISABLED: 'true'
+x-workload: &workload
+  <<: *native
+  image: obs-clickstack-multi-workload:local
+  profiles: [tools]
+  user: '${LAB_UID:?use Make}:0'
+  cpus: 1
+  mem_limit: 512m
+  read_only: true
+  cap_drop: [ALL]
+  volumes: [./results:/results]
+services:
+  clickstack-clickhouse:
+    <<: *native
+    image: clickhouse/clickhouse-server:26.11.4.11@sha256:630693b4a8bce41954fe497ed371918aefe99434139d2da5786276459722fbb6
+    cpus: 2
+    mem_limit: 4g
+    user: 101:101
+    cap_drop: [ALL]
+    environment: {CLICKHOUSE_SKIP_USER_SETUP: '1'}
+    volumes:
+      - clickhouse:/var/lib/clickhouse
+      - ./.build/deploy/clickhouse.xml:/etc/clickhouse-server/config.xml:ro
+      - ./.build/deploy/users.xml:/etc/clickhouse-server/users.xml:ro
+      - ./deploy/resource-limits.xml:/etc/clickhouse-server/config.d/90-lab.xml:ro
+  mongo1:
+    <<: *mongo
+    volumes: [mongo1:/data/db, mongo1-config:/data/configdb]
+  mongo2:
+    <<: *mongo
+    volumes: [mongo2:/data/db, mongo2-config:/data/configdb]
+  mongo3:
+    <<: *mongo
+    volumes: [mongo3:/data/db, mongo3-config:/data/configdb]
+  app1:
+    <<: *app
+    environment:
+      <<: *app-env
+      OTEL_SERVICE_NAME: incident-clickstack-app1
+  app2:
+    <<: *app
+    environment:
+      <<: *app-env
+      OTEL_SERVICE_NAME: incident-clickstack-app2
+  alert-scheduler:
+    <<: *app
+    cpus: 0.5
+    mem_limit: 512m
+    entrypoint: [./packages/api/bin/hyperdx, task, check-alerts]
+    volumes: []
+    environment:
+      <<: *app-env
+      HYPERDX_IMAGE: hyperdx
+      IS_LOCAL_APP_MODE: REQUIRED_AUTH
+      RUN_SCHEDULED_TASKS_EXTERNALLY: 'false'
+      OTEL_SERVICE_NAME: incident-clickstack-scheduler
+  collector1:
+    <<: *collector
+    volumes: [collector1:/etc/otel/supervisor-data]
+  collector2:
+    <<: *collector
+    volumes: [collector2:/etc/otel/supervisor-data]
+  gateway:
+    <<: *native
+    image: haproxy:3.4@sha256:3e4e390ccc7208326607be371f4d14f6296af5cdb414315fadff50c5d785a478
+    cpus: 0.5
+    mem_limit: 256m
+    user: '99:99'
+    cap_drop: [ALL]
+    read_only: true
+    volumes: [./deploy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro]
+    networks:
+      lab:
+        aliases: [clickstack-collector]
+  incident-workload:
+    <<: *workload
+    build: {context: ./.build/incident-workload}
+  incident-publisher:
+    <<: *workload
+    cpus: 0.75
+    mem_limit: 384m
+  incident-reader:
+    <<: *workload
+    cpus: 0.25
+    mem_limit: 128m
+networks:
+  lab:
+    internal: true
+volumes:
+  clickhouse:
+  mongo1:
+  mongo1-config:
+  mongo2:
+  mongo2-config:
+  mongo3:
+  mongo3-config:
+  collector1:
+  collector2:

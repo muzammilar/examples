@@ -1,0 +1,195 @@
+# ClickStack application and collector replicas
+
+## Quick start
+
+Run here with local Docker Compose and Python 3.13. Go/protobuf compilation and
+tests run inside Docker; no host Go, cloud credentials or external account is used.
+
+1. `make docker-up` — build the workload and start the example-owned services.
+2. `make up` — verify shared sessions/settings and seed a small telemetry control once.
+3. `make test` — independently recheck the preserved control and application APIs.
+4. `make down` — reconcile every recorded case, then stop the owned services.
+5. `make docker-down` — destroy owned infrastructure only with a current verified teardown receipt.
+
+Failed/incomplete histories block teardown. `make preserve-stop` stops the lab
+while retaining all data, containers and evidence; it never authorizes deletion.
+Do not reset data to make a recovery case pass.
+
+## What is replicated
+
+This example scales **ClickStack itself**: two authenticated HyperDX API/UI
+instances and two native ClickStack collectors, with shared metadata. HAProxy
+balances API, UI, OpAMP and OTLP traffic. ClickHouse stays at **one copy** to isolate
+application/ingestion behavior. This is a separate project and state from the
+[single-node platform comparison](../incident-platforms/).
+
+| Role | Instances | Total CPU limit | Total memory limit |
+|---|---:|---:|---:|
+| ClickStack API/UI | 2 | 2 | 3 GiB |
+| Native collector/supervisor | 2 | 1.5 | 2 GiB |
+| MongoDB replica set | 3 | 1.5 | 1.5 GiB |
+| Alert scheduler | 1 | 0.5 | 512 MiB |
+| HAProxy | 1 | 0.5 | 256 MiB |
+| ClickHouse | 1 | 2 | 4 GiB |
+| **Whole backend** | **10** | **8** | **11.25 GiB** |
+
+Publisher and live reader together add 1 CPU / 512 MiB; read-only disk observers
+add bounded measurement overhead. Do not run competing heavyweight labs.
+There are no published host ports; probe the UI/API through native app containers.
+The network is internal, credentials are static lab-only, and MongoDB auth/TLS is
+not configured. This is not a production security or independent-host HA proof.
+
+## Layout and ownership
+
+- `compose.yaml`: all backend roles and workload services, pinned by digest.
+- `deploy/`: load balancing, app entrypoint, native UI sources, backend contract
+  and ClickHouse settings. `clickhouse.xml` links to repository-tracked native
+  configuration; this example provides its own users/resource limits.
+- `incident-workload/`: meaningful tracked-source link to the existing Go OTLP
+  generator/oracle. `scripts/prepare.py` materializes links into regular files in
+  ignored `.build/`; building never invokes another example's Makefile or data.
+- `scripts/`: owned setup, telemetry/fault controller and guarded cleanup.
+  The resource observer links to tracked source and runs against this project's
+  labels, without sharing services or generated state.
+- `tests/`: offline safety checks; `reports/`: compact curated measurements;
+  ignored `results/`: complete journals, native state observations and raw reports.
+
+## Native multi-instance decisions
+
+The pinned upstream API uses MongoDB-backed sessions. Both app replicas use the
+same explicit session and token-encryption secrets; randomly generated per-process
+secrets would invalidate sessions across replicas. Organization/source configuration
+is written through app1 and checked through app2. Registration/setup is serial.
+
+The vendor app entrypoint launches an alert scheduler alongside every API/UI.
+`deploy/app-entrypoint.sh` instead runs its native API and UI commands only; one
+separate service runs the native alert task. This is a **derived deployment
+adaptation**, not a claim of elected or replicated scheduler ownership. Its outage
+remains a separate unrun failure case.
+
+Each collector owns a separate supervisor volume and identity. Supervisor state
+is configuration/identity, **not a telemetry WAL**. The native pre-export batch
+buffer remains; a second collector does not automatically protect records already
+acknowledged by the failed collector. HAProxy does not replay failed OTLP requests.
+OpAMP agent inventory is held in each app's memory; shared MongoDB sessions do not
+establish globally replicated agent status. Observe configuration/reconnect behavior
+rather than claiming distributed control-plane consistency.
+
+Versions: ClickStack/collector **2.47.0**, ClickHouse **26.11.4.11**, MongoDB **9.0.8**,
+HAProxy **3.4.8**. HAProxy upstream lists 3.4.9, but both standard and Alpine 3.4.9
+image tags were unavailable during setup; the published stable 3.4 image resolved
+to 3.4.8 and is digest-pinned. Recheck that artifact before future evaluations.
+The current ClickHouse/MongoDB versions are local compatibility choices; they
+are not a vendor-supported production matrix claim.
+
+Sources: [native pinned app entrypoint](https://github.com/ClickHouse/ClickStack/blob/041c19bc547bca37308aecc17da141c8340e1d35/docker/hyperdx/entry.prod.sh),
+[session storage](https://github.com/ClickHouse/ClickStack/blob/041c19bc547bca37308aecc17da141c8340e1d35/packages/api/src/api-app.ts),
+[scheduled task behavior](https://github.com/ClickHouse/ClickStack/blob/041c19bc547bca37308aecc17da141c8340e1d35/packages/api/src/tasks/index.ts),
+[Helm deployment](https://clickhouse.com/docs/use-cases/observability/clickstack/deployment/oss/helm/v2/helm).
+
+## Bounded tests
+
+**Performance depth 3**: representative paced workloads and failure diagnostics,
+not saturation, long soaks or a capacity winner.
+
+- `make full`: 10,000 requests, **1 million metrics, 1 million logs and 30,000 spans**.
+- `make failover-app`: same workload; kill app1 for ten seconds while checking an
+  existing session through the gateway and independently reading telemetry.
+- `make failover-collector`: same workload; kill collector1 for ten seconds while
+  the other collector stays available. Reconcile all source ACKs, ambiguous
+  requests and returned duplicates after publication.
+- `make query-failover`: short retained-data analytical query routing check with
+  app1 down; records transient failures and exact counts through app2.
+- `make test-production`: serial control, full workload and the two fault cases;
+  exits nonzero on the first failed gate. Independent fault commands retain their
+  own input and history. Run them separately when investigating a failure.
+
+Each case uses a fresh run identity and timestamp, fixed payload seed and the same
+logical shape; fault corpora are not byte-identical to one another. Source
+retries are disabled. Successful HTTP ingestion is admission, not proof of durable
+commit. Exact native readback is independent of the app UI; UI-driven analytical
+queries are not established by an API health/session check. Native OTLP projection
+limits remain the same as the single-node example. The live reader separates
+repeated old-point (hot) reads from recently acknowledged points; query cache is
+disabled, but engine/OS cache state is warm and physical cold reads are unrun.
+Curated results report native point-query latency in milliseconds by signal,
+old/recent access and observed result, separately from batch HTTP admission.
+
+## Results and remaining coverage
+
+The small **10,000 / 10,000 / 300** control and the
+[healthy million-record case](reports/075ade93976245e8bc9179450c678c8e.json)
+passed exact ACK reconciliation with zero missing or duplicated returned records.
+The latter contains **1 million metrics, 1 million logs and 30,000 spans**.
+Sessions, saved connection/source settings and UI HTTP serving passed across the
+app replicas. MongoDB reported **one primary / two secondaries**, with implicit
+majority write concern and local read concern. Collector identities were distinct
+and both reported the same applied remote configuration hash.
+
+Single paced healthy diagnostic window: backend **111.251 CPU core-seconds**,
+**5,677,056 disk read bytes / 600,854,528 disk write bytes**; aggregate sampled
+memory including actors **3,645.7 MiB mean / 4,183.6 MiB peak**. Owned volume
+allocation grew **668,467,200 → 1,375,936,512 bytes**. Native active parts occupied
+**109,614,225 bytes**, with **55,679,724 compressed / 1,390,347,203 uncompressed
+bytes (24.970×)**; this includes retained control/self-telemetry and excludes MongoDB
+and collector storage. Source protobuf gzip ratios were **23.063× metrics / 17.025×
+logs / 5.121× traces**. These are different compression/accounting scopes.
+
+HTTP batch admission p50/p99 was **0.968/2.644 ms metrics**, **8.972/17.721 ms logs**,
+**0.546/2.025 ms spans**. These are batch admission times, not per-record durable
+commit latency. Device IOPS, I/O latency and queue depth remain unavailable from
+the collected Docker counters; read/write bytes are measured separately from disk
+allocation. This single paced run does not establish a capacity or comparative
+performance winner. Raw samples and their limits are linked from the curated report.
+
+The [app crash](reports/51b845693af74c1fb18aaa69f9e39fae.json) held app1 down for
+**10.239 seconds** and passed final reconciliation of **1 million metrics,
+1 million logs and 30,000 spans**, with zero missing ACKs or returned duplicates.
+One of six session/gateway probes returned **503** during routing adjustment;
+subsequent probes succeeded through app2. This was not seamless failover.
+
+The additional [native analytical query routing proof](reports/QUERY_FAILOVER.json)
+used an existing session and retained million-record corpus with app1 down.
+One initial query returned **503**, followed by **9/9 correct** results through
+app2. Each successful query counted all three signals exactly; the measured
+~0.5-second controller timings include two Node/container API probe executions
+and are not engine query latency. This extra read-only proof had no live writer;
+the separate main app-crash case did. [Topology/configuration evidence](reports/TOPOLOGY.json)
+records metadata roles, collector identities and both apps' native query results.
+
+The [collector crash](reports/0f10eb38c4a64f75a8e83c342d779224.json) held collector1
+down for **10.666 seconds**, proved exit 137 without OOM and kept all other
+native roles running. Application APIs returned **8/8 HTTP 200** during the hold.
+Source publication completed its full plan, but ACK reconciliation **failed**:
+
+| Signal | Source ACK records | Present at final audit | Missing ACKs | Unacknowledged/ambiguous, absent at cut |
+|---|---:|---:|---:|---:|
+| Metrics | 998,000 | 993,000 | **5,000** | 2,000 |
+| Logs | 998,000 | 992,000 | **6,000** | 2,000 |
+| Spans | 29,940 | 29,820 | **120** | 60 |
+
+The second collector preserved an available ingestion route, but did not protect
+records in collector1's volatile buffer. This fails the lab's source-ACK survival
+gate; it does not prove ClickHouse lost synchronously committed records.
+No source replay, reset or deletion was used. Preserve the original single-node
+[collector-loss result](../incident-platforms/docker-compose/deploy/clickstack/)
+as well; this topology does not erase it. The native same-container collector
+restart resumed ingestion. A durable-queue/configuration variant is future work,
+not a tested remedy.
+
+The original small control and native application session/settings/analytical-query
+checks passed again after the faults. `make check` runs four offline safety tests
+and the workload's Go tests/vet/build. `make test-production` has the same serial
+cases and fails when the collector oracle fails; it is not an all-pass claim.
+Teardown/destruction remain blocked by the failed history; use `make preserve-stop`
+to retain all data. The destructive lifecycle guard is tested offline, not by
+attempting to remove failed volumes.
+
+Startup corrections (native shell availability, lab-network allowlist,
+and required UI source display columns) retained existing data; no reset was used.
+
+Future work: app/collector scale up/down, rolling restart, MongoDB primary loss,
+alert evaluation exactly-once/duplicate effects, OpAMP configuration changes and
+agent inventory after app replacement. Kubernetes, node/disk loss, independent
+restore, upgrades, partitions and long-term retention are unrun. A replicated
+ClickHouse backend is separate coverage; this example cannot survive its loss.

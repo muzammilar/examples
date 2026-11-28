@@ -138,10 +138,23 @@ cross-platform performance winner is claimed.
 
 ## Deployment gaps
 
-**No ClickStack cluster or Kubernetes example has been implemented or tested.**
+**This profile does not implement a ClickStack cluster or Kubernetes deployment.**
 This profile has one ClickHouse and one MongoDB instance. Future coverage must
 include supported replicated/sharded ClickHouse routing and schema creation,
 Keeper quorum, metadata HA, correct shard/replica placement, native maintenance,
 node/disk failures and verified recovery under live telemetry. App/collector
 replicas alone do not establish storage replication or sharding. Keep that work
 separate from this finished bounded single-node evaluation.
+
+### Separate multi-instance ClickStack application example
+
+The [multi-instance Compose lab](../../../../clickstack-multi-instance/) now runs
+two HyperDX apps, two native collectors, three MongoDB members and one scheduler
+behind an example-owned load balancer. Its healthy million-record corpus and
+application-crash ACK reconciliation pass. Native query routing through the
+surviving app recovers after a transient 503. Collector failure still loses
+acknowledged telemetry; its independent failed reports and data are retained.
+
+That example keeps ClickHouse at one copy to isolate the application/ingestion
+roles. It does not qualify replicated/sharded storage, independent-host failure
+or Kubernetes; those remain distinct deployment gaps.

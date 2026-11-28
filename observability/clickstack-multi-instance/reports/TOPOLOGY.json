@@ -1,0 +1,71 @@
+{
+  "scope": "Observed native roles/session/settings and analytical query checks; not HA qualification",
+  "mongodb": {
+    "members": [
+      {
+        "name": "mongo1:27017",
+        "state": "PRIMARY",
+        "health": 1
+      },
+      {
+        "name": "mongo2:27017",
+        "state": "SECONDARY",
+        "health": 1
+      },
+      {
+        "name": "mongo3:27017",
+        "state": "SECONDARY",
+        "health": 1
+      }
+    ],
+    "default_read_concern": {
+      "level": "local"
+    },
+    "default_write_concern": {
+      "w": "majority",
+      "wtimeout": 0
+    }
+  },
+  "collectors": {
+    "collector1": {
+      "instance_id": "01a222c9-3e3c-79f4-8e73-33bff60f3ab0",
+      "applied_config_hash": "187b4a5ea02c376e8e6bedc101851ab7420a247384f1be7c33505820f341d67a"
+    },
+    "collector2": {
+      "instance_id": "01a222c9-3e3c-7a03-a372-e5b10bf3cc89",
+      "applied_config_hash": "187b4a5ea02c376e8e6bedc101851ab7420a247384f1be7c33505820f341d67a"
+    }
+  },
+  "identities_distinct": true,
+  "applied_config_hash_matches": true,
+  "native_analytical_queries": {
+    "app1:8000": {
+      "status": 200,
+      "replica": null,
+      "records": {
+        "traces": 30000,
+        "metrics": 1000000,
+        "logs": 1000000
+      }
+    },
+    "app2:8000": {
+      "status": 200,
+      "replica": null,
+      "records": {
+        "traces": 30000,
+        "metrics": 1000000,
+        "logs": 1000000
+      }
+    },
+    "gateway:8000": {
+      "status": 200,
+      "replica": "app1",
+      "records": {
+        "traces": 30000,
+        "metrics": 1000000,
+        "logs": 1000000
+      }
+    }
+  },
+  "shared_session_and_saved_source_settings_passed": true
+}

@@ -1,0 +1,29 @@
+{
+  "scope": "Cumulative HAProxy counters across all current cases; not per-case throughput",
+  "collectors": [
+    {
+      "# pxname": "collectors",
+      "svname": "collector1",
+      "status": "UP",
+      "stot": "4452",
+      "bin": "61163937",
+      "bout": "569088",
+      "econ": "6",
+      "eresp": "0",
+      "hrsp_2xx": "4446",
+      "hrsp_5xx": "0"
+    },
+    {
+      "# pxname": "collectors",
+      "svname": "collector2",
+      "status": "UP",
+      "stot": "4578",
+      "bin": "63756649",
+      "bout": "585984",
+      "econ": "0",
+      "eresp": "0",
+      "hrsp_2xx": "4578",
+      "hrsp_5xx": "0"
+    }
+  ]
+}
