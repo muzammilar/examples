@@ -8,7 +8,7 @@ HELM := helm --kubeconfig "$(KUBECONFIG)" --kube-context kind-$(CLUSTER_NAME) -n
 export INCIDENT_LAB_DIR := $(CURDIR)
 export KUBECONFIG
 .NOTPARALLEL:
-.PHONY: kind-up up test full failover test-production down kind-down status preserve-stop
+.PHONY: kind-up up test full failover reconcile test-production down kind-down status preserve-stop
 check:
 	$(PYTHON) -m unittest discover -s tests -v
 .PHONY: check
@@ -20,7 +20,7 @@ status:
 	$(KUBECTL) get pods,pvc
 preserve-stop:
 	$(PYTHON) scripts/kind_lifecycle.py preserve-stop
-test full failover:
+test full failover reconcile:
 	$(PYTHON) scripts/workload.py $@
 test-production:
 	$(MAKE) test

@@ -46,6 +46,8 @@ and [persistent-queue SigNoz](docker-compose/deploy/signoz/persistent-queue/)
 references. ClickStack passed its healthy million-record and collector-crash
 ACK-survival checks; SigNoz also passed its healthy million-record and collector-crash primary-signal
 checks. Original failed native projects remain unchanged. All four Kubernetes platforms are in scope. [OpenObserve on kind](kubernetes/openobserve/)
-now passed its bounded live crash and retained-state reapply; the other three
-deployments and focused Tempo/Loki investigations remain in the follow-up queue.
+passed its bounded live crash and retained-state reapply. The [Grafana kind
+deployment](kubernetes/grafana/) also ran: its first post-crash trace cut missed
+4,410 acknowledged spans, while a later read-only cut found all ACKs. ClickStack,
+SigNoz and the focused Tempo/Loki investigations remain in the follow-up queue.
 These deployments do not establish full HA qualification.

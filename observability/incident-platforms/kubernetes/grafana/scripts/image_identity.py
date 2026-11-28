@@ -1,0 +1,1 @@
+../../deployment-tools/image_identity.py

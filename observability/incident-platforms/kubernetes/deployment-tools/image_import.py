@@ -1,6 +1,5 @@
 """Preserve registry index digests when Docker exports only the native platform."""
 
-import hashlib
 import io
 import json
 from pathlib import Path
@@ -9,6 +8,7 @@ import subprocess
 import tarfile
 
 from lab import ROOT, DOCKER, run, save
+from image_identity import canonical_digest_reference, verified_manifest
 
 
 def anonymous_docker():
@@ -42,15 +42,9 @@ def register_index(image, node_name, architecture):
         ],
         timeout=90,
     )
-    if hashlib.sha256(raw).hexdigest() != digest[7:]:
-        raw = raw.rstrip(b"\n")
-    if hashlib.sha256(raw).hexdigest() != digest[7:]:
-        raise RuntimeError("Registry manifest bytes differ from pinned digest")
+    raw = verified_manifest(raw, digest)
     manifest = json.loads(raw)
-    repository = image.rsplit("@", 1)[0]
-    if ":" in repository.rsplit("/", 1)[-1]:
-        repository = repository.rsplit(":", 1)[0]
-    reference = repository + "@" + digest
+    reference = canonical_digest_reference(image)
     # A standard OCI layout may reference native-platform blobs that the earlier
     # Docker archive already installed in this node's content store. Keep the
     # original registry index, rather than relabel a child as its parent's digest.

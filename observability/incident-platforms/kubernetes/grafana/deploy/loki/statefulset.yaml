@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: loki
+  labels: &id001
+    app.kubernetes.io/name: loki
+    examples.lab: grafana-incident
+spec:
+  serviceName: loki
+  replicas: 1
+  selector:
+    matchLabels: *id001
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+      - name: loki
+        image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
+        imagePullPolicy: Never
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '2'
+            memory: 4Gi
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: data
+          mountPath: /data
+        - name: temporary
+          mountPath: /tmp
+        - name: configuration
+          mountPath: /config/loki.yaml
+          subPath: loki.yaml
+          readOnly: true
+        ports:
+        - name: http
+          containerPort: 3100
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 3100
+          periodSeconds: 3
+          timeoutSeconds: 2
+          failureThreshold: 5
+        startupProbe:
+          httpGet:
+            path: /ready
+            port: 3100
+          periodSeconds: 3
+          failureThreshold: 80
+        args:
+        - -config.file=/config/loki.yaml
+        env:
+        - name: AWS_EC2_METADATA_DISABLED
+          value: 'true'
+      volumes:
+      - name: temporary
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: configuration
+        configMap:
+          name: loki-config
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      storageClassName: standard
+      resources:
+        requests:
+          storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: loki
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: loki
+    examples.lab: grafana-incident
+  ports:
+  - name: http
+    port: 3100
+    targetPort: 3100

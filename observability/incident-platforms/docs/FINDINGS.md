@@ -238,3 +238,23 @@ measurement errors, with **21.694-second** selected old/recent visibility recove
 Its healthy backend write counters were **13,423,579,136 bytes**; source and
 resource evidence remain explicit. Neither reference establishes exactly-once,
 physical power-loss or permanent-volume-loss safety.
+
+
+## Bounded Kubernetes follow-up — 2026-11-28
+
+[OpenObserve](../kubernetes/openobserve/) synchronous-WAL Helm deployment passed
+its live retained-container crash: **995,000 metric / 992,000 log / 29,850 span ACKs**
+all independently present, zero missing ACKs or duplicate returned copies. Native
+readiness took **11.586 s**; unchanged Pod/PVC identities, retained-state reapply,
+verified teardown and clean-recreation control were checked. Initial importer/
+report-directory/sampler failures are disclosed separately in its README.
+
+[Grafana stack](../kubernetes/grafana/) native StatefulSets passed the small control
+and retained reapply. A collector SIGKILL recovered native readiness in **2.507 s**,
+but its first full readback found only **25,440 / 29,850 acknowledged spans**;
+all **995,000 metric and 995,000 log ACKs** were present. A second full read-only
+audit completed **203.563 s later**, with every acknowledged span present without
+replay or reset. The original visibility/availability verdict remains **failed**.
+This establishes later convergence, not irreversible loss or an isolated Tempo
+mechanism. Its stopped kind node, PVCs, source histories and both cuts are retained.
+No performance winner or independent-host HA qualification follows from these runs.

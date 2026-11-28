@@ -61,6 +61,18 @@ def kind_up():
             str(ROOT / ".build/incident-workload"),
         ]
     )
+    for build in CONFIG.get("service_builds", []):
+        run(
+            [
+                *DOCKER,
+                "build",
+                "--tag",
+                build["image"],
+                "--file",
+                str(ROOT / build["dockerfile"]),
+                str(ROOT / build["context"]),
+            ]
+        )
     from image_import import anonymous_docker
 
     for image in CONFIG["backend_images"]:
@@ -129,9 +141,28 @@ def kind_up():
         )
     owned = node()
     images = [CONFIG["workload_image"], *CONFIG["backend_images"]]
+    pending = []
+    for image in images:
+        # Immutable native images already registered in this node do not need
+        # another archive/unpack. Reimport the mutable local workload tag so
+        # source verification can never silently use an earlier build.
+        present = run(
+            [*DOCKER, "exec", owned["Name"].lstrip("/"), "crictl", "inspecti", image],
+            check=False,
+        )
+        if image == CONFIG["workload_image"] or present.returncode:
+            pending.append(image)
     missing_bytes = sum(
         int(run([*DOCKER, "image", "inspect", "--format", "{{.Size}}", image]).stdout)
-        for image in images
+        for image in pending
+    )
+    save(
+        RESULTS / "image-import-plan.json",
+        {
+            "pending": pending,
+            "cached_immutable": [image for image in images if image not in pending],
+            "pending_bytes": missing_bytes,
+        },
     )
     free = (
         int(
@@ -156,7 +187,7 @@ def kind_up():
         )
     from image_import import register_index
 
-    for image in images:
+    for image in pending:
         arch = run(
             [*DOCKER, "image", "inspect", "--format", "{{.Architecture}}", image]
         ).stdout.strip()
@@ -287,6 +318,8 @@ def install():
         RESULTS / "installed-pods.json",
         json.loads(kubectl("get", "pods", "-o", "json").stdout),
     )
+    if CONFIG.get("bootstrap_script"):
+        run([sys.executable, CONFIG["bootstrap_script"]])
     if CONFIG.get("health_backend"):
         from jobs import workload_job, finish_job
         import uuid

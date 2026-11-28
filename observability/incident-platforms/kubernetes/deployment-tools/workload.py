@@ -261,6 +261,10 @@ if __name__ == "__main__":
     action = sys.argv[1]
     if action == "test":
         verify_all()
+    elif action == "reconcile":
+        # New read-only cuts never replace the original case verdict.
+        for path in cases():
+            print(audit(path))
     elif action in ["full", "failover"]:
         publish_case(action, 10000)
     else:

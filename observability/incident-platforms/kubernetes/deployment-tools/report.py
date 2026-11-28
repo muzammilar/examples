@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 import json
+import hashlib
 import math
 import os
 from pathlib import Path
@@ -85,6 +86,21 @@ def resource_summary(path):
     }
 
 
+def compact_readback(path):
+    value = json.loads(path.read_text())
+    for result in value.get("signals", {}).values():
+        counts = result.get("counts", {})
+        for key in list(counts):
+            if isinstance(counts[key], list):
+                items = counts.pop(key)
+                counts[key + "_count"] = len(items)
+                if items:
+                    counts[key + "_sample"] = items[:20]
+    value["raw_report_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    value["raw_report_path"] = str(path.relative_to(path.parents[3]))
+    return value
+
+
 def curate(case):
     audits = sorted(
         (case / "readbacks").glob("*/readback.json"), key=lambda p: p.stat().st_mtime_ns
@@ -94,7 +110,8 @@ def curate(case):
         "case": json.loads((case / "case.json").read_text()),
         "status": json.loads((case / "status.json").read_text()),
         "fixture": json.loads((case / "fixture.json").read_text()),
-        "readback": json.loads(audits[-1].read_text()) if audits else None,
+        "readback": compact_readback(audits[0]) if audits else None,
+        "later_readbacks": [compact_readback(p) for p in audits[1:]],
         "resources": resource_summary(case / "resources.jsonl"),
         "signals": {},
         "performance_scope": "Level-3 correctness/recovery diagnostics; not a repeated capacity benchmark",

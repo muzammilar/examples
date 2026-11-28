@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: grafana-collector
+  labels: &id001
+    app.kubernetes.io/name: grafana-collector
+    examples.lab: grafana-incident
+spec:
+  serviceName: grafana-collector
+  replicas: 1
+  selector:
+    matchLabels: *id001
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+        fsGroup: 0
+      containers:
+      - name: grafana-collector
+        image: otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
+        imagePullPolicy: Never
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '0.5'
+            memory: 512Mi
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: data
+          mountPath: /data/queue
+        - name: temporary
+          mountPath: /tmp
+        - name: configuration
+          mountPath: /config/collector.yaml
+          subPath: collector.yaml
+          readOnly: true
+        ports:
+        - name: http
+          containerPort: 13133
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 13133
+          periodSeconds: 3
+          timeoutSeconds: 2
+          failureThreshold: 5
+        startupProbe:
+          httpGet:
+            path: /
+            port: 13133
+          periodSeconds: 3
+          failureThreshold: 80
+        args:
+        - --config=/config/collector.yaml
+        env:
+        - name: AWS_EC2_METADATA_DISABLED
+          value: 'true'
+      volumes:
+      - name: temporary
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: configuration
+        configMap:
+          name: grafana-collector-config
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      storageClassName: standard
+      resources:
+        requests:
+          storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana-collector
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: grafana-collector
+    examples.lab: grafana-incident
+  ports:
+  - name: http
+    port: 13133
+    targetPort: 13133
+  - name: otlp-http
+    port: 4318
+    targetPort: 4318

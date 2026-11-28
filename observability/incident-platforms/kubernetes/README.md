@@ -6,9 +6,11 @@ one retained-storage recovery, not a full HA or performance matrix.
 
 - [OpenObserve](openobserve/): executed native Helm deployment, synchronous WAL,
   small control, million-record live crash, retained reapply and verified cleanup.
-- ClickStack: official operator-backed Helm deployment in progress.
+- ClickStack: official Helm deployment with example-owned local backends in progress.
 - SigNoz: native Kubernetes deployment in progress.
-- Grafana stack: native StatefulSet deployment in progress.
+- [Grafana stack](grafana/): executed native StatefulSets; collector crash exposed
+  4,410 unreadable acknowledged spans at the first cut, all present on a later
+  read-only cut. Original availability verdict failed; node/data retained.
 
 `deployment-tools/` is tracked controller source for this four-platform comparison,
 exposed through local links. It owns no shared cluster, state or generated files.

@@ -1,0 +1,1 @@
+../../deployment-tools/kind_lifecycle.py

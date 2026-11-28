@@ -1,0 +1,103 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: tempo
+  labels: &id001
+    app.kubernetes.io/name: tempo
+    examples.lab: grafana-incident
+spec:
+  serviceName: tempo
+  replicas: 1
+  selector:
+    matchLabels: *id001
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+      containers:
+      - name: tempo
+        image: grafana/tempo:3.1.1@sha256:64e2fbd56d9c2b3412a4b430a58ea59e91a670b1e75f920a0c702213ad145044
+        imagePullPolicy: Never
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '2'
+            memory: 3Gi
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        volumeMounts:
+        - name: data
+          mountPath: /var/tempo
+        - name: temporary
+          mountPath: /tmp
+        - name: configuration
+          mountPath: /config/tempo.yaml
+          subPath: tempo.yaml
+          readOnly: true
+        ports:
+        - name: http
+          containerPort: 3200
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 3200
+          periodSeconds: 3
+          timeoutSeconds: 2
+          failureThreshold: 5
+        startupProbe:
+          httpGet:
+            path: /ready
+            port: 3200
+          periodSeconds: 3
+          failureThreshold: 80
+        args:
+        - -config.file=/config/tempo.yaml
+        env:
+        - name: AWS_EC2_METADATA_DISABLED
+          value: 'true'
+      volumes:
+      - name: temporary
+        emptyDir:
+          sizeLimit: 64Mi
+      - name: configuration
+        configMap:
+          name: tempo-config
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      storageClassName: standard
+      resources:
+        requests:
+          storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tempo
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: tempo
+    examples.lab: grafana-incident
+  ports:
+  - name: http
+    port: 3200
+    targetPort: 3200
+  - name: otlp-http
+    port: 4318
+    targetPort: 4318

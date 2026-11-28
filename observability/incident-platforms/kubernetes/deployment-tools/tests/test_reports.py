@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))
-from report import quantiles, resource_summary
+from report import quantiles, resource_summary, compact_readback
 
 
 class ResourceAccounting(unittest.TestCase):
@@ -56,3 +56,27 @@ class ResourceAccounting(unittest.TestCase):
     def test_unavailable_is_not_zero(self):
         self.assertIsNone(self.summarize([])["cpu_pct_one_core_per_container_interval"])
         self.assertIsNone(quantiles([]))
+
+
+class CuratedFailures(unittest.TestCase):
+    def test_failure_counts_are_bounded_and_raw_history_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p = Path(directory) / "case/readbacks/cut/readback.json"
+            p.parent.mkdir(parents=True)
+            raw = json.dumps(
+                {
+                    "common_projection_passed": False,
+                    "signals": {
+                        "traces": {
+                            "counts": {"missing_acknowledged_ids": list(range(100))}
+                        }
+                    },
+                }
+            )
+            p.write_text(raw)
+            result = compact_readback(p)
+            self.assertFalse(result["common_projection_passed"])
+            counts = result["signals"]["traces"]["counts"]
+            self.assertEqual(counts["missing_acknowledged_ids_count"], 100)
+            self.assertEqual(len(counts["missing_acknowledged_ids_sample"]), 20)
+            self.assertEqual(p.read_text(), raw)
