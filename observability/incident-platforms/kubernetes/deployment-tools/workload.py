@@ -44,6 +44,15 @@ def publish_case(kind, requests):
             "system": CONFIG["system"],
         },
     )
+    # Freeze run metadata before input; later kind recreation/config changes
+    # must not relabel this case with a newer environment or contract.
+    for name in ["environment.json", "kubernetes-version.json"]:
+        source = RESULTS / name
+        if source.exists():
+            save(path / name, json.loads(source.read_text()))
+    contract = RESULTS.parent / "deploy/contract.json"
+    if contract.exists():
+        save(path / "contract.json", json.loads(contract.read_text()))
     source_proof(path)
     storage_snapshot(path / "storage-before")
     save(path / "fixture.json", fixture)
@@ -176,6 +185,10 @@ def publish_case(kind, requests):
             else:
                 raise TimeoutError("Native container did not recover within 120 s")
         finish_job(publisher, path / "publisher.log")
+        # Exporter-side batching is explicitly asynchronous. Keep old/recent
+        # reads live through the declared drain observation before the full
+        # frozen-history cut; this is not a query-visibility latency guarantee.
+        time.sleep(CONFIG.get("post_publish_observation_s", 0))
         if reader:
             (path / "data/stop").touch()
             finish_job(reader, path / "reader.log", timeout=60)

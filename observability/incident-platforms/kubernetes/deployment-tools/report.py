@@ -179,8 +179,21 @@ if __name__ == "__main__":
     for name in sys.argv[1:]:
         case = root / "results/cases" / name
         report = curate(case)
-        for metadata_file in ["environment.json", "kubernetes-version.json"]:
-            if (root / "results" / metadata_file).exists():
+        for metadata_file in [
+            "environment.json",
+            "kubernetes-version.json",
+            "contract.json",
+        ]:
+            snapshot = case / metadata_file
+            if snapshot.exists():
+                report[metadata_file.removesuffix(".json")] = json.loads(
+                    snapshot.read_text()
+                )
+            elif (root / "results" / metadata_file).exists():
+                report.setdefault("metadata_limitations", []).append(
+                    metadata_file
+                    + ": legacy case has no frozen per-case snapshot; lab-level capture may postdate it"
+                )
                 report[metadata_file.removesuffix(".json")] = json.loads(
                     (root / "results" / metadata_file).read_text()
                 )

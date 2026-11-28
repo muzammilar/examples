@@ -104,3 +104,6 @@ requirements of this level-3 deployment. Retained storage is not an independent 
 Upstream: [standalone chart source](https://github.com/openobserve/openobserve-helm-chart/tree/main/charts/openobserve-standalone),
 [OpenObserve source](https://github.com/openobserve/openobserve/tree/v1.2.0),
 [kind 0.33.0](https://github.com/kubernetes-sigs/kind/releases/tag/v0.33.0).
+
+The checked-in [contract](deploy/contract.json) records this bounded protocol/failure
+scope. Old/recent probes describe data age, not controlled cold/warm cache trials.

@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))
-from identity import assert_private_context, assert_verified_teardown
+from identity import assert_private_context, assert_verified_teardown, reusable_build
 
 
 class PrivateContext(unittest.TestCase):
@@ -66,3 +66,22 @@ class TeardownEvidence(unittest.TestCase):
                 assert_verified_teardown(
                     dict(receipt, **{key: value}), "owned", {"requests": "hash"}
                 )
+
+
+class BuildReuse(unittest.TestCase):
+    def test_source_dockerfile_and_image_changes_invalidate_receipt(self):
+        receipt = {
+            "image": "owned:local",
+            "image_id": "first",
+            "input_manifest_sha256": "source-and-dockerfile",
+        }
+        self.assertTrue(
+            reusable_build(receipt, "owned:local", "first", "source-and-dockerfile")
+        )
+        for arguments in [
+            ("owned:local", "second", "source-and-dockerfile"),
+            ("owned:local", "first", "changed-dockerfile"),
+            ("different:local", "first", "source-and-dockerfile"),
+            ("owned:local", None, "source-and-dockerfile"),
+        ]:
+            self.assertFalse(reusable_build(receipt, *arguments))

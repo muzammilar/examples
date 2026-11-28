@@ -61,7 +61,7 @@ class Observer:
                             "system": CONFIG["system"],
                             "node_id": self.owned["Id"],
                             "node_image": self.owned["Config"]["Image"],
-                            "cotenancy": "Single-host local disk; controller/sampler overhead included; actual running containers recorded below",
+                            "cotenancy": "Single-host local disk; controller/sampler share the host but are outside namespace counter totals; actual running containers recorded below",
                             "running_docker_containers": [
                                 json.loads(line)
                                 for line in run(

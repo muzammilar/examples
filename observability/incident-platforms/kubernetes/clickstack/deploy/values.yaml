@@ -1,0 +1,142 @@
+mongodb:
+  enabled: false
+clickhouse:
+  enabled: false
+global:
+  otelCollector:
+    customConfig: "extensions:\n  file_storage:\n    directory: /etc/otel/supervisor-data/telemetry-queue\n\
+      \    create_directory: true\n    fsync: true\n    compaction:\n      directory:\
+      \ /etc/otel/supervisor-data/telemetry-queue/compaction\n      on_start: true\n\
+      exporters:\n  clickhouse: &persistent_exporter\n    sending_queue:\n      enabled:\
+      \ true\n      sizer: requests\n      queue_size: 1000\n      num_consumers:\
+      \ 2\n      storage: file_storage\n      batch:\n        sizer: items\n     \
+      \   min_size: 10000\n        max_size: 20000\n        flush_timeout: 5s\n  clickhouse/rrweb:\
+      \ *persistent_exporter\nservice:\n  extensions: [health_check, file_storage]\n\
+      \  pipelines:\n    traces:\n      processors: [memory_limiter, transform/session_id]\n\
+      \    metrics:\n      processors: [memory_limiter]\n    logs/out-default:\n \
+      \     processors: [memory_limiter, transform, transform/session_id]\n    logs/out-rrweb:\n\
+      \      processors: [memory_limiter, transform/session_id]\n"
+clickstack:
+  ports:
+    api: 8000
+    app: 8080
+    opamp: 4320
+  promql:
+    enabled: false
+  config:
+    HYPERDX_API_PORT: '8000'
+    PORT: '8000'
+    HYPERDX_APP_PORT: '8080'
+    HYPERDX_APP_URL: http://clickstack-app
+    FRONTEND_URL: http://clickstack-app:8080
+    SERVER_URL: http://127.0.0.1:8000
+    OPAMP_PORT: '4320'
+    MONGO_URI: mongodb://clickstack-mongo:27017/hyperdx
+    HYPERDX_LOG_LEVEL: warn
+    USAGE_STATS_ENABLED: 'false'
+    NEXT_TELEMETRY_DISABLED: '1'
+    AWS_EC2_METADATA_DISABLED: 'true'
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://clickstack-collector:4318
+    OTEL_SERVICE_NAME: incident-clickstack-app
+    ENABLE_INGESTION_API_KEY: 'true'
+    CLICKHOUSE_PROMETHEUS_METRICS_ENDPOINT: clickstack-clickhouse:9363
+    CLICKHOUSE_ENDPOINT: tcp://clickstack-clickhouse:9000?dial_timeout=10s
+    CLICKHOUSE_USER: lab
+    HYPERDX_OTEL_EXPORTER_CLICKHOUSE_DATABASE: default
+    HYPERDX_OTEL_EXPORTER_CREATE_LEGACY_SCHEMA: 'true'
+    OPAMP_SERVER_URL: http://clickstack-app:4320
+    OTEL_SUPERVISOR_LOGS: 'true'
+    APP_PORT: '8080'
+    API_PORT: '8000'
+    ENABLE_PROMQL: 'false'
+    NEXT_PUBLIC_ENABLE_PROMQL: 'false'
+  secrets:
+    HYPERDX_API_KEY: ''
+    INGESTION_API_KEY: local-incident-ingestion-token-only
+    EXPRESS_SESSION_SECRET: Local-incident-session-secret-only-2026
+    TOKEN_ENCRYPTION_KEY: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    CLICKHOUSE_PASSWORD: Local-clickstack-only
+    CLICKHOUSE_APP_PASSWORD: Local-clickstack-only
+    MONGODB_PASSWORD: Local-Mongo-only
+  deployment:
+    image:
+      repository: docker.clickhouse.com/clickhouse/clickstack
+      tag: 2.47.0@sha256:adf415d369d060e44615d59e1c809cc292f1add4c3c44677e532606465f6bb9a
+      pullPolicy: Never
+    replicas: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: '1.5'
+        memory: 2Gi
+    defaultConnections: '[{"name":"Local ClickHouse","host":"http://clickstack-clickhouse:8123","username":"lab","password":"Local-clickstack-only"}]'
+    defaultSources: '[{"from":{"databaseName":"default","tableName":"otel_logs"},"kind":"log","timestampValueExpression":"Timestamp","name":"Logs","displayedTimestampValueExpression":"Timestamp","implicitColumnExpression":"Body","serviceNameExpression":"ServiceName","bodyExpression":"Body","eventAttributesExpression":"LogAttributes","resourceAttributesExpression":"ResourceAttributes","defaultTableSelectExpression":"Timestamp,ServiceName,SeverityText,Body","severityTextExpression":"SeverityText","severityNumberExpression":"SeverityNumber","eventNameExpression":"EventName","traceIdExpression":"TraceId","spanIdExpression":"SpanId","metadataMaterializedViews":{"kvRollupTable":"otel_logs_kv_rollup_15m","granularity":"15
+      minute"},"connection":"Local ClickHouse","traceSourceId":"Traces","metricSourceId":"Metrics"},{"from":{"databaseName":"default","tableName":"otel_traces"},"kind":"trace","timestampValueExpression":"Timestamp","name":"Traces","displayedTimestampValueExpression":"Timestamp","implicitColumnExpression":"SpanName","serviceNameExpression":"ServiceName","eventAttributesExpression":"SpanAttributes","resourceAttributesExpression":"ResourceAttributes","defaultTableSelectExpression":"Timestamp,ServiceName,StatusCode,round(Duration/1e6),SpanName","traceIdExpression":"TraceId","spanIdExpression":"SpanId","durationExpression":"Duration","durationPrecision":9,"parentSpanIdExpression":"ParentSpanId","spanNameExpression":"SpanName","spanKindExpression":"SpanKind","statusCodeExpression":"StatusCode","statusMessageExpression":"StatusMessage","spanEventsValueExpression":"Events","spanLinksValueExpression":"Links","metadataMaterializedViews":{"kvRollupTable":"otel_traces_kv_rollup_15m","granularity":"15
+      minute"},"connection":"Local ClickHouse","logSourceId":"Logs","sessionSourceId":"Sessions","metricSourceId":"Metrics"},{"from":{"databaseName":"default","tableName":""},"kind":"metric","timestampValueExpression":"TimeUnix","name":"Metrics","resourceAttributesExpression":"ResourceAttributes","metricTables":{"gauge":"otel_metrics_gauge","histogram":"otel_metrics_histogram","sum":"otel_metrics_sum","summary":"otel_metrics_summary","exponential
+      histogram":"otel_metrics_exponential_histogram"},"connection":"Local ClickHouse","logSourceId":"Logs"},{"from":{"databaseName":"default","tableName":"hyperdx_sessions"},"kind":"session","timestampValueExpression":"TimestampTime","name":"Sessions","resourceAttributesExpression":"ResourceAttributes","connection":"Local
+      ClickHouse","traceSourceId":"Traces"}]'
+    containerSecurityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+        - ALL
+  serviceAccount:
+    create: false
+    name: clickstack-app
+otel-collector:
+  fullnameOverride: clickstack-collector
+  mode: deployment
+  image:
+    repository: docker.clickhouse.com/clickhouse/clickstack-otel-collector
+    tag: 2.47.0@sha256:90efc9abe92b3f1ae6ba9032bd22bfdf8a0d9ddfb46d86178aaebe22ba68cdd0
+    pullPolicy: Never
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: '1.5'
+      memory: 2Gi
+  securityContext:
+    runAsUser: 0
+    readOnlyRootFilesystem: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+      - ALL
+  extraVolumes:
+  - name: custom-config
+    configMap:
+      name: clickstack-otel-custom-config
+  - name: supervisor
+    persistentVolumeClaim:
+      claimName: clickstack-supervisor
+  - name: temporary
+    emptyDir:
+      sizeLimit: 64Mi
+  extraVolumeMounts:
+  - name: custom-config
+    mountPath: /etc/otelcol-contrib/custom
+    readOnly: true
+  - name: supervisor
+    mountPath: /etc/otel/supervisor-data
+  - name: temporary
+    mountPath: /tmp
+  startupProbe:
+    httpGet:
+      path: /
+      port: 13133
+    periodSeconds: 3
+    failureThreshold: 60
+  serviceAccount:
+    automountServiceAccountToken: false
+  rollout:
+    strategy: Recreate
+additionalManifests:
+- apiVersion: v1
+  kind: ServiceAccount
+  metadata:
+    name: clickstack-app
+  automountServiceAccountToken: false

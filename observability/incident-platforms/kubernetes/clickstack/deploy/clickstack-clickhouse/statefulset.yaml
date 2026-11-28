@@ -1,0 +1,120 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: clickstack-clickhouse
+spec:
+  serviceName: clickstack-clickhouse
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickstack-clickhouse
+      examples.lab: clickstack-incident
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clickstack-clickhouse
+        examples.lab: clickstack-incident
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+      containers:
+      - name: clickstack-clickhouse
+        image: clickhouse/clickhouse-server:26.11.4.11@sha256:630693b4a8bce41954fe497ed371918aefe99434139d2da5786276459722fbb6
+        imagePullPolicy: Never
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '4'
+            memory: 7Gi
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/clickhouse
+        - name: temporary
+          mountPath: /tmp
+        - name: logs
+          mountPath: /var/log/clickhouse-server
+        - name: configuration
+          mountPath: /etc/clickhouse-server/config.xml
+          subPath: clickhouse.xml
+          readOnly: true
+        - name: configuration
+          mountPath: /etc/clickhouse-server/users.xml
+          subPath: users.xml
+          readOnly: true
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        ports:
+        - containerPort: 8123
+          name: p8123
+        - containerPort: 9000
+          name: p9000
+        - containerPort: 9363
+          name: p9363
+        env:
+        - name: CLICKHOUSE_SKIP_USER_SETUP
+          value: '1'
+        - name: AWS_EC2_METADATA_DISABLED
+          value: 'true'
+        readinessProbe:
+          httpGet:
+            path: /ping
+            port: 8123
+          periodSeconds: 5
+          timeoutSeconds: 3
+        startupProbe:
+          httpGet:
+            path: /ping
+            port: 8123
+          periodSeconds: 3
+          timeoutSeconds: 3
+          failureThreshold: 60
+      volumes:
+      - name: temporary
+        emptyDir:
+          sizeLimit: 128Mi
+      - name: logs
+        emptyDir:
+          sizeLimit: 128Mi
+      - name: configuration
+        configMap:
+          name: clickstack-clickhouse-config
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      storageClassName: standard
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clickstack-clickhouse
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: clickstack-clickhouse
+    examples.lab: clickstack-incident
+  ports:
+  - name: p8123
+    port: 8123
+    targetPort: 8123
+  - name: p9000
+    port: 9000
+    targetPort: 9000
+  - name: p9363
+    port: 9363
+    targetPort: 9363

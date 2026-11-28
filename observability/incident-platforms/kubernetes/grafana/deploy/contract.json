@@ -1,0 +1,41 @@
+{
+  "supported_operations": [
+    "OTLP/HTTP protobuf+gzip ingestion for metrics/logs/traces",
+    "native exact logical-value readback",
+    "live old/recent point queries",
+    "retained-container SIGKILL recovery"
+  ],
+  "consistency_scope": "Asynchronous telemetry ingestion/query visibility; no linearizability or multi-signal atomicity claim",
+  "atomicity": "No cross-signal transaction or all-batch atomicity assumed",
+  "idempotency": "Publisher sends once; no automatic application replay; exporter retries retain native semantics; duplicates are checked independently",
+  "delete_ttl": "Native backend retention settings only; expiry/reclamation not qualified by this bounded case",
+  "durability": "Collector fsynced file_storage on retained PVC; native backends keep their own storage semantics",
+  "replication": "One local native role instance; no independent-host HA/quorum qualification",
+  "fault_boundary": "SIGKILL ingress container, same Pod and PVC identities; readiness within 120 seconds, then exact frozen ACK-history readback",
+  "final_cut": "After complete publication plus declared drain observation; unreadable ACKs at that cut fail the original case; later convergence is a separate cut",
+  "post_publish_observation_s": 0,
+  "payload": "Deterministic correlated checkout corpus; large case 1000000 metric points, 1000000 logs, 30000 spans",
+  "client": {
+    "go": "1.27.4",
+    "otlp": "1.11.1",
+    "protobuf": "1.36.12",
+    "http_timeout_s": 30,
+    "connect_timeout_s": 5,
+    "max_connections_per_host": 4,
+    "max_idle_connections_per_host": 4,
+    "retries": "No publisher retries; ambiguous requests preserved separately",
+    "inter_batch_delay_ms": 200,
+    "batch_items": {
+      "metrics": 1000,
+      "logs": 1000,
+      "traces": 30
+    }
+  },
+  "unqualified": [
+    "Permanent disk/node loss",
+    "Physical power-loss durability",
+    "Independent backup/restore",
+    "Linearizable histories",
+    "Sustained comparative performance"
+  ]
+}

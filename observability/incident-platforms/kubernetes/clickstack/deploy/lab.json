@@ -1,0 +1,63 @@
+{
+  "system": "clickstack",
+  "cluster": "clickstack-incident",
+  "namespace": "incident-lab",
+  "workload_image": "obs-k8s-clickstack-workload:local",
+  "backend_images": [
+    "clickhouse/clickhouse-server:26.11.4.11@sha256:630693b4a8bce41954fe497ed371918aefe99434139d2da5786276459722fbb6",
+    "mongo:9.0@sha256:b0c835c26e5997413e985000f1013c275377cd9607761c1784d486f6dd620b7f",
+    "docker.clickhouse.com/clickhouse/clickstack:2.47.0@sha256:adf415d369d060e44615d59e1c809cc292f1add4c3c44677e532606465f6bb9a",
+    "docker.clickhouse.com/clickhouse/clickstack-otel-collector:2.47.0@sha256:90efc9abe92b3f1ae6ba9032bd22bfdf8a0d9ddfb46d86178aaebe22ba68cdd0"
+  ],
+  "roles": [
+    {
+      "selector": "app.kubernetes.io/name=clickstack-clickhouse",
+      "container": "clickstack-clickhouse",
+      "cpu_limit": 4,
+      "memory_limit_bytes": 7516192768
+    },
+    {
+      "selector": "app.kubernetes.io/name=clickstack-mongo",
+      "container": "clickstack-mongo",
+      "cpu_limit": 1,
+      "memory_limit_bytes": 1073741824
+    },
+    {
+      "selector": "app.kubernetes.io/instance=clickstack,app=clickstack",
+      "container": "app",
+      "cpu_limit": 1.5,
+      "memory_limit_bytes": 2147483648
+    },
+    {
+      "selector": "app.kubernetes.io/instance=clickstack,app.kubernetes.io/name=otel-collector",
+      "container": "otel-collector",
+      "cpu_limit": 1.5,
+      "memory_limit_bytes": 2147483648
+    }
+  ],
+  "fault_selector": "app.kubernetes.io/instance=clickstack,app.kubernetes.io/name=otel-collector",
+  "fault_container": "otel-collector",
+  "manifests": "deploy",
+  "rollouts": [
+    "statefulset/clickstack-clickhouse",
+    "statefulset/clickstack-mongo"
+  ],
+  "releases": [
+    {
+      "name": "clickstack",
+      "url": "https://github.com/ClickHouse/ClickStack-helm-charts/releases/download/clickstack-3.8.0/clickstack-3.8.0.tgz",
+      "sha256": "a1992a26fe34adc372e8dc9f6d7708ba576b181a3ffec740bff7b88a9edfc6e9",
+      "values": "deploy/values.yaml",
+      "wait": false
+    }
+  ],
+  "bootstrap_script": "scripts/bootstrap.py",
+  "post_publish_observation_s": 10,
+  "native_storage_metrics": {
+    "statefulset": "clickstack-clickhouse",
+    "container": "clickstack-clickhouse",
+    "user": "lab",
+    "password": "Local-clickstack-only",
+    "sql": "deploy/storage-metrics.sql"
+  }
+}

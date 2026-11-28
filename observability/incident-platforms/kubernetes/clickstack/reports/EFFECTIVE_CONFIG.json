@@ -1,0 +1,137 @@
+{
+  "effective_config_sha256": "8fe9e1db3728dae76d5bde9fc2b549782c86ee376fe6b6d385a98dc2ac68d8ec",
+  "file_storage": {
+    "compaction": {
+      "directory": "/etc/otel/supervisor-data/telemetry-queue/compaction",
+      "on_start": true
+    },
+    "create_directory": true,
+    "directory": "/etc/otel/supervisor-data/telemetry-queue",
+    "fsync": true
+  },
+  "pipelines": {
+    "logs/in": {
+      "processors": [],
+      "queues": {},
+      "downstream_connectors": [
+        "routing/logs"
+      ]
+    },
+    "logs/out-default": {
+      "processors": [
+        "memory_limiter",
+        "transform",
+        "transform/session_id"
+      ],
+      "queues": {
+        "clickhouse": {
+          "batch": {
+            "flush_timeout": "5s",
+            "max_size": 20000,
+            "min_size": 10000,
+            "sizer": "items"
+          },
+          "enabled": true,
+          "num_consumers": 2,
+          "queue_size": 1000,
+          "sizer": "requests",
+          "storage": "file_storage"
+        }
+      },
+      "downstream_connectors": []
+    },
+    "logs/out-rrweb": {
+      "processors": [
+        "memory_limiter",
+        "transform/session_id"
+      ],
+      "queues": {
+        "clickhouse/rrweb": {
+          "batch": {
+            "flush_timeout": "5s",
+            "max_size": 20000,
+            "min_size": 10000,
+            "sizer": "items"
+          },
+          "enabled": true,
+          "num_consumers": 2,
+          "queue_size": 1000,
+          "sizer": "requests",
+          "storage": "file_storage"
+        }
+      },
+      "downstream_connectors": []
+    },
+    "metrics": {
+      "processors": [
+        "memory_limiter"
+      ],
+      "queues": {
+        "clickhouse": {
+          "batch": {
+            "flush_timeout": "5s",
+            "max_size": 20000,
+            "min_size": 10000,
+            "sizer": "items"
+          },
+          "enabled": true,
+          "num_consumers": 2,
+          "queue_size": 1000,
+          "sizer": "requests",
+          "storage": "file_storage"
+        }
+      },
+      "downstream_connectors": []
+    },
+    "traces": {
+      "processors": [
+        "memory_limiter",
+        "transform/session_id"
+      ],
+      "queues": {
+        "clickhouse": {
+          "batch": {
+            "flush_timeout": "5s",
+            "max_size": 20000,
+            "min_size": 10000,
+            "sizer": "items"
+          },
+          "enabled": true,
+          "num_consumers": 2,
+          "queue_size": 1000,
+          "sizer": "requests",
+          "storage": "file_storage"
+        }
+      },
+      "downstream_connectors": []
+    }
+  },
+  "connectors": {
+    "routing/logs": {
+      "default_pipelines": [
+        "logs/out-default"
+      ],
+      "error_mode": "ignore",
+      "table": [
+        {
+          "context": "log",
+          "pipelines": [
+            "logs/out-rrweb"
+          ],
+          "statement": "route() where IsMatch(attributes[\"rr-web.event\"], \".*\")"
+        }
+      ]
+    }
+  },
+  "scope": "Applied native OpAMP topology: routing connector feeds persistent-exporter output branches; no volatile primary batch processor. Configuration readback is not exactly-once or physical power-loss qualification.",
+  "native_versions": {
+    "clickhouse": "{\"version()\":\"26.11.4.11\"}\n",
+    "mongodb": {
+      "version": "9.0.8",
+      "ping": {
+        "ok": 1
+      }
+    },
+    "effective_config_sha256": "8fe9e1db3728dae76d5bde9fc2b549782c86ee376fe6b6d385a98dc2ac68d8ec"
+  }
+}

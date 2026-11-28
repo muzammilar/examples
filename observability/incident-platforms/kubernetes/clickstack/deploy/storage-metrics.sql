@@ -1,0 +1,1 @@
+SELECT database, table AS table_name, sum(rows) AS rows, sum(data_uncompressed_bytes) AS uncompressed_bytes, sum(data_compressed_bytes) AS compressed_bytes, sum(bytes_on_disk) AS on_disk_bytes FROM system.parts WHERE active AND database = 'default' GROUP BY database, table ORDER BY database, table FORMAT JSONEachRow

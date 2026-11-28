@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import re
 import uuid
-from lab import CONFIG, CLUSTER, RESULTS, kubectl, node, save
+from lab import CONFIG, CLUSTER, ROOT, RESULTS, kubectl, node, save
 from jobs import workload_job, finish_job
 
 
@@ -142,6 +142,36 @@ def storage_snapshot(path):
         if len(snapshot) != 1:
             raise RuntimeError("Missing native volume measurement")
         result["volumes"][name] = snapshot[0]
+    native = CONFIG.get("native_storage_metrics")
+    if native:
+        response = kubectl(
+            "exec",
+            "statefulset/" + native["statefulset"],
+            "--container",
+            native["container"],
+            "--",
+            "clickhouse-client",
+            "--user",
+            native["user"],
+            "--password",
+            native["password"],
+            "--output_format_json_quote_64bit_integers=0",
+            "--query",
+            (ROOT / native["sql"]).read_text(),
+        )
+        tables = [
+            json.loads(line) for line in response.stdout.splitlines() if line.strip()
+        ]
+        for table in tables:
+            table["uncompressed_to_compressed_ratio"] = (
+                table["uncompressed_bytes"] / table["compressed_bytes"]
+                if table["compressed_bytes"]
+                else None
+            )
+        result["native_merge_tree_parts"] = {
+            "tables": tables,
+            "scope": "Active native MergeTree parts in selected example tables across all runs/self telemetry; excludes queues, metadata databases, WAL and temporary files. Not a whole-platform or source-input compression ratio.",
+        }
     summary = json.loads(
         kubectl(
             "get",

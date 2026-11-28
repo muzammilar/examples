@@ -1,0 +1,114 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: clickstack-mongo
+spec:
+  serviceName: clickstack-mongo
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickstack-mongo
+      examples.lab: clickstack-incident
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clickstack-mongo
+        examples.lab: clickstack-incident
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+      containers:
+      - name: clickstack-mongo
+        image: mongo:9.0@sha256:b0c835c26e5997413e985000f1013c275377cd9607761c1784d486f6dd620b7f
+        imagePullPolicy: Never
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: '1'
+            memory: 1Gi
+        volumeMounts:
+        - name: data
+          mountPath: /data/db
+        - name: configdb
+          mountPath: /data/configdb
+        - name: temporary
+          mountPath: /tmp
+        securityContext:
+          readOnlyRootFilesystem: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        ports:
+        - containerPort: 27017
+          name: p27017
+        args:
+        - mongod
+        - --bind_ip_all
+        - --wiredTigerCacheSizeGB
+        - '0.25'
+        env:
+        - name: AWS_EC2_METADATA_DISABLED
+          value: 'true'
+        readinessProbe:
+          exec:
+            command:
+            - mongosh
+            - --quiet
+            - --eval
+            - 'quit(db.adminCommand({ping:1}).ok ? 0 : 1)'
+          periodSeconds: 5
+          timeoutSeconds: 3
+        startupProbe:
+          exec:
+            command:
+            - mongosh
+            - --quiet
+            - --eval
+            - 'quit(db.adminCommand({ping:1}).ok ? 0 : 1)'
+          periodSeconds: 3
+          timeoutSeconds: 3
+          failureThreshold: 60
+      volumes:
+      - name: temporary
+        emptyDir:
+          sizeLimit: 128Mi
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      storageClassName: standard
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 5Gi
+  - metadata:
+      name: configdb
+    spec:
+      storageClassName: standard
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 5Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: clickstack-mongo
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: clickstack-mongo
+    examples.lab: clickstack-incident
+  ports:
+  - name: p27017
+    port: 27017
+    targetPort: 27017

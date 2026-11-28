@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: incident-lab
+resources:
+- namespace.yaml
+- collector-queue.yaml
+- clickstack-clickhouse/statefulset.yaml
+- clickstack-mongo/statefulset.yaml
+configMapGenerator:
+- name: clickstack-clickhouse-config
+  files:
+  - clickstack-clickhouse/clickhouse.xml
+  - clickstack-clickhouse/users.xml

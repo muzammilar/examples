@@ -18,6 +18,9 @@ def workload_job(
     read_only_evidence=False,
     capabilities=None
 ):
+    # Workloads need case witnesses, never the controller's private kubeconfig
+    # or cluster-owner/destruction receipts beside them in results/.
+    (RESULTS / "cases").mkdir(exist_ok=True)
     pod = {
         "restartPolicy": "Never",
         "automountServiceAccountToken": False,
@@ -45,7 +48,7 @@ def workload_job(
                 "volumeMounts": [
                     {
                         "name": "evidence",
-                        "mountPath": "/results",
+                        "mountPath": "/results/cases",
                         "readOnly": read_only_evidence,
                     },
                     *(extra_mounts or []),
@@ -55,7 +58,7 @@ def workload_job(
         "volumes": [
             {
                 "name": "evidence",
-                "hostPath": {"path": "/lab-evidence", "type": "Directory"},
+                "hostPath": {"path": "/lab-evidence/cases", "type": "Directory"},
             },
             *(extra_volumes or []),
         ],

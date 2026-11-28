@@ -1,9 +1,12 @@
 """Create, install and remove only this example's private kind deployment."""
 
 import json
+import hashlib
 import subprocess
 import sys
 import time
+
+from identity import reusable_build
 
 from lab import (
     ROOT,
@@ -52,15 +55,36 @@ def kind_up():
     ):
         raise RuntimeError("Stop/preserve the other telemetry kind lab before setup")
     run([sys.executable, "scripts/prepare.py"])
-    run(
-        [
-            *DOCKER,
-            "build",
-            "--tag",
-            CONFIG["workload_image"],
-            str(ROOT / ".build/incident-workload"),
-        ]
-    )
+    input_hash = hashlib.sha256(
+        (ROOT / ".build/incident-workload/source.sha256").read_bytes()
+    ).hexdigest()
+    receipt_file = RESULTS / "workload-build.json"
+    existing = run([*DOCKER, "image", "inspect", CONFIG["workload_image"]], check=False)
+    receipt = json.loads(receipt_file.read_text()) if receipt_file.exists() else {}
+    image_id = json.loads(existing.stdout)[0]["Id"] if not existing.returncode else None
+    if not reusable_build(receipt, CONFIG["workload_image"], image_id, input_hash):
+        built = run(
+            [
+                *DOCKER,
+                "build",
+                "--tag",
+                CONFIG["workload_image"],
+                str(ROOT / ".build/incident-workload"),
+            ]
+        )
+        (RESULTS / "workload-build.log").write_text(built.stdout + built.stderr)
+        image_id = json.loads(
+            run([*DOCKER, "image", "inspect", CONFIG["workload_image"]]).stdout
+        )[0]["Id"]
+        save(
+            receipt_file,
+            {
+                "image": CONFIG["workload_image"],
+                "image_id": image_id,
+                "input_manifest_sha256": input_hash,
+                "scope": "Owned successful Docker build; Go vet/tests run in its Dockerfile; Dockerfile and all source inputs included",
+            },
+        )
     for build in CONFIG.get("service_builds", []):
         run(
             [
@@ -109,6 +133,7 @@ def kind_up():
         specification = {
             "kind": "Cluster",
             "apiVersion": "kind.x-k8s.io/v1alpha4",
+            "networking": {"podSubnet": "10.244.0.0/16"},
             "nodes": [
                 {
                     "role": "control-plane",
@@ -144,13 +169,13 @@ def kind_up():
     pending = []
     for image in images:
         # Immutable native images already registered in this node do not need
-        # another archive/unpack. Reimport the mutable local workload tag so
+        # another archive/unpack. Reimport mutable workload/service tags so
         # source verification can never silently use an earlier build.
         present = run(
             [*DOCKER, "exec", owned["Name"].lstrip("/"), "crictl", "inspecti", image],
             check=False,
         )
-        if image == CONFIG["workload_image"] or present.returncode:
+        if "@sha256:" not in image or present.returncode:
             pending.append(image)
     missing_bytes = sum(
         int(run([*DOCKER, "image", "inspect", "--format", "{{.Size}}", image]).stdout)
@@ -275,18 +300,20 @@ def kind_up():
 
 def install():
     node()
+    attempt = RESULTS / "install-attempts" / str(time.time_ns())
+    attempt.mkdir(parents=True)
     if CONFIG.get("manifests"):
         applied = kubectl(
             "apply", "--kustomize", str(ROOT / CONFIG["manifests"]), check=False
         )
-        (RESULTS / "manifests-install.log").write_text(applied.stdout + applied.stderr)
+        (attempt / "manifests-install.log").write_text(applied.stdout + applied.stderr)
         if applied.returncode:
             raise RuntimeError("Native manifests failed; inspect retained install log")
         for resource in CONFIG["rollouts"]:
             result = kubectl(
                 "rollout", "status", resource, "--timeout=300s", check=False
             )
-            (RESULTS / (resource.replace("/", "-") + "-rollout.log")).write_text(
+            (attempt / (resource.replace("/", "-") + "-rollout.log")).write_text(
                 result.stdout + result.stderr
             )
             if result.returncode:
@@ -303,21 +330,17 @@ def install():
                 "--create-namespace",
                 "--values",
                 str(ROOT / release["values"]),
-                "--wait",
+                *(["--wait"] if release.get("wait", True) else []),
                 "--timeout",
                 "5m",
             ],
             check=False,
         )
-        (RESULTS / (release["name"] + "-install.log")).write_text(
+        (attempt / (release["name"] + "-install.log")).write_text(
             result.stdout + result.stderr
         )
         if result.returncode:
             raise RuntimeError("Helm deployment failed; inspect retained install log")
-    save(
-        RESULTS / "installed-pods.json",
-        json.loads(kubectl("get", "pods", "-o", "json").stdout),
-    )
     if CONFIG.get("bootstrap_script"):
         run([sys.executable, CONFIG["bootstrap_script"]])
     if CONFIG.get("health_backend"):
@@ -329,6 +352,10 @@ def install():
             ["--mode=health", "--backend=" + CONFIG["health_backend"]],
         )
         finish_job(job, RESULTS / "native-health.log")
+    save(
+        RESULTS / "installed-pods.json",
+        json.loads(kubectl("get", "pods", "-o", "json").stdout),
+    )
     from workload import control
 
     control()

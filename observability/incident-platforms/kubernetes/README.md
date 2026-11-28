@@ -6,7 +6,8 @@ one retained-storage recovery, not a full HA or performance matrix.
 
 - [OpenObserve](openobserve/): executed native Helm deployment, synchronous WAL,
   small control, million-record live crash, retained reapply and verified cleanup.
-- ClickStack: official Helm deployment with example-owned local backends in progress.
+- [ClickStack](clickstack/): native Helm/external-backend mode passed control, live
+  collector crash, retained reapply, verified cleanup and clean-recreation control.
 - SigNoz: native Kubernetes deployment in progress.
 - [Grafana stack](grafana/): executed native StatefulSets; collector crash exposed
   4,410 unreadable acknowledged spans at the first cut, all present on a later

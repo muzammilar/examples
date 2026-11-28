@@ -26,3 +26,12 @@ def assert_verified_teardown(receipt, container_id, current_witnesses):
         or receipt.get("witnesses") != current_witnesses
     ):
         raise RuntimeError("Verified teardown receipt does not match owned cluster")
+
+
+def reusable_build(receipt, image, image_id, input_hash):
+    return bool(
+        image_id
+        and receipt.get("image") == image
+        and receipt.get("image_id") == image_id
+        and receipt.get("input_manifest_sha256") == input_hash
+    )

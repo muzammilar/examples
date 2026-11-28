@@ -258,3 +258,13 @@ replay or reset. The original visibility/availability verdict remains **failed**
 This establishes later convergence, not irreversible loss or an isolated Tempo
 mechanism. Its stopped kind node, PVCs, source histories and both cuts are retained.
 No performance winner or independent-host HA qualification follows from these runs.
+
+
+ClickStack's [native Helm Kubernetes deployment](../kubernetes/clickstack/) also
+passed: **995,000 metric / 996,000 log / 29,880 span ACKs** all independently present,
+zero missing ACKs or duplicate returned copies, **3.639 s** to native readiness.
+The same Pod/PVC identities survived the collector crash; retained reapply,
+verified teardown and a fresh-cluster control passed. Pre-input subnet-ACL,
+metadata bootstrap and Helm strategy failures are documented separately. Resource
+and gzip measurements are diagnostic; native table-codec statistics were not
+collected before that run's verified teardown and remain a measurement gap.

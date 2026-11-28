@@ -124,3 +124,6 @@ investigations; this bounded test does not resolve them.
 Upstream: [Tempo configuration](https://grafana.com/docs/tempo/latest/configuration/),
 [Loki configuration](https://grafana.com/docs/loki/latest/configure/),
 [collector persistent queues](https://opentelemetry.io/docs/collector/resiliency/).
+
+The checked-in [contract](deploy/contract.json) records this bounded protocol/failure
+scope. Old/recent probes describe data age, not controlled cold/warm cache trials.
