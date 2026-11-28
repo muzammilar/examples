@@ -1,0 +1,39 @@
+{
+  "scope": "Cumulative native component counters during final historical audits after the post-cleanup collector repeat; retained older fixtures included, not an isolated per-run codec ratio",
+  "native_metrics": {
+    "prometheus": {
+      "status": 0,
+      "metrics": [
+        "prometheus_tsdb_head_chunks_storage_size_bytes 262144",
+        "prometheus_tsdb_wal_storage_size_bytes 1.7740192e+07"
+      ],
+      "raw_sha256": "891b016c529eedd80a46cad79ff909d9ef5172f7e6028ca7ea009124926de7bb"
+    },
+    "loki": {
+      "status": 0,
+      "metrics": [
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"0.75\"} 0",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"2.75\"} 0",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"4.75\"} 0",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"6.75\"} 0",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"8.75\"} 0",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"10.75\"} 0",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"12.75\"} 12",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"14.75\"} 32",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"16.75\"} 33",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"18.75\"} 33",
+        "loki_ingester_chunk_compression_ratio_bucket{le=\"+Inf\"} 35",
+        "loki_ingester_chunk_compression_ratio_sum 496.85511020772583",
+        "loki_ingester_chunk_compression_ratio_count 35",
+        "prometheus_tsdb_wal_storage_size_bytes 4.208057e+06"
+      ],
+      "raw_sha256": "407ffb4be2400d2cd53e930886339fa21aca95ad689948459043d6efa13a51b1"
+    },
+    "tempo": {
+      "status": 0,
+      "metrics": [],
+      "raw_sha256": "f05812af207ada161a4a2ae82f6cdf799c7ee68ef3f41906fb94ca227ae2e5c2"
+    }
+  },
+  "combined_codec_ratio": "unavailable: no common exposed uncompressed-byte denominator across WALs, TSDB chunks, queues, indexes and trace blocks; source gzip and owned-volume allocation reported separately"
+}

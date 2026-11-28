@@ -9,7 +9,7 @@
   "atomicity": "No cross-signal/batch atomicity claim",
   "idempotency": "Not claimed; source retries disabled; unexpected duplicates fail the logical oracle",
   "durability": "Collector exporter queues use fsynced local file storage, without a volatile batch processor before them. This is a process-crash experiment, not power-loss or independent backup qualification.",
-  "retention": "Seven-day native backend retention; source fixtures inside the window; equal-retention/physical reclamation comparison unqualified",
+  "retention": "Prometheus/Loki configured for seven days; Tempo effective block_retention=336h (14 days), read back after retained restart. Fixtures are inside the tested query windows; equal-retention and physical reclamation comparison unqualified.",
   "replication": {
     "hosts": 1,
     "copies_per_backend": 1,
@@ -45,7 +45,7 @@
     "Trace canonical comparison does not qualify every OTLP flag/transport field",
     "Not lossless OTLP export"
   ],
-  "known_unresolved": "An older separate three-signal lab lost 44,274 verified Loki log ACKs after a retained-state stop/start. This new collector-only experiment neither reproduces nor resolves that backend restart failure.",
+  "known_unresolved": "An older separate three-signal lab returned 44,274 fewer previously verified Loki log ACKs after retained-state stop/start. Physical loss was not isolated. This collector-only experiment does not resolve that separate failure.",
   "performance_level": 3,
   "limits": "Single-host local isolated lab; no cloud/S3 dependency; no backend restart/disk loss, HA, upgrade, independent restore or production security qualification",
   "query_windows": {

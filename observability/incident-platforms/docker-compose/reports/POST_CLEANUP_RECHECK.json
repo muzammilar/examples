@@ -1,0 +1,707 @@
+{
+  "scope": "Post-cleanup independent retained-history rechecks; no replay/reset. Original case verdicts unchanged. A failure persisting after cleanup does not by itself isolate the cause of the initial omission.",
+  "cleanup": {
+    "before": {
+      "event": "local-container-filesystem-capacity",
+      "filesystem_available_bytes": 9229475840,
+      "filesystem_total_bytes": 83954712576,
+      "filesystem_type": "0x794c7630"
+    },
+    "removed": [
+      {
+        "reference": "clickhouse/clickhouse-server:26.10.2.103"
+      },
+      {
+        "reference": "clickhouse/clickhouse-server@sha256:b0784219f1821b8a9918732b8e6728dbed9246e13949c46e40d7c2a084d9ef9d"
+      },
+      {
+        "reference": "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+      },
+      {
+        "reference": "postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e"
+      }
+    ],
+    "scope": "Only unused publicly downloadable image cache; no containers, volumes, Doris images or evidence removed",
+    "after": {
+      "event": "local-container-filesystem-capacity",
+      "filesystem_available_bytes": 12699353088,
+      "filesystem_total_bytes": 83954712576,
+      "filesystem_type": "0x794c7630"
+    },
+    "recovered_filesystem_bytes": 3469877248
+  },
+  "rechecks": {
+    "clickstack": {
+      "case": "ea4765f19b2f49bc9a775df084de006b",
+      "report_path": "results/cases/ea4765f19b2f49bc9a775df084de006b/readbacks/d4375e8f42754cd7b59944b328e4a200/readback.json",
+      "report_sha256": "00a08c2606b921ce59af2494621c4a69c8bad48367c56b0de14aa691afef400b",
+      "completed_utc": "2026-11-28T17:20:20.361479+00:00",
+      "common_projection_passed": false,
+      "original_status_sha256": "f17e5653e9de1c8c34d38eb0d039c3e953273e0cae3d013123df7dcbc7df4b66",
+      "signals": {
+        "logs": {
+          "acknowledged_records": 575000,
+          "acknowledged_present": 572000,
+          "ambiguous_records": 50000,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 50000,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 3000,
+          "missing_ids_sha256": "8b40a9aac186b1d499fec983efaace4fde4ad71740f0b6f30834711c83e8d7c7"
+        },
+        "metrics": {
+          "acknowledged_records": 610000,
+          "acknowledged_present": 606000,
+          "ambiguous_records": 51000,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 51000,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 4000,
+          "missing_ids_sha256": "858f51dea624c8dd53d14705327aa3e4b6a46b1bf2e26e2c141ba48e2a613868"
+        },
+        "traces": {
+          "acknowledged_records": 18450,
+          "acknowledged_present": 18360,
+          "ambiguous_records": 1530,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 1530,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 90,
+          "missing_ids_sha256": "f79e9f2615c182d2d25f289da9f40a8ec359bf1de861d71bb67ba603540b8f11"
+        }
+      },
+      "resource_diagnostics": {
+        "raw_history_path": "results/resources-1795886378321298000.jsonl",
+        "raw_history_sha256": "475b6445438f0b3041c94793ce24038ff63f7b30b301f1c7d4d7be19d5b2a535",
+        "environment": {
+          "type": "environment",
+          "run_id": 1795886378321298000,
+          "fixture": null,
+          "command": [
+            "make",
+            "verify-case",
+            "PYTHON=/Users/muzammil/.local/bin/python3.13"
+          ],
+          "environment": {
+            "NCPU": 11,
+            "MemTotal": 26216296448,
+            "KernelVersion": "6.12.76-linuxkit",
+            "OperatingSystem": "Docker Desktop",
+            "Driver": "overlayfs",
+            "ServerVersion": "29.5.3",
+            "docker_api": "1.54"
+          },
+          "cotenancy": "Only this isolated incident-platform lab; profiles run serially; previous lab stopped with data retained."
+        },
+        "sampled_aggregate_memory_peak_bytes": 2984271872,
+        "sampled_aggregate_memory_mean_bytes": 2857230921.142857,
+        "actors": [
+          {
+            "name": "/obs-incident-platforms-clickstack-collector-1",
+            "peak_memory_bytes": 260939776,
+            "counter_deltas": {
+              "cpu_core_s": 0.079951,
+              "network_rx_bytes": 1008658,
+              "network_tx_bytes": 230476,
+              "disk_read_bytes": 630784,
+              "disk_write_bytes": 8192
+            },
+            "cpu_utilization_pct_one_core_min": 0.04873814552399426,
+            "cpu_utilization_pct_one_core_max": 4.235107697693023,
+            "sampled_mean_memory_bytes": 251819934.47619048,
+            "cpu_utilization_pct_one_core_average": 0.1903521090134436
+          },
+          {
+            "name": "/obs-incident-platforms-clickstack-app-1",
+            "peak_memory_bytes": 442388480,
+            "counter_deltas": {
+              "cpu_core_s": 0.10743800000000014,
+              "network_rx_bytes": 12003,
+              "network_tx_bytes": 12338,
+              "disk_read_bytes": 0,
+              "disk_write_bytes": 0
+            },
+            "cpu_utilization_pct_one_core_min": 0.012824480173918077,
+            "cpu_utilization_pct_one_core_max": 3.213008620754536,
+            "sampled_mean_memory_bytes": 440544402.28571427,
+            "cpu_utilization_pct_one_core_average": 0.25580413314280287
+          },
+          {
+            "name": "/obs-incident-platforms-clickstack-clickhouse-1",
+            "peak_memory_bytes": 1782247424,
+            "counter_deltas": {
+              "cpu_core_s": 116.239536,
+              "network_rx_bytes": 2118484,
+              "network_tx_bytes": 43111293,
+              "disk_read_bytes": 64450560,
+              "disk_write_bytes": 5234688
+            },
+            "cpu_utilization_pct_one_core_min": 24.31480439114121,
+            "cpu_utilization_pct_one_core_max": 343.08466141929136,
+            "sampled_mean_memory_bytes": 1670599826.2857144,
+            "cpu_utilization_pct_one_core_average": 276.76744892562147
+          },
+          {
+            "name": "/obs-incident-platforms-clickstack-mongo-1",
+            "peak_memory_bytes": 462311424,
+            "counter_deltas": {
+              "cpu_core_s": 0.16144799999999992,
+              "network_rx_bytes": 9038,
+              "network_tx_bytes": 11328,
+              "disk_read_bytes": 225280,
+              "disk_write_bytes": 380928
+            },
+            "cpu_utilization_pct_one_core_min": 0.3021517833176211,
+            "cpu_utilization_pct_one_core_max": 0.9008369824641501,
+            "sampled_mean_memory_bytes": 459962855.61904764,
+            "cpu_utilization_pct_one_core_average": 0.38442484260518317
+          },
+          {
+            "name": "/obs-incident-platforms-incident-workload-run-139d27cd63a8",
+            "peak_memory_bytes": 49090560,
+            "counter_deltas": {
+              "cpu_core_s": 8.746807999999998,
+              "network_rx_bytes": 42015815,
+              "network_tx_bytes": 1883944,
+              "disk_read_bytes": 495616,
+              "disk_write_bytes": 0
+            },
+            "cpu_utilization_pct_one_core_min": 0.6344350358756435,
+            "cpu_utilization_pct_one_core_max": 32.20159400617022,
+            "sampled_mean_memory_bytes": 35140583.02439024,
+            "cpu_utilization_pct_one_core_average": 21.349326059688824
+          }
+        ],
+        "limits": [
+          "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+          "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+          "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+          "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+        ],
+        "scope": "Full-history verification diagnostics, not publication throughput. Original source compression and sizes remain in the original curated case reports. Unavailable device metrics are not treated as zeros."
+      }
+    },
+    "signoz": {
+      "case": "cbc2a89b2b494386a9217dc77acf35b6",
+      "report_path": "results/cases/cbc2a89b2b494386a9217dc77acf35b6/readbacks/b46d6ed4bf3044cc984319a18cebff39/readback.json",
+      "report_sha256": "edc3a2561a8ea83bd3c04ba5e8ff4a061cdcf7dc00ebd8dcad53ee786118b3a9",
+      "completed_utc": "2026-11-28T17:20:59.521389+00:00",
+      "common_projection_passed": false,
+      "original_status_sha256": "a4ff367c580f5138dedc56e648a6f4b76c169aa3f63ae28e92df42e152705e25",
+      "signals": {
+        "logs": {
+          "acknowledged_records": 585000,
+          "acknowledged_present": 576000,
+          "ambiguous_records": 53000,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 53000,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 9000,
+          "missing_ids_sha256": "5de55dfe7449b61cdbe0d5158dec97a979768077eb789a06171cc92961a47a08"
+        },
+        "metrics": {
+          "acknowledged_records": 603000,
+          "acknowledged_present": 600000,
+          "ambiguous_records": 54000,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 54000,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 3000,
+          "missing_ids_sha256": "d07056d974c05ddcf45cf7cc5b265162386ed7cd6017eebbda15f2abe538ecfb"
+        },
+        "traces": {
+          "acknowledged_records": 18270,
+          "acknowledged_present": 18060,
+          "ambiguous_records": 1620,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 1620,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 210,
+          "missing_ids_sha256": "bef7ccbce5aabe1e7940698c465a57b97304bbc57ead319fd819f5594596d936"
+        }
+      },
+      "resource_diagnostics": {
+        "raw_history_path": "results/resources-1795886448659858000.jsonl",
+        "raw_history_sha256": "88ebd16d10cf71bd0043fa6063ea3c8bfc0964d780eed68c1c703e93a38dd9e2",
+        "environment": {
+          "type": "environment",
+          "run_id": 1795886448659858000,
+          "fixture": null,
+          "command": [
+            "make",
+            "verify-case",
+            "PYTHON=/Users/muzammil/.local/bin/python3.13"
+          ],
+          "environment": {
+            "NCPU": 11,
+            "MemTotal": 26216296448,
+            "KernelVersion": "6.12.76-linuxkit",
+            "OperatingSystem": "Docker Desktop",
+            "Driver": "overlayfs",
+            "ServerVersion": "29.5.3",
+            "docker_api": "1.54"
+          },
+          "cotenancy": "Only this isolated incident-platform lab; profiles run serially; previous lab stopped with data retained."
+        },
+        "sampled_aggregate_memory_peak_bytes": 1793810432,
+        "sampled_aggregate_memory_mean_bytes": 1706558184.7272727,
+        "actors": [
+          {
+            "name": "/obs-incident-platforms-signoz-keeper-1",
+            "peak_memory_bytes": 401260544,
+            "counter_deltas": {
+              "cpu_core_s": 0.12543700000000002,
+              "network_rx_bytes": 92114,
+              "network_tx_bytes": 304175,
+              "disk_read_bytes": 131072,
+              "disk_write_bytes": 4096
+            },
+            "cpu_utilization_pct_one_core_min": 0.7508740093166162,
+            "cpu_utilization_pct_one_core_max": 4.972580645054291,
+            "sampled_mean_memory_bytes": 401158888.72727275,
+            "cpu_utilization_pct_one_core_average": 1.2224188866876209
+          },
+          {
+            "name": "/obs-incident-platforms-signoz-app-1",
+            "peak_memory_bytes": 128708608,
+            "counter_deltas": {
+              "cpu_core_s": 0.0012129999999999919,
+              "network_rx_bytes": 210,
+              "network_tx_bytes": 0,
+              "disk_read_bytes": 0,
+              "disk_write_bytes": 4096
+            },
+            "cpu_utilization_pct_one_core_min": 0.005473839366074045,
+            "cpu_utilization_pct_one_core_max": 0.020428588713550345,
+            "sampled_mean_memory_bytes": 128679936.0,
+            "cpu_utilization_pct_one_core_average": 0.011822956618289367
+          },
+          {
+            "name": "/obs-incident-platforms-signoz-collector-1",
+            "peak_memory_bytes": 45928448,
+            "counter_deltas": {
+              "cpu_core_s": 0.0037519999999999776,
+              "network_rx_bytes": 210,
+              "network_tx_bytes": 0,
+              "disk_read_bytes": 0,
+              "disk_write_bytes": 0
+            },
+            "cpu_utilization_pct_one_core_min": 0.03002344832619056,
+            "cpu_utilization_pct_one_core_max": 0.05460164059919322,
+            "sampled_mean_memory_bytes": 45921000.72727273,
+            "cpu_utilization_pct_one_core_average": 0.036576901471879794
+          },
+          {
+            "name": "/obs-incident-platforms-signoz-postgres-1",
+            "peak_memory_bytes": 64290816,
+            "counter_deltas": {
+              "cpu_core_s": 0.002024999999999999,
+              "network_rx_bytes": 210,
+              "network_tx_bytes": 0,
+              "disk_read_bytes": 0,
+              "disk_write_bytes": 8192
+            },
+            "cpu_utilization_pct_one_core_min": 0.008677492448605278,
+            "cpu_utilization_pct_one_core_max": 0.07897386654928305,
+            "sampled_mean_memory_bytes": 64265867.63636363,
+            "cpu_utilization_pct_one_core_average": 0.019743733277413248
+          },
+          {
+            "name": "/obs-incident-platforms-signoz-clickhouse-1",
+            "peak_memory_bytes": 1109921792,
+            "counter_deltas": {
+              "cpu_core_s": 7.442570999999999,
+              "network_rx_bytes": 535315,
+              "network_tx_bytes": 30682473,
+              "disk_read_bytes": 21975040,
+              "disk_write_bytes": 0
+            },
+            "cpu_utilization_pct_one_core_min": 9.271313565419758,
+            "cpu_utilization_pct_one_core_max": 131.88991942147192,
+            "sampled_mean_memory_bytes": 1024629666.9090909,
+            "cpu_utilization_pct_one_core_average": 72.57817389394936
+          },
+          {
+            "name": "/obs-incident-platforms-incident-workload-run-4e751427efa6",
+            "peak_memory_bytes": 62152704,
+            "counter_deltas": {
+              "cpu_core_s": 6.1213370000000005,
+              "network_rx_bytes": 27690525,
+              "network_tx_bytes": 202779
+            },
+            "cpu_utilization_pct_one_core_min": 50.84778244829843,
+            "cpu_utilization_pct_one_core_max": 85.04386838312956,
+            "sampled_mean_memory_bytes": 51214563.55555555,
+            "cpu_utilization_pct_one_core_average": 74.68435193301143
+          }
+        ],
+        "limits": [
+          "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+          "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+          "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+          "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+        ],
+        "scope": "Full-history verification diagnostics, not publication throughput. Original source compression and sizes remain in the original curated case reports. Unavailable device metrics are not treated as zeros."
+      }
+    },
+    "openobserve-buffered": {
+      "case": "7394da0773a04d169db860d23a517b68",
+      "report_path": "results/cases/7394da0773a04d169db860d23a517b68/readbacks/ddd03a8465564df0ae9ab9799dddd4ff/readback.json",
+      "report_sha256": "3621d0e06287d2004af4833a6cbe0ff46a8b14745ad39dbc3ef369670aa52027",
+      "completed_utc": "2026-11-28T17:21:45.846049+00:00",
+      "common_projection_passed": false,
+      "original_status_sha256": "f17e5653e9de1c8c34d38eb0d039c3e953273e0cae3d013123df7dcbc7df4b66",
+      "signals": {
+        "logs": {
+          "acknowledged_records": 548000,
+          "acknowledged_present": 548000,
+          "ambiguous_records": 58000,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 58000,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 0,
+          "missing_ids_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "metrics": {
+          "acknowledged_records": 577000,
+          "acknowledged_present": 577000,
+          "ambiguous_records": 59000,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 59000,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 0,
+          "missing_ids_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        "traces": {
+          "acknowledged_records": 17310,
+          "acknowledged_present": 17280,
+          "ambiguous_records": 1770,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 1770,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 30,
+          "missing_ids_sha256": "d7751a1da02c3ca8fa13664a2d40a1dbfe97f78fe6a0ef09e99ca60e957f0dec"
+        }
+      },
+      "resource_diagnostics": {
+        "raw_history_path": "results/resources-1795886487132804000.jsonl",
+        "raw_history_sha256": "173d4caf82fc75e9002005769d0b50cb935ae6f45de047226f67016f0ffb64c5",
+        "environment": {
+          "type": "environment",
+          "run_id": 1795886487132804000,
+          "fixture": null,
+          "command": [
+            "make",
+            "verify-case",
+            "PYTHON=/Users/muzammil/.local/bin/python3.13"
+          ],
+          "environment": {
+            "NCPU": 11,
+            "MemTotal": 26216296448,
+            "KernelVersion": "6.12.76-linuxkit",
+            "OperatingSystem": "Docker Desktop",
+            "Driver": "overlayfs",
+            "ServerVersion": "29.5.3",
+            "docker_api": "1.54"
+          },
+          "cotenancy": "Only this isolated incident-platform lab; profiles run serially; previous lab stopped with data retained."
+        },
+        "sampled_aggregate_memory_peak_bytes": 1270235136,
+        "sampled_aggregate_memory_mean_bytes": 1126355806.3157895,
+        "actors": [
+          {
+            "name": "/obs-incident-platforms-openobserve-1",
+            "peak_memory_bytes": 1210609664,
+            "counter_deltas": {
+              "cpu_core_s": 17.402205,
+              "network_rx_bytes": 298999,
+              "network_tx_bytes": 30831215,
+              "disk_read_bytes": 24006656,
+              "disk_write_bytes": 0
+            },
+            "cpu_utilization_pct_one_core_min": 0.24599447729022766,
+            "cpu_utilization_pct_one_core_max": 179.00358302752662,
+            "sampled_mean_memory_bytes": 1086338964.2105262,
+            "cpu_utilization_pct_one_core_average": 95.11013396537388
+          },
+          {
+            "name": "/obs-incident-platforms-incident-workload-run-2f517c6cfe40",
+            "peak_memory_bytes": 64221184,
+            "counter_deltas": {
+              "cpu_core_s": 6.232619000000001,
+              "network_rx_bytes": 30312687,
+              "network_tx_bytes": 285491
+            },
+            "cpu_utilization_pct_one_core_min": 0.615649581944698,
+            "cpu_utilization_pct_one_core_max": 64.54871574147059,
+            "sampled_mean_memory_bytes": 44724705.88235294,
+            "cpu_utilization_pct_one_core_average": 38.331068306528444
+          }
+        ],
+        "limits": [
+          "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+          "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+          "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+          "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+        ],
+        "scope": "Full-history verification diagnostics, not publication throughput. Original source compression and sizes remain in the original curated case reports. Unavailable device metrics are not treated as zeros."
+      }
+    },
+    "clickstack-multi-instance": {
+      "case": "0f10eb38c4a64f75a8e83c342d779224",
+      "repository_report_path": "observability/clickstack-multi-instance/results/cases/0f10eb38c4a64f75a8e83c342d779224/readbacks/af3147d3f69b4ca590b100dc3967b5a1/readback.json",
+      "report_sha256": "ce42f7529ce628d07474ed480d3a9e999f103f19d4e4861e777b7bdcb04c1b56",
+      "completed_utc": "2026-11-28T17:25:12.054290+00:00",
+      "common_projection_passed": false,
+      "signals": {
+        "logs": {
+          "acknowledged_records": 998000,
+          "acknowledged_present": 992000,
+          "ambiguous_records": 2000,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 2000,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 6000,
+          "missing_ids_sha256": "c173137199c80fe66197db1746e16618435819d128520ae4370886a54e7467ba"
+        },
+        "metrics": {
+          "acknowledged_records": 998000,
+          "acknowledged_present": 993000,
+          "ambiguous_records": 2000,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 2000,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 5000,
+          "missing_ids_sha256": "20b228c395bc7f3fcd8199c5729d30e050e0e7a2727e5c77ef5fefab3ff4372d"
+        },
+        "traces": {
+          "acknowledged_records": 29940,
+          "acknowledged_present": 29820,
+          "ambiguous_records": 60,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 60,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 120,
+          "missing_ids_sha256": "51ef176c592df623fc092ec55c7a2d372251790931de8c1d1ed59c875008c874"
+        }
+      },
+      "source_fenced_and_unchanged": true
+    },
+    "grafana": {
+      "case": "cbd52958cb634d479a6d1ce3a9ba386c",
+      "report_path": "results/cases/cbd52958cb634d479a6d1ce3a9ba386c/readbacks/a7c8d0759f1b42b09185f6ee27f32d11/readback.json",
+      "report_sha256": "2d80a3121d779f0b1cc899e278f8e52ba3d63b5fe8d613a4c658544fb18dbe63",
+      "completed_utc": "2026-11-28T17:34:23.379395+00:00",
+      "common_projection_passed": true,
+      "original_status_sha256": "f17e5653e9de1c8c34d38eb0d039c3e953273e0cae3d013123df7dcbc7df4b66",
+      "original_failed_verdict_unchanged": true,
+      "signals": {
+        "logs": {
+          "acknowledged_records": 949000,
+          "acknowledged_present": 949000,
+          "ambiguous_records": 51000,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 51000,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 0
+        },
+        "metrics": {
+          "acknowledged_records": 947000,
+          "acknowledged_present": 947000,
+          "ambiguous_records": 53000,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 53000,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 0
+        },
+        "traces": {
+          "acknowledged_records": 28410,
+          "acknowledged_present": 28410,
+          "ambiguous_records": 1590,
+          "ambiguous_present": 0,
+          "ambiguous_absent_at_cut": 1590,
+          "duplicate_copies_returned_by_query": 0,
+          "missing_acknowledged_count": 0
+        }
+      },
+      "resource_diagnostics": {
+        "raw_history_path": "results/resources-1795887156272503000.jsonl",
+        "raw_history_sha256": "b45ba086320ce1afc64e01a6f0a33808ed0d128db1830c11194528728bf288d6",
+        "sampled_aggregate_memory_mean_bytes": 3055190406.095238,
+        "sampled_aggregate_memory_peak_bytes": 3756523520,
+        "actors": [
+          {
+            "name": "/obs-incident-platforms-prometheus-1",
+            "peak_memory_bytes": 212004864,
+            "counter_deltas": {
+              "cpu_core_s": 0.32956199999999997,
+              "network_rx_bytes": 8935,
+              "network_tx_bytes": 434564,
+              "disk_read_bytes": 1155072,
+              "disk_write_bytes": 12288
+            },
+            "cpu_utilization_pct_one_core_min": 0.08277188493666125,
+            "cpu_utilization_pct_one_core_max": 19.759864866410997,
+            "sampled_mean_memory_bytes": 210889347.65714285,
+            "cpu_utilization_pct_one_core_average": 0.3089196697325921
+          },
+          {
+            "name": "/obs-incident-platforms-tempo-1",
+            "peak_memory_bytes": 1533534208,
+            "counter_deltas": {
+              "cpu_core_s": 126.462847,
+              "network_rx_bytes": 2292233,
+              "network_tx_bytes": 7269983,
+              "disk_read_bytes": 9240576,
+              "disk_write_bytes": 16384
+            },
+            "cpu_utilization_pct_one_core_min": 0.08914324949709167,
+            "cpu_utilization_pct_one_core_max": 199.96370549429218,
+            "sampled_mean_memory_bytes": 877128167.6190476,
+            "cpu_utilization_pct_one_core_average": 118.54569112846491
+          },
+          {
+            "name": "/obs-incident-platforms-loki-1",
+            "peak_memory_bytes": 597127168,
+            "counter_deltas": {
+              "cpu_core_s": 39.340803,
+              "network_rx_bytes": 260070,
+              "network_tx_bytes": 890116477,
+              "disk_read_bytes": 77701120,
+              "disk_write_bytes": 2134016
+            },
+            "cpu_utilization_pct_one_core_min": 0.19402405186574462,
+            "cpu_utilization_pct_one_core_max": 104.71668839992462,
+            "sampled_mean_memory_bytes": 529231052.8,
+            "cpu_utilization_pct_one_core_average": 36.87852143982918
+          },
+          {
+            "name": "/obs-incident-platforms-grafana-1",
+            "peak_memory_bytes": 1158205440,
+            "counter_deltas": {
+              "cpu_core_s": 0.453511,
+              "network_rx_bytes": 40536,
+              "network_tx_bytes": 2385,
+              "disk_read_bytes": 491520,
+              "disk_write_bytes": 98304
+            },
+            "cpu_utilization_pct_one_core_min": 0.2540401980440321,
+            "cpu_utilization_pct_one_core_max": 4.08027899147331,
+            "sampled_mean_memory_bytes": 1155898260.7238095,
+            "cpu_utilization_pct_one_core_average": 0.4251349634969544
+          },
+          {
+            "name": "/obs-incident-platforms-grafana-collector-1",
+            "peak_memory_bytes": 241393664,
+            "counter_deltas": {
+              "cpu_core_s": 0.019773000000000013,
+              "network_rx_bytes": 336,
+              "network_tx_bytes": 0,
+              "disk_read_bytes": 106496,
+              "disk_write_bytes": 0
+            },
+            "cpu_utilization_pct_one_core_min": 0.006912478415592549,
+            "cpu_utilization_pct_one_core_max": 0.7550141706627979,
+            "sampled_mean_memory_bytes": 241246012.95238096,
+            "cpu_utilization_pct_one_core_average": 0.018536179538470806
+          },
+          {
+            "name": "/obs-incident-platforms-incident-workload-run-6be6cb77aeb5",
+            "peak_memory_bytes": 91758592,
+            "counter_deltas": {
+              "cpu_core_s": 10.488055000000001,
+              "network_rx_bytes": 897347632,
+              "network_tx_bytes": 2550134
+            },
+            "cpu_utilization_pct_one_core_min": 1.7412248658668847,
+            "cpu_utilization_pct_one_core_max": 25.394574174976064,
+            "sampled_mean_memory_bytes": 41589750.058252424,
+            "cpu_utilization_pct_one_core_average": 10.027216859818258
+          }
+        ],
+        "environment": {
+          "type": "environment",
+          "run_id": 1795887156272503000,
+          "fixture": null,
+          "command": [
+            "make",
+            "verify-case",
+            "PYTHON=/Users/muzammil/.local/bin/python3.13"
+          ],
+          "environment": {
+            "NCPU": 11,
+            "MemTotal": 26216296448,
+            "KernelVersion": "6.12.76-linuxkit",
+            "OperatingSystem": "Docker Desktop",
+            "Driver": "overlayfs",
+            "ServerVersion": "29.5.3",
+            "docker_api": "1.54"
+          },
+          "cotenancy": "Only this isolated incident-platform lab; profiles run serially; previous lab stopped with data retained."
+        },
+        "limits": [
+          "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+          "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+          "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+          "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+        ],
+        "scope": "Historical full-body verification diagnostics; no input publication"
+      }
+    }
+  },
+  "tempo_time_filtered_query_retry": {
+    "report_path": "results/platforms/grafana/post-cleanup-trace-routing-1795887222324708000.json",
+    "report_sha256": "3364c34618f51da1e61a00a98eec40b8e3e30700a6f7878bc27ff0279d569a2a",
+    "probes": [
+      {
+        "path": "/api/traces/5d74bad6f56b6f6f62a2f400b0a00d11",
+        "exit": 0,
+        "body_bytes": 2883
+      },
+      {
+        "path": "/api/traces/5d74bad6f56b6f6f62a2f400b0a00d11?start=1795865419&end=1795866079",
+        "exit": 1,
+        "body_bytes": 0
+      },
+      {
+        "path": "/api/v2/traces/5d74bad6f56b6f6f62a2f400b0a00d11?start=1795865419&end=1795866079",
+        "exit": 0,
+        "body_bytes": 25
+      }
+    ],
+    "outcome": "Still fails: unfiltered ID query returns a trace; bounded v1 returns 404; bounded v2 returns an empty trace. No data replay or query workaround applied."
+  },
+  "fresh_collector_trial": {
+    "platform": "clickstack-multi-instance",
+    "case": "699929e0ad4a4da9843cef065cda2d7d",
+    "curated_repository_report_path": "observability/clickstack-multi-instance/reports/699929e0ad4a4da9843cef065cda2d7d.json",
+    "passed": false,
+    "start_free_bytes": 13692727296,
+    "missing_ack_records": {
+      "metrics": 5000,
+      "logs": 5000,
+      "spans": 120
+    },
+    "limits": "Same 8 CPU/11.25 GiB topology; one million metrics/logs and 30,000 spans; ten-second collector outage; live source/readers; no replay/reset; exact full-body oracle"
+  },
+  "fresh_grafana_trial": {
+    "case": "b4b4d51f0ac540089af9e35bea0fc63d",
+    "curated_report_path": "reports/b4b4d51f0ac540089af9e35bea0fc63d.json",
+    "curated_report_sha256": "76d6140b3da0e7d7ef9f9adadf9a7d601cdafe945c4b2cddf70deee61f6141ce",
+    "passed": true,
+    "measurement_errors": [],
+    "old_recent_visibility_recovery_s": 11.951317458006088,
+    "acknowledged_and_present": {
+      "metrics": 947000,
+      "logs": 949000,
+      "spans": 28410
+    },
+    "missing_acknowledged": 0,
+    "returned_duplicates": 0,
+    "retained_fixtures_before_after": {},
+    "sampled_filesystem_available_bytes_min": 11997372416,
+    "sampled_filesystem_available_bytes_max": 12752842752,
+    "capacity_observation_count": 110,
+    "capacity_scope": "Read-only snapshots, not a continuous transient minimum; all observed cuts above 11 GiB. Original failed verdict unchanged; this repeat does not establish a causal cleanup fix."
+  }
+}

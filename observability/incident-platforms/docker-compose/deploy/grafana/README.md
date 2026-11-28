@@ -97,3 +97,49 @@ Backend/power/disk loss, independent restore, upgrades, HA, partitioning,
 retention/reclamation and production security are unrun. No qualified capacity or
 durability-equivalent performance winner is claimed. `make preserve-stop` retains
 state; destructive teardown is unqualified and refuses to remove these volumes.
+
+
+## Post-cleanup repeat — 2026-11-28
+
+The original collector-fault history was reconciled after freeing Docker image
+cache and restarting retained storage. All **947,000 metric / 949,000 log /
+28,410 span ACKs** were present without replay. Its original availability verdict
+remains failed; a later passing readback does not erase that observation.
+
+A fresh [collector-fault repeat](../../reports/b4b4d51f0ac540089af9e35bea0fc63d.json)
+uses a new run ID, identical source shape, the same resource limits and persistent
+queues, and a held ten-second SIGKILL. The collector exited **137 without OOM**;
+selected old/recent ACK reads resumed in **11.951 seconds**, including the hold.
+All 3,000 planned batches were attempted. The first full-history audit found
+**947,000 metrics, 949,000 logs and 28,410 spans**, with zero missing ACKs or
+returned duplicates. Ambiguous/unacknowledged input is tracked separately.
+
+The previously rejected time-filtered Tempo lookup still fails after cleanup:
+unfiltered ID lookup returns the trace, while bounded v1 returns 404 and bounded
+v2 an empty trace. This is separate from the unfiltered complete-history oracle.
+The effective Tempo block-retention setting was read back as **336h (14 days)**;
+Prometheus/Loki are configured for seven days. The backend contract description
+was corrected; runtime settings were not changed or compared as equal-retention.
+See the [post-cleanup comparison](../../../docs/COMPARISON.md#post-cleanup-retained-history-rechecks--2026-11-28)
+and [recheck evidence](../../reports/POST_CLEANUP_RECHECK.json).
+
+
+The complete retry **passed**, with no measurement errors; all three older
+fixtures passed both before and after the fault. Disk-capacity snapshots stayed
+above **11 GiB free** at every observed cut. This single repeat did not reproduce
+the earlier visibility gap and does not establish disk cleanup as its fix.
+Original failures and rejected query settings remain recorded.
+
+Publication/fault-window diagnostics: **49.363 backend CPU core-seconds**,
+aggregate sampled RAM **3,279.1 MiB mean / 3,659.4 MiB peak** (including workload
+actors), and backend disk read/write counters **8,675,328 / 2,068,627,456 bytes**.
+Accepted batch p50/p99: **1.537/4.244 ms metrics**, **2.742/5.501 ms logs** and
+**1.191/5.268 ms spans**. Source gzip ratios: **23.021× / 17.029× / 5.120×**.
+Owned-volume allocation was **118,018,048 → 177,176,576 bytes**, including retained
+fixtures and background maintenance, not isolated fresh-data storage cost.
+Retained caches/history and fault-time traffic differ from healthy trials; these
+are diagnostics, not a throughput ranking or equal durable-commit latency.
+[Native compression counters](../../reports/GRAFANA_POST_CLEANUP_COMPRESSION.json)
+are cumulative across retained fixtures; the combined storage-codec ratio and
+physical-device IOPS/latency remain unavailable. The lab was stopped with all
+state preserved after the final audit.

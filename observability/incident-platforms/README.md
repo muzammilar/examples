@@ -28,3 +28,13 @@ build contexts remain ignored. The Compose README documents the five
 lifecycle commands and failed-data preservation guards. ClickStack
 [healthy/full and failed collector results](docker-compose/deploy/clickstack/)
 are recorded. SigNoz healthy full projection passes, but its collector crash loses acknowledged records; see the [native SigNoz results](docker-compose/deploy/signoz/). The [whole-platform Grafana profile](docker-compose/deploy/grafana/) passes the healthy full corpus. Its fault exposed nonmonotonic trace visibility; all ACKs eventually reconciled without replay, while the original availability verdict remains failed. Labs are stopped with state preserved.
+
+
+[Post-cleanup retries](docs/COMPARISON.md#post-cleanup-retained-history-rechecks--2026-11-28)
+rechecked every native failed history without replay: ClickStack/SigNoz/default-
+buffered OpenObserve omissions persisted. The separate multi-instance ClickStack
+collector fault failed again with 12.75 GiB free. A fresh Grafana collector-fault
+repeat passed, including every older fixture before and after; its original failed
+availability cuts and rejected time-filtered query remain documented. Labs are
+stopped with all data retained. No disk-cleanup causality or performance winner
+is established by these observations.

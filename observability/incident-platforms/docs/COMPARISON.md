@@ -108,3 +108,49 @@ ranking. This completes the bounded measurements and records failures instead of
 expanding into level 4/5. Future work is explicit: isolate the trace/query findings,
 qualify durable-ingress alternatives, then consider matched HA topologies, disk/
 node loss, upgrades, independent restore, retention and sustained performance.
+
+
+## Post-cleanup retained-history rechecks — 2026-11-28
+
+Docker's available filesystem space increased **9,229,475,840 → 12,699,353,088
+bytes** after removing four unused, exact-digest-downloadable old ClickHouse and
+PostgreSQL image caches. No containers, volumes, Doris images or failed evidence
+were removed; unused build-cache pruning reclaimed zero bytes. Rechecks used
+retained storage and the same frozen source journals, without replay or reset.
+
+| Original case | Missing metric / log / span ACKs after cleanup and restart |
+|---|---|
+| ClickStack | **4,000 / 3,000 / 90**, unchanged |
+| SigNoz | **3,000 / 9,000 / 210**, unchanged |
+| OpenObserve default-buffered | **0 / 0 / 30**, unchanged |
+| Multi-instance ClickStack | **5,000 / 6,000 / 120**, unchanged |
+| Grafana | **0 / 0 / 0**; all 947,000 metric, 949,000 log and 28,410 span ACKs readable again; original availability failure retained |
+
+The [compact recheck evidence](../docker-compose/reports/POST_CLEANUP_RECHECK.json)
+records report hashes, numeric outcomes and sampled native resource diagnostics.
+Failure to recover historical omissions does not alone isolate their original
+cause. The original strict verdicts remain unchanged.
+
+A separate [fresh multi-instance collector fault](../../clickstack-multi-instance/reports/699929e0ad4a4da9843cef065cda2d7d.json)
+started with **12.75 GiB free**, completed the million-metric/million-log/30,000-span
+publication and again failed exact reconciliation: **5,000 metric / 5,000 log /
+120 span ACKs missing**, no returned duplicates. Collector 1 exited 137 without
+OOM during a 10.616-second hold, with live writers/readers. This reproduces the
+failure with more disk headroom; freeing space does not make volatile buffering
+durable. It is a bounded recovery diagnostic, not a capacity benchmark.
+
+The rejected Tempo time-filtered lookup also still fails: unfiltered ID lookup
+returns the known trace; bounded v1 returns 404 and bounded v2 an empty trace.
+Effective Tempo block retention is **336 hours**, versus configured seven-day
+Prometheus/Loki retention; this corrects an overbroad contract description, not a
+runtime setting. Equal-retention costs remain unqualified.
+
+
+The [fresh Grafana repeat](../docker-compose/reports/b4b4d51f0ac540089af9e35bea0fc63d.json)
+**passed**: 947,000 metric / 949,000 log / 28,410 span ACKs all present, no
+returned duplicates or measurement errors, and all three older fixtures passing
+both before and after the fault. Selected old/recent reads resumed in **11.951 s**
+including the ten-second hold. All observed disk snapshots exceeded **11 GiB
+free**. This repeat did not reproduce the earlier trace gap; it does not prove
+cleanup caused a fix. The original failed case and the negative time-filtered
+query remain failed evidence. Labs were stopped with data retained afterward.
