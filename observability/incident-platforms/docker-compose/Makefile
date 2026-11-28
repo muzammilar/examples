@@ -71,3 +71,11 @@ queries:
 	$(PYTHON) scripts/observe.py queries-case PYTHON=$(PYTHON)
 queries-case:
 	$(PYTHON) scripts/control.py queries
+
+# Read-only bounded investigation; never republishes the preserved source.
+export REQUEST
+.PHONY: tempo-routing-probe tempo-routing-case
+tempo-routing-probe:
+	$(PYTHON) scripts/observe.py tempo-routing-case PYTHON=$(PYTHON)
+tempo-routing-case:
+	$(PYTHON) scripts/tempo_routing.py

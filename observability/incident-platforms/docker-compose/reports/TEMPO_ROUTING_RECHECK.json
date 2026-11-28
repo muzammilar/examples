@@ -1,0 +1,124 @@
+{
+  "case": "cbd52958cb634d479a6d1ce3a9ba386c",
+  "request": 9000,
+  "trace_id": "5d74bad6f56b6f6f62a2f400b0a00d11",
+  "source_fixture_sha256": "8891f48e83ad8e97e572a7f0827afc9c6a08d1eefdd6a9a2ccb88e1cdd39efb7",
+  "bounds_epoch_s": [
+    1795865419,
+    1795865639
+  ],
+  "baseline_contains_three_expected_id_spans_inside_bounds": true,
+  "queries": [
+    {
+      "path": "/api/traces/5d74bad6f56b6f6f62a2f400b0a00d11",
+      "exit": 0,
+      "http_status": 200,
+      "elapsed_s": 0.12426050000067335,
+      "span_count": 3,
+      "body_bytes": 2883,
+      "body_sha256": "7726e44676a39fbc35fface764cf15dbc95878c8b8258c6a656909595245bb60",
+      "raw_body": "results/platforms/grafana/tempo-routing/0f7be8a1702849d8aa8d5b9a167f8d5c/v1-unbounded.body",
+      "matches_unfiltered_v1": true
+    },
+    {
+      "path": "/api/traces/5d74bad6f56b6f6f62a2f400b0a00d11?start=1795865419&end=1795865639",
+      "exit": 1,
+      "http_status": 404,
+      "elapsed_s": 0.07438483300211374,
+      "span_count": 0,
+      "body_bytes": 0,
+      "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "raw_body": "results/platforms/grafana/tempo-routing/0f7be8a1702849d8aa8d5b9a167f8d5c/v1-bounded.body",
+      "matches_unfiltered_v1": false
+    },
+    {
+      "path": "/api/v2/traces/5d74bad6f56b6f6f62a2f400b0a00d11",
+      "exit": 0,
+      "http_status": 200,
+      "elapsed_s": 0.0849152500013588,
+      "span_count": 3,
+      "body_bytes": 2938,
+      "body_sha256": "6ec1fd7b0b80961112bbe65b9d6a55dddcb118c75f77d413870330e997f80045",
+      "raw_body": "results/platforms/grafana/tempo-routing/0f7be8a1702849d8aa8d5b9a167f8d5c/v2-unbounded.body",
+      "matches_unfiltered_v1": true
+    },
+    {
+      "path": "/api/v2/traces/5d74bad6f56b6f6f62a2f400b0a00d11?start=1795865419&end=1795865639",
+      "exit": 0,
+      "http_status": 200,
+      "elapsed_s": 0.07960324999294244,
+      "span_count": 0,
+      "body_bytes": 25,
+      "body_sha256": "8a62bdc281b8dc6f38f72e36bd60c7eb395a40075e363ea5c62ee68158958b60",
+      "raw_body": "results/platforms/grafana/tempo-routing/0f7be8a1702849d8aa8d5b9a167f8d5c/v2-bounded.body",
+      "matches_unfiltered_v1": false
+    }
+  ],
+  "equivalent_lookup_passed": false,
+  "latency_scope": "Controller elapsed_s includes Docker exec and native wget; not engine-only query latency",
+  "scope": "Read-only diagnostic against preserved data; no ingestion/replay/reset. Span identity/name/parent/time projection is compared, not every OTLP field. Does not isolate block-index/query-routing cause or prove permanent loss.",
+  "resources": {
+    "environment": {
+      "type": "environment",
+      "run_id": 1795902350630310000,
+      "fixture": null,
+      "command": [
+        "make",
+        "tempo-routing-case",
+        "PYTHON=/Users/muzammil/.local/bin/python3.13"
+      ],
+      "environment": {
+        "NCPU": 11,
+        "MemTotal": 26216296448,
+        "KernelVersion": "6.12.76-linuxkit",
+        "OperatingSystem": "Docker Desktop",
+        "Driver": "overlayfs",
+        "ServerVersion": "29.5.3",
+        "docker_api": "1.54"
+      },
+      "cotenancy": "Only this isolated incident-platform lab; profiles run serially; previous lab stopped with data retained."
+    },
+    "raw_evidence": "results/resources-1795902350630310000.jsonl",
+    "pre_query_sample": {
+      "utc": "2026-11-28T21:45:50.631919+00:00",
+      "actors": 5,
+      "aggregate_memory_bytes": 1820225536
+    },
+    "unavailable": [
+      "No resource sample matched the sub-second query phase; CPU utilization and disk/network deltas cannot be measured.",
+      "The single pre-query memory sample is not a query-phase peak."
+    ]
+  },
+  "measurement_limits": "Four-query read-only diagnostic, not a benchmark. One pre-query memory sample only; CPU utilization, query-phase memory peak and disk/network deltas unavailable. Native codec/storage-growth measurements belong to the separate ingestion corpus; these lookups do not qualify performance.",
+  "tempo_image": "grafana/tempo:3.1.1@sha256:64e2fbd56d9c2b3412a4b430a58ea59e91a670b1e75f920a0c702213ad145044",
+  "references": [
+    "https://grafana.com/docs/tempo/latest/api_docs/",
+    "https://github.com/grafana/tempo/blob/v3.1.1/modules/frontend/traceid_sharder.go"
+  ],
+  "unfiltered_span_projection": [
+    {
+      "traceId": "XXS61vVrb29iovQAsKANEQ==",
+      "spanId": "JNXUKTDS9T4=",
+      "parentSpanId": "",
+      "name": "checkout",
+      "startTimeUnixNano": "1795865569000000000",
+      "endTimeUnixNano": "1795865569005000000"
+    },
+    {
+      "traceId": "XXS61vVrb29iovQAsKANEQ==",
+      "spanId": "/V9GpyxBQwg=",
+      "parentSpanId": "JNXUKTDS9T4=",
+      "name": "inventory.reserve",
+      "startTimeUnixNano": "1795865569001000000",
+      "endTimeUnixNano": "1795865569003000000"
+    },
+    {
+      "traceId": "XXS61vVrb29iovQAsKANEQ==",
+      "spanId": "fNYnmXcxZkI=",
+      "parentSpanId": "JNXUKTDS9T4=",
+      "name": "payment.authorize",
+      "startTimeUnixNano": "1795865569003000000",
+      "endTimeUnixNano": "1795865569005000000"
+    }
+  ]
+}

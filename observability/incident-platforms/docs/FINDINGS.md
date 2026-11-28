@@ -281,3 +281,12 @@ and after fenced lock repair a small control caught an OTLP-Service readiness ga
 node are preserved. Native migration-first bootstrap plus actual empty OTLP probes
 passed a separate retained-state **10,000 / 10,000 / 300** diagnostic. The final
 cold-start path is not yet qualified; none of these runs establishes full HA.
+
+
+The [bounded retained Tempo recheck](../docker-compose/reports/TEMPO_ROUTING_RECHECK.json)
+reproduces filtered/unfiltered non-equivalence on **3.1.1**: both unfiltered APIs
+return the same **3 spans**, all inside the supplied **1795865419–1795865639 s**
+range; bounded v1 returns **404**, bounded v2 **200 with 0 spans**. Four queries,
+no application replay/reset; original failure retained. This does not establish
+permanent loss or isolate live-store/block/query-routing responsibility. A separate
+fresh minimal input and store/live-store isolation remain unrun.

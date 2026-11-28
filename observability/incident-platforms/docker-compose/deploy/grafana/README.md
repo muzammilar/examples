@@ -143,3 +143,37 @@ are diagnostics, not a throughput ranking or equal durable-commit latency.
 are cumulative across retained fixtures; the combined storage-codec ratio and
 physical-device IOPS/latency remain unavailable. The lab was stopped with all
 state preserved after the final audit.
+
+
+## Bounded retained trace-routing reproducer
+
+`make tempo-routing-probe PLATFORM=grafana CASE=<preserved-case-id> REQUEST=9000`
+performs only **four read-only HTTP queries**, with no source replay/reset. Start
+the retained native lab with `make docker-up PLATFORM=grafana`; preserve it with
+`make preserve-stop PLATFORM=grafana`. The source case must already exist; this is
+a retained-data reproducer, not a minimal independent fresh-ingestion fixture.
+The original example's five lifecycle commands remain its primary entry points.
+
+The [executed recheck](../../reports/TEMPO_ROUTING_RECHECK.json) used Tempo **3.1.1**
+and trace **5d74bad6f56b6f6f62a2f400b0a00d11**, source request **9000**.
+Both unfiltered **v1 and v2 returned all 3 spans** with matching identity/name/
+parent/time projections. Bounds **1795865419–1795865639 epoch seconds** contain
+those spans' actual start/end timestamps, yet bounded **v1 returned 404**, while
+bounded **v2 returned HTTP 200 with 0 spans (25 bytes)**. The strict equivalence
+probe exits nonzero and retains full responses. This backfilled fixture's filtered
+and unfiltered lookups are not interchangeable; it does not isolate the underlying
+block-index/query-routing cause or establish permanent loss. Original failures
+remain recorded separately.
+
+Controller elapsed times were **74–124 ms** including Docker exec/native wget,
+not engine-only query latency. The single pre-query memory sample was
+**1,820,225,536 B** across five roles; no observer sample matched the sub-second
+query phase, so CPU utilization, query-phase memory peak and disk/network deltas
+are **unavailable**, not zero. This is a correctness diagnostic, not a benchmark.
+The lab was stopped with its historical data retained afterward.
+
+The controller remains in the existing Python harness; application/oracle source
+is unchanged. Upstream [trace-ID API semantics](https://grafana.com/docs/tempo/latest/api_docs/)
+and [pinned frontend sharding source](https://github.com/grafana/tempo/blob/v3.1.1/modules/frontend/traceid_sharder.go)
+were inspected. Store/live-store isolation and a tiny fresh-ingestion reproducer
+remain unrun; this bounded follow-up does not claim their completion.
