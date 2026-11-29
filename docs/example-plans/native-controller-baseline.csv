@@ -47,7 +47,7 @@ observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,p
 observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,planned
 observability/three-signal-incident/docker-compose,12,2010,1870,Rust,planned
 ozone/s3-recovery,12,1702,1579,Rust,planned
-ozone/single-node,4,352,325,Rust,in progress
+ozone/single-node,4,352,325,Rust,complete
 pinot/delivery-status,2,660,614,Rust,planned
 pinot/kubernetes-helm,9,2112,1974,Rust,planned
 pinot/single-node,1,270,252,Rust,in progress

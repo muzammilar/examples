@@ -6,7 +6,10 @@ a highly available cluster. Buckets use `OBJECT_STORE` layout and `RATIS/ONE`.
 
 ## Quick start
 
-Requires Docker Compose and Python 3.13. The Rust workload builds inside Docker.
+Requires Docker Compose and Rust/Cargo 1.98 or newer on a Unix host. From the
+repository root, `EXAMPLES_LOAD_DOTENV=0 nix develop` supplies the pinned toolchain;
+then change into this directory. Make builds the native Rust deployment controller
+with its committed Cargo lockfile. The Rust S3 workload builds inside Docker.
 
 1. `make docker-up` — build the workload and start the four native roles.
 2. `make up` — create the local bucket and write ten deterministic objects.
@@ -23,15 +26,48 @@ instead of reseeding it. `make status` shows the owned containers.
 |---|---|
 | `compose.yaml`, `deploy/ozone.env` | Pinned native images, persistent volumes and single-copy settings |
 | `object-workload/` | Symlink to the repository-tracked Rust S3 workload in `../s3-recovery/object-workload` |
-| `scripts/prepare.py` | Materialize that source as hard links/copies into ignored `.build/object-workload` before building |
-| `scripts/lab.py` | Ownership checks, setup, exact verification and guarded teardown |
+| `deployment-controller/src/source.rs` | Materialize source as hard links/copies into ignored `.build/object-workload` and verify every embedded build-input hash |
+| `deployment-controller/src/{lab,checks}.rs` | Native lifecycle, complete-writer gate and exact ten-object readback |
+| `deployment-controller/src/{ownership,teardown,state}.rs` | Resource identity receipts, serial advisory lock and recoverable teardown/archive |
+| `deployment-controller/src/command.rs` | Bounded native subprocesses, cancellation and ambiguous-tool receipts |
 | `reports/SMOKE.json` | Compact executed result |
 | `results/` | Ignored journals, logs and retired witnesses |
 
 No sibling lab needs to run. Containers use an internal Compose network and an
 explicit local endpoint, `http://object-store:8333`. There are no published ports,
 host AWS configuration mounts or real cloud credentials. The Compose project is
-`ozone-single-node`; cleanup is limited to its owned resources.
+`ozone-single-node-<checkout-hash>`; its workload tag and one-shot names use the same
+canonical-path suffix, isolating concurrent checkouts. Cleanup is limited to the
+exact container IDs, four volume creation identities and network ID recorded by
+this example. The generated Docker context, Cargo caches/builds and raw results
+remain ignored; neither a sibling lifecycle nor a host Python interpreter is used.
+
+`make check` runs offline Rust tests, formatting and strict Clippy checks. The
+regressions cover incomplete/ambiguous writers, incorrect readback summaries,
+source-cache invalidation, serial locking, changed resource identities, archive
+collisions and every source-move interruption boundary. Subprocess tests exercise
+output limits, deadlines and SIGINT/SIGTERM with a descendant process; cancellation
+kills the owned CLI/plugin process group before the controller releases its lock.
+Descendants remaining after CLI exit are also fenced and reported as ambiguous,
+including when they closed or redirected their output streams.
+It does not prove that an already accepted Docker-daemon operation was cancelled.
+
+Teardown seals a fresh source/readback proof and reserves an exclusively owned
+archive before deleting anything. `make docker-down` can resume after partial
+native removal or partially moved evidence, checking exact surviving resources
+and the unchanged original ACK journal. Repeating completed cleanup verifies the
+archive and absence of owned resources. Completion is recorded only after the
+archive's immutable result is atomically published to `reports/SMOKE.json`; a
+retry repairs interrupted publication. Unexpected resources or changed evidence
+block cleanup rather than being adopted or deleted. Raw evidence is retained in
+`results/retired/`.
+
+An interrupted setup/tool command leaves `setup-pending.json` or
+`pending-tool.json`. Further lifecycle work fails closed: inspect the recorded
+native task, its full operation effects and the ACK journal before manually
+reconciling that receipt. Do not remove a receipt merely to retry a mutation or
+delete surviving data. Automatic recovery of an interrupted initial setup or an
+ambiguous writer is not claimed.
 
 ## Executed result
 
@@ -50,8 +86,18 @@ and verifies the image locally.
 
 This minimal example was **not benchmarked**. Its operation timings are diagnostic
 smoke-test measurements, not throughput, compression or storage-efficiency claims.
-A fresh process does not establish physical cold storage. The Python controller
-reuses the existing Compose orchestration style; the application is Rust with Cargo.
+A fresh process does not establish physical cold storage.
+
+The Rust controller's full five-command lifecycle passed on **2026-11-29**:
+**10/10 ACK objects, 10,240 value bytes, zero missing or wrong bodies**. A separate
+retained-state `make up` verified the same corpus without reseeding. Cleanup and
+two additional cleanup invocations passed; independent Docker listings confirmed
+no owned containers, volumes or networks remained. The final retry exercised the
+report-publication fix. **18 offline tests**, formatting and
+strict Clippy passed; the signal helper runs in subprocesses for both signals.
+The Python controller and its replaced tests/preparation script were removed.
+The [smoke report](reports/SMOKE.json) links the archived case and source-witness
+hash; raw lifecycle logs remain ignored under the repository's `.build/migration/`.
 
 ## Limits and next steps
 

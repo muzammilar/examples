@@ -1,10 +1,14 @@
 {
-  "ozone": "2.2.2",
-  "layout": "OBJECT_STORE",
-  "replication": "RATIS/ONE",
   "acknowledged_objects": 10,
-  "value_bytes_each": 1024,
-  "exact_body_readback": true,
   "benchmarked": false,
-  "owned_volumes_removed": true
+  "case": "run-1795973659738228755",
+  "controller": "Rust",
+  "evidence_archive": "results/retired/1795973676004696000-55121-1",
+  "exact_body_readback": true,
+  "layout": "OBJECT_STORE",
+  "owned_volumes_removed": true,
+  "ozone": "2.2.2",
+  "replication": "RATIS/ONE",
+  "source_sha256": "27f145013b8f23f8cce424e5eec953f059e932aa690b0a36f832d8ae4ade75fc",
+  "value_bytes_each": 1024
 }

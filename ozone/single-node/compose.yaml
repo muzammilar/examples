@@ -54,7 +54,7 @@ services:
     environment: {OZONE_HEAPSIZE_MAX: 256m}
     mem_limit: 512m
   workload:
-    image: ozone-single-node-workload:local
+    image: '${LAB_WORKLOAD_IMAGE:?use Make}'
     build: .build/object-workload
     profiles: [tools]
     user: '${LAB_UID:?use Make}:0'

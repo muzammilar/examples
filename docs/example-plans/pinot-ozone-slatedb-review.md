@@ -18,7 +18,7 @@ depth remains **level 3**; code review is not permission to add a deeper benchma
 | Pinot minimal | Full lifecycle, separate retained setup and exact three-row readback passed; orphan-volume marker preserved. |
 | Pinot Compose delivery status | Shared Go SDK/unit regressions passed; original 90 successful reads checked for incomplete native responses (zero). Full Compose performance campaign not repeated; shared workload exercised live in Kubernetes. |
 | Pinot Kubernetes Helm | Worker outage, nine bounded trials, retained setup, fresh recreation and both cleanups passed. |
-| Ozone minimal | Completion regressions, full lifecycle, retained setup and exact ten-object readback passed. |
+| Ozone minimal | Rust controller migration: 18 offline regressions, full lifecycle, retained setup and exact ten-object readback passed. Identity-bound cleanup, repeated cleanup and retryable report publication passed; replaced Python source removed. |
 | Ozone Compose S3 recovery | Archive-index regressions and offline reduction passed; all published numeric values unchanged. Historical failed native-verifier/restart findings remain. |
 | Ozone Kubernetes StatefulSets | Original stock-RPC OM availability failed; all 523 ACK bodies recovered. A fresh gateway-tuned profile passed control, OM/DataNode recovery, six bounded trials, 1,307 ACK-object readback, retained setup and cleanup. Historical failure remains failed. |
 | SlateDB minimal | Rust fmt/release test/Clippy/build, full lifecycle, retained setup and exact 100-key readback passed; six independent verifier resource captures retained. |

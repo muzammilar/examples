@@ -63,5 +63,7 @@ Raw histories, caches, builds and full inspections stay ignored. Preserve negati
 results and the only usable recovery copy throughout cleanup.
 
 Current progress: Ozone level 3 is complete on the base commit. Its report
-normalization and the first two Rust controller migrations are under review;
-none of their original Python lines are counted as completed migration yet.
+normalization is committed. The minimal Ozone Rust controller passed independent
+review, 18 offline tests, its live lifecycle, retained setup and repeated cleanup;
+its **352 original Python lines** are migrated. Pinot's minimal Rust controller
+remains under final review and is not counted as completed yet.
