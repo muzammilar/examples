@@ -208,6 +208,13 @@ It may share an existing cluster example rather than duplicate deployment files.
 Explain any single-node-only boundary. This is the example that shows why someone
 would pick the system.
 
+- Before implementing an example or new workload, test/benchmark harness or
+  controller, ask the user which language to use and wait for their selection.
+  Prefer Rust and C++, then Go, then Python; write Java only when required by the
+  integration. Confirm application and controller languages together when they
+  differ. Reuse an explicit choice for the same scope; ask before changing it or
+  adding another implementation language. See
+  [programming language practices](AGENTS.md#programming-language-practices).
 - Folder named after the workload (`payments-ledger/`, `market-data/`), program in a descriptive directory such as `orders-workload/`
   (Go, Rust or C++; official client library where one exists), built by a Dockerfile so the host needs
   only Docker. `make up`, `make run`, `make down`.

@@ -840,6 +840,18 @@ by opening the sole historical database with a newer writer.
 
 ## Programming language practices
 
+**Ask before implementation.** Before implementing a new example or adding a new
+workload, test/benchmark harness or controller, ask the user which programming
+language to use and wait for their selection, just as for performance-testing
+depth. The preference is **Rust and C++ first, then Go, then Python**; recommend
+an option based on the system's maintained libraries and native tooling, but do
+not treat this preference as permission to choose without asking. Confirm the
+application and controller/test languages together if they differ. Reuse an
+explicit language choice already given for that scope; ask again before changing
+it or adding a different implementation language. Read-only research and design
+may continue while the choice is pending. Editing documentation does not require
+a language choice.
+
 **Do not delete this language-quality requirement.** Use the selected language's
 idioms, standard library, maintained ecosystem and native build/test tools. Choose
 Rust, C++, Go or Python according to the preference and task fit documented below;
@@ -866,8 +878,9 @@ concurrency, resource use and unnecessary complexity.
   Connect extension). Prefer the languages above for application code and suitable
   non-Java languages for test/inspection tools. Using a system's existing JVM-based
   command-line tools does not require writing custom Java.
-- For **new tests and benchmarks**, the general preference is **Rust, then C++,
-  then Go, then Python**, in that order. Apply this to benchmark workloads and
+- For **new tests and benchmarks**, the general preference is **Rust and C++
+  first, then Go, then Python**. Obtain the user's language choice as required
+  above. Apply this to benchmark workloads and
   test/controller tools; Python is allowed but is not the default. Management
   code may also use another suitable language when justified. Choose the language
   that fits the system and existing tooling; this covers
