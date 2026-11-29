@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from completion import require_complete_writer
 
 ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
@@ -75,8 +76,19 @@ def owner():
 def verify():
     owner()
     name = (RESULTS / "case").read_text().strip()
-    print(workload("verify", name))
     directory = RESULTS / "cases" / name
+    fixture = json.loads((directory / "fixture.json").read_text())
+    require_complete_writer(
+        fixture, json.loads((directory / "writer-done.json").read_text())
+    )
+    print(workload("verify", name))
+    observed = json.loads(sorted(directory.glob("verify-*.json"))[-1].read_text())
+    if (
+        not observed["passed"]
+        or observed["acknowledged"] != fixture["objects"]
+        or observed["listed"] != fixture["objects"]
+    ):
+        raise RuntimeError("Full minimal corpus did not pass independent readback")
     digest = hashlib.sha256()
     for file in ["fixture.json", "writer.jsonl"]:
         digest.update((directory / file).read_bytes())
@@ -103,7 +115,51 @@ def main():
                 if run(args, capture_output=True).stdout.strip():
                     raise RuntimeError("Unreceipted example resources")
         run([sys.executable, "scripts/prepare.py"])
-        compose("build", "workload")
+        context = ROOT / ".build/object-workload"
+        inputs = [
+            context / name
+            for name in ("Cargo.toml", "Cargo.lock", "Dockerfile", ".dockerignore")
+        ]
+        inputs.extend(sorted((context / "src").glob("*.rs")))
+        expected = "".join(
+            f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.relative_to(context)}\n"
+            for path in inputs
+        )
+        cached = run(
+            [
+                "docker",
+                "run",
+                "--pull",
+                "never",
+                "--rm",
+                "--network",
+                "none",
+                "ozone-single-node-workload:local",
+                "source",
+            ],
+            capture_output=True,
+            check=False,
+        )
+        if cached.returncode or cached.stdout != expected:
+            compose("build", "workload")
+            cached = run(
+                [
+                    "docker",
+                    "run",
+                    "--pull",
+                    "never",
+                    "--rm",
+                    "--network",
+                    "none",
+                    "ozone-single-node-workload:local",
+                    "source",
+                ],
+                capture_output=True,
+            )
+        if cached.stdout != expected:
+            raise RuntimeError(
+                "Built workload source differs from the local Docker context"
+            )
         run(["docker", "pull", IMAGE])
         compose("create", *ROLES)
         receipts = {

@@ -41,6 +41,13 @@ objects, checked exact bodies and reported **zero missing or mismatched objects*
 Retained-state `make up`, repeat verification and the complete five-command
 lifecycle passed. All four owned data volumes were removed after final readback.
 
+Review regression checks now reject incomplete or ambiguous writer completion,
+even when a partial acknowledged set reads back correctly. The full lifecycle and
+separate retained-state setup passed again with this gate. `make check` exercises
+truncated-corpus cases. Cached workload reuse requires an exact embedded source
+manifest matching this example's materialized Docker context; otherwise it builds
+and verifies the image locally.
+
 This minimal example was **not benchmarked**. Its operation timings are diagnostic
 smoke-test measurements, not throughput, compression or storage-efficiency claims.
 A fresh process does not establish physical cold storage. The Python controller
