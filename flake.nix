@@ -25,6 +25,7 @@
             rustfmt
             clippy
             cmake
+            llvmPackages.clang-tools
             boost
             nlohmann_json
             pkg-config
