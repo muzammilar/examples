@@ -67,6 +67,9 @@ archive's immutable result is atomically published to `reports/SMOKE.json`; a
 retry repairs interrupted publication. Unexpected resources or changed evidence
 block cleanup rather than being adopted or deleted. Raw evidence is retained in
 `results/retired/`.
+Interrupted publication may leave regular files with reserved staging names in
+that owned archive. Retries retain and ignore them; partial bytes never become
+published evidence. Unknown names and linked/non-regular staging still fail closed.
 
 An interrupted setup/tool command leaves `setup-pending.json` or
 `pending-tool.json`. Further lifecycle work fails closed: inspect the recorded
@@ -99,7 +102,7 @@ The Rust controller's full five-command lifecycle passed on **2026-11-29**:
 retained-state `make up` verified the same corpus without reseeding. Repeated
 cleanup passed, including completed-archive retries after the publication and
 no-follow witness fixes; independent Docker listings confirmed no owned containers,
-volumes or networks remained. **23 offline tests**, formatting and
+volumes or networks remained. **25 offline tests**, formatting and
 strict Clippy passed; the signal helper runs in subprocesses for both signals.
 The Python controller and its replaced tests/preparation script were removed.
 The [smoke report](reports/SMOKE.json) links the archived case and source-witness

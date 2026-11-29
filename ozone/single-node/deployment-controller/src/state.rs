@@ -92,11 +92,17 @@ pub fn write_once(path: &Path, body: &[u8]) -> Result<()> {
         File::open(parent)?.sync_all()?;
         Ok(())
     })();
-    if let Err(error) = fs::remove_file(&temporary)
-        && error.kind() != std::io::ErrorKind::NotFound
-        && result.is_ok()
-    {
-        return Err(error.into());
+    match fs::remove_file(&temporary) {
+        Ok(()) => {
+            let synced = File::open(parent).and_then(|directory| directory.sync_all());
+            if result.is_ok() {
+                synced?;
+            }
+        }
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound && result.is_ok() => {
+            return Err(error.into());
+        }
+        Err(_) => {}
     }
     result
 }

@@ -47,6 +47,18 @@ fn case_tree(directory: &Path) -> Result<()> {
     Ok(())
 }
 
+fn reserved_staging_name(name: &str) -> bool {
+    let Some(suffix) = name.strip_prefix(".controller-") else {
+        return false;
+    };
+    let mut fields = suffix.split('-');
+    (0..3).all(|_| {
+        fields.next().is_some_and(|field| {
+            !field.is_empty() && field.bytes().all(|byte| byte.is_ascii_digit())
+        })
+    }) && fields.next().is_none()
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Intent {
     pub inventory: Inventory,
@@ -128,10 +140,19 @@ impl Intent {
             return Err("Archive belongs to another teardown".into());
         }
         for entry in fs::read_dir(&destination)? {
-            let name = entry?
+            let entry = entry?;
+            let name = entry
                 .file_name()
                 .into_string()
                 .map_err(|_| "Invalid archive entry")?;
+            if reserved_staging_name(&name) {
+                if !entry.file_type()?.is_file() {
+                    return Err("Private archive staging must be a regular file".into());
+                }
+                // A crash before/after immutable receipt publication may leave
+                // partial bytes here. Retain them without reading or using them.
+                continue;
+            }
             if name != "archive-owner.json"
                 && name != "report.json"
                 && !SOURCES.contains(&name.as_str())
@@ -429,6 +450,60 @@ mod tests {
         );
         fs::remove_dir_all(root)?;
         fs::remove_dir_all(outside)?;
+        Ok(())
+    }
+
+    #[test]
+    fn interrupted_private_report_staging_is_retained_but_never_published() -> Result<()> {
+        let (root, intent) = fixture()?;
+        intent.archive_sources(&root)?;
+        let staging = intent
+            .destination(&root)?
+            .join(format!(".controller-{}", state::unique_name()?));
+        fs::write(&staging, b"{partial unpublished report")?;
+        let pending = fs::read(root.join("teardown.json"))?;
+        intent.validate_source(&root)?;
+        assert_eq!(fs::read(root.join("teardown.json"))?, pending);
+        intent.finish(&root, &root.join("SMOKE.json"))?;
+        assert_eq!(fs::read(&staging)?, b"{partial unpublished report");
+        let report: serde_json::Value = state::read_json(&root.join("SMOKE.json"))?;
+        assert_eq!(report["source_sha256"], intent.proof);
+        intent.finish(&root, &root.join("SMOKE.json"))?;
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn staging_symlinks_and_unknown_names_still_block_cleanup() -> Result<()> {
+        let (root, intent) = fixture()?;
+        intent.archive_sources(&root)?;
+        let archive = intent.destination(&root)?;
+        for name in [
+            ".controller-",
+            ".controller---",
+            ".controller-1-2",
+            ".controller-1-2-3-extra",
+        ] {
+            let unknown = archive.join(name);
+            fs::write(&unknown, "not a reserved staging filename")?;
+            assert!(intent.validate_source(&root).is_err());
+            fs::remove_file(unknown)?;
+        }
+        let external = state::test_directory("private-staging-sentinel")?;
+        fs::write(external.join("sentinel"), "preserve")?;
+        let staging = archive.join(".controller-123-456-0");
+        std::os::unix::fs::symlink(external.join("sentinel"), &staging)?;
+        assert!(intent.finish(&root, &root.join("SMOKE.json")).is_err());
+        assert!(root.join("teardown.json").is_file());
+        assert!(!root.join("cleanup-complete.json").exists());
+        assert_eq!(fs::read_to_string(external.join("sentinel"))?, "preserve");
+        fs::remove_file(&staging)?;
+        fs::create_dir(&staging)?;
+        assert!(intent.validate_source(&root).is_err());
+        fs::remove_dir(staging)?;
+        intent.finish(&root, &root.join("SMOKE.json"))?;
+        fs::remove_dir_all(root)?;
+        fs::remove_dir_all(external)?;
         Ok(())
     }
 }

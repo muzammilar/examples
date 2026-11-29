@@ -68,6 +68,6 @@ code does not count.
 
 | Source owner | Destination | Original Python lines | Validation/status |
 |---|---|---:|---|
-| Ozone minimal | Rust | 352 | Independent review, 23 offline controls, live lifecycle/retained setup, repeated cleanup |
+| Ozone minimal | Rust | 352 | Independent review, 25 offline controls, live lifecycle/retained setup, repeated cleanup |
 | Pinot minimal | Rust | 270 | Independent review, 16 offline controls, live lifecycle/retained setup, verified cleanup |
 | SlateDB minimal | C++ | 239 | In progress; native Rust application unchanged, live C++ lifecycle pending |

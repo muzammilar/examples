@@ -18,7 +18,7 @@ depth remains **level 3**; code review is not permission to add a deeper benchma
 | Pinot minimal | Rust controller migration: 16 offline regressions, checkout-isolated lifecycle, retained setup and exact three-row/all-field readback passed. Four immutable response captures and source/evidence hashes verified; independent runtime listings prove cleanup. Original Python removed. |
 | Pinot Compose delivery status | Shared Go SDK/unit regressions passed; original 90 successful reads checked for incomplete native responses (zero). Full Compose performance campaign not repeated; shared workload exercised live in Kubernetes. |
 | Pinot Kubernetes Helm | Worker outage, nine bounded trials, retained setup, fresh recreation and both cleanups passed. |
-| Ozone minimal | Rust controller migration: 18 offline regressions, full lifecycle, retained setup and exact ten-object readback passed. Identity-bound cleanup, repeated cleanup and retryable report publication passed; replaced Python source removed. |
+| Ozone minimal | Rust controller migration: 25 offline regressions, full lifecycle, retained setup and exact ten-object readback passed. Identity-bound cleanup, repeated cleanup and retryable report publication passed; replaced Python source removed. |
 | Ozone Compose S3 recovery | Archive-index regressions and offline reduction passed; all published numeric values unchanged. Historical failed native-verifier/restart findings remain. |
 | Ozone Kubernetes StatefulSets | Original stock-RPC OM availability failed; all 523 ACK bodies recovered. A fresh gateway-tuned profile passed control, OM/DataNode recovery, six bounded trials, 1,307 ACK-object readback, retained setup and cleanup. Historical failure remains failed. |
 | SlateDB minimal | Rust fmt/release test/Clippy/build, full lifecycle, retained setup and exact 100-key readback passed; six independent verifier resource captures retained. |
@@ -42,7 +42,7 @@ Source preparation also had unsafe symlink paths: a redirected `.build` parent
 could delete tracked workload source, and Ozone's manifest output leaf could
 overwrite it. Isolated fake-source sentinels reproduced both failures; no real
 source was touched. Real/disjoint build-path checks and atomic manifest publication
-now protect Ozone; its 23 offline controls also reject witness/archive aliases
+now protect Ozone; its 25 offline controls also reject witness/archive aliases
 before destructive removal. SlateDB's corresponding C++ guards
 are under final review before its first native lifecycle.
 
