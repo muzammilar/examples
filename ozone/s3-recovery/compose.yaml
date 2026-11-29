@@ -1,0 +1,172 @@
+name: ozone-s3-recovery
+x-ozone: &ozone
+  image: apache/ozone:2.2.2@sha256:7e1a0aeb319c834078f65a45ace78e78d2b39a298705a8659f65a83c6dc16998
+  pull_policy: never
+  user: '1000:1000'
+  env_file: [deploy/ozone.env]
+  cpus: 0.5
+  mem_limit: 1g
+  stop_grace_period: 30s
+  networks: [lab]
+  logging: &logging
+    driver: json-file
+    options: {max-size: 16m, max-file: '2'}
+x-workload: &workload
+  image: ozone-object-workload:local
+  pull_policy: never
+  profiles: [tools]
+  user: '${LAB_UID:?use Make}:0'
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  cpus: 1
+  mem_limit: 512m
+  networks: [lab]
+  environment:
+    S3_ENDPOINT: http://object-store:8333
+    AWS_EC2_METADATA_DISABLED: 'true'
+    AWS_CONFIG_FILE: /dev/null
+    AWS_SHARED_CREDENTIALS_FILE: /dev/null
+    HTTP_PROXY: ''
+    HTTPS_PROXY: ''
+    ALL_PROXY: ''
+    NO_PROXY: '*'
+    RUST_BACKTRACE: '1'
+  volumes: [./results:/journal]
+  logging: *logging
+services:
+  init-storage:
+    <<: *ozone
+    user: '0:0'
+    entrypoint: [sh, -ec]
+    command:
+      - 'for directory in /owned/*; do mkdir -p "$$directory/metadata" "$$directory/logs"; chown -R 1000:1000 "$$directory"; chmod 0750 "$$directory"; done'
+    mem_limit: 256m
+    volumes: [scm1:/owned/scm1, scm2:/owned/scm2, scm3:/owned/scm3, om1:/owned/om1, om2:/owned/om2, om3:/owned/om3, dn1:/owned/dn1, dn2:/owned/dn2, dn3:/owned/dn3, dn4:/owned/dn4, gateway:/owned/gateway]
+  scm1:
+    <<: *ozone
+    hostname: scm1
+    command: [ozone, scm]
+    environment:
+      ENSURE_SCM_INITIALIZED: /data/metadata/scm/current/VERSION
+      OZONE-SITE.XML_ozone.scm.node.id: scm1
+    depends_on: {init-storage: {condition: service_completed_successfully}}
+    volumes: [scm1:/data]
+  scm2:
+    <<: *ozone
+    hostname: scm2
+    command: [ozone, scm]
+    environment:
+      WAITFOR: scm1:9894
+      ENSURE_SCM_BOOTSTRAPPED: /data/metadata/scm/current/VERSION
+      OZONE-SITE.XML_ozone.scm.node.id: scm2
+    depends_on: {scm1: {condition: service_started}}
+    volumes: [scm2:/data]
+  scm3:
+    <<: *ozone
+    hostname: scm3
+    command: [ozone, scm]
+    environment:
+      WAITFOR: scm2:9894
+      ENSURE_SCM_BOOTSTRAPPED: /data/metadata/scm/current/VERSION
+      OZONE-SITE.XML_ozone.scm.node.id: scm3
+    depends_on: {scm2: {condition: service_started}}
+    volumes: [scm3:/data]
+  om1:
+    <<: *ozone
+    hostname: om1
+    command: [ozone, om]
+    environment:
+      WAITFOR: scm3:9894
+      ENSURE_OM_INITIALIZED: /data/metadata/om/current/VERSION
+      OZONE-SITE.XML_ozone.om.node.id: om1
+    depends_on: {scm3: {condition: service_started}}
+    volumes: [om1:/data]
+  om2:
+    <<: *ozone
+    hostname: om2
+    command: [ozone, om]
+    environment:
+      WAITFOR: scm3:9894
+      ENSURE_OM_INITIALIZED: /data/metadata/om/current/VERSION
+      OZONE-SITE.XML_ozone.om.node.id: om2
+    depends_on: {scm3: {condition: service_started}}
+    volumes: [om2:/data]
+  om3:
+    <<: *ozone
+    hostname: om3
+    command: [ozone, om]
+    environment:
+      WAITFOR: scm3:9894
+      ENSURE_OM_INITIALIZED: /data/metadata/om/current/VERSION
+      OZONE-SITE.XML_ozone.om.node.id: om3
+    depends_on: {scm3: {condition: service_started}}
+    volumes: [om3:/data]
+  dn1:
+    <<: *ozone
+    hostname: dn1
+    command: [ozone, datanode]
+    environment: {WAITFOR: 'scm3:9894', OZONE_DATANODE_OPTS: '-XX:MaxDirectMemorySize=384m'}
+    mem_limit: 1536m
+    depends_on: {scm3: {condition: service_started}}
+    volumes: [dn1:/data]
+  dn2:
+    <<: *ozone
+    hostname: dn2
+    command: [ozone, datanode]
+    environment: {WAITFOR: 'scm3:9894', OZONE_DATANODE_OPTS: '-XX:MaxDirectMemorySize=384m'}
+    mem_limit: 1536m
+    depends_on: {scm3: {condition: service_started}}
+    volumes: [dn2:/data]
+  dn3:
+    <<: *ozone
+    hostname: dn3
+    command: [ozone, datanode]
+    environment: {WAITFOR: 'scm3:9894', OZONE_DATANODE_OPTS: '-XX:MaxDirectMemorySize=384m'}
+    mem_limit: 1536m
+    depends_on: {scm3: {condition: service_started}}
+    volumes: [dn3:/data]
+  dn4:
+    <<: *ozone
+    hostname: dn4
+    command: [ozone, datanode]
+    environment: {WAITFOR: 'scm3:9894', OZONE_DATANODE_OPTS: '-XX:MaxDirectMemorySize=384m'}
+    mem_limit: 1536m
+    depends_on: {scm3: {condition: service_started}}
+    volumes: [dn4:/data]
+  gateway:
+    <<: *ozone
+    hostname: gateway
+    command: [ozone, s3g]
+    environment: {WAITFOR: 'om1:9862'}
+    depends_on: {om1: {condition: service_started}, om2: {condition: service_started}, om3: {condition: service_started}}
+    cpus: 1
+    volumes: [gateway:/data]
+    networks:
+      lab: {aliases: [object-store]}
+  admin:
+    <<: *ozone
+    profiles: [tools]
+    mem_limit: 512m
+    environment: {OZONE_HEAPSIZE_MAX: 256m}
+  verifier:
+    <<: *workload
+    build: object-workload
+  writer:
+    <<: *workload
+  live-reader:
+    <<: *workload
+networks:
+  lab: {internal: true}
+volumes:
+  scm1: {}
+  scm2: {}
+  scm3: {}
+  om1: {}
+  om2: {}
+  om3: {}
+  dn1: {}
+  dn2: {}
+  dn3: {}
+  dn4: {}
+  gateway: {}

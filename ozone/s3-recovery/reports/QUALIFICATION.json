@@ -1,0 +1,5019 @@
+{
+  "version": "Apache Ozone 2.2.2",
+  "revision": "01e1be11f064b770dec1c0452f3e669e1125563f",
+  "depth": 3,
+  "backend_contract": {
+    "backend": "Apache Ozone 2.2.2 S3 gateway",
+    "deployment": "3 OM, 3 SCM, 4 DataNodes, 1 gateway; one local Docker VM and default rack",
+    "operations_in_scope": [
+      "unique-key PUT",
+      "full GET",
+      "prefix LIST",
+      "multipart create/upload/complete"
+    ],
+    "consistency": "An acknowledged unique-key PUT or completed multipart object must be readable with exactly the witnessed body; no missing acknowledged keys in final LIST. This is a bounded read-after-write oracle, not a general linearizability proof.",
+    "atomicity": "Single object publication; no cross-key atomicity claim",
+    "replication": {
+      "type": "RATIS",
+      "factor": "THREE",
+      "bucket_layout": "OBJECT_STORE"
+    },
+    "durability": "Native pinned-version Ratis/object completion; exercise process loss with retained storage. No physical power-loss, all-member loss or independent backup qualification.",
+    "delete_and_ttl": "Not exercised in this pass; no TTL or reclamation claim",
+    "idempotency": "Unique deterministic keys; no mutation retries. Errors/timeouts remain ambiguous until independently reconciled; no server deduplication claim.",
+    "payload": {
+      "single_object_bytes": 262144,
+      "multipart_parts": 3,
+      "multipart_part_bytes": 5242880,
+      "multipart_objects": 2
+    },
+    "client": {
+      "implementation": "Rust object_store 0.14.2, locked dependencies",
+      "endpoint": "http://object-store:8333",
+      "connection_timeout_s": 5,
+      "request_timeout_s": 10,
+      "outer_operation_timeout_s": 15,
+      "retries": 0,
+      "writer_in_flight": 1,
+      "fault_write_pacing_ms": 250,
+      "seed": 20261128
+    },
+    "fault_expectations": {
+      "om-failover": "A different OM leads while the original is down; ACK progress continues; at least 95% PUTs acknowledged; no wrong bodies; full membership and exact ACK readback after return.",
+      "datanode-loss": "Prove target holds a closed acknowledged container and live pipeline; observe DEAD and three healthy equal-sequence closed copies on surviving capacity before target return; full ACK readback and reconciliation of ambiguity after return.",
+      "rolling-restart": "Read-only fresh control probes must all pass; any failed probe fails this strict availability case, even when later data verification succeeds.",
+      "replica-check": "Every inventoried key must pass native checksum/block-existence/container-state checks across three distinct replicas; inspect JSON verdict, not process exit alone. Known stale-location failure remains reported."
+    },
+    "limitations": [
+      "No authentication qualification: native security and ACLs disabled in an internal network",
+      "One gateway and one physical host are shared failure points",
+      "Multipart correctness only ran healthy, not under fault",
+      "No matched competitor or repeated throughput comparison"
+    ]
+  },
+  "client_config_sha256": "c8a44f5fce48515f02264dabc962c15d08be017017b1530d91d15508bca89bf6",
+  "built_source_sha256": "7e49124f5aef9276dba9ece4c49bb68a1c045683c48bdd9c9ccce8c5448a6356  Cargo.toml\n40c373ec9fc5fd50bd6dde33aca56f9bd8f2742759bca2738dc222a78e239ac3  Cargo.lock\nfb6ef89ae93a451c9bb53a2ac32c640df86f3cd13dbf6d5b96a3474923db92cc  Dockerfile\nc97ecfda4d205190b973232dcfdb0c29748521c2534dd866bcc782f30b086738  .dockerignore\n737c52ecbb7ee916983e4bc36e4dbab5756f1ab60bc41bcc5bd5cad6915696d3  src/corpus.rs\na8cf6688dab9326a10ac687b4c8eb859fe0abcb3f9a3e7aa07719a69bc7aa127  src/main.rs\n228fb673273a46304bb74fbad194d129610b5a1fc5f23ff7a9f603c7f8dc81af  src/storage.rs\nc51dee951c23246246c34fa398bc0a6f1685495f521a874e059778f66804602b  src/workload.rs\n",
+  "scope": "Single local Docker VM; paced closed-loop correctness/recovery diagnostics, not a repeated capacity comparison or physical power-loss proof",
+  "cases": [
+    {
+      "run": "run-1795920972887304418",
+      "status": {
+        "passed": false,
+        "kind": "healthy",
+        "error": "Actor exited before writer-ready.json: d5450981ae1166d917913d0cc17467f095d8cc3a33aaf9515897f5bdbb36fec9"
+      },
+      "fixture": {
+        "run": "run-1795920972887304418",
+        "objects": 32,
+        "payload_bytes": 262144,
+        "seed": 20261128
+      },
+      "journal_sha256": "99543b51d136ed899b2f7a3620dca132469df64ce8038a3d22b18130b74107e0",
+      "outcomes": {
+        "invoked": 1,
+        "ambiguous": 1
+      },
+      "acknowledged_bytes": 0,
+      "max_ack_gap_s": 0.0,
+      "ambiguous": [
+        {
+          "outcome": "ambiguous",
+          "at_ns": 1795920973774601210,
+          "elapsed_us": 483745,
+          "item": {
+            "key": "cases/run-1795920972887304418/object-0000000000000000",
+            "bytes": 262144,
+            "sha256": "909af4106b6b9f1ae6d22a78fafbcf9b30d8fb89da41e2b69bdee6dca0ea53c3"
+          },
+          "error": "Generic S3 error: Error performing PUT http://object-store:8333/ozone-lab/cases/run-1795920972887304418/object-0000000000000000 in 483.361917ms - Server returned non-2xx status code: 500 Internal Server Error: <?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error>\n  <Code>InternalError</Code>\n  <Message>We encountered an internal error. Please try again.</Message>\n  <Resource>cases/run-1795920972887304418/object-0000000000000000</Resource>\n  <RequestId>3dd24024-1064-4391-bcc7-c258b3ed3880</RequestId>\n</Error>\n"
+        }
+      ],
+      "live_reads": {},
+      "allocated_data_directory_bytes_including_logs_and_metadata": {
+        "scm1": {
+          "min": 178049024,
+          "max": 178049024,
+          "last": 178049024
+        },
+        "scm2": {
+          "min": 30380032,
+          "max": 30380032,
+          "last": 30380032
+        },
+        "scm3": {
+          "min": 30388224,
+          "max": 30388224,
+          "last": 30388224
+        },
+        "om1": {
+          "min": 255934464,
+          "max": 255934464,
+          "last": 255934464
+        },
+        "om2": {
+          "min": 255938560,
+          "max": 255938560,
+          "last": 255938560
+        },
+        "om3": {
+          "min": 255934464,
+          "max": 255934464,
+          "last": 255934464
+        },
+        "dn1": {
+          "min": 42598400,
+          "max": 42598400,
+          "last": 42598400
+        },
+        "dn2": {
+          "min": 34160640,
+          "max": 34160640,
+          "last": 34160640
+        },
+        "dn3": {
+          "min": 42598400,
+          "max": 42598400,
+          "last": 42598400
+        },
+        "dn4": {
+          "min": 42598400,
+          "max": 42598400,
+          "last": 42598400
+        },
+        "gateway": {
+          "min": 73728,
+          "max": 73728,
+          "last": 73728
+        }
+      }
+    },
+    {
+      "run": "run-1795921187237102420",
+      "status": {
+        "passed": false,
+        "kind": "healthy",
+        "error": "Actor exited before writer-ready.json: 84428dacb170ee4ea72f769c262e6190a4f18bd596e3215e5e22ba62d154f49c"
+      },
+      "fixture": {
+        "run": "run-1795921187237102420",
+        "objects": 32,
+        "payload_bytes": 262144,
+        "seed": 20261128
+      },
+      "journal_sha256": "9164bba10012356242955d4d6f82142fa77384cb42b969de65d00b7f8d6ce667",
+      "outcomes": {
+        "invoked": 1,
+        "ambiguous": 1
+      },
+      "acknowledged_bytes": 0,
+      "max_ack_gap_s": 0.0,
+      "ambiguous": [
+        {
+          "outcome": "ambiguous",
+          "at_ns": 1795921197616133467,
+          "elapsed_us": 10002204,
+          "item": {
+            "key": "cases/run-1795921187237102420/object-0000000000000000",
+            "bytes": 262144,
+            "sha256": "909af4106b6b9f1ae6d22a78fafbcf9b30d8fb89da41e2b69bdee6dca0ea53c3"
+          },
+          "error": "Generic S3 error: Error performing PUT http://object-store:8333/ozone-lab/cases/run-1795921187237102420/object-0000000000000000 in 10.00195888s - HTTP error: error sending request"
+        }
+      ],
+      "live_reads": {},
+      "allocated_data_directory_bytes_including_logs_and_metadata": {
+        "scm1": {
+          "min": 178417664,
+          "max": 178425856,
+          "last": 178425856
+        },
+        "scm2": {
+          "min": 30707712,
+          "max": 30711808,
+          "last": 30711808
+        },
+        "scm3": {
+          "min": 30715904,
+          "max": 30720000,
+          "last": 30720000
+        },
+        "om1": {
+          "min": 108654592,
+          "max": 256299008,
+          "last": 256299008
+        },
+        "om2": {
+          "min": 108658688,
+          "max": 256307200,
+          "last": 256307200
+        },
+        "om3": {
+          "min": 108654592,
+          "max": 256299008,
+          "last": 256299008
+        },
+        "dn1": {
+          "min": 34312192,
+          "max": 34312192,
+          "last": 34312192
+        },
+        "dn2": {
+          "min": 42745856,
+          "max": 338325504,
+          "last": 338325504
+        },
+        "dn3": {
+          "min": 38547456,
+          "max": 334127104,
+          "last": 334127104
+        },
+        "dn4": {
+          "min": 34349056,
+          "max": 34349056,
+          "last": 34349056
+        },
+        "gateway": {
+          "min": 73728,
+          "max": 73728,
+          "last": 73728
+        }
+      }
+    },
+    {
+      "run": "run-1795921574787269044",
+      "status": {
+        "passed": true,
+        "kind": "healthy",
+        "objects": 32
+      },
+      "fixture": {
+        "run": "run-1795921574787269044",
+        "objects": 32,
+        "payload_bytes": 262144,
+        "seed": 20261128
+      },
+      "journal_sha256": "4eb731ad66926f66b0da32d0752ab11a77f8f959a5bf394ebab498d2678eb0d9",
+      "outcomes": {
+        "invoked": 34,
+        "ack": 34
+      },
+      "acknowledged_bytes": 39845888,
+      "max_ack_gap_s": 1.079228917,
+      "ambiguous": [],
+      "live_reads": {
+        "old": {
+          "outcomes": {
+            "ok": 8
+          },
+          "success_latency": {
+            "count": 8,
+            "unit": "us",
+            "min": 6501,
+            "max": 36103,
+            "p50": 11518,
+            "p95": 36103,
+            "p99": 36103,
+            "p999": 36103
+          }
+        },
+        "recent": {
+          "outcomes": {
+            "ok": 8
+          },
+          "success_latency": {
+            "count": 8,
+            "unit": "us",
+            "min": 8350,
+            "max": 17304,
+            "p50": 11830,
+            "p95": 17304,
+            "p99": 17304,
+            "p999": 17304
+          }
+        }
+      },
+      "writer-done": {
+        "acknowledged": 32,
+        "ambiguous": 0,
+        "attempted": 32,
+        "duration_s_including_gate": 2.104450376,
+        "source_compression_samples": [
+          {
+            "gzip6_bytes": 695,
+            "id": 0,
+            "raw_bytes": 262144,
+            "scope": "Source payload sample, not Ozone compression"
+          },
+          {
+            "gzip6_bytes": 262207,
+            "id": 1,
+            "raw_bytes": 262144,
+            "scope": "Source payload sample, not Ozone compression"
+          }
+        ],
+        "successful_put_latency": {
+          "count": 32,
+          "max": 257791,
+          "mean": 35835.75,
+          "min": 22736,
+          "p50": 25343,
+          "p95": 58591,
+          "p99": 257791,
+          "p999": 257791,
+          "unit": "us"
+        }
+      },
+      "final_logical_verification": {
+        "acknowledged": 34,
+        "acknowledged_bytes": 39845888,
+        "ambiguous_present": 0,
+        "cache_scope": "Fresh process, previously written data; physical cold storage not established",
+        "get_latency": {
+          "count": 34,
+          "max": 104767,
+          "mean": 5807.264705882353,
+          "min": 1442,
+          "p50": 1810,
+          "p95": 33087,
+          "p99": 104767,
+          "p999": 104767,
+          "unit": "us"
+        },
+        "listed": 34,
+        "mismatch": 0,
+        "missing": 0,
+        "passed": true
+      },
+      "allocated_data_directory_bytes_including_logs_and_metadata": {
+        "scm1": {
+          "min": 178790400,
+          "max": 178802688,
+          "last": 178802688
+        },
+        "scm2": {
+          "min": 30986240,
+          "max": 30990336,
+          "last": 30990336
+        },
+        "scm3": {
+          "min": 30994432,
+          "max": 30998528,
+          "last": 30998528
+        },
+        "om1": {
+          "min": 256299008,
+          "max": 256319488,
+          "last": 256319488
+        },
+        "om2": {
+          "min": 256307200,
+          "max": 256327680,
+          "last": 256327680
+        },
+        "om3": {
+          "min": 256319488,
+          "max": 256356352,
+          "last": 256356352
+        },
+        "dn1": {
+          "min": 59764736,
+          "max": 59764736,
+          "last": 59764736
+        },
+        "dn2": {
+          "min": 372551680,
+          "max": 396455936,
+          "last": 396455936
+        },
+        "dn3": {
+          "min": 364101632,
+          "max": 388005888,
+          "last": 388005888
+        },
+        "dn4": {
+          "min": 355770368,
+          "max": 379674624,
+          "last": 379674624
+        },
+        "gateway": {
+          "min": 73728,
+          "max": 102400,
+          "last": 102400
+        }
+      }
+    },
+    {
+      "run": "run-1795922245109081090",
+      "status": {
+        "passed": true,
+        "kind": "om-failover",
+        "object_ceiling": 512,
+        "actual_attempted": 153,
+        "acknowledged": 153,
+        "ambiguous": 0
+      },
+      "fixture": {
+        "run": "run-1795922245109081090",
+        "objects": 512,
+        "payload_bytes": 262144,
+        "seed": 20261128
+      },
+      "journal_sha256": "09fdb70905e426163cb4f94a4ba1dd595f67811efc10641d26def93a51016c76",
+      "outcomes": {
+        "invoked": 153,
+        "ack": 153
+      },
+      "acknowledged_bytes": 40108032,
+      "max_ack_gap_s": 10.95851038,
+      "ambiguous": [],
+      "live_reads": {
+        "old": {
+          "outcomes": {
+            "ok": 96
+          },
+          "success_latency": {
+            "count": 96,
+            "unit": "us",
+            "min": 5833,
+            "max": 6086147,
+            "p50": 9748,
+            "p95": 19717,
+            "p99": 6086147,
+            "p999": 6086147
+          }
+        },
+        "recent": {
+          "outcomes": {
+            "ok": 96
+          },
+          "success_latency": {
+            "count": 96,
+            "unit": "us",
+            "min": 4314,
+            "max": 25455,
+            "p50": 8413,
+            "p95": 12732,
+            "p99": 25455,
+            "p999": 25455
+          }
+        }
+      },
+      "writer-done": {
+        "acknowledged": 153,
+        "ambiguous": 0,
+        "attempted": 153,
+        "duration_s_including_gate": 54.304306608,
+        "source_compression_samples": [
+          {
+            "gzip6_bytes": 695,
+            "id": 0,
+            "raw_bytes": 262144,
+            "scope": "Source payload sample, not Ozone compression"
+          },
+          {
+            "gzip6_bytes": 262207,
+            "id": 1,
+            "raw_bytes": 262144,
+            "scope": "Source payload sample, not Ozone compression"
+          }
+        ],
+        "successful_put_latency": {
+          "count": 153,
+          "max": 6070271,
+          "mean": 65533.43790849674,
+          "min": 17440,
+          "p50": 25007,
+          "p95": 34751,
+          "p99": 51551,
+          "p999": 6070271,
+          "unit": "us"
+        }
+      },
+      "fault": {
+        "role": "om3",
+        "initial_om": {
+          "leader": "om3",
+          "roles": {
+            "om1": {
+              "serverRole": "FOLLOWER",
+              "hostname": "om1"
+            },
+            "om2": {
+              "serverRole": "FOLLOWER",
+              "hostname": "om2"
+            },
+            "om3": {
+              "serverRole": "LEADER",
+              "hostname": "om3"
+            }
+          },
+          "at_ns": 1795922249175017000
+        },
+        "injected_at_ns": 1795922250052134000,
+        "state": {
+          "Status": "exited",
+          "Running": false,
+          "Paused": false,
+          "Restarting": false,
+          "OOMKilled": false,
+          "Dead": false,
+          "Pid": 0,
+          "ExitCode": 137,
+          "Error": "",
+          "StartedAt": "2026-11-29T02:58:49.350162754Z",
+          "FinishedAt": "2026-11-29T03:17:30.079898551Z"
+        }
+      },
+      "replacement-om": {
+        "leader": "om2",
+        "roles": {
+          "om1": {
+            "serverRole": "FOLLOWER",
+            "hostname": "om1"
+          },
+          "om3": {
+            "serverRole": "FOLLOWER",
+            "hostname": "om3"
+          },
+          "om2": {
+            "serverRole": "LEADER",
+            "hostname": "om2"
+          }
+        },
+        "at_ns": 1795922257097947000
+      },
+      "recovered-membership": {
+        "leader": "om2",
+        "roles": {
+          "om1": {
+            "serverRole": "FOLLOWER",
+            "hostname": "om1"
+          },
+          "om3": {
+            "serverRole": "FOLLOWER",
+            "hostname": "om3"
+          },
+          "om2": {
+            "serverRole": "LEADER",
+            "hostname": "om2"
+          }
+        },
+        "at_ns": 1795922299671158000
+      },
+      "source-progress": {
+        "acknowledged_during_outage": 142,
+        "attempted": 153,
+        "acknowledged": 153,
+        "ambiguous": 0
+      },
+      "final_logical_verification": {
+        "acknowledged": 153,
+        "acknowledged_bytes": 40108032,
+        "ambiguous_present": 0,
+        "cache_scope": "Fresh process, previously written data; physical cold storage not established",
+        "get_latency": {
+          "count": 153,
+          "max": 5031,
+          "mean": 2094.477124183006,
+          "min": 1366,
+          "p50": 1755,
+          "p95": 3545,
+          "p99": 4919,
+          "p999": 5031,
+          "unit": "us"
+        },
+        "listed": 153,
+        "mismatch": 0,
+        "missing": 0,
+        "passed": true
+      },
+      "allocated_data_directory_bytes_including_logs_and_metadata": {
+        "scm1": {
+          "min": 179359744,
+          "max": 179445760,
+          "last": 179445760
+        },
+        "scm2": {
+          "min": 31506432,
+          "max": 31547392,
+          "last": 31547392
+        },
+        "scm3": {
+          "min": 31514624,
+          "max": 31555584,
+          "last": 31555584
+        },
+        "om1": {
+          "min": 256393216,
+          "max": 256618496,
+          "last": 256618496
+        },
+        "om2": {
+          "min": 256401408,
+          "max": 256782336,
+          "last": 256782336
+        },
+        "om3": {
+          "min": 256466944,
+          "max": 256471040,
+          "last": 256471040
+        },
+        "dn1": {
+          "min": 34463744,
+          "max": 34463744,
+          "last": 34463744
+        },
+        "dn2": {
+          "min": 378695680,
+          "max": 418541568,
+          "last": 418541568
+        },
+        "dn3": {
+          "min": 378683392,
+          "max": 418529280,
+          "last": 418529280
+        },
+        "dn4": {
+          "min": 378691584,
+          "max": 418537472,
+          "last": 418537472
+        },
+        "gateway": {
+          "min": 163840,
+          "max": 417792,
+          "last": 417792
+        }
+      }
+    },
+    {
+      "run": "run-1795922475296411669",
+      "status": {
+        "passed": true,
+        "kind": "datanode-loss",
+        "object_ceiling": 512,
+        "actual_attempted": 231,
+        "acknowledged": 229,
+        "ambiguous": 2
+      },
+      "fixture": {
+        "run": "run-1795922475296411669",
+        "objects": 512,
+        "payload_bytes": 262144,
+        "seed": 20261128
+      },
+      "journal_sha256": "6206b9c430906cad2f705da6962239ea7eea02f22e2a763b3860f9cb0589f612",
+      "outcomes": {
+        "invoked": 231,
+        "ack": 229,
+        "ambiguous": 2
+      },
+      "acknowledged_bytes": 60030976,
+      "max_ack_gap_s": 40.09543963,
+      "ambiguous": [
+        {
+          "outcome": "ambiguous",
+          "at_ns": 1795922498739072430,
+          "elapsed_us": 10001767,
+          "item": {
+            "key": "cases/run-1795922475296411669/object-0000000000000001",
+            "bytes": 262144,
+            "sha256": "4a3852143d3a63007730ec939a6d91981182fbac4c8c00512e505fce1fd210a9"
+          },
+          "error": "Generic S3 error: Error performing PUT http://object-store:8333/ozone-lab/cases/run-1795922475296411669/object-0000000000000001 in 10.001624797s - HTTP error: error sending request"
+        },
+        {
+          "outcome": "ambiguous",
+          "at_ns": 1795922508999726921,
+          "elapsed_us": 10002158,
+          "item": {
+            "key": "cases/run-1795922475296411669/object-0000000000000002",
+            "bytes": 262144,
+            "sha256": "ccbcb9d00c4c9425ab7ea2bf367335d0f84cc92f1fb4c9c06c9dbdacc8a2d2c6"
+          },
+          "error": "Generic S3 error: Error performing PUT http://object-store:8333/ozone-lab/cases/run-1795922475296411669/object-0000000000000002 in 10.001987921s - HTTP error: error sending request"
+        }
+      ],
+      "live_reads": {
+        "old": {
+          "outcomes": {
+            "ok": 203
+          },
+          "success_latency": {
+            "count": 203,
+            "unit": "us",
+            "min": 4373,
+            "max": 25120,
+            "p50": 5855,
+            "p95": 12418,
+            "p99": 15400,
+            "p999": 25120
+          }
+        },
+        "recent": {
+          "outcomes": {
+            "ok": 203
+          },
+          "success_latency": {
+            "count": 203,
+            "unit": "us",
+            "min": 3741,
+            "max": 88842,
+            "p50": 5303,
+            "p95": 9251,
+            "p99": 15185,
+            "p999": 88842
+          }
+        }
+      },
+      "writer-done": {
+        "acknowledged": 229,
+        "ambiguous": 2,
+        "attempted": 231,
+        "duration_s_including_gate": 103.131493547,
+        "source_compression_samples": [
+          {
+            "gzip6_bytes": 695,
+            "id": 0,
+            "raw_bytes": 262144,
+            "scope": "Source payload sample, not Ozone compression"
+          },
+          {
+            "gzip6_bytes": 262207,
+            "id": 1,
+            "raw_bytes": 262144,
+            "scope": "Source payload sample, not Ozone compression"
+          }
+        ],
+        "successful_put_latency": {
+          "count": 229,
+          "max": 6533119,
+          "mean": 47579.21397379913,
+          "min": 13072,
+          "p50": 17711,
+          "p95": 25951,
+          "p99": 60607,
+          "p999": 6533119,
+          "unit": "us"
+        }
+      },
+      "fault": {
+        "protected_container": 2,
+        "live_container": 3,
+        "target_uuid": "05a45861-c9fa-4ec0-99f9-e17de9a5e752",
+        "target_ip": "172.20.0.5",
+        "initial_copies": {
+          "stable": true,
+          "container_id": 2,
+          "healthy_closed_ids": [
+            "05a45861-c9fa-4ec0-99f9-e17de9a5e752",
+            "549401c2-fb3f-4061-bc88-370a8224999f",
+            "9e5cc818-d0b8-43dd-a065-ef7fb79f398d"
+          ],
+          "sequences": [
+            369
+          ],
+          "bytes_per_copy": [
+            22282240
+          ],
+          "blocks_per_copy": [
+            47
+          ],
+          "scope": "Native per-copy reported state/sequence/size plus separate S3 body oracle; not independent per-copy byte hashing",
+          "at_ns": 1795922475017208000
+        },
+        "role": "dn4",
+        "injected_at_ns": 1795922488368567000,
+        "state": {
+          "Status": "exited",
+          "Running": false,
+          "Paused": false,
+          "Restarting": false,
+          "OOMKilled": false,
+          "Dead": false,
+          "Pid": 0,
+          "ExitCode": 137,
+          "Error": "",
+          "StartedAt": "2026-11-29T03:05:42.658367626Z",
+          "FinishedAt": "2026-11-29T03:21:28.394003592Z"
+        }
+      },
+      "repaired-while-target-down": {
+        "stable": true,
+        "container_id": 2,
+        "healthy_closed_ids": [
+          "549401c2-fb3f-4061-bc88-370a8224999f",
+          "9d96ec06-38bd-4462-b183-3d322a05527d",
+          "9e5cc818-d0b8-43dd-a065-ef7fb79f398d"
+        ],
+        "sequences": [
+          369
+        ],
+        "bytes_per_copy": [
+          22282240
+        ],
+        "blocks_per_copy": [
+          47
+        ],
+        "scope": "Native per-copy reported state/sequence/size plus separate S3 body oracle; not independent per-copy byte hashing",
+        "at_ns": 1795922546146876000
+      },
+      "recovered-membership": {
+        "stable": true,
+        "container_id": 2,
+        "healthy_closed_ids": [
+          "05a45861-c9fa-4ec0-99f9-e17de9a5e752",
+          "9d96ec06-38bd-4462-b183-3d322a05527d",
+          "9e5cc818-d0b8-43dd-a065-ef7fb79f398d"
+        ],
+        "sequences": [
+          369
+        ],
+        "bytes_per_copy": [
+          22282240
+        ],
+        "blocks_per_copy": [
+          47
+        ],
+        "scope": "Native per-copy reported state/sequence/size plus separate S3 body oracle; not independent per-copy byte hashing",
+        "at_ns": 1795922578558268000
+      },
+      "source-progress": {
+        "acknowledged_during_outage": 115,
+        "attempted": 231,
+        "acknowledged": 229,
+        "ambiguous": 2
+      },
+      "final_logical_verification": {
+        "acknowledged": 229,
+        "acknowledged_bytes": 60030976,
+        "ambiguous_present": 2,
+        "cache_scope": "Fresh process, previously written data; physical cold storage not established",
+        "get_latency": {
+          "count": 229,
+          "max": 20207,
+          "mean": 2143.825327510916,
+          "min": 1319,
+          "p50": 1843,
+          "p95": 3423,
+          "p99": 4931,
+          "p999": 20207,
+          "unit": "us"
+        },
+        "listed": 231,
+        "mismatch": 0,
+        "missing": 0,
+        "passed": true
+      },
+      "allocated_data_directory_bytes_including_logs_and_metadata": {
+        "scm1": {
+          "min": 179609600,
+          "max": 179781632,
+          "last": 179781632
+        },
+        "scm2": {
+          "min": 31698944,
+          "max": 31768576,
+          "last": 31768576
+        },
+        "scm3": {
+          "min": 31707136,
+          "max": 31776768,
+          "last": 31776768
+        },
+        "om1": {
+          "min": 256688128,
+          "max": 256839680,
+          "last": 256839680
+        },
+        "om2": {
+          "min": 256921600,
+          "max": 257277952,
+          "last": 257277952
+        },
+        "om3": {
+          "min": 278302720,
+          "max": 278454272,
+          "last": 278454272
+        },
+        "dn1": {
+          "min": 34463744,
+          "max": 479150080,
+          "last": 479150080
+        },
+        "dn2": {
+          "min": 418807808,
+          "max": 468992000,
+          "last": 438497280
+        },
+        "dn3": {
+          "min": 418795520,
+          "max": 479199232,
+          "last": 479199232
+        },
+        "dn4": {
+          "min": 123666432,
+          "max": 418803712,
+          "last": 387710976
+        },
+        "gateway": {
+          "min": 524288,
+          "max": 856064,
+          "last": 856064
+        }
+      }
+    }
+  ],
+  "native_replica_checks": [
+    {
+      "passed": false,
+      "keys_checked": 419,
+      "keys_failed": 191,
+      "failed_key_sample": [
+        "cases/run-1795921187237102420/object-0000000000000000",
+        "cases/run-1795921574787269044/multipart-0",
+        "cases/run-1795921574787269044/multipart-1",
+        "cases/run-1795921574787269044/object-0000000000000000",
+        "cases/run-1795921574787269044/object-0000000000000001"
+      ],
+      "expected_keys": 419,
+      "scope": "Native checksum, block-existence and container-state checks on three reported replicas per block; independent logical-body SHA oracle remains separate"
+    },
+    {
+      "passed": true,
+      "keys_checked": 419,
+      "keys_failed": 0,
+      "failed_key_sample": [],
+      "expected_keys": 419,
+      "scope": "Native checksum, block-existence and container-state checks on three reported replicas per block; independent logical-body SHA oracle remains separate"
+    }
+  ],
+  "metadata_rolling_restarts": [
+    {
+      "scope": "Supported retained-state OM restart, under repeated fresh read-only SHA verification; no data rewrite/repair and no live-writer claim",
+      "events": [
+        {
+          "role": "om1",
+          "container_id": "47144f7d057b1b71a8ac08ef369eeb6da8620a2ea0d9bcc86a4d44d4acdee3e5",
+          "previous_started_at": "2026-11-29T02:58:49.353251129Z",
+          "new_started_at": "2026-11-29T03:39:19.798970296Z",
+          "membership": {
+            "leader": "om2",
+            "roles": {
+              "om1": {
+                "serverRole": "FOLLOWER",
+                "hostname": "om1"
+              },
+              "om3": {
+                "serverRole": "FOLLOWER",
+                "hostname": "om3"
+              },
+              "om2": {
+                "serverRole": "LEADER",
+                "hostname": "om2"
+              }
+            },
+            "at_ns": 1795923562769310000
+          }
+        },
+        {
+          "role": "om3",
+          "container_id": "fe8beaf3e2bf52c0a909886f78c7ec9adb826b7b103a436a5c5807398d01fa1b",
+          "previous_started_at": "2026-11-29T03:18:16.888988836Z",
+          "new_started_at": "2026-11-29T03:39:28.780345467Z",
+          "membership": {
+            "leader": "om2",
+            "roles": {
+              "om1": {
+                "serverRole": "FOLLOWER",
+                "hostname": "om1"
+              },
+              "om3": {
+                "serverRole": "FOLLOWER",
+                "hostname": "om3"
+              },
+              "om2": {
+                "serverRole": "LEADER",
+                "hostname": "om2"
+              }
+            },
+            "at_ns": 1795923571746512000
+          }
+        },
+        {
+          "role": "om2",
+          "container_id": "19b8ebd041c9c00a24490adcb89c38278a046ef44d9c2b94ec0ef03ca6986ad3",
+          "previous_started_at": "2026-11-29T02:58:49.354239921Z",
+          "new_started_at": "2026-11-29T03:39:37.791816263Z",
+          "membership": {
+            "leader": "om3",
+            "roles": {
+              "om1": {
+                "serverRole": "FOLLOWER",
+                "hostname": "om1"
+              },
+              "om2": {
+                "serverRole": "FOLLOWER",
+                "hostname": "om2"
+              },
+              "om3": {
+                "serverRole": "LEADER",
+                "hostname": "om3"
+              }
+            },
+            "at_ns": 1795923584508118000
+          }
+        }
+      ],
+      "read_probes": [
+        {
+          "started_at_ns": 1795923554090268000,
+          "ended_at_ns": 1795923554729942000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923555230783000,
+          "ended_at_ns": 1795923555768227000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923556269358000,
+          "ended_at_ns": 1795923556848695000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923557351327000,
+          "ended_at_ns": 1795923557926506000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923558430867000,
+          "ended_at_ns": 1795923558963225000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923559464522000,
+          "ended_at_ns": 1795923560119231000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923560623498000,
+          "ended_at_ns": 1795923561210355000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923561710830000,
+          "ended_at_ns": 1795923562252707000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923562757795000,
+          "ended_at_ns": 1795923563427441000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923563930330000,
+          "ended_at_ns": 1795923564454175000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923564957535000,
+          "ended_at_ns": 1795923565509081000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923566013630000,
+          "ended_at_ns": 1795923566540122000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923567044444000,
+          "ended_at_ns": 1795923567580435000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923568085059000,
+          "ended_at_ns": 1795923568620923000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923569123959000,
+          "ended_at_ns": 1795923569815716000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923570318116000,
+          "ended_at_ns": 1795923570881205000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923571385057000,
+          "ended_at_ns": 1795923571976844000,
+          "passed": true
+        },
+        {
+          "started_at_ns": 1795923572477703000,
+          "ended_at_ns": 1795923582846517000,
+          "passed": false,
+          "error": "Command '['docker', 'compose', '--project-name', 'ozone-s3-recovery', '--project-directory', '/Users/muzammil/github.com/muzammilar/examples/ozone/s3-recovery', '--file', '/Users/muzammil/github.com/muzammilar/examples/ozone/s3-recovery/compose.yaml', 'run', '--rm', '--no-deps', 'verifier', 'verify', 'run-1795921574787269044']' returned non-zero exit status 1."
+        },
+        {
+          "started_at_ns": 1795923583351729000,
+          "ended_at_ns": 1795923584051948000,
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "resources": [
+    {
+      "raw": "resources-1795920960998512000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795920960998512000,
+        "fixture": null,
+        "command": [
+          "make",
+          "up-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Ozone lab; prior labs stopped; shared Docker VM, not independent failure domains."
+      },
+      "sampled_aggregate_memory_peak_bytes": 4201926656,
+      "actors": [
+        {
+          "name": "/ozone-s3-recovery-gateway-1",
+          "samples": 15,
+          "observed_s": 14.797003984451294,
+          "peak_memory_bytes": 241946624,
+          "sampled_mean_memory_bytes": 222386858.66666666,
+          "counter_deltas": {
+            "cpu_core_s": 0.591564,
+            "network_rx_bytes": 268811,
+            "network_tx_bytes": 4525,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 90112
+          },
+          "cpu_utilization_pct_one_core_average": 3.99786335545774,
+          "cpu_utilization_pct_one_core_min": 0.06506479378875646,
+          "cpu_utilization_pct_one_core_max": 48.05377262673924
+        },
+        {
+          "name": "/ozone-s3-recovery-dn4-1",
+          "samples": 15,
+          "observed_s": 14.794597864151001,
+          "peak_memory_bytes": 403431424,
+          "sampled_mean_memory_bytes": 403381725.8666667,
+          "counter_deltas": {
+            "cpu_core_s": 0.11606300000000047,
+            "network_rx_bytes": 14061,
+            "network_tx_bytes": 29721,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 102400
+          },
+          "cpu_utilization_pct_one_core_average": 0.784495807630124,
+          "cpu_utilization_pct_one_core_min": 0.36507039268100244,
+          "cpu_utilization_pct_one_core_max": 1.5269769328188105
+        },
+        {
+          "name": "/ozone-s3-recovery-om3-1",
+          "samples": 15,
+          "observed_s": 14.792484998703003,
+          "peak_memory_bytes": 388984832,
+          "sampled_mean_memory_bytes": 388945237.3333333,
+          "counter_deltas": {
+            "cpu_core_s": 0.09210799999999963,
+            "network_rx_bytes": 2064,
+            "network_tx_bytes": 816,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 81920
+          },
+          "cpu_utilization_pct_one_core_average": 0.6226675234625935,
+          "cpu_utilization_pct_one_core_min": 0.26579545672407057,
+          "cpu_utilization_pct_one_core_max": 1.793398256760055
+        },
+        {
+          "name": "/ozone-s3-recovery-dn3-1",
+          "samples": 15,
+          "observed_s": 14.790233850479126,
+          "peak_memory_bytes": 403652608,
+          "sampled_mean_memory_bytes": 403610009.6,
+          "counter_deltas": {
+            "cpu_core_s": 0.12458999999999953,
+            "network_rx_bytes": 12915,
+            "network_tx_bytes": 35703,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 126976
+          },
+          "cpu_utilization_pct_one_core_average": 0.8423801899248772,
+          "cpu_utilization_pct_one_core_min": 0.4373315496162649,
+          "cpu_utilization_pct_one_core_max": 1.8764638227076038
+        },
+        {
+          "name": "/ozone-s3-recovery-dn2-1",
+          "samples": 15,
+          "observed_s": 14.788838148117065,
+          "peak_memory_bytes": 305156096,
+          "sampled_mean_memory_bytes": 305128516.26666665,
+          "counter_deltas": {
+            "cpu_core_s": 0.09530900000000031,
+            "network_rx_bytes": 6969,
+            "network_tx_bytes": 27366,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 106496
+          },
+          "cpu_utilization_pct_one_core_average": 0.6444657723983218,
+          "cpu_utilization_pct_one_core_min": 0.2843003695851315,
+          "cpu_utilization_pct_one_core_max": 2.027095584259774
+        },
+        {
+          "name": "/ozone-s3-recovery-om1-1",
+          "samples": 15,
+          "observed_s": 14.787574052810669,
+          "peak_memory_bytes": 387022848,
+          "sampled_mean_memory_bytes": 386764253.8666667,
+          "counter_deltas": {
+            "cpu_core_s": 0.08917499999999912,
+            "network_rx_bytes": 2585,
+            "network_tx_bytes": 3531,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 98304
+          },
+          "cpu_utilization_pct_one_core_average": 0.6030400908325436,
+          "cpu_utilization_pct_one_core_min": 0.2691506736441429,
+          "cpu_utilization_pct_one_core_max": 1.7218165879061291
+        },
+        {
+          "name": "/ozone-s3-recovery-om2-1",
+          "samples": 15,
+          "observed_s": 14.78597092628479,
+          "peak_memory_bytes": 399691776,
+          "sampled_mean_memory_bytes": 398894148.26666665,
+          "counter_deltas": {
+            "cpu_core_s": 0.15105400000000024,
+            "network_rx_bytes": 7231,
+            "network_tx_bytes": 6910,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 114688
+          },
+          "cpu_utilization_pct_one_core_average": 1.021603523725817,
+          "cpu_utilization_pct_one_core_min": 0.2702751898037607,
+          "cpu_utilization_pct_one_core_max": 3.583140915044596
+        },
+        {
+          "name": "/ozone-s3-recovery-dn1-1",
+          "samples": 15,
+          "observed_s": 14.784290075302124,
+          "peak_memory_bytes": 403787776,
+          "sampled_mean_memory_bytes": 403741627.73333335,
+          "counter_deltas": {
+            "cpu_core_s": 0.12111699999999992,
+            "network_rx_bytes": 12915,
+            "network_tx_bytes": 35703,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 131072
+          },
+          "cpu_utilization_pct_one_core_average": 0.8192277030760629,
+          "cpu_utilization_pct_one_core_min": 0.5154810349967431,
+          "cpu_utilization_pct_one_core_max": 1.2473454610063446
+        },
+        {
+          "name": "/ozone-s3-recovery-scm3-1",
+          "samples": 15,
+          "observed_s": 14.782375812530518,
+          "peak_memory_bytes": 371691520,
+          "sampled_mean_memory_bytes": 371646737.06666666,
+          "counter_deltas": {
+            "cpu_core_s": 0.9097930000000005,
+            "network_rx_bytes": 38968,
+            "network_tx_bytes": 9649,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 151552
+          },
+          "cpu_utilization_pct_one_core_average": 6.1545790171888335,
+          "cpu_utilization_pct_one_core_min": 5.131788111477608,
+          "cpu_utilization_pct_one_core_max": 10.386762795158885
+        },
+        {
+          "name": "/ozone-s3-recovery-scm2-1",
+          "samples": 15,
+          "observed_s": 14.780808925628662,
+          "peak_memory_bytes": 376295424,
+          "sampled_mean_memory_bytes": 376232618.6666667,
+          "counter_deltas": {
+            "cpu_core_s": 0.9195810000000009,
+            "network_rx_bytes": 38968,
+            "network_tx_bytes": 9649,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 143360
+          },
+          "cpu_utilization_pct_one_core_average": 6.221452456539952,
+          "cpu_utilization_pct_one_core_min": 5.209849370918429,
+          "cpu_utilization_pct_one_core_max": 10.200716389513437
+        },
+        {
+          "name": "/ozone-s3-recovery-scm1-1",
+          "samples": 15,
+          "observed_s": 14.779361009597778,
+          "peak_memory_bytes": 387952640,
+          "sampled_mean_memory_bytes": 387760128.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.9992689999999982,
+            "network_rx_bytes": 39385,
+            "network_tx_bytes": 13972,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 151552
+          },
+          "cpu_utilization_pct_one_core_average": 6.761246303890058,
+          "cpu_utilization_pct_one_core_min": 5.713297150957876,
+          "cpu_utilization_pct_one_core_max": 11.105951587184878
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-558d5f821c22",
+          "samples": 4,
+          "observed_s": 3.1603519916534424,
+          "peak_memory_bytes": 132882432,
+          "sampled_mean_memory_bytes": 74762240.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.566053,
+            "network_rx_bytes": 1687,
+            "network_tx_bytes": 1570,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 32768
+          },
+          "cpu_utilization_pct_one_core_average": 49.5531195302289,
+          "cpu_utilization_pct_one_core_min": 48.67900708546651,
+          "cpu_utilization_pct_one_core_max": 50.519037568371324
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-43b003e20c57",
+          "samples": 4,
+          "observed_s": 3.174596071243286,
+          "peak_memory_bytes": 157712384,
+          "sampled_mean_memory_bytes": 113103872.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.57819,
+            "network_rx_bytes": 1598,
+            "network_tx_bytes": 1215,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.713096235954325,
+          "cpu_utilization_pct_one_core_min": 47.15231988771445,
+          "cpu_utilization_pct_one_core_max": 51.7695166530239
+        },
+        {
+          "name": "/ozone-s3-recovery-run-1795920972887304418-writer",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 2244608,
+          "sampled_mean_memory_bytes": 2244608.0,
+          "counter_deltas": {}
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795921172416082000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795921172416082000,
+        "fixture": null,
+        "command": [
+          "make",
+          "up-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Ozone lab; prior labs stopped; shared Docker VM, not independent failure domains."
+      },
+      "sampled_aggregate_memory_peak_bytes": 3983273984,
+      "actors": [
+        {
+          "name": "/ozone-s3-recovery-gateway-1",
+          "samples": 25,
+          "observed_s": 25.37904405593872,
+          "peak_memory_bytes": 259448832,
+          "sampled_mean_memory_bytes": 229081907.2,
+          "counter_deltas": {
+            "cpu_core_s": 0.8584889999999996,
+            "network_rx_bytes": 273671,
+            "network_tx_bytes": 269078,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 249856
+          },
+          "cpu_utilization_pct_one_core_average": 3.382668780225835,
+          "cpu_utilization_pct_one_core_min": 0.09597083854148579,
+          "cpu_utilization_pct_one_core_max": 55.241454758680185
+        },
+        {
+          "name": "/ozone-s3-recovery-om2-1",
+          "samples": 25,
+          "observed_s": 25.376952171325684,
+          "peak_memory_bytes": 383696896,
+          "sampled_mean_memory_bytes": 378758103.04,
+          "counter_deltas": {
+            "cpu_core_s": 0.3725569999999996,
+            "network_rx_bytes": 5791,
+            "network_tx_bytes": 1918,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 163840
+          },
+          "cpu_utilization_pct_one_core_average": 1.4680919815933016,
+          "cpu_utilization_pct_one_core_min": 0.4202535520506493,
+          "cpu_utilization_pct_one_core_max": 10.350156668683887
+        },
+        {
+          "name": "/ozone-s3-recovery-dn2-1",
+          "samples": 25,
+          "observed_s": 25.37487483024597,
+          "peak_memory_bytes": 409468928,
+          "sampled_mean_memory_bytes": 405980446.72,
+          "counter_deltas": {
+            "cpu_core_s": 0.5387189999999995,
+            "network_rx_bytes": 290623,
+            "network_tx_bytes": 83459,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 454656
+          },
+          "cpu_utilization_pct_one_core_average": 2.123041014404789,
+          "cpu_utilization_pct_one_core_min": 0.7352168338702735,
+          "cpu_utilization_pct_one_core_max": 8.716413136497463
+        },
+        {
+          "name": "/ozone-s3-recovery-dn1-1",
+          "samples": 25,
+          "observed_s": 25.372844219207764,
+          "peak_memory_bytes": 314298368,
+          "sampled_mean_memory_bytes": 313708216.32,
+          "counter_deltas": {
+            "cpu_core_s": 0.28089599999999937,
+            "network_rx_bytes": 12454,
+            "network_tx_bytes": 48154,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 151552
+          },
+          "cpu_utilization_pct_one_core_average": 1.1070733638421006,
+          "cpu_utilization_pct_one_core_min": 0.4943267191773689,
+          "cpu_utilization_pct_one_core_max": 2.7860323244355936
+        },
+        {
+          "name": "/ozone-s3-recovery-dn3-1",
+          "samples": 25,
+          "observed_s": 25.370912075042725,
+          "peak_memory_bytes": 365187072,
+          "sampled_mean_memory_bytes": 360395571.2,
+          "counter_deltas": {
+            "cpu_core_s": 0.8287250000000004,
+            "network_rx_bytes": 310397,
+            "network_tx_bytes": 332896,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 434176
+          },
+          "cpu_utilization_pct_one_core_average": 3.266437554742914,
+          "cpu_utilization_pct_one_core_min": 0.7926387454437162,
+          "cpu_utilization_pct_one_core_max": 13.196865641841207
+        },
+        {
+          "name": "/ozone-s3-recovery-om3-1",
+          "samples": 25,
+          "observed_s": 25.369317054748535,
+          "peak_memory_bytes": 393240576,
+          "sampled_mean_memory_bytes": 388627988.48,
+          "counter_deltas": {
+            "cpu_core_s": 0.42142700000000044,
+            "network_rx_bytes": 11671,
+            "network_tx_bytes": 14848,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 159744
+          },
+          "cpu_utilization_pct_one_core_average": 1.6611680917169953,
+          "cpu_utilization_pct_one_core_min": 0.43415556473442507,
+          "cpu_utilization_pct_one_core_max": 13.796508160683334
+        },
+        {
+          "name": "/ozone-s3-recovery-om1-1",
+          "samples": 25,
+          "observed_s": 25.367201805114746,
+          "peak_memory_bytes": 388288512,
+          "sampled_mean_memory_bytes": 384304414.72,
+          "counter_deltas": {
+            "cpu_core_s": 0.33950800000000037,
+            "network_rx_bytes": 12576,
+            "network_tx_bytes": 13897,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 163840
+          },
+          "cpu_utilization_pct_one_core_average": 1.3383738679902248,
+          "cpu_utilization_pct_one_core_min": 0.37401652922641027,
+          "cpu_utilization_pct_one_core_max": 8.912171123869767
+        },
+        {
+          "name": "/ozone-s3-recovery-dn4-1",
+          "samples": 25,
+          "observed_s": 25.365324020385742,
+          "peak_memory_bytes": 320925696,
+          "sampled_mean_memory_bytes": 320701235.2,
+          "counter_deltas": {
+            "cpu_core_s": 0.33751900000000035,
+            "network_rx_bytes": 18339,
+            "network_tx_bytes": 49698,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 159744
+          },
+          "cpu_utilization_pct_one_core_average": 1.3306315335405976,
+          "cpu_utilization_pct_one_core_min": 0.5413202481456489,
+          "cpu_utilization_pct_one_core_max": 4.955786050242497
+        },
+        {
+          "name": "/ozone-s3-recovery-scm3-1",
+          "samples": 25,
+          "observed_s": 25.362677097320557,
+          "peak_memory_bytes": 358080512,
+          "sampled_mean_memory_bytes": 357089443.84,
+          "counter_deltas": {
+            "cpu_core_s": 1.8191360000000003,
+            "network_rx_bytes": 72246,
+            "network_tx_bytes": 18180,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 225280
+          },
+          "cpu_utilization_pct_one_core_average": 7.172492056022679,
+          "cpu_utilization_pct_one_core_min": 5.652820602121656,
+          "cpu_utilization_pct_one_core_max": 10.955439414550185
+        },
+        {
+          "name": "/ozone-s3-recovery-scm2-1",
+          "samples": 25,
+          "observed_s": 25.360570907592773,
+          "peak_memory_bytes": 353124352,
+          "sampled_mean_memory_bytes": 352014991.36,
+          "counter_deltas": {
+            "cpu_core_s": 1.8222710000000006,
+            "network_rx_bytes": 72235,
+            "network_tx_bytes": 18168,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 221184
+          },
+          "cpu_utilization_pct_one_core_average": 7.185449438973102,
+          "cpu_utilization_pct_one_core_min": 5.429756252535304,
+          "cpu_utilization_pct_one_core_max": 10.816801145445675
+        },
+        {
+          "name": "/ozone-s3-recovery-scm1-1",
+          "samples": 25,
+          "observed_s": 25.358774185180664,
+          "peak_memory_bytes": 374599680,
+          "sampled_mean_memory_bytes": 373368094.72,
+          "counter_deltas": {
+            "cpu_core_s": 1.8870220000000009,
+            "network_rx_bytes": 72003,
+            "network_tx_bytes": 31440,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 221184
+          },
+          "cpu_utilization_pct_one_core_average": 7.4412981724595815,
+          "cpu_utilization_pct_one_core_min": 5.425668793808544,
+          "cpu_utilization_pct_one_core_max": 11.976329070484127
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-93e3c7c3f7c1",
+          "samples": 3,
+          "observed_s": 2.1043879985809326,
+          "peak_memory_bytes": 138006528,
+          "sampled_mean_memory_bytes": 110110037.33333333,
+          "counter_deltas": {
+            "cpu_core_s": 1.062272,
+            "network_rx_bytes": 1036,
+            "network_tx_bytes": 647,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 50.47890411446605,
+          "cpu_utilization_pct_one_core_min": 49.088007205602594,
+          "cpu_utilization_pct_one_core_max": 51.87387293017949
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-cb91b1caf4c1",
+          "samples": 4,
+          "observed_s": 3.168433904647827,
+          "peak_memory_bytes": 150790144,
+          "sampled_mean_memory_bytes": 103768064.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.547547,
+            "network_rx_bytes": 4397,
+            "network_tx_bytes": 1778,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 48.84264739529136,
+          "cpu_utilization_pct_one_core_min": 46.8194028478825,
+          "cpu_utilization_pct_one_core_max": 51.864915484238985
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-1ce40016d909",
+          "samples": 3,
+          "observed_s": 2.1045289039611816,
+          "peak_memory_bytes": 141275136,
+          "sampled_mean_memory_bytes": 106420906.66666667,
+          "counter_deltas": {
+            "cpu_core_s": 1.0398100000000001,
+            "network_rx_bytes": 3921,
+            "network_tx_bytes": 1210,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.40820713095702,
+          "cpu_utilization_pct_one_core_min": 48.94717753585942,
+          "cpu_utilization_pct_one_core_max": 49.86902597687725
+        },
+        {
+          "name": "/ozone-s3-recovery-run-1795921187237102420-writer",
+          "samples": 9,
+          "observed_s": 8.472718954086304,
+          "peak_memory_bytes": 2117632,
+          "sampled_mean_memory_bytes": 2114446.222222222,
+          "counter_deltas": {
+            "cpu_core_s": 1.700000000000139e-05,
+            "network_rx_bytes": 718,
+            "network_tx_bytes": 126
+          },
+          "cpu_utilization_pct_one_core_average": 0.0002006439738190828,
+          "cpu_utilization_pct_one_core_min": 0.0,
+          "cpu_utilization_pct_one_core_max": 0.0016241428471532142
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795921554834528000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795921554834528000,
+        "fixture": null,
+        "command": [
+          "make",
+          "up-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Ozone lab; prior labs stopped; shared Docker VM, not independent failure domains."
+      },
+      "sampled_aggregate_memory_peak_bytes": 5511585792,
+      "actors": [
+        {
+          "name": "/ozone-s3-recovery-dn4-1",
+          "samples": 25,
+          "observed_s": 25.43099808692932,
+          "peak_memory_bytes": 772313088,
+          "sampled_mean_memory_bytes": 670840750.08,
+          "counter_deltas": {
+            "cpu_core_s": 1.800653,
+            "network_rx_bytes": 40214305,
+            "network_tx_bytes": 50925981,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 61906944
+          },
+          "cpu_utilization_pct_one_core_average": 7.08054396388585,
+          "cpu_utilization_pct_one_core_min": 1.0765711692135318,
+          "cpu_utilization_pct_one_core_max": 33.362011094546666
+        },
+        {
+          "name": "/ozone-s3-recovery-dn3-1",
+          "samples": 25,
+          "observed_s": 25.429736852645874,
+          "peak_memory_bytes": 718049280,
+          "sampled_mean_memory_bytes": 635536179.2,
+          "counter_deltas": {
+            "cpu_core_s": 1.6635179999999998,
+            "network_rx_bytes": 40176637,
+            "network_tx_bytes": 45301469,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 49262592
+          },
+          "cpu_utilization_pct_one_core_average": 6.541624908033276,
+          "cpu_utilization_pct_one_core_min": 0.9601964543483539,
+          "cpu_utilization_pct_one_core_max": 41.791582179042756
+        },
+        {
+          "name": "/ozone-s3-recovery-dn2-1",
+          "samples": 25,
+          "observed_s": 25.427788019180298,
+          "peak_memory_bytes": 796057600,
+          "sampled_mean_memory_bytes": 711116226.56,
+          "counter_deltas": {
+            "cpu_core_s": 1.4052110000000004,
+            "network_rx_bytes": 40163567,
+            "network_tx_bytes": 28985783,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 53469184
+          },
+          "cpu_utilization_pct_one_core_average": 5.526280929115987,
+          "cpu_utilization_pct_one_core_min": 1.0925215075905457,
+          "cpu_utilization_pct_one_core_max": 41.24736633011215
+        },
+        {
+          "name": "/ozone-s3-recovery-dn1-1",
+          "samples": 25,
+          "observed_s": 25.42710280418396,
+          "peak_memory_bytes": 559718400,
+          "sampled_mean_memory_bytes": 556232704.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.5234880000000004,
+            "network_rx_bytes": 46843,
+            "network_tx_bytes": 102881,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 4550656
+          },
+          "cpu_utilization_pct_one_core_average": 2.0587795787487906,
+          "cpu_utilization_pct_one_core_min": 0.7290714914447717,
+          "cpu_utilization_pct_one_core_max": 6.78957914044843
+        },
+        {
+          "name": "/ozone-s3-recovery-gateway-1",
+          "samples": 25,
+          "observed_s": 25.426162004470825,
+          "peak_memory_bytes": 309420032,
+          "sampled_mean_memory_bytes": 276901068.8,
+          "counter_deltas": {
+            "cpu_core_s": 1.7245929999999996,
+            "network_rx_bytes": 84748415,
+            "network_tx_bytes": 84710659,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 258048
+          },
+          "cpu_utilization_pct_one_core_average": 6.782749986792166,
+          "cpu_utilization_pct_one_core_min": 0.08163351127261824,
+          "cpu_utilization_pct_one_core_max": 48.613849789500414
+        },
+        {
+          "name": "/ozone-s3-recovery-om2-1",
+          "samples": 25,
+          "observed_s": 25.425095081329346,
+          "peak_memory_bytes": 395993088,
+          "sampled_mean_memory_bytes": 392464793.6,
+          "counter_deltas": {
+            "cpu_core_s": 0.5713449999999991,
+            "network_rx_bytes": 140975,
+            "network_tx_bytes": 19677,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 786432
+          },
+          "cpu_utilization_pct_one_core_average": 2.2471695707425705,
+          "cpu_utilization_pct_one_core_min": 0.2746879008731749,
+          "cpu_utilization_pct_one_core_max": 24.679506331635025
+        },
+        {
+          "name": "/ozone-s3-recovery-om3-1",
+          "samples": 25,
+          "observed_s": 25.423674821853638,
+          "peak_memory_bytes": 426758144,
+          "sampled_mean_memory_bytes": 414845665.28,
+          "counter_deltas": {
+            "cpu_core_s": 1.134174999999999,
+            "network_rx_bytes": 244576,
+            "network_tx_bytes": 458052,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 917504
+          },
+          "cpu_utilization_pct_one_core_average": 4.46109780724967,
+          "cpu_utilization_pct_one_core_min": 0.29407410372747544,
+          "cpu_utilization_pct_one_core_max": 46.42494973079342
+        },
+        {
+          "name": "/ozone-s3-recovery-om1-1",
+          "samples": 25,
+          "observed_s": 25.422384023666382,
+          "peak_memory_bytes": 400781312,
+          "sampled_mean_memory_bytes": 397212876.8,
+          "counter_deltas": {
+            "cpu_core_s": 0.5694100000000013,
+            "network_rx_bytes": 141628,
+            "network_tx_bytes": 22500,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 798720
+          },
+          "cpu_utilization_pct_one_core_average": 2.2397978075931912,
+          "cpu_utilization_pct_one_core_min": 0.26748460508103805,
+          "cpu_utilization_pct_one_core_max": 24.778282499812814
+        },
+        {
+          "name": "/ozone-s3-recovery-scm3-1",
+          "samples": 25,
+          "observed_s": 25.420820951461792,
+          "peak_memory_bytes": 370249728,
+          "sampled_mean_memory_bytes": 370094735.36,
+          "counter_deltas": {
+            "cpu_core_s": 1.4903459999999953,
+            "network_rx_bytes": 106909,
+            "network_tx_bytes": 23714,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 475136
+          },
+          "cpu_utilization_pct_one_core_average": 5.862698151431238,
+          "cpu_utilization_pct_one_core_min": 4.743112963060823,
+          "cpu_utilization_pct_one_core_max": 7.766579881858654
+        },
+        {
+          "name": "/ozone-s3-recovery-scm2-1",
+          "samples": 25,
+          "observed_s": 25.419836044311523,
+          "peak_memory_bytes": 367095808,
+          "sampled_mean_memory_bytes": 366932787.2,
+          "counter_deltas": {
+            "cpu_core_s": 1.441201999999997,
+            "network_rx_bytes": 106908,
+            "network_tx_bytes": 23712,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 450560
+          },
+          "cpu_utilization_pct_one_core_average": 5.669595970201038,
+          "cpu_utilization_pct_one_core_min": 4.467245180676083,
+          "cpu_utilization_pct_one_core_max": 7.15763154793561
+        },
+        {
+          "name": "/ozone-s3-recovery-scm1-1",
+          "samples": 25,
+          "observed_s": 25.41873788833618,
+          "peak_memory_bytes": 390791168,
+          "sampled_mean_memory_bytes": 390327664.64,
+          "counter_deltas": {
+            "cpu_core_s": 1.7595779999999976,
+            "network_rx_bytes": 112218,
+            "network_tx_bytes": 112113,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 499712
+          },
+          "cpu_utilization_pct_one_core_average": 6.922365727715418,
+          "cpu_utilization_pct_one_core_min": 5.299353357818823,
+          "cpu_utilization_pct_one_core_max": 10.490475012100664
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-8f96175ab56b",
+          "samples": 3,
+          "observed_s": 2.09873104095459,
+          "peak_memory_bytes": 142372864,
+          "sampled_mean_memory_bytes": 105171626.66666667,
+          "counter_deltas": {
+            "cpu_core_s": 1.040741,
+            "network_rx_bytes": 6592,
+            "network_tx_bytes": 1731,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.589060231683035,
+          "cpu_utilization_pct_one_core_min": 49.40258720615704,
+          "cpu_utilization_pct_one_core_max": 49.775707637190536
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-9d33f9603447",
+          "samples": 3,
+          "observed_s": 2.103654146194458,
+          "peak_memory_bytes": 140005376,
+          "sampled_mean_memory_bytes": 105481557.33333333,
+          "counter_deltas": {
+            "cpu_core_s": 1.0503369999999999,
+            "network_rx_bytes": 3835,
+            "network_tx_bytes": 1210,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.92916739189639,
+          "cpu_utilization_pct_one_core_min": 47.76991837956466,
+          "cpu_utilization_pct_one_core_max": 52.09245167952184
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-c1866cef6e54",
+          "samples": 3,
+          "observed_s": 2.093430995941162,
+          "peak_memory_bytes": 125112320,
+          "sampled_mean_memory_bytes": 85858986.66666667,
+          "counter_deltas": {
+            "cpu_core_s": 1.048557,
+            "network_rx_bytes": 1146,
+            "network_tx_bytes": 647,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 50.08796573820629,
+          "cpu_utilization_pct_one_core_min": 47.76265249841251,
+          "cpu_utilization_pct_one_core_max": 52.42199220389258
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-87a3e9aa1dd0",
+          "samples": 4,
+          "observed_s": -63931518369.66672,
+          "peak_memory_bytes": 138895360,
+          "sampled_mean_memory_bytes": 76959744.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.044734,
+            "network_rx_bytes": 1036,
+            "network_tx_bytes": 647,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_min": 48.51053679295404,
+          "cpu_utilization_pct_one_core_max": 50.902939630487886,
+          "counter_resets": 3
+        },
+        {
+          "name": "/ozone-s3-recovery-run-1795921574787269044-live-reader",
+          "samples": 4,
+          "observed_s": 3.193532943725586,
+          "peak_memory_bytes": 3219456,
+          "sampled_mean_memory_bytes": 2798592.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.014909,
+            "network_rx_bytes": 3160016,
+            "network_tx_bytes": 12906
+          },
+          "cpu_utilization_pct_one_core_average": 0.46684973234085736,
+          "cpu_utilization_pct_one_core_min": 0.438228374377442,
+          "cpu_utilization_pct_one_core_max": 0.5085217363575608
+        },
+        {
+          "name": "/ozone-s3-recovery-run-1795921574787269044-writer",
+          "samples": 2,
+          "observed_s": 1.0547270774841309,
+          "peak_memory_bytes": 2609152,
+          "sampled_mean_memory_bytes": 2426880.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.050434,
+            "network_rx_bytes": 20019,
+            "network_tx_bytes": 6968384
+          },
+          "cpu_utilization_pct_one_core_average": 4.781710935145573,
+          "cpu_utilization_pct_one_core_min": 4.781710935145573,
+          "cpu_utilization_pct_one_core_max": 4.781710935145573
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-f85bb8b90233",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 17473536,
+          "sampled_mean_memory_bytes": 17473536.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-36ca7e301322",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 9371648,
+          "sampled_mean_memory_bytes": 9371648.0,
+          "counter_deltas": {}
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795922188143424000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795922188143424000,
+        "fixture": null,
+        "command": [
+          "make",
+          "om-failover-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Ozone lab; prior labs stopped; shared Docker VM, not independent failure domains."
+      },
+      "sampled_aggregate_memory_peak_bytes": 4747296768,
+      "actors": [
+        {
+          "name": "/ozone-s3-recovery-dn4-1",
+          "samples": 12,
+          "observed_s": 11.648776054382324,
+          "peak_memory_bytes": 499933184,
+          "sampled_mean_memory_bytes": 499926698.6666667,
+          "counter_deltas": {
+            "cpu_core_s": 0.054613999999997276,
+            "network_rx_bytes": 11025,
+            "network_tx_bytes": 23175,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 94208
+          },
+          "cpu_utilization_pct_one_core_average": 0.46883895565535605,
+          "cpu_utilization_pct_one_core_min": 0.33246756771511643,
+          "cpu_utilization_pct_one_core_max": 0.7346566597602856
+        },
+        {
+          "name": "/ozone-s3-recovery-dn3-1",
+          "samples": 12,
+          "observed_s": 11.649456024169922,
+          "peak_memory_bytes": 508313600,
+          "sampled_mean_memory_bytes": 507140437.3333333,
+          "counter_deltas": {
+            "cpu_core_s": 0.35967099999999874,
+            "network_rx_bytes": 77024,
+            "network_tx_bytes": 40022424,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 110592
+          },
+          "cpu_utilization_pct_one_core_average": 3.08744888391153,
+          "cpu_utilization_pct_one_core_min": 0.32171598421322894,
+          "cpu_utilization_pct_one_core_max": 26.575125313660507
+        },
+        {
+          "name": "/ozone-s3-recovery-dn2-1",
+          "samples": 12,
+          "observed_s": 11.64808201789856,
+          "peak_memory_bytes": 513818624,
+          "sampled_mean_memory_bytes": 513675264.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.1215939999999982,
+            "network_rx_bytes": 16307,
+            "network_tx_bytes": 302150,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 114688
+          },
+          "cpu_utilization_pct_one_core_average": 1.0438971824988494,
+          "cpu_utilization_pct_one_core_min": 0.39063275782377777,
+          "cpu_utilization_pct_one_core_max": 3.5600202720155676
+        },
+        {
+          "name": "/ozone-s3-recovery-dn1-1",
+          "samples": 12,
+          "observed_s": 11.64779806137085,
+          "peak_memory_bytes": 340840448,
+          "sampled_mean_memory_bytes": 340832938.6666667,
+          "counter_deltas": {
+            "cpu_core_s": 0.04575399999999874,
+            "network_rx_bytes": 5329,
+            "network_tx_bytes": 20169,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 98304
+          },
+          "cpu_utilization_pct_one_core_average": 0.39281244196479376,
+          "cpu_utilization_pct_one_core_min": 0.2983512629906922,
+          "cpu_utilization_pct_one_core_max": 0.5588563887393055
+        },
+        {
+          "name": "/ozone-s3-recovery-gateway-1",
+          "samples": 12,
+          "observed_s": 11.646536111831665,
+          "peak_memory_bytes": 322301952,
+          "sampled_mean_memory_bytes": 310923264.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.7121049999999993,
+            "network_rx_bytes": 40366798,
+            "network_tx_bytes": 40311262,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 98304
+          },
+          "cpu_utilization_pct_one_core_average": 6.114307234033087,
+          "cpu_utilization_pct_one_core_min": 0.07578578249690199,
+          "cpu_utilization_pct_one_core_max": 61.411079817227616
+        },
+        {
+          "name": "/ozone-s3-recovery-om2-1",
+          "samples": 12,
+          "observed_s": 11.645827054977417,
+          "peak_memory_bytes": 399847424,
+          "sampled_mean_memory_bytes": 399814314.6666667,
+          "counter_deltas": {
+            "cpu_core_s": 0.049260999999999555,
+            "network_rx_bytes": 2281,
+            "network_tx_bytes": 3367,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 90112
+          },
+          "cpu_utilization_pct_one_core_average": 0.4229927146217189,
+          "cpu_utilization_pct_one_core_min": 0.2785256431807105,
+          "cpu_utilization_pct_one_core_max": 0.7726161084499924
+        },
+        {
+          "name": "/ozone-s3-recovery-om3-1",
+          "samples": 12,
+          "observed_s": 11.644937992095947,
+          "peak_memory_bytes": 433565696,
+          "sampled_mean_memory_bytes": 432794965.3333333,
+          "counter_deltas": {
+            "cpu_core_s": 0.16213499999999925,
+            "network_rx_bytes": 26420,
+            "network_tx_bytes": 64842,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 135168
+          },
+          "cpu_utilization_pct_one_core_average": 1.3923217118893128,
+          "cpu_utilization_pct_one_core_min": 0.31541033267648555,
+          "cpu_utilization_pct_one_core_max": 8.523813771610069
+        },
+        {
+          "name": "/ozone-s3-recovery-om1-1",
+          "samples": 12,
+          "observed_s": 11.646162986755371,
+          "peak_memory_bytes": 404566016,
+          "sampled_mean_memory_bytes": 404530517.3333333,
+          "counter_deltas": {
+            "cpu_core_s": 0.04760600000000004,
+            "network_rx_bytes": 2281,
+            "network_tx_bytes": 3367,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 90112
+          },
+          "cpu_utilization_pct_one_core_average": 0.40876982448330906,
+          "cpu_utilization_pct_one_core_min": 0.25348123136082507,
+          "cpu_utilization_pct_one_core_max": 0.616176971256219
+        },
+        {
+          "name": "/ozone-s3-recovery-scm3-1",
+          "samples": 12,
+          "observed_s": 11.646270990371704,
+          "peak_memory_bytes": 377511936,
+          "sampled_mean_memory_bytes": 377497600.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.6657960000000003,
+            "network_rx_bytes": 32358,
+            "network_tx_bytes": 7741,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 114688
+          },
+          "cpu_utilization_pct_one_core_average": 5.716817001342596,
+          "cpu_utilization_pct_one_core_min": 4.796839153488903,
+          "cpu_utilization_pct_one_core_max": 6.863225241721529
+        },
+        {
+          "name": "/ozone-s3-recovery-scm2-1",
+          "samples": 12,
+          "observed_s": 11.646235942840576,
+          "peak_memory_bytes": 385724416,
+          "sampled_mean_memory_bytes": 385701888.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.7352839999999929,
+            "network_rx_bytes": 32358,
+            "network_tx_bytes": 7741,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 122880
+          },
+          "cpu_utilization_pct_one_core_average": 6.313490501212132,
+          "cpu_utilization_pct_one_core_min": 5.254755821058325,
+          "cpu_utilization_pct_one_core_max": 7.263520405720463
+        },
+        {
+          "name": "/ozone-s3-recovery-scm1-1",
+          "samples": 12,
+          "observed_s": 11.646223068237305,
+          "peak_memory_bytes": 410091520,
+          "sampled_mean_memory_bytes": 410040661.3333333,
+          "counter_deltas": {
+            "cpu_core_s": 0.7603790000000004,
+            "network_rx_bytes": 32233,
+            "network_tx_bytes": 11145,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 131072
+          },
+          "cpu_utilization_pct_one_core_average": 6.528975063802262,
+          "cpu_utilization_pct_one_core_min": 5.2346481351202785,
+          "cpu_utilization_pct_one_core_max": 8.173567059600435
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-4dba87645cad",
+          "samples": 3,
+          "observed_s": 2.1150288581848145,
+          "peak_memory_bytes": 134823936,
+          "sampled_mean_memory_bytes": 100910421.33333333,
+          "counter_deltas": {
+            "cpu_core_s": 1.04141,
+            "network_rx_bytes": 6634,
+            "network_tx_bytes": 1773,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.2385716615598,
+          "cpu_utilization_pct_one_core_min": 47.14091362155303,
+          "cpu_utilization_pct_one_core_max": 51.306698939507235
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-2ebdecfb7a19",
+          "samples": 4,
+          "observed_s": 3.168440818786621,
+          "peak_memory_bytes": 165490688,
+          "sampled_mean_memory_bytes": 115832832.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.5903729999999998,
+            "network_rx_bytes": 2126,
+            "network_tx_bytes": 2299,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 50.19418354195568,
+          "cpu_utilization_pct_one_core_min": 47.51339996291993,
+          "cpu_utilization_pct_one_core_max": 51.703351280339376
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795922232338237000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795922232338237000,
+        "fixture": null,
+        "command": [
+          "make",
+          "om-failover-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Ozone lab; prior labs stopped; shared Docker VM, not independent failure domains."
+      },
+      "sampled_aggregate_memory_peak_bytes": 4760809472,
+      "actors": [
+        {
+          "name": "/ozone-s3-recovery-dn4-1",
+          "samples": 68,
+          "observed_s": 70.85654497146606,
+          "peak_memory_bytes": 547848192,
+          "sampled_mean_memory_bytes": 517997327.0588235,
+          "counter_deltas": {
+            "cpu_core_s": 1.8296059999999983,
+            "network_rx_bytes": 40676331,
+            "network_tx_bytes": 290604,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 43032576
+          },
+          "cpu_utilization_pct_one_core_average": 2.582127029672108,
+          "cpu_utilization_pct_one_core_min": 0.3460470667728228,
+          "cpu_utilization_pct_one_core_max": 8.348509901636287
+        },
+        {
+          "name": "/ozone-s3-recovery-dn3-1",
+          "samples": 68,
+          "observed_s": 70.85505986213684,
+          "peak_memory_bytes": 572358656,
+          "sampled_mean_memory_bytes": 533862038.5882353,
+          "counter_deltas": {
+            "cpu_core_s": 3.2310820000000007,
+            "network_rx_bytes": 40903776,
+            "network_tx_bytes": 100289899,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 43122688
+          },
+          "cpu_utilization_pct_one_core_average": 4.560128812658882,
+          "cpu_utilization_pct_one_core_min": 0.31481728879579834,
+          "cpu_utilization_pct_one_core_max": 16.719530685520503
+        },
+        {
+          "name": "/ozone-s3-recovery-dn2-1",
+          "samples": 68,
+          "observed_s": 70.85281705856323,
+          "peak_memory_bytes": 576225280,
+          "sampled_mean_memory_bytes": 541848636.2352941,
+          "counter_deltas": {
+            "cpu_core_s": 3.624331999999999,
+            "network_rx_bytes": 41014811,
+            "network_tx_bytes": 192891139,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 43089920
+          },
+          "cpu_utilization_pct_one_core_average": 5.115296964133854,
+          "cpu_utilization_pct_one_core_min": 0.375290735522568,
+          "cpu_utilization_pct_one_core_max": 26.51103113351419
+        },
+        {
+          "name": "/ozone-s3-recovery-dn1-1",
+          "samples": 68,
+          "observed_s": 70.85088896751404,
+          "peak_memory_bytes": 341250048,
+          "sampled_mean_memory_bytes": 340963147.2941176,
+          "counter_deltas": {
+            "cpu_core_s": 0.4862490000000008,
+            "network_rx_bytes": 34616,
+            "network_tx_bytes": 129018,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 385024
+          },
+          "cpu_utilization_pct_one_core_average": 0.6862990811914184,
+          "cpu_utilization_pct_one_core_min": 0.24309334255991732,
+          "cpu_utilization_pct_one_core_max": 3.0071921698719213
+        },
+        {
+          "name": "/ozone-s3-recovery-gateway-1",
+          "samples": 68,
+          "observed_s": 70.84893202781677,
+          "peak_memory_bytes": 364056576,
+          "sampled_mean_memory_bytes": 340480000.0,
+          "counter_deltas": {
+            "cpu_core_s": 6.788773000000001,
+            "network_rx_bytes": 253129466,
+            "network_tx_bytes": 252705445,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 794624
+          },
+          "cpu_utilization_pct_one_core_average": 9.5820399908563,
+          "cpu_utilization_pct_one_core_min": 0.06611702262436155,
+          "cpu_utilization_pct_one_core_max": 69.92290916352775
+        },
+        {
+          "name": "/ozone-s3-recovery-om2-1",
+          "samples": 68,
+          "observed_s": 70.84659314155579,
+          "peak_memory_bytes": 447295488,
+          "sampled_mean_memory_bytes": 421562789.64705884,
+          "counter_deltas": {
+            "cpu_core_s": 5.038335,
+            "network_rx_bytes": 956169,
+            "network_tx_bytes": 1550069,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 6832128
+          },
+          "cpu_utilization_pct_one_core_average": 7.111612254851975,
+          "cpu_utilization_pct_one_core_min": 0.302511849122673,
+          "cpu_utilization_pct_one_core_max": 18.980159818879738
+        },
+        {
+          "name": "/ozone-s3-recovery-om3-1",
+          "samples": 23,
+          "observed_s": 70.84486103057861,
+          "peak_memory_bytes": 434733056,
+          "sampled_mean_memory_bytes": 361722746.4347826,
+          "counter_deltas": {
+            "cpu_core_s": 3.4588440000000023,
+            "network_rx_bytes": 44578,
+            "network_tx_bytes": 98286,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 44249088
+          },
+          "cpu_utilization_pct_one_core_average": 4.88227932087702,
+          "cpu_utilization_pct_one_core_min": 0.38520202780117807,
+          "cpu_utilization_pct_one_core_max": 51.534958236474594,
+          "counter_resets": 4
+        },
+        {
+          "name": "/ozone-s3-recovery-om1-1",
+          "samples": 68,
+          "observed_s": 70.84320497512817,
+          "peak_memory_bytes": 420347904,
+          "sampled_mean_memory_bytes": 409998275.7647059,
+          "counter_deltas": {
+            "cpu_core_s": 1.9881399999999996,
+            "network_rx_bytes": 552834,
+            "network_tx_bytes": 93884,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 6582272
+          },
+          "cpu_utilization_pct_one_core_average": 2.8063947709565107,
+          "cpu_utilization_pct_one_core_min": 0.2536911504862786,
+          "cpu_utilization_pct_one_core_max": 9.803908266250387
+        },
+        {
+          "name": "/ozone-s3-recovery-scm3-1",
+          "samples": 68,
+          "observed_s": 70.8414158821106,
+          "peak_memory_bytes": 382492672,
+          "sampled_mean_memory_bytes": 380694708.7058824,
+          "counter_deltas": {
+            "cpu_core_s": 4.416502000000008,
+            "network_rx_bytes": 196122,
+            "network_tx_bytes": 46445,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 487424
+          },
+          "cpu_utilization_pct_one_core_average": 6.234350266727653,
+          "cpu_utilization_pct_one_core_min": 4.450526074314214,
+          "cpu_utilization_pct_one_core_max": 8.406550946514242
+        },
+        {
+          "name": "/ozone-s3-recovery-scm2-1",
+          "samples": 68,
+          "observed_s": 70.84023308753967,
+          "peak_memory_bytes": 386482176,
+          "sampled_mean_memory_bytes": 385928673.88235295,
+          "counter_deltas": {
+            "cpu_core_s": 4.9765799999999984,
+            "network_rx_bytes": 195820,
+            "network_tx_bytes": 46181,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 479232
+          },
+          "cpu_utilization_pct_one_core_average": 7.025075699356141,
+          "cpu_utilization_pct_one_core_min": 5.219040419646491,
+          "cpu_utilization_pct_one_core_max": 10.223201756759124
+        },
+        {
+          "name": "/ozone-s3-recovery-scm1-1",
+          "samples": 68,
+          "observed_s": 70.83767509460449,
+          "peak_memory_bytes": 410775552,
+          "sampled_mean_memory_bytes": 410393600.0,
+          "counter_deltas": {
+            "cpu_core_s": 5.185734999999994,
+            "network_rx_bytes": 242157,
+            "network_tx_bytes": 239429,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 548864
+          },
+          "cpu_utilization_pct_one_core_average": 7.320588928242476,
+          "cpu_utilization_pct_one_core_min": 5.275304488621205,
+          "cpu_utilization_pct_one_core_max": 10.46190989052776
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-dc89aece23bd",
+          "samples": 4,
+          "observed_s": 3.1605710983276367,
+          "peak_memory_bytes": 150532096,
+          "sampled_mean_memory_bytes": 113148928.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.547998,
+            "network_rx_bytes": 4383,
+            "network_tx_bytes": 1994,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 48.978426741265125,
+          "cpu_utilization_pct_one_core_min": 47.21093982218985,
+          "cpu_utilization_pct_one_core_max": 51.96143393704355
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-287e41f6f2d7",
+          "samples": 4,
+          "observed_s": 3.169275999069214,
+          "peak_memory_bytes": 161464320,
+          "sampled_mean_memory_bytes": 112818176.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.5953060000000001,
+            "network_rx_bytes": 4551,
+            "network_tx_bytes": 2102,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 50.3366068612682,
+          "cpu_utilization_pct_one_core_min": 48.221602515738724,
+          "cpu_utilization_pct_one_core_max": 51.722973807319214
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-992c01b52f0b",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 44355584,
+          "sampled_mean_memory_bytes": 44355584.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-run-1795922245109081090-live-reader",
+          "samples": 54,
+          "observed_s": 55.99695801734924,
+          "peak_memory_bytes": 3862528,
+          "sampled_mean_memory_bytes": 3482965.3333333335,
+          "counter_deltas": {
+            "cpu_core_s": 0.296404,
+            "network_rx_bytes": 50004546,
+            "network_tx_bytes": 132270
+          },
+          "cpu_utilization_pct_one_core_average": 0.5293216104849244,
+          "cpu_utilization_pct_one_core_min": 0.0,
+          "cpu_utilization_pct_one_core_max": 0.9248136580235241
+        },
+        {
+          "name": "/ozone-s3-recovery-run-1795922245109081090-writer",
+          "samples": 51,
+          "observed_s": 52.798479080200195,
+          "peak_memory_bytes": 2662400,
+          "sampled_mean_memory_bytes": 2201720.470588235,
+          "counter_deltas": {
+            "cpu_core_s": 0.5606869999999999,
+            "network_rx_bytes": 104749,
+            "network_tx_bytes": 39476220
+          },
+          "cpu_utilization_pct_one_core_average": 1.0619377864054071,
+          "cpu_utilization_pct_one_core_min": 0.0,
+          "cpu_utilization_pct_one_core_max": 1.948898044351383
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-8c6d70c62307",
+          "samples": 2,
+          "observed_s": 1.0675780773162842,
+          "peak_memory_bytes": 105783296,
+          "sampled_mean_memory_bytes": 85856256.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.551234,
+            "network_rx_bytes": 212,
+            "network_tx_bytes": 42,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 51.63406889973909,
+          "cpu_utilization_pct_one_core_min": 51.63406889973909,
+          "cpu_utilization_pct_one_core_max": 51.63406889973909
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-82b0a294986e",
+          "samples": 7,
+          "observed_s": 6.379560947418213,
+          "peak_memory_bytes": 126697472,
+          "sampled_mean_memory_bytes": 100486582.85714285,
+          "counter_deltas": {
+            "cpu_core_s": 1.221856,
+            "network_rx_bytes": 13970,
+            "network_tx_bytes": 3474,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 19.152665991763605,
+          "cpu_utilization_pct_one_core_min": 0.055110608088839164,
+          "cpu_utilization_pct_one_core_max": 51.048758794649196
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-7e32342b3a87",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 19935232,
+          "sampled_mean_memory_bytes": 19935232.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-5513c0e68b8f",
+          "samples": 2,
+          "observed_s": 1.062589168548584,
+          "peak_memory_bytes": 113680384,
+          "sampled_mean_memory_bytes": 91219968.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.5425040000000001,
+            "network_rx_bytes": 304,
+            "network_tx_bytes": 42,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 51.05491530099251,
+          "cpu_utilization_pct_one_core_min": 51.05491530099251,
+          "cpu_utilization_pct_one_core_max": 51.05491530099251
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-edecee9934aa",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 4452352,
+          "sampled_mean_memory_bytes": 4452352.0,
+          "counter_deltas": {}
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795922436562824000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795922436562824000,
+        "fixture": null,
+        "command": [
+          "make",
+          "datanode-loss-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Ozone lab; prior labs stopped; shared Docker VM, not independent failure domains."
+      },
+      "sampled_aggregate_memory_peak_bytes": 5257248768,
+      "actors": [
+        {
+          "name": "/ozone-s3-recovery-dn4-1",
+          "samples": 82,
+          "observed_s": 144.8248598575592,
+          "peak_memory_bytes": 549265408,
+          "sampled_mean_memory_bytes": 436389738.14634144,
+          "counter_deltas": {
+            "cpu_core_s": 5.663190000000002,
+            "network_rx_bytes": 398232,
+            "network_tx_bytes": 13073413,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 35184640
+          },
+          "cpu_utilization_pct_one_core_average": 3.9103714690764875,
+          "cpu_utilization_pct_one_core_min": 8.548475080343021e-10,
+          "cpu_utilization_pct_one_core_max": 51.66451786692567,
+          "counter_resets": 3
+        },
+        {
+          "name": "/ozone-s3-recovery-dn3-1",
+          "samples": 138,
+          "observed_s": 144.82252883911133,
+          "peak_memory_bytes": 676286464,
+          "sampled_mean_memory_bytes": 604749645.9130435,
+          "counter_deltas": {
+            "cpu_core_s": 3.5906009999999995,
+            "network_rx_bytes": 61853713,
+            "network_tx_bytes": 178989942,
+            "disk_read_bytes": 24576,
+            "disk_write_bytes": 74457088
+          },
+          "cpu_utilization_pct_one_core_average": 2.479311077345521,
+          "cpu_utilization_pct_one_core_min": 0.3054006389033317,
+          "cpu_utilization_pct_one_core_max": 23.794117303670976
+        },
+        {
+          "name": "/ozone-s3-recovery-dn2-1",
+          "samples": 138,
+          "observed_s": 144.8210060596466,
+          "peak_memory_bytes": 685182976,
+          "sampled_mean_memory_bytes": 609014947.2463768,
+          "counter_deltas": {
+            "cpu_core_s": 4.632414000000001,
+            "network_rx_bytes": 61960801,
+            "network_tx_bytes": 246943401,
+            "disk_read_bytes": 36864,
+            "disk_write_bytes": 74383360
+          },
+          "cpu_utilization_pct_one_core_average": 3.1987169030520852,
+          "cpu_utilization_pct_one_core_min": 0.3187063563223845,
+          "cpu_utilization_pct_one_core_max": 17.933412486775932
+        },
+        {
+          "name": "/ozone-s3-recovery-dn1-1",
+          "samples": 138,
+          "observed_s": 144.81972098350525,
+          "peak_memory_bytes": 616476672,
+          "sampled_mean_memory_bytes": 432946636.057971,
+          "counter_deltas": {
+            "cpu_core_s": 5.185226,
+            "network_rx_bytes": 142429993,
+            "network_tx_bytes": 95435852,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 176943104
+          },
+          "cpu_utilization_pct_one_core_average": 3.580469541569266,
+          "cpu_utilization_pct_one_core_min": 0.223485888597422,
+          "cpu_utilization_pct_one_core_max": 41.17543402164188
+        },
+        {
+          "name": "/ozone-s3-recovery-gateway-1",
+          "samples": 138,
+          "observed_s": 144.81862592697144,
+          "peak_memory_bytes": 391958528,
+          "sampled_mean_memory_bytes": 369406041.04347825,
+          "counter_deltas": {
+            "cpu_core_s": 7.219473000000001,
+            "network_rx_bytes": 392230556,
+            "network_tx_bytes": 391452589,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 2371584
+          },
+          "cpu_utilization_pct_one_core_average": 4.985182640553853,
+          "cpu_utilization_pct_one_core_min": 0.08905539900490043,
+          "cpu_utilization_pct_one_core_max": 83.97001806479423
+        },
+        {
+          "name": "/ozone-s3-recovery-om2-1",
+          "samples": 138,
+          "observed_s": 144.81694984436035,
+          "peak_memory_bytes": 471339008,
+          "sampled_mean_memory_bytes": 459430184.8115942,
+          "counter_deltas": {
+            "cpu_core_s": 4.859501999999999,
+            "network_rx_bytes": 1705778,
+            "network_tx_bytes": 3564268,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 5050368
+          },
+          "cpu_utilization_pct_one_core_average": 3.3556168702784235,
+          "cpu_utilization_pct_one_core_min": 0.30378210756216417,
+          "cpu_utilization_pct_one_core_max": 15.36912078226527
+        },
+        {
+          "name": "/ozone-s3-recovery-om3-1",
+          "samples": 138,
+          "observed_s": 144.81534004211426,
+          "peak_memory_bytes": 415420416,
+          "sampled_mean_memory_bytes": 402016493.4492754,
+          "counter_deltas": {
+            "cpu_core_s": 3.0180560000000005,
+            "network_rx_bytes": 837233,
+            "network_tx_bytes": 99736,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 4517888
+          },
+          "cpu_utilization_pct_one_core_average": 2.084072032094327,
+          "cpu_utilization_pct_one_core_min": 0.27654613513410725,
+          "cpu_utilization_pct_one_core_max": 8.318742325346614
+        },
+        {
+          "name": "/ozone-s3-recovery-om1-1",
+          "samples": 138,
+          "observed_s": 144.81396198272705,
+          "peak_memory_bytes": 427245568,
+          "sampled_mean_memory_bytes": 422996116.4057971,
+          "counter_deltas": {
+            "cpu_core_s": 2.3854349999999975,
+            "network_rx_bytes": 838804,
+            "network_tx_bytes": 105520,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 4505600
+          },
+          "cpu_utilization_pct_one_core_average": 1.6472410307263914,
+          "cpu_utilization_pct_one_core_min": 0.25034445356523943,
+          "cpu_utilization_pct_one_core_max": 6.232183234815231
+        },
+        {
+          "name": "/ozone-s3-recovery-scm3-1",
+          "samples": 138,
+          "observed_s": 144.81207013130188,
+          "peak_memory_bytes": 396918784,
+          "sampled_mean_memory_bytes": 388887566.8405797,
+          "counter_deltas": {
+            "cpu_core_s": 8.755606,
+            "network_rx_bytes": 422471,
+            "network_tx_bytes": 99141,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 1761280
+          },
+          "cpu_utilization_pct_one_core_average": 6.046185233082605,
+          "cpu_utilization_pct_one_core_min": 4.38776177449997,
+          "cpu_utilization_pct_one_core_max": 15.21816616141983
+        },
+        {
+          "name": "/ozone-s3-recovery-scm2-1",
+          "samples": 138,
+          "observed_s": 144.80998396873474,
+          "peak_memory_bytes": 400609280,
+          "sampled_mean_memory_bytes": 386561691.82608694,
+          "counter_deltas": {
+            "cpu_core_s": 9.917078000000004,
+            "network_rx_bytes": 422300,
+            "network_tx_bytes": 99117,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 1777664
+          },
+          "cpu_utilization_pct_one_core_average": 6.848338580122455,
+          "cpu_utilization_pct_one_core_min": 4.9843960541119205,
+          "cpu_utilization_pct_one_core_max": 20.673732164325465
+        },
+        {
+          "name": "/ozone-s3-recovery-scm1-1",
+          "samples": 138,
+          "observed_s": 144.80755305290222,
+          "peak_memory_bytes": 418459648,
+          "sampled_mean_memory_bytes": 414539568.23188406,
+          "counter_deltas": {
+            "cpu_core_s": 10.206301999999994,
+            "network_rx_bytes": 511369,
+            "network_tx_bytes": 584732,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 1986560
+          },
+          "cpu_utilization_pct_one_core_average": 7.048183457855509,
+          "cpu_utilization_pct_one_core_min": 5.232387434653863,
+          "cpu_utilization_pct_one_core_max": 23.58718580428626
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-bd557fa34a9b",
+          "samples": 3,
+          "observed_s": 2.101638078689575,
+          "peak_memory_bytes": 138760192,
+          "sampled_mean_memory_bytes": 103560533.33333333,
+          "counter_deltas": {
+            "cpu_core_s": 1.010546,
+            "network_rx_bytes": 6592,
+            "network_tx_bytes": 1731,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 48.083730983314744,
+          "cpu_utilization_pct_one_core_min": 44.67484693752488,
+          "cpu_utilization_pct_one_core_max": 51.48025245581378
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-c3664ed9e59b",
+          "samples": 3,
+          "observed_s": 2.0886178016662598,
+          "peak_memory_bytes": 139304960,
+          "sampled_mean_memory_bytes": 101826560.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.0472670000000002,
+            "network_rx_bytes": 3835,
+            "network_tx_bytes": 1210,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 50.14162951041164,
+          "cpu_utilization_pct_one_core_min": 47.66914597315928,
+          "cpu_utilization_pct_one_core_max": 52.60611835499386
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-0c6f4462cfbd",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 20246528,
+          "sampled_mean_memory_bytes": 20246528.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-9b812462349c",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 3354624,
+          "sampled_mean_memory_bytes": 3354624.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-9d53e4546319",
+          "samples": 4,
+          "observed_s": 3.1490371227264404,
+          "peak_memory_bytes": 149315584,
+          "sampled_mean_memory_bytes": 110840832.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.571701,
+            "network_rx_bytes": 5647,
+            "network_tx_bytes": 2140,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.91052625760153,
+          "cpu_utilization_pct_one_core_min": 49.51831473385187,
+          "cpu_utilization_pct_one_core_max": 50.534853892153286
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-0e7d3abcbdd9",
+          "samples": 2,
+          "observed_s": 1.0504119396209717,
+          "peak_memory_bytes": 102936576,
+          "sampled_mean_memory_bytes": 77432832.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.548614,
+            "network_rx_bytes": 238,
+            "network_tx_bytes": 42,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 52.22846193065558,
+          "cpu_utilization_pct_one_core_min": 52.22846193065558,
+          "cpu_utilization_pct_one_core_max": 52.22846193065558
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-96337a71a6fb",
+          "samples": 2,
+          "observed_s": 1.05743408203125,
+          "peak_memory_bytes": 103866368,
+          "sampled_mean_memory_bytes": 86016000.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.549026,
+            "network_rx_bytes": 392,
+            "network_tx_bytes": 42,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 51.92058865223665,
+          "cpu_utilization_pct_one_core_min": 51.92058865223665,
+          "cpu_utilization_pct_one_core_max": 51.92058865223665
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-efa150354a1a",
+          "samples": 2,
+          "observed_s": 1.0586509704589844,
+          "peak_memory_bytes": 107163648,
+          "sampled_mean_memory_bytes": 88842240.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.539595,
+            "network_rx_bytes": 482,
+            "network_tx_bytes": 42,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 50.9700567096307,
+          "cpu_utilization_pct_one_core_min": 50.9700567096307,
+          "cpu_utilization_pct_one_core_max": 50.9700567096307
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-7c04ea380921",
+          "samples": 2,
+          "observed_s": 1.0562670230865479,
+          "peak_memory_bytes": 106237952,
+          "sampled_mean_memory_bytes": 90443776.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.539996,
+            "network_rx_bytes": 392,
+            "network_tx_bytes": 42,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 51.123057730427135,
+          "cpu_utilization_pct_one_core_min": 51.123057730427135,
+          "cpu_utilization_pct_one_core_max": 51.123057730427135
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-2aa7c59b6577",
+          "samples": 3,
+          "observed_s": 2.107409954071045,
+          "peak_memory_bytes": 115572736,
+          "sampled_mean_memory_bytes": 80822272.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.042973,
+            "network_rx_bytes": 590,
+            "network_tx_bytes": 84,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.49075038699562,
+          "cpu_utilization_pct_one_core_min": 49.06556773380752,
+          "cpu_utilization_pct_one_core_max": 49.91778361301073
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-9e7a1858a9e7",
+          "samples": 3,
+          "observed_s": 2.1040279865264893,
+          "peak_memory_bytes": 123027456,
+          "sampled_mean_memory_bytes": 85808469.33333333,
+          "counter_deltas": {
+            "cpu_core_s": 1.047066,
+            "network_rx_bytes": 792,
+            "network_tx_bytes": 266,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.76483234562801,
+          "cpu_utilization_pct_one_core_min": 47.85767911929797,
+          "cpu_utilization_pct_one_core_max": 51.67868331276454
+        },
+        {
+          "name": "/ozone-s3-recovery-run-1795922475296411669-writer",
+          "samples": 98,
+          "observed_s": 102.52302098274231,
+          "peak_memory_bytes": 2408448,
+          "sampled_mean_memory_bytes": 2192488.4897959186,
+          "counter_deltas": {
+            "cpu_core_s": 0.61879,
+            "network_rx_bytes": 182349,
+            "network_tx_bytes": 60304828
+          },
+          "cpu_utilization_pct_one_core_average": 0.6035620039953377,
+          "cpu_utilization_pct_one_core_min": 0.0,
+          "cpu_utilization_pct_one_core_max": 2.0447601131679383
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-9844b6d4bfca",
+          "samples": 4,
+          "observed_s": 3.1874961853027344,
+          "peak_memory_bytes": 142790656,
+          "sampled_mean_memory_bytes": 99136512.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.5987060000000002,
+            "network_rx_bytes": 6956,
+            "network_tx_bytes": 1773,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 50.15554237747777,
+          "cpu_utilization_pct_one_core_min": 48.054038014696594,
+          "cpu_utilization_pct_one_core_max": 51.7589468705262
+        },
+        {
+          "name": "/ozone-s3-recovery-run-1795922475296411669-live-reader",
+          "samples": 99,
+          "observed_s": 103.61758303642273,
+          "peak_memory_bytes": 4038656,
+          "sampled_mean_memory_bytes": 3664596.0404040404,
+          "counter_deltas": {
+            "cpu_core_s": 0.514957,
+            "network_rx_bytes": 105272425,
+            "network_tx_bytes": 276894
+          },
+          "cpu_utilization_pct_one_core_average": 0.4969783939266243,
+          "cpu_utilization_pct_one_core_min": 0.3913266276069471,
+          "cpu_utilization_pct_one_core_max": 0.9404057242194109
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-de502ee16fef",
+          "samples": 3,
+          "observed_s": 2.1147661209106445,
+          "peak_memory_bytes": 119451648,
+          "sampled_mean_memory_bytes": 75322709.33333333,
+          "counter_deltas": {
+            "cpu_core_s": 1.078536,
+            "network_rx_bytes": 630,
+            "network_tx_bytes": 84,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 51.0002495942941,
+          "cpu_utilization_pct_one_core_min": 49.99744088726321,
+          "cpu_utilization_pct_one_core_max": 52.00030982357412
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-a0f232c05fcd",
+          "samples": 3,
+          "observed_s": 2.111419916152954,
+          "peak_memory_bytes": 122109952,
+          "sampled_mean_memory_bytes": 85514922.66666667,
+          "counter_deltas": {
+            "cpu_core_s": 1.056956,
+            "network_rx_bytes": 500,
+            "network_tx_bytes": 84,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 50.05901440608712,
+          "cpu_utilization_pct_one_core_min": 48.23341022716523,
+          "cpu_utilization_pct_one_core_max": 51.88537941733607
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-eaa61248ddcd",
+          "samples": 2,
+          "observed_s": 1.0519311428070068,
+          "peak_memory_bytes": 118390784,
+          "sampled_mean_memory_bytes": 96555008.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.5502929999999999,
+            "network_rx_bytes": 716,
+            "network_tx_bytes": 354,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 52.31264458352097,
+          "cpu_utilization_pct_one_core_min": 52.31264458352097,
+          "cpu_utilization_pct_one_core_max": 52.31264458352097
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-179f388a334b",
+          "samples": 3,
+          "observed_s": 2.1094090938568115,
+          "peak_memory_bytes": 129171456,
+          "sampled_mean_memory_bytes": 86843392.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.0509439999999999,
+            "network_rx_bytes": 6443,
+            "network_tx_bytes": 1349,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.82172510115001,
+          "cpu_utilization_pct_one_core_min": 48.91096492164456,
+          "cpu_utilization_pct_one_core_max": 50.740906005843215
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-5def9593da44",
+          "samples": 2,
+          "observed_s": 1.0526189804077148,
+          "peak_memory_bytes": 103608320,
+          "sampled_mean_memory_bytes": 85612544.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.498682,
+            "network_rx_bytes": 938,
+            "network_tx_bytes": 516,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 47.375357017298285,
+          "cpu_utilization_pct_one_core_min": 47.375357017298285,
+          "cpu_utilization_pct_one_core_max": 47.375357017298285
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-47086c75d5a5",
+          "samples": 2,
+          "observed_s": 1.051621913909912,
+          "peak_memory_bytes": 108744704,
+          "sampled_mean_memory_bytes": 91342848.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.512435,
+            "network_rx_bytes": 780,
+            "network_tx_bytes": 420,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 48.72806407150413,
+          "cpu_utilization_pct_one_core_min": 48.72806407150413,
+          "cpu_utilization_pct_one_core_max": 48.72806407150413
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-232f10c5b97e",
+          "samples": 3,
+          "observed_s": 2.106682062149048,
+          "peak_memory_bytes": 125300736,
+          "sampled_mean_memory_bytes": 86695936.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.04467,
+            "network_rx_bytes": 3644,
+            "network_tx_bytes": 1879,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.58840343161803,
+          "cpu_utilization_pct_one_core_min": 47.10487524511848,
+          "cpu_utilization_pct_one_core_max": 52.080586115381365
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-f78a5e9848c0",
+          "samples": 2,
+          "observed_s": 1.0480542182922363,
+          "peak_memory_bytes": 105811968,
+          "sampled_mean_memory_bytes": 76756992.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.547901,
+            "network_rx_bytes": 1000,
+            "network_tx_bytes": 420,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 52.2779251719232,
+          "cpu_utilization_pct_one_core_min": 52.2779251719232,
+          "cpu_utilization_pct_one_core_max": 52.2779251719232
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-e14e2c4e61c9",
+          "samples": 3,
+          "observed_s": 2.1170241832733154,
+          "peak_memory_bytes": 121032704,
+          "sampled_mean_memory_bytes": 73591466.66666667,
+          "counter_deltas": {
+            "cpu_core_s": 1.083965,
+            "network_rx_bytes": 1186,
+            "network_tx_bytes": 546,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 51.20229653323975,
+          "cpu_utilization_pct_one_core_min": 50.45153260595469,
+          "cpu_utilization_pct_one_core_max": 51.956341590518015
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-3a22aed8967a",
+          "samples": 3,
+          "observed_s": 2.113496780395508,
+          "peak_memory_bytes": 131715072,
+          "sampled_mean_memory_bytes": 90914816.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.050519,
+            "network_rx_bytes": 9897,
+            "network_tx_bytes": 1225,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.705256698021174,
+          "cpu_utilization_pct_one_core_min": 47.42923038418776,
+          "cpu_utilization_pct_one_core_max": 51.979506973257436
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-5225258a712d",
+          "samples": 2,
+          "observed_s": 1.0519680976867676,
+          "peak_memory_bytes": 115093504,
+          "sampled_mean_memory_bytes": 93495296.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.498796,
+            "network_rx_bytes": 542,
+            "network_tx_bytes": 150,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 47.415506334919364,
+          "cpu_utilization_pct_one_core_min": 47.415506334919364,
+          "cpu_utilization_pct_one_core_max": 47.415506334919364
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-40a5a26bceab",
+          "samples": 2,
+          "observed_s": 1.054253101348877,
+          "peak_memory_bytes": 119713792,
+          "sampled_mean_memory_bytes": 97658880.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.5433450000000001,
+            "network_rx_bytes": 652,
+            "network_tx_bytes": 288,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 51.53838288972645,
+          "cpu_utilization_pct_one_core_min": 51.53838288972645,
+          "cpu_utilization_pct_one_core_max": 51.53838288972645
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-71e45bffb237",
+          "samples": 2,
+          "observed_s": 1.0495591163635254,
+          "peak_memory_bytes": 104202240,
+          "sampled_mean_memory_bytes": 77148160.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.5455570000000001,
+            "network_rx_bytes": 804,
+            "network_tx_bytes": 516,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 51.979635210089576,
+          "cpu_utilization_pct_one_core_min": 51.979635210089576,
+          "cpu_utilization_pct_one_core_max": 51.979635210089576
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-efc8d208d305",
+          "samples": 2,
+          "observed_s": 1.051542043685913,
+          "peak_memory_bytes": 116166656,
+          "sampled_mean_memory_bytes": 94369792.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.500283,
+            "network_rx_bytes": 392,
+            "network_tx_bytes": 42,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 47.57612907672101,
+          "cpu_utilization_pct_one_core_min": 47.57612907672101,
+          "cpu_utilization_pct_one_core_max": 47.57612907672101
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-8f63f824cd8d",
+          "samples": 3,
+          "observed_s": -63931519341.20818,
+          "peak_memory_bytes": 102174720,
+          "sampled_mean_memory_bytes": 48136192.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.5471809999999999,
+            "network_rx_bytes": 618,
+            "network_tx_bytes": 300,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_min": 52.02324560930987,
+          "cpu_utilization_pct_one_core_max": 52.02324560930987,
+          "counter_resets": 3
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-8659aef6d253",
+          "samples": 2,
+          "observed_s": 1.0475718975067139,
+          "peak_memory_bytes": 114479104,
+          "sampled_mean_memory_bytes": 92073984.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.49930499999999994,
+            "network_rx_bytes": 202,
+            "network_tx_bytes": 96,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 47.66307698673254,
+          "cpu_utilization_pct_one_core_min": 47.66307698673254,
+          "cpu_utilization_pct_one_core_max": 47.66307698673254
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-9dc79b332331",
+          "samples": 2,
+          "observed_s": 1.0534517765045166,
+          "peak_memory_bytes": 107335680,
+          "sampled_mean_memory_bytes": 84635648.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.5473410000000001,
+            "network_rx_bytes": 280,
+            "network_tx_bytes": 42,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 51.956910815238764,
+          "cpu_utilization_pct_one_core_min": 51.956910815238764,
+          "cpu_utilization_pct_one_core_max": 51.956910815238764
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-b462f9fc1246",
+          "samples": 2,
+          "observed_s": 1.0520408153533936,
+          "peak_memory_bytes": 126496768,
+          "sampled_mean_memory_bytes": 111472640.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.539156,
+            "network_rx_bytes": 4838,
+            "network_tx_bytes": 605,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 51.24858200666775,
+          "cpu_utilization_pct_one_core_min": 51.24858200666775,
+          "cpu_utilization_pct_one_core_max": 51.24858200666775
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-37a2dbb8c533",
+          "samples": 2,
+          "observed_s": 1.0526299476623535,
+          "peak_memory_bytes": 114384896,
+          "sampled_mean_memory_bytes": 89985024.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.5096040000000001,
+            "network_rx_bytes": 372,
+            "network_tx_bytes": 42,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 48.412455025786805,
+          "cpu_utilization_pct_one_core_min": 48.412455025786805,
+          "cpu_utilization_pct_one_core_max": 48.412455025786805
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-72ab8a1ad713",
+          "samples": 2,
+          "observed_s": 1.0541250705718994,
+          "peak_memory_bytes": 127119360,
+          "sampled_mean_memory_bytes": 112852992.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.525878,
+            "network_rx_bytes": 6256,
+            "network_tx_bytes": 871,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.88762858231736,
+          "cpu_utilization_pct_one_core_min": 49.88762858231736,
+          "cpu_utilization_pct_one_core_max": 49.88762858231736
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-b7bc49dc8bf4",
+          "samples": 2,
+          "observed_s": 1.0552592277526855,
+          "peak_memory_bytes": 116199424,
+          "sampled_mean_memory_bytes": 93827072.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.503392,
+            "network_rx_bytes": 262,
+            "network_tx_bytes": 42,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 47.70316020567193,
+          "cpu_utilization_pct_one_core_min": 47.70316020567193,
+          "cpu_utilization_pct_one_core_max": 47.70316020567193
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-e38878700b45",
+          "samples": 3,
+          "observed_s": 2.1106150150299072,
+          "peak_memory_bytes": 121516032,
+          "sampled_mean_memory_bytes": 81865386.66666667,
+          "counter_deltas": {
+            "cpu_core_s": 1.044295,
+            "network_rx_bytes": 630,
+            "network_tx_bytes": 84,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.478232295490535,
+          "cpu_utilization_pct_one_core_min": 48.24575509723212,
+          "cpu_utilization_pct_one_core_max": 50.70000788864268
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-7ee8e5acf144",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 72294400,
+          "sampled_mean_memory_bytes": 72294400.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-6fe3ee3c3fc4",
+          "samples": 2,
+          "observed_s": 1.0527398586273193,
+          "peak_memory_bytes": 113864704,
+          "sampled_mean_memory_bytes": 86325248.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.517556,
+            "network_rx_bytes": 392,
+            "network_tx_bytes": 42,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.162762838185664,
+          "cpu_utilization_pct_one_core_min": 49.162762838185664,
+          "cpu_utilization_pct_one_core_max": 49.162762838185664
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-34ff398e5eae",
+          "samples": 2,
+          "observed_s": 1.0534770488739014,
+          "peak_memory_bytes": 123805696,
+          "sampled_mean_memory_bytes": 109869056.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.5109059999999999,
+            "network_rx_bytes": 4838,
+            "network_tx_bytes": 605,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 48.49711728851855,
+          "cpu_utilization_pct_one_core_min": 48.49711728851855,
+          "cpu_utilization_pct_one_core_max": 48.49711728851855
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-63ab07ed3f21",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 3198976,
+          "sampled_mean_memory_bytes": 3198976.0,
+          "counter_deltas": {}
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795923467400804000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795923467400804000,
+        "fixture": null,
+        "command": [
+          "make",
+          "replica-check-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Ozone lab; prior labs stopped; shared Docker VM, not independent failure domains."
+      },
+      "sampled_aggregate_memory_peak_bytes": 5510664192,
+      "actors": [
+        {
+          "name": "/ozone-s3-recovery-dn4-1",
+          "samples": 35,
+          "observed_s": 35.804728984832764,
+          "peak_memory_bytes": 372748288,
+          "sampled_mean_memory_bytes": 368095466.05714285,
+          "counter_deltas": {
+            "cpu_core_s": 1.575723,
+            "network_rx_bytes": 1367425,
+            "network_tx_bytes": 41860180,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 73728
+          },
+          "cpu_utilization_pct_one_core_average": 4.400879561656483,
+          "cpu_utilization_pct_one_core_min": 0.24197599401032657,
+          "cpu_utilization_pct_one_core_max": 19.517695490260717
+        },
+        {
+          "name": "/ozone-s3-recovery-dn3-1",
+          "samples": 35,
+          "observed_s": 35.80139493942261,
+          "peak_memory_bytes": 660832256,
+          "sampled_mean_memory_bytes": 660241378.7428571,
+          "counter_deltas": {
+            "cpu_core_s": 1.8119190000000032,
+            "network_rx_bytes": 4112357,
+            "network_tx_bytes": 144322188,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 61440
+          },
+          "cpu_utilization_pct_one_core_average": 5.061029055057332,
+          "cpu_utilization_pct_one_core_min": 0.2688070548728672,
+          "cpu_utilization_pct_one_core_max": 14.161798268388456
+        },
+        {
+          "name": "/ozone-s3-recovery-dn2-1",
+          "samples": 35,
+          "observed_s": 35.79926013946533,
+          "peak_memory_bytes": 632889344,
+          "sampled_mean_memory_bytes": 631850247.3142858,
+          "counter_deltas": {
+            "cpu_core_s": 1.3600409999999954,
+            "network_rx_bytes": 2884471,
+            "network_tx_bytes": 102630355,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 65536
+          },
+          "cpu_utilization_pct_one_core_average": 3.7990757202847263,
+          "cpu_utilization_pct_one_core_min": 0.24019323031311654,
+          "cpu_utilization_pct_one_core_max": 15.128414096537242
+        },
+        {
+          "name": "/ozone-s3-recovery-dn1-1",
+          "samples": 35,
+          "observed_s": 35.797513008117676,
+          "peak_memory_bytes": 633970688,
+          "sampled_mean_memory_bytes": 632701864.2285714,
+          "counter_deltas": {
+            "cpu_core_s": 1.4414480000000012,
+            "network_rx_bytes": 1546565,
+            "network_tx_bytes": 61120986,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 53248
+          },
+          "cpu_utilization_pct_one_core_average": 4.02667079043488,
+          "cpu_utilization_pct_one_core_min": 0.25050929398359845,
+          "cpu_utilization_pct_one_core_max": 35.306725293127826
+        },
+        {
+          "name": "/ozone-s3-recovery-gateway-1",
+          "samples": 35,
+          "observed_s": 35.79600191116333,
+          "peak_memory_bytes": 401432576,
+          "sampled_mean_memory_bytes": 401432576.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.0325729999999993,
+            "network_rx_bytes": 2368,
+            "network_tx_bytes": 1000,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 49152
+          },
+          "cpu_utilization_pct_one_core_average": 0.09099619583448813,
+          "cpu_utilization_pct_one_core_min": 0.05710601892528174,
+          "cpu_utilization_pct_one_core_max": 0.2891856176407912
+        },
+        {
+          "name": "/ozone-s3-recovery-om2-1",
+          "samples": 35,
+          "observed_s": 35.793801069259644,
+          "peak_memory_bytes": 480014336,
+          "sampled_mean_memory_bytes": 476487094.85714287,
+          "counter_deltas": {
+            "cpu_core_s": 0.49926200000000165,
+            "network_rx_bytes": 149289,
+            "network_tx_bytes": 679006,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 65536
+          },
+          "cpu_utilization_pct_one_core_average": 1.3948281129292435,
+          "cpu_utilization_pct_one_core_min": 0.2863957454620271,
+          "cpu_utilization_pct_one_core_max": 8.506739381742335
+        },
+        {
+          "name": "/ozone-s3-recovery-om3-1",
+          "samples": 35,
+          "observed_s": 35.7917799949646,
+          "peak_memory_bytes": 421109760,
+          "sampled_mean_memory_bytes": 421095833.6,
+          "counter_deltas": {
+            "cpu_core_s": 0.14092000000000127,
+            "network_rx_bytes": 5856,
+            "network_tx_bytes": 7578,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 73728
+          },
+          "cpu_utilization_pct_one_core_average": 0.393721686990216,
+          "cpu_utilization_pct_one_core_min": 0.24636404753410546,
+          "cpu_utilization_pct_one_core_max": 0.9049734928639571
+        },
+        {
+          "name": "/ozone-s3-recovery-om1-1",
+          "samples": 35,
+          "observed_s": 35.789523124694824,
+          "peak_memory_bytes": 440791040,
+          "sampled_mean_memory_bytes": 440768921.6,
+          "counter_deltas": {
+            "cpu_core_s": 0.14283400000000057,
+            "network_rx_bytes": 5245,
+            "network_tx_bytes": 4797,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 45056
+          },
+          "cpu_utilization_pct_one_core_average": 0.3990944486808345,
+          "cpu_utilization_pct_one_core_min": 0.2438286845997007,
+          "cpu_utilization_pct_one_core_max": 2.192172770099315
+        },
+        {
+          "name": "/ozone-s3-recovery-scm3-1",
+          "samples": 35,
+          "observed_s": 35.78792881965637,
+          "peak_memory_bytes": 396156928,
+          "sampled_mean_memory_bytes": 396128724.1142857,
+          "counter_deltas": {
+            "cpu_core_s": 2.0064629999999966,
+            "network_rx_bytes": 99692,
+            "network_tx_bytes": 23305,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 77824
+          },
+          "cpu_utilization_pct_one_core_average": 5.606535684451107,
+          "cpu_utilization_pct_one_core_min": 4.884576402564156,
+          "cpu_utilization_pct_one_core_max": 7.341990792233788
+        },
+        {
+          "name": "/ozone-s3-recovery-scm2-1",
+          "samples": 35,
+          "observed_s": 35.78579497337341,
+          "peak_memory_bytes": 400019456,
+          "sampled_mean_memory_bytes": 399995699.2,
+          "counter_deltas": {
+            "cpu_core_s": 2.2380899999999997,
+            "network_rx_bytes": 99692,
+            "network_tx_bytes": 23305,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 114688
+          },
+          "cpu_utilization_pct_one_core_average": 6.254129611107595,
+          "cpu_utilization_pct_one_core_min": 5.538763682154958,
+          "cpu_utilization_pct_one_core_max": 7.37077316261909
+        },
+        {
+          "name": "/ozone-s3-recovery-scm1-1",
+          "samples": 35,
+          "observed_s": 35.78428506851196,
+          "peak_memory_bytes": 427491328,
+          "sampled_mean_memory_bytes": 425822734.62857145,
+          "counter_deltas": {
+            "cpu_core_s": 2.2702240000000415,
+            "network_rx_bytes": 104238,
+            "network_tx_bytes": 47118,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 73728
+          },
+          "cpu_utilization_pct_one_core_average": 6.34419269702751,
+          "cpu_utilization_pct_one_core_min": 5.6330651662846165,
+          "cpu_utilization_pct_one_core_max": 8.028724033021494
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-a4aeb1102e09",
+          "samples": 4,
+          "observed_s": -63931520269.6276,
+          "peak_memory_bytes": 140509184,
+          "sampled_mean_memory_bytes": 78458880.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.0500310000000002,
+            "network_rx_bytes": 3793,
+            "network_tx_bytes": 1168,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_min": 47.71291648068237,
+          "cpu_utilization_pct_one_core_max": 52.07480457696387,
+          "counter_resets": 3
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-b5f0c7abade9",
+          "samples": 4,
+          "observed_s": 3.155282974243164,
+          "peak_memory_bytes": 145293312,
+          "sampled_mean_memory_bytes": 109080576.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.5650350000000002,
+            "network_rx_bytes": 3921,
+            "network_tx_bytes": 1210,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.60046413508742,
+          "cpu_utilization_pct_one_core_min": 48.43564657330942,
+          "cpu_utilization_pct_one_core_max": 51.52133542668219
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-567a32db93aa",
+          "samples": 25,
+          "observed_s": 25.194907903671265,
+          "peak_memory_bytes": 250093568,
+          "sampled_mean_memory_bytes": 207497297.92,
+          "counter_deltas": {
+            "cpu_core_s": 12.519668,
+            "network_rx_bytes": 350242603,
+            "network_tx_bytes": 9946134,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 258048
+          },
+          "cpu_utilization_pct_one_core_average": 49.691263202338206,
+          "cpu_utilization_pct_one_core_min": 45.914168542689524,
+          "cpu_utilization_pct_one_core_max": 52.84961414984878
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795923537700602000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795923537700602000,
+        "fixture": null,
+        "command": [
+          "make",
+          "rolling-restart-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Ozone lab; prior labs stopped; shared Docker VM, not independent failure domains."
+      },
+      "sampled_aggregate_memory_peak_bytes": 5412659200,
+      "actors": [
+        {
+          "name": "/ozone-s3-recovery-dn4-1",
+          "samples": 45,
+          "observed_s": 46.776484966278076,
+          "peak_memory_bytes": 370434048,
+          "sampled_mean_memory_bytes": 370418938.3111111,
+          "counter_deltas": {
+            "cpu_core_s": 0.1688679999999998,
+            "network_rx_bytes": 42140,
+            "network_tx_bytes": 90997,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 671744
+          },
+          "cpu_utilization_pct_one_core_average": 0.3610104524137277,
+          "cpu_utilization_pct_one_core_min": 0.22296947005338544,
+          "cpu_utilization_pct_one_core_max": 0.6771666493551297
+        },
+        {
+          "name": "/ozone-s3-recovery-dn3-1",
+          "samples": 45,
+          "observed_s": 46.77484393119812,
+          "peak_memory_bytes": 661041152,
+          "sampled_mean_memory_bytes": 660453603.5555556,
+          "counter_deltas": {
+            "cpu_core_s": 1.2678919999999962,
+            "network_rx_bytes": 1598938,
+            "network_tx_bytes": 801426914,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 839680
+          },
+          "cpu_utilization_pct_one_core_average": 2.7106279646062728,
+          "cpu_utilization_pct_one_core_min": 0.23258644628457753,
+          "cpu_utilization_pct_one_core_max": 9.865775040970766
+        },
+        {
+          "name": "/ozone-s3-recovery-dn2-1",
+          "samples": 45,
+          "observed_s": 46.77297878265381,
+          "peak_memory_bytes": 632483840,
+          "sampled_mean_memory_bytes": 632406289.0666667,
+          "counter_deltas": {
+            "cpu_core_s": 0.40789099999999934,
+            "network_rx_bytes": 153369,
+            "network_tx_bytes": 274474,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 913408
+          },
+          "cpu_utilization_pct_one_core_average": 0.8720654758710161,
+          "cpu_utilization_pct_one_core_min": 0.23584124204588056,
+          "cpu_utilization_pct_one_core_max": 5.301671523563575
+        },
+        {
+          "name": "/ozone-s3-recovery-dn1-1",
+          "samples": 45,
+          "observed_s": 46.771631956100464,
+          "peak_memory_bytes": 638001152,
+          "sampled_mean_memory_bytes": 633947022.2222222,
+          "counter_deltas": {
+            "cpu_core_s": 0.4064740000000029,
+            "network_rx_bytes": 250513,
+            "network_tx_bytes": 80140983,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 692224
+          },
+          "cpu_utilization_pct_one_core_average": 0.8690609735010244,
+          "cpu_utilization_pct_one_core_min": 0.24117038430550602,
+          "cpu_utilization_pct_one_core_max": 8.245188658596053
+        },
+        {
+          "name": "/ozone-s3-recovery-gateway-1",
+          "samples": 45,
+          "observed_s": 46.7720890045166,
+          "peak_memory_bytes": 419323904,
+          "sampled_mean_memory_bytes": 406257755.0222222,
+          "counter_deltas": {
+            "cpu_core_s": 4.614135000000001,
+            "network_rx_bytes": 884190325,
+            "network_tx_bytes": 880955997,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 1445888
+          },
+          "cpu_utilization_pct_one_core_average": 9.86514628319131,
+          "cpu_utilization_pct_one_core_min": 0.060308096857906966,
+          "cpu_utilization_pct_one_core_max": 57.30355311416704
+        },
+        {
+          "name": "/ozone-s3-recovery-om2-1",
+          "samples": 45,
+          "observed_s": 46.77279210090637,
+          "peak_memory_bytes": 478339072,
+          "sampled_mean_memory_bytes": 425039371.37777776,
+          "counter_deltas": {
+            "cpu_core_s": 4.605011000000001,
+            "network_rx_bytes": 611249,
+            "network_tx_bytes": 1689634,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 45236224
+          },
+          "cpu_utilization_pct_one_core_average": 9.845490921442691,
+          "cpu_utilization_pct_one_core_min": 0.28371653506731453,
+          "cpu_utilization_pct_one_core_max": 51.319831609480694,
+          "counter_resets": 4
+        },
+        {
+          "name": "/ozone-s3-recovery-om3-1",
+          "samples": 45,
+          "observed_s": 46.773016929626465,
+          "peak_memory_bytes": 421289984,
+          "sampled_mean_memory_bytes": 368861912.17777777,
+          "counter_deltas": {
+            "cpu_core_s": 5.756043999999997,
+            "network_rx_bytes": 60778,
+            "network_tx_bytes": 84879,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 70172672
+          },
+          "cpu_utilization_pct_one_core_average": 12.306334672959839,
+          "cpu_utilization_pct_one_core_min": 0.23480550734278222,
+          "cpu_utilization_pct_one_core_max": 52.704325892395794,
+          "counter_resets": 4
+        },
+        {
+          "name": "/ozone-s3-recovery-om1-1",
+          "samples": 45,
+          "observed_s": 46.77195119857788,
+          "peak_memory_bytes": 440815616,
+          "sampled_mean_memory_bytes": 367619003.73333335,
+          "counter_deltas": {
+            "cpu_core_s": 5.426854000000003,
+            "network_rx_bytes": 38332,
+            "network_tx_bytes": 29242,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 70160384
+          },
+          "cpu_utilization_pct_one_core_average": 11.602795822991043,
+          "cpu_utilization_pct_one_core_min": 0.2402406632369072,
+          "cpu_utilization_pct_one_core_max": 51.979909846754346,
+          "counter_resets": 4
+        },
+        {
+          "name": "/ozone-s3-recovery-scm3-1",
+          "samples": 45,
+          "observed_s": 46.77071499824524,
+          "peak_memory_bytes": 396558336,
+          "sampled_mean_memory_bytes": 396280809.24444443,
+          "counter_deltas": {
+            "cpu_core_s": 2.4606430000000046,
+            "network_rx_bytes": 151630,
+            "network_tx_bytes": 31750,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 819200
+          },
+          "cpu_utilization_pct_one_core_average": 5.261076295481743,
+          "cpu_utilization_pct_one_core_min": 4.242323542456159,
+          "cpu_utilization_pct_one_core_max": 7.209605453739843
+        },
+        {
+          "name": "/ozone-s3-recovery-scm2-1",
+          "samples": 45,
+          "observed_s": 46.768868923187256,
+          "peak_memory_bytes": 400412672,
+          "sampled_mean_memory_bytes": 400158355.9111111,
+          "counter_deltas": {
+            "cpu_core_s": 2.775412000000017,
+            "network_rx_bytes": 150724,
+            "network_tx_bytes": 30760,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 815104
+          },
+          "cpu_utilization_pct_one_core_average": 5.9343149917915,
+          "cpu_utilization_pct_one_core_min": 4.766252392881017,
+          "cpu_utilization_pct_one_core_max": 7.80919631723614
+        },
+        {
+          "name": "/ozone-s3-recovery-scm1-1",
+          "samples": 45,
+          "observed_s": 46.768686056137085,
+          "peak_memory_bytes": 425144320,
+          "sampled_mean_memory_bytes": 424623672.8888889,
+          "counter_deltas": {
+            "cpu_core_s": 2.7972840000000474,
+            "network_rx_bytes": 153973,
+            "network_tx_bytes": 53129,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 798720
+          },
+          "cpu_utilization_pct_one_core_average": 5.981104529304992,
+          "cpu_utilization_pct_one_core_min": 4.824826968185684,
+          "cpu_utilization_pct_one_core_max": 7.796082166056568
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-a8b58a33e575",
+          "samples": 3,
+          "observed_s": 2.1084420680999756,
+          "peak_memory_bytes": 135614464,
+          "sampled_mean_memory_bytes": 104342869.33333333,
+          "counter_deltas": {
+            "cpu_core_s": 1.048868,
+            "network_rx_bytes": 994,
+            "network_tx_bytes": 605,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.74611424563295,
+          "cpu_utilization_pct_one_core_min": 47.29269641354027,
+          "cpu_utilization_pct_one_core_max": 52.20565588354906
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-0b7b74f1d75b",
+          "samples": 4,
+          "observed_s": 3.144246816635132,
+          "peak_memory_bytes": 154894336,
+          "sampled_mean_memory_bytes": 113015808.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.567643,
+            "network_rx_bytes": 1754,
+            "network_tx_bytes": 1473,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.85750456058788,
+          "cpu_utilization_pct_one_core_min": 49.29111768204838,
+          "cpu_utilization_pct_one_core_max": 50.89882552631836
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-8f02e58cbf78",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 0,
+          "sampled_mean_memory_bytes": 0.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-9fd13371227d",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 3706880,
+          "sampled_mean_memory_bytes": 3706880.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-6d72471c891f",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 3268608,
+          "sampled_mean_memory_bytes": 3268608.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-3a5984377a98",
+          "samples": 3,
+          "observed_s": 2.0975351333618164,
+          "peak_memory_bytes": 116596736,
+          "sampled_mean_memory_bytes": 83876522.66666667,
+          "counter_deltas": {
+            "cpu_core_s": 1.03387,
+            "network_rx_bytes": 720,
+            "network_tx_bytes": 84,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.28975841958694,
+          "cpu_utilization_pct_one_core_min": 48.63229580368449,
+          "cpu_utilization_pct_one_core_max": 49.94625561995438
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-2c92bcd6e772",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 0,
+          "sampled_mean_memory_bytes": 0.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-ba9f867bd7c5",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 0,
+          "sampled_mean_memory_bytes": 0.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-d6d8e5645362",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 0,
+          "sampled_mean_memory_bytes": 0.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-fd152684c1e9",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 0,
+          "sampled_mean_memory_bytes": 0.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-665841253f0a",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 0,
+          "sampled_mean_memory_bytes": 0.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-3bcb3281fc55",
+          "samples": 2,
+          "observed_s": 1.0752501487731934,
+          "peak_memory_bytes": 116813824,
+          "sampled_mean_memory_bytes": 97404928.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.513095,
+            "network_rx_bytes": 560,
+            "network_tx_bytes": 84,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 32768
+          },
+          "cpu_utilization_pct_one_core_average": 47.71866347430091,
+          "cpu_utilization_pct_one_core_min": 47.71866347430091,
+          "cpu_utilization_pct_one_core_max": 47.71866347430091
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-37a05e282d5a",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 20279296,
+          "sampled_mean_memory_bytes": 20279296.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-b7ffee68cd85",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 20828160,
+          "sampled_mean_memory_bytes": 20828160.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-3008f49bca97",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 21049344,
+          "sampled_mean_memory_bytes": 21049344.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-1d715fbcd528",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 0,
+          "sampled_mean_memory_bytes": 0.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-4e34f9762bc9",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 20561920,
+          "sampled_mean_memory_bytes": 20561920.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-5f02063df2d7",
+          "samples": 2,
+          "observed_s": 1.0570671558380127,
+          "peak_memory_bytes": 104722432,
+          "sampled_mean_memory_bytes": 79673344.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.550659,
+            "network_rx_bytes": 406,
+            "network_tx_bytes": 42,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 32768
+          },
+          "cpu_utilization_pct_one_core_average": 52.09309521715801,
+          "cpu_utilization_pct_one_core_min": 52.09309521715801,
+          "cpu_utilization_pct_one_core_max": 52.09309521715801
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-68483bd4d197",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 20877312,
+          "sampled_mean_memory_bytes": 20877312.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-6b25853c6c9a",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 20725760,
+          "sampled_mean_memory_bytes": 20725760.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-ad118681dd8e",
+          "samples": 10,
+          "observed_s": 9.502619981765747,
+          "peak_memory_bytes": 3457024,
+          "sampled_mean_memory_bytes": 3444736.0,
+          "counter_deltas": {
+            "cpu_core_s": 2.8999999999994308e-05,
+            "network_rx_bytes": 1112,
+            "network_tx_bytes": 84
+          },
+          "cpu_utilization_pct_one_core_average": 0.000305178993326487,
+          "cpu_utilization_pct_one_core_min": 0.0,
+          "cpu_utilization_pct_one_core_max": 0.0027407803084427726
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-0d028dbcef7f",
+          "samples": 5,
+          "observed_s": 4.211766958236694,
+          "peak_memory_bytes": 126873600,
+          "sampled_mean_memory_bytes": 120797593.6,
+          "counter_deltas": {
+            "cpu_core_s": 0.528514,
+            "network_rx_bytes": 11422,
+            "network_tx_bytes": 1906,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 147456
+          },
+          "cpu_utilization_pct_one_core_average": 12.548510049123626,
+          "cpu_utilization_pct_one_core_min": 0.05574560398124631,
+          "cpu_utilization_pct_one_core_max": 47.12891377920916
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795923800930885000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795923800930885000,
+        "fixture": null,
+        "command": [
+          "make",
+          "replica-check-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Ozone lab; prior labs stopped; shared Docker VM, not independent failure domains."
+      },
+      "sampled_aggregate_memory_peak_bytes": 5413359616,
+      "actors": [
+        {
+          "name": "/ozone-s3-recovery-dn4-1",
+          "samples": 35,
+          "observed_s": 35.83456110954285,
+          "peak_memory_bytes": 385454080,
+          "sampled_mean_memory_bytes": 374932977.37142855,
+          "counter_deltas": {
+            "cpu_core_s": 1.2115609999999997,
+            "network_rx_bytes": 1310172,
+            "network_tx_bytes": 41818575,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 61440
+          },
+          "cpu_utilization_pct_one_core_average": 3.38098462067492,
+          "cpu_utilization_pct_one_core_min": 0.2287830905151385,
+          "cpu_utilization_pct_one_core_max": 16.897248328792333
+        },
+        {
+          "name": "/ozone-s3-recovery-dn3-1",
+          "samples": 35,
+          "observed_s": 35.83302903175354,
+          "peak_memory_bytes": 667955200,
+          "sampled_mean_memory_bytes": 667195333.4857143,
+          "counter_deltas": {
+            "cpu_core_s": 1.5237550000000013,
+            "network_rx_bytes": 4116467,
+            "network_tx_bytes": 144317060,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 69632
+          },
+          "cpu_utilization_pct_one_core_average": 4.252375646640761,
+          "cpu_utilization_pct_one_core_min": 0.2334148672916665,
+          "cpu_utilization_pct_one_core_max": 14.641019017392244
+        },
+        {
+          "name": "/ozone-s3-recovery-dn2-1",
+          "samples": 35,
+          "observed_s": 35.8305230140686,
+          "peak_memory_bytes": 633004032,
+          "sampled_mean_memory_bytes": 632660670.1714286,
+          "counter_deltas": {
+            "cpu_core_s": 1.164555,
+            "network_rx_bytes": 2816431,
+            "network_tx_bytes": 102587069,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 65536
+          },
+          "cpu_utilization_pct_one_core_average": 3.250175833444423,
+          "cpu_utilization_pct_one_core_min": 0.2068436396782329,
+          "cpu_utilization_pct_one_core_max": 15.988368372240277
+        },
+        {
+          "name": "/ozone-s3-recovery-dn1-1",
+          "samples": 35,
+          "observed_s": 35.828152894973755,
+          "peak_memory_bytes": 640544768,
+          "sampled_mean_memory_bytes": 638658735.5428572,
+          "counter_deltas": {
+            "cpu_core_s": 1.8359530000000035,
+            "network_rx_bytes": 4099780,
+            "network_tx_bytes": 144332997,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 65536
+          },
+          "cpu_utilization_pct_one_core_average": 5.124330593826301,
+          "cpu_utilization_pct_one_core_min": 0.25497570259415303,
+          "cpu_utilization_pct_one_core_max": 16.260316724222516
+        },
+        {
+          "name": "/ozone-s3-recovery-gateway-1",
+          "samples": 35,
+          "observed_s": 35.82648992538452,
+          "peak_memory_bytes": 417636352,
+          "sampled_mean_memory_bytes": 417636117.94285715,
+          "counter_deltas": {
+            "cpu_core_s": 0.03665300000000116,
+            "network_rx_bytes": 882,
+            "network_tx_bytes": 0,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 53248
+          },
+          "cpu_utilization_pct_one_core_average": 0.10230698032751184,
+          "cpu_utilization_pct_one_core_min": 0.057524085617087335,
+          "cpu_utilization_pct_one_core_max": 0.7380512013489131
+        },
+        {
+          "name": "/ozone-s3-recovery-om2-1",
+          "samples": 35,
+          "observed_s": 35.825124979019165,
+          "peak_memory_bytes": 386097152,
+          "sampled_mean_memory_bytes": 385220608.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.2623310000000014,
+            "network_rx_bytes": 6205,
+            "network_tx_bytes": 7758,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 86016
+          },
+          "cpu_utilization_pct_one_core_average": 0.7322542493672652,
+          "cpu_utilization_pct_one_core_min": 0.2993935108947089,
+          "cpu_utilization_pct_one_core_max": 8.47443847019332
+        },
+        {
+          "name": "/ozone-s3-recovery-om3-1",
+          "samples": 35,
+          "observed_s": 35.823906898498535,
+          "peak_memory_bytes": 417284096,
+          "sampled_mean_memory_bytes": 407450770.28571427,
+          "counter_deltas": {
+            "cpu_core_s": 1.0980920000000012,
+            "network_rx_bytes": 151657,
+            "network_tx_bytes": 664568,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 65536
+          },
+          "cpu_utilization_pct_one_core_average": 3.065249145246145,
+          "cpu_utilization_pct_one_core_min": 0.33422232302404203,
+          "cpu_utilization_pct_one_core_max": 10.35956426789493
+        },
+        {
+          "name": "/ozone-s3-recovery-om1-1",
+          "samples": 35,
+          "observed_s": 35.82250189781189,
+          "peak_memory_bytes": 393199616,
+          "sampled_mean_memory_bytes": 393058596.5714286,
+          "counter_deltas": {
+            "cpu_core_s": 0.16992800000000052,
+            "network_rx_bytes": 6148,
+            "network_tx_bytes": 7701,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 73728
+          },
+          "cpu_utilization_pct_one_core_average": 0.47436106077889567,
+          "cpu_utilization_pct_one_core_min": 0.30017510528538277,
+          "cpu_utilization_pct_one_core_max": 1.0170587031989815
+        },
+        {
+          "name": "/ozone-s3-recovery-scm3-1",
+          "samples": 35,
+          "observed_s": 35.820358991622925,
+          "peak_memory_bytes": 396935168,
+          "sampled_mean_memory_bytes": 396920188.3428571,
+          "counter_deltas": {
+            "cpu_core_s": 1.9575970000000211,
+            "network_rx_bytes": 99891,
+            "network_tx_bytes": 23448,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 73728
+          },
+          "cpu_utilization_pct_one_core_average": 5.4650401478606945,
+          "cpu_utilization_pct_one_core_min": 4.872847240723731,
+          "cpu_utilization_pct_one_core_max": 6.2792121839358535
+        },
+        {
+          "name": "/ozone-s3-recovery-scm2-1",
+          "samples": 35,
+          "observed_s": 35.81807494163513,
+          "peak_memory_bytes": 400965632,
+          "sampled_mean_memory_bytes": 400709222.4,
+          "counter_deltas": {
+            "cpu_core_s": 2.2240710000000377,
+            "network_rx_bytes": 99891,
+            "network_tx_bytes": 23448,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 81920
+          },
+          "cpu_utilization_pct_one_core_average": 6.209353807048868,
+          "cpu_utilization_pct_one_core_min": 5.417553188347823,
+          "cpu_utilization_pct_one_core_max": 8.257012690423483
+        },
+        {
+          "name": "/ozone-s3-recovery-scm1-1",
+          "samples": 35,
+          "observed_s": 35.816437005996704,
+          "peak_memory_bytes": 425369600,
+          "sampled_mean_memory_bytes": 425110849.82857144,
+          "counter_deltas": {
+            "cpu_core_s": 2.244670000000042,
+            "network_rx_bytes": 106364,
+            "network_tx_bytes": 53552,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 73728
+          },
+          "cpu_utilization_pct_one_core_average": 6.26715046955737,
+          "cpu_utilization_pct_one_core_min": 5.495790601806013,
+          "cpu_utilization_pct_one_core_max": 7.190840790664821
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-726970f53cbd",
+          "samples": 3,
+          "observed_s": 2.097230911254883,
+          "peak_memory_bytes": 140304384,
+          "sampled_mean_memory_bytes": 107515904.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.004314,
+            "network_rx_bytes": 3663,
+            "network_tx_bytes": 1168,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 47.88762146363113,
+          "cpu_utilization_pct_one_core_min": 43.57893446554788,
+          "cpu_utilization_pct_one_core_max": 52.159572303817804
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-33276bf3c350",
+          "samples": 3,
+          "observed_s": 2.104457139968872,
+          "peak_memory_bytes": 139493376,
+          "sampled_mean_memory_bytes": 103778986.66666667,
+          "counter_deltas": {
+            "cpu_core_s": 1.0435120000000002,
+            "network_rx_bytes": 3793,
+            "network_tx_bytes": 1168,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.58580434740691,
+          "cpu_utilization_pct_one_core_min": 49.033147576690155,
+          "cpu_utilization_pct_one_core_max": 50.134891171174345
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-225ee9bcfb86",
+          "samples": 25,
+          "observed_s": 25.249281883239746,
+          "peak_memory_bytes": 259518464,
+          "sampled_mean_memory_bytes": 217001164.8,
+          "counter_deltas": {
+            "cpu_core_s": 12.41614,
+            "network_rx_bytes": 433351419,
+            "network_tx_bytes": 12374774,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 258048
+          },
+          "cpu_utilization_pct_one_core_average": 49.174230211441085,
+          "cpu_utilization_pct_one_core_min": 37.390404635711114,
+          "cpu_utilization_pct_one_core_max": 51.949456797720146
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795923886010576000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795923886010576000,
+        "fixture": null,
+        "command": [
+          "make",
+          "up-case",
+          "PYTHON=python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Ozone lab; prior labs stopped; shared Docker VM, not independent failure domains."
+      },
+      "sampled_aggregate_memory_peak_bytes": 5319708672,
+      "actors": [
+        {
+          "name": "/ozone-s3-recovery-dn4-1",
+          "samples": 22,
+          "observed_s": 22.1628680229187,
+          "peak_memory_bytes": 386015232,
+          "sampled_mean_memory_bytes": 384138891.6363636,
+          "counter_deltas": {
+            "cpu_core_s": 0.0790430000000022,
+            "network_rx_bytes": 10658,
+            "network_tx_bytes": 41814,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 172032
+          },
+          "cpu_utilization_pct_one_core_average": 0.35664607991286845,
+          "cpu_utilization_pct_one_core_min": 0.23101903344258087,
+          "cpu_utilization_pct_one_core_max": 0.7095563495948587
+        },
+        {
+          "name": "/ozone-s3-recovery-dn3-1",
+          "samples": 22,
+          "observed_s": 22.161667108535767,
+          "peak_memory_bytes": 667385856,
+          "sampled_mean_memory_bytes": 667333911.2727273,
+          "counter_deltas": {
+            "cpu_core_s": 0.13190600000000074,
+            "network_rx_bytes": 69547,
+            "network_tx_bytes": 18217836,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 192512
+          },
+          "cpu_utilization_pct_one_core_average": 0.5951989051816231,
+          "cpu_utilization_pct_one_core_min": 0.24511400205948047,
+          "cpu_utilization_pct_one_core_max": 3.614312203470035
+        },
+        {
+          "name": "/ozone-s3-recovery-dn2-1",
+          "samples": 22,
+          "observed_s": 22.15976905822754,
+          "peak_memory_bytes": 632877056,
+          "sampled_mean_memory_bytes": 632817664.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.14507799999999804,
+            "network_rx_bytes": 79495,
+            "network_tx_bytes": 22180655,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 176128
+          },
+          "cpu_utilization_pct_one_core_average": 0.6546909384244376,
+          "cpu_utilization_pct_one_core_min": 0.2827002211536342,
+          "cpu_utilization_pct_one_core_max": 3.7381243799846753
+        },
+        {
+          "name": "/ozone-s3-recovery-dn1-1",
+          "samples": 22,
+          "observed_s": 22.157378911972046,
+          "peak_memory_bytes": 642134016,
+          "sampled_mean_memory_bytes": 640711400.7272727,
+          "counter_deltas": {
+            "cpu_core_s": 0.1933520000000044,
+            "network_rx_bytes": 145641,
+            "network_tx_bytes": 50081207,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 237568
+          },
+          "cpu_utilization_pct_one_core_average": 0.8726302906501847,
+          "cpu_utilization_pct_one_core_min": 0.300018536168302,
+          "cpu_utilization_pct_one_core_max": 7.033248197884507
+        },
+        {
+          "name": "/ozone-s3-recovery-gateway-1",
+          "samples": 22,
+          "observed_s": 22.155993938446045,
+          "peak_memory_bytes": 425295872,
+          "sampled_mean_memory_bytes": 418289477.8181818,
+          "counter_deltas": {
+            "cpu_core_s": 0.6884729999999948,
+            "network_rx_bytes": 91103624,
+            "network_tx_bytes": 90900641,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 274432
+          },
+          "cpu_utilization_pct_one_core_average": 3.1073893679187483,
+          "cpu_utilization_pct_one_core_min": 0.06312231850341528,
+          "cpu_utilization_pct_one_core_max": 45.23669470444875
+        },
+        {
+          "name": "/ozone-s3-recovery-om2-1",
+          "samples": 22,
+          "observed_s": 22.154613971710205,
+          "peak_memory_bytes": 386650112,
+          "sampled_mean_memory_bytes": 386467840.0,
+          "counter_deltas": {
+            "cpu_core_s": 0.12221300000000035,
+            "network_rx_bytes": 4214,
+            "network_tx_bytes": 4065,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 188416
+          },
+          "cpu_utilization_pct_one_core_average": 0.5516367839045052,
+          "cpu_utilization_pct_one_core_min": 0.3079368361504605,
+          "cpu_utilization_pct_one_core_max": 1.446545607783688
+        },
+        {
+          "name": "/ozone-s3-recovery-om3-1",
+          "samples": 22,
+          "observed_s": 22.153165102005005,
+          "peak_memory_bytes": 423243776,
+          "sampled_mean_memory_bytes": 413751482.1818182,
+          "counter_deltas": {
+            "cpu_core_s": 0.5021320000000014,
+            "network_rx_bytes": 135163,
+            "network_tx_bytes": 352964,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 290816
+          },
+          "cpu_utilization_pct_one_core_average": 2.2666377363591947,
+          "cpu_utilization_pct_one_core_min": 0.3894355767525701,
+          "cpu_utilization_pct_one_core_max": 23.499382298488545
+        },
+        {
+          "name": "/ozone-s3-recovery-om1-1",
+          "samples": 22,
+          "observed_s": 22.152204036712646,
+          "peak_memory_bytes": 393912320,
+          "sampled_mean_memory_bytes": 393845108.3636364,
+          "counter_deltas": {
+            "cpu_core_s": 0.12198200000000092,
+            "network_rx_bytes": 5515,
+            "network_tx_bytes": 9706,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 176128
+          },
+          "cpu_utilization_pct_one_core_average": 0.5506540107604699,
+          "cpu_utilization_pct_one_core_min": 0.2814908576222722,
+          "cpu_utilization_pct_one_core_max": 1.3050557945360044
+        },
+        {
+          "name": "/ozone-s3-recovery-scm3-1",
+          "samples": 22,
+          "observed_s": 22.15170693397522,
+          "peak_memory_bytes": 397500416,
+          "sampled_mean_memory_bytes": 397013550.54545456,
+          "counter_deltas": {
+            "cpu_core_s": 1.2691710000000285,
+            "network_rx_bytes": 61616,
+            "network_tx_bytes": 14420,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 229376
+          },
+          "cpu_utilization_pct_one_core_average": 5.729450122209026,
+          "cpu_utilization_pct_one_core_min": 4.491383333911672,
+          "cpu_utilization_pct_one_core_max": 7.072278986983457
+        },
+        {
+          "name": "/ozone-s3-recovery-scm2-1",
+          "samples": 22,
+          "observed_s": 22.151076078414917,
+          "peak_memory_bytes": 401027072,
+          "sampled_mean_memory_bytes": 400806260.3636364,
+          "counter_deltas": {
+            "cpu_core_s": 1.4266119999999773,
+            "network_rx_bytes": 61616,
+            "network_tx_bytes": 14420,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 225280
+          },
+          "cpu_utilization_pct_one_core_average": 6.440373347776712,
+          "cpu_utilization_pct_one_core_min": 5.174008546584299,
+          "cpu_utilization_pct_one_core_max": 7.212828617327752
+        },
+        {
+          "name": "/ozone-s3-recovery-scm1-1",
+          "samples": 22,
+          "observed_s": 22.15075397491455,
+          "peak_memory_bytes": 425500672,
+          "sampled_mean_memory_bytes": 425242437.8181818,
+          "counter_deltas": {
+            "cpu_core_s": 1.4310839999999985,
+            "network_rx_bytes": 61391,
+            "network_tx_bytes": 20554,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 241664
+          },
+          "cpu_utilization_pct_one_core_average": 6.460655929006674,
+          "cpu_utilization_pct_one_core_min": 5.061331721813987,
+          "cpu_utilization_pct_one_core_max": 7.348444711666453
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-6d361920192c",
+          "samples": 4,
+          "observed_s": 3.1457359790802,
+          "peak_memory_bytes": 157519872,
+          "sampled_mean_memory_bytes": 116737024.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.598122,
+            "network_rx_bytes": 4383,
+            "network_tx_bytes": 2025,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 50.802801335771484,
+          "cpu_utilization_pct_one_core_min": 47.43704303461489,
+          "cpu_utilization_pct_one_core_max": 52.51143057143387
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-215a8f93374d",
+          "samples": 4,
+          "observed_s": 3.1611950397491455,
+          "peak_memory_bytes": 142798848,
+          "sampled_mean_memory_bytes": 106335232.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.550625,
+            "network_rx_bytes": 6634,
+            "network_tx_bytes": 1773,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 49.05186110006831,
+          "cpu_utilization_pct_one_core_min": 46.945056458642036,
+          "cpu_utilization_pct_one_core_max": 52.58876669493683
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-4927ec7ea34c",
+          "samples": 4,
+          "observed_s": 3.156430959701538,
+          "peak_memory_bytes": 156983296,
+          "sampled_mean_memory_bytes": 110924800.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.541925,
+            "network_rx_bytes": 4559,
+            "network_tx_bytes": 2366,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 48.8502685370251,
+          "cpu_utilization_pct_one_core_min": 46.94223519065618,
+          "cpu_utilization_pct_one_core_max": 51.513532666437946
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-52695ea7a03f",
+          "samples": 4,
+          "observed_s": 3.157081127166748,
+          "peak_memory_bytes": 158429184,
+          "sampled_mean_memory_bytes": 110313472.0,
+          "counter_deltas": {
+            "cpu_core_s": 1.594751,
+            "network_rx_bytes": 1840,
+            "network_tx_bytes": 1539,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_average": 50.51346277664945,
+          "cpu_utilization_pct_one_core_min": 47.51336055824144,
+          "cpu_utilization_pct_one_core_max": 52.307427420934395
+        },
+        {
+          "name": "/ozone-s3-recovery-admin-run-8249d251ac35",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 43114496,
+          "sampled_mean_memory_bytes": 43114496.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/ozone-s3-recovery-verifier-run-c6d52322d21d",
+          "samples": 1,
+          "observed_s": 0.0,
+          "peak_memory_bytes": 3293184,
+          "sampled_mean_memory_bytes": 3293184.0,
+          "counter_deltas": {}
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    }
+  ],
+  "native_cgroup_io_during_final_full_readback": {
+    "scm1": {
+      "observed_s": 13.393048,
+      "counter_deltas": {
+        "rbytes": 0,
+        "dbytes": 0,
+        "wbytes": 163840,
+        "rios": 0,
+        "wios": 37,
+        "dios": 0
+      },
+      "per_second": {
+        "rbytes": 0.0,
+        "dbytes": 0.0,
+        "wbytes": 12233.212335235414,
+        "rios": 0.0,
+        "wios": 2.762627297385927,
+        "dios": 0.0
+      }
+    },
+    "scm2": {
+      "observed_s": 13.397114,
+      "counter_deltas": {
+        "rbytes": 0,
+        "dbytes": 0,
+        "wbytes": 180224,
+        "rios": 0,
+        "wios": 40,
+        "dios": 0
+      },
+      "per_second": {
+        "rbytes": 0.0,
+        "dbytes": 0.0,
+        "wbytes": 13452.449535026723,
+        "rios": 0.0,
+        "wios": 2.9857176702385306,
+        "dios": 0.0
+      }
+    },
+    "scm3": {
+      "observed_s": 13.388198,
+      "counter_deltas": {
+        "rbytes": 0,
+        "dbytes": 0,
+        "wbytes": 184320,
+        "rios": 0,
+        "wios": 33,
+        "dios": 0
+      },
+      "per_second": {
+        "rbytes": 0.0,
+        "dbytes": 0.0,
+        "wbytes": 13767.349422229938,
+        "rios": 0.0,
+        "wios": 2.464857481193511,
+        "dios": 0.0
+      }
+    },
+    "om1": {
+      "observed_s": 13.385093,
+      "counter_deltas": {
+        "rbytes": 0,
+        "dbytes": 0,
+        "wbytes": 110592,
+        "rios": 0,
+        "wios": 23,
+        "dios": 0
+      },
+      "per_second": {
+        "rbytes": 0.0,
+        "dbytes": 0.0,
+        "wbytes": 8262.325857579024,
+        "rios": 0.0,
+        "wios": 1.7183294878862627,
+        "dios": 0.0
+      }
+    },
+    "om2": {
+      "observed_s": 13.373748,
+      "counter_deltas": {
+        "rbytes": 0,
+        "dbytes": 0,
+        "wbytes": 126976,
+        "rios": 0,
+        "wios": 20,
+        "dios": 0
+      },
+      "per_second": {
+        "rbytes": 0.0,
+        "dbytes": 0.0,
+        "wbytes": 9494.421459115276,
+        "rios": 0.0,
+        "wios": 1.495467089704397,
+        "dios": 0.0
+      }
+    },
+    "om3": {
+      "observed_s": 13.378171,
+      "counter_deltas": {
+        "rbytes": 0,
+        "dbytes": 0,
+        "wbytes": 282624,
+        "rios": 0,
+        "wios": 26,
+        "dios": 0
+      },
+      "per_second": {
+        "rbytes": 0.0,
+        "dbytes": 0.0,
+        "wbytes": 21125.757773614943,
+        "rios": 0.0,
+        "wios": 1.9434644690967098,
+        "dios": 0.0
+      }
+    },
+    "dn1": {
+      "observed_s": 13.373662,
+      "counter_deltas": {
+        "rbytes": 0,
+        "dbytes": 0,
+        "wbytes": 167936,
+        "rios": 0,
+        "wios": 19,
+        "dios": 0
+      },
+      "per_second": {
+        "rbytes": 0.0,
+        "dbytes": 0.0,
+        "wbytes": 12557.218808131984,
+        "rios": 0.0,
+        "wios": 1.4207028710610452,
+        "dios": 0.0
+      }
+    },
+    "dn2": {
+      "observed_s": 13.376916,
+      "counter_deltas": {
+        "rbytes": 0,
+        "dbytes": 0,
+        "wbytes": 180224,
+        "rios": 0,
+        "wios": 24,
+        "dios": 0
+      },
+      "per_second": {
+        "rbytes": 0.0,
+        "dbytes": 0.0,
+        "wbytes": 13472.761584209695,
+        "rios": 0.0,
+        "wios": 1.794135509260879,
+        "dios": 0.0
+      }
+    },
+    "dn3": {
+      "observed_s": 13.376318,
+      "counter_deltas": {
+        "rbytes": 0,
+        "dbytes": 0,
+        "wbytes": 122880,
+        "rios": 0,
+        "wios": 24,
+        "dios": 0
+      },
+      "per_second": {
+        "rbytes": 0.0,
+        "dbytes": 0.0,
+        "wbytes": 9186.384474412167,
+        "rios": 0.0,
+        "wios": 1.7942157176586262,
+        "dios": 0.0
+      }
+    },
+    "dn4": {
+      "observed_s": 13.376126,
+      "counter_deltas": {
+        "rbytes": 0,
+        "dbytes": 0,
+        "wbytes": 131072,
+        "rios": 0,
+        "wios": 22,
+        "dios": 0
+      },
+      "per_second": {
+        "rbytes": 0.0,
+        "dbytes": 0.0,
+        "wbytes": 9798.95075749137,
+        "rios": 0.0,
+        "wios": 1.6447213490662393,
+        "dios": 0.0
+      }
+    },
+    "gateway": {
+      "observed_s": 13.370045,
+      "counter_deltas": {
+        "rbytes": 0,
+        "dbytes": 0,
+        "wbytes": 380928,
+        "rios": 0,
+        "wios": 35,
+        "dios": 0
+      },
+      "per_second": {
+        "rbytes": 0.0,
+        "dbytes": 0.0,
+        "wbytes": 28491.153171137423,
+        "rios": 0.0,
+        "wios": 2.6177922363013737,
+        "dios": 0.0
+      }
+    }
+  },
+  "cleanup": [
+    {
+      "passed": true,
+      "source_proof": "129b77b37c765d556ef3ce24902eecd11edd9eb45bff349a094f862c14787558",
+      "resources_absent": [
+        "containers",
+        "networks",
+        "volumes",
+        "workload images"
+      ]
+    }
+  ],
+  "lifecycle_notes": [
+    "docker-up, repeated up, test and down passed against retained acknowledged data after controller module moves.",
+    "Initial docker-down removed all containers/networks/volumes and current workload image, then failed deleting an already-absent legacy image. Resumable cleanup was corrected and executed; original log retained.",
+    "Individual OM-loss, DN-loss and replica-check targets executed; the expanded aggregate test-production target was not rerun as a single pipeline.",
+    "Native rolling metadata restart failed strict continuous-read availability; subsequent replica/body verification passed."
+  ],
+  "measurement_gaps": [
+    "Physical disk media/class and host filesystem tunables not captured; Docker Desktop ext4-backed shared VM, not independent disks or AZs.",
+    "No native codec compression ratio isolated; source gzip samples are not Ozone compression.",
+    "Docker API lacks disk operation counts here; direct cgroup IOPS are measured only across final full verification, not retrospectively across the fault windows.",
+    "Device I/O latency and queue depth unavailable; page cache can serve reads without physical disk reads.",
+    "Fresh clients and old/recent objects do not establish physically cold storage.",
+    "Single trials, deliberately paced writers, and no matched competitor runs: no qualified performance winner."
+  ]
+}

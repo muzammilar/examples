@@ -58,5 +58,11 @@ remain explicit; no whole-system winner follows from mismatched operations.
   restored three-copy placement and focused customer-filter queries. The missing
   Kafka 4 plugin and transient query failures remain documented. Five-command
   cleanup passed; Kubernetes and broader deployment shapes remain unrun.
-- Ozone: tagged source/deployment research completed; its native lab and measured
-  results remain pending. Planning is not execution evidence.
+- Ozone: [S3 recovery](../../ozone/s3-recovery/) passed the healthy multipart
+  control, actual OM leader loss, DataNode loss/repair/rejoin and exact ACK
+  readback. Final native three-replica checks passed on 419 keys; 416 were ACKed
+  objects and three were reconciled ambiguous writes. Preserve failed sizing,
+  stale verifier placement and the strict rolling-restart availability failure
+  (18/19 fresh read probes passed). Retained setup and corrected resumable
+  teardown ran. Multipart under faults, other deployment shapes and matched S3
+  competitors remain unrun; no performance winner is claimed.

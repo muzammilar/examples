@@ -1,0 +1,20 @@
+{
+  "backend": "Apache Ozone 2.2.2 S3 gateway",
+  "deployment": "3 OM, 3 SCM, 4 DataNodes, 1 gateway; one local Docker VM and default rack",
+  "operations_in_scope": ["unique-key PUT", "full GET", "prefix LIST", "multipart create/upload/complete"],
+  "consistency": "An acknowledged unique-key PUT or completed multipart object must be readable with exactly the witnessed body; no missing acknowledged keys in final LIST. This is a bounded read-after-write oracle, not a general linearizability proof.",
+  "atomicity": "Single object publication; no cross-key atomicity claim",
+  "replication": {"type": "RATIS", "factor": "THREE", "bucket_layout": "OBJECT_STORE"},
+  "durability": "Native pinned-version Ratis/object completion; exercise process loss with retained storage. No physical power-loss, all-member loss or independent backup qualification.",
+  "delete_and_ttl": "Not exercised in this pass; no TTL or reclamation claim",
+  "idempotency": "Unique deterministic keys; no mutation retries. Errors/timeouts remain ambiguous until independently reconciled; no server deduplication claim.",
+  "payload": {"single_object_bytes": 262144, "multipart_parts": 3, "multipart_part_bytes": 5242880, "multipart_objects": 2},
+  "client": {"implementation": "Rust object_store 0.14.2, locked dependencies", "endpoint": "http://object-store:8333", "connection_timeout_s": 5, "request_timeout_s": 10, "outer_operation_timeout_s": 15, "retries": 0, "writer_in_flight": 1, "fault_write_pacing_ms": 250, "seed": 20261128},
+  "fault_expectations": {
+    "om-failover": "A different OM leads while the original is down; ACK progress continues; at least 95% PUTs acknowledged; no wrong bodies; full membership and exact ACK readback after return.",
+    "datanode-loss": "Prove target holds a closed acknowledged container and live pipeline; observe DEAD and three healthy equal-sequence closed copies on surviving capacity before target return; full ACK readback and reconciliation of ambiguity after return.",
+    "rolling-restart": "Read-only fresh control probes must all pass; any failed probe fails this strict availability case, even when later data verification succeeds.",
+    "replica-check": "Every inventoried key must pass native checksum/block-existence/container-state checks across three distinct replicas; inspect JSON verdict, not process exit alone. Known stale-location failure remains reported."
+  },
+  "limitations": ["No authentication qualification: native security and ACLs disabled in an internal network", "One gateway and one physical host are shared failure points", "Multipart correctness only ran healthy, not under fault", "No matched competitor or repeated throughput comparison"]
+}
