@@ -15,7 +15,7 @@ depth remains **level 3**; code review is not permission to add a deeper benchma
 
 | Example | Evidence after review fixes |
 |---|---|
-| Pinot minimal | Full lifecycle, separate retained setup and exact three-row readback passed; orphan-volume marker preserved. |
+| Pinot minimal | Rust controller migration: 16 offline regressions, checkout-isolated lifecycle, retained setup and exact three-row/all-field readback passed. Four immutable response captures and source/evidence hashes verified; independent runtime listings prove cleanup. Original Python removed. |
 | Pinot Compose delivery status | Shared Go SDK/unit regressions passed; original 90 successful reads checked for incomplete native responses (zero). Full Compose performance campaign not repeated; shared workload exercised live in Kubernetes. |
 | Pinot Kubernetes Helm | Worker outage, nine bounded trials, retained setup, fresh recreation and both cleanups passed. |
 | Ozone minimal | Rust controller migration: 18 offline regressions, full lifecycle, retained setup and exact ten-object readback passed. Identity-bound cleanup, repeated cleanup and retryable report publication passed; replaced Python source removed. |
@@ -35,6 +35,9 @@ receipt lifetime, fault/restoration records and outage ACKs against the journal.
 Negative controls cover missing/corrupt evidence and recognizable unsupported Pod
 shapes. All 12 original cases and 11 trials remain, including the failed case;
 the original 119/94 ACK outage counts were independently replayed, not rerun.
+The parent's final Pinot checks also exposed timestamp collisions between parallel
+test fixtures on macOS; an atomic sequence now separates same-clock-tick paths.
+The failed test log is preserved under ignored `.build/migration/`.
 
 | Area | Defect and impact | Correction / evidence |
 |---|---|---|

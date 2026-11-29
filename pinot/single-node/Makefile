@@ -1,7 +1,14 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-PYTHON ?= python3.13
+CARGO ?= cargo
+REPO_ROOT := $(abspath ../..)
+export CARGO_HOME := $(REPO_ROOT)/.build/cargo-home
+export CARGO_TARGET_DIR := $(CURDIR)/.build/controller-target
 .NOTPARALLEL:
-.PHONY: docker-up up test down docker-down status
-docker-up up test down docker-down status:
-	$(PYTHON) scripts/lab.py $@
+.PHONY: docker-up up test down docker-down status project check
+docker-up up test down docker-down status project:
+	$(CARGO) run --quiet --locked --manifest-path deployment-controller/Cargo.toml -- $@
+check:
+	$(CARGO) fmt --manifest-path deployment-controller/Cargo.toml --check
+	$(CARGO) test --locked --manifest-path deployment-controller/Cargo.toml
+	$(CARGO) clippy --locked --manifest-path deployment-controller/Cargo.toml --all-targets -- -D warnings

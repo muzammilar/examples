@@ -1,0 +1,9 @@
+{
+  "benchmarked": false,
+  "columns": 3,
+  "controller": "Rust deployment-controller",
+  "exact_fields": true,
+  "pinot": "1.6.0",
+  "rows": 3,
+  "shape": "one Pinot server, controller, broker and ZooKeeper; no replication/HA"
+}

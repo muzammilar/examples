@@ -1,8 +1,26 @@
 {
-  "pinot": "1.6.0",
-  "rows": 3,
-  "columns": 3,
-  "exact_fields": true,
   "benchmarked": false,
-  "shape": "one Pinot server, controller, broker and ZooKeeper; no replication/HA"
+  "columns": 3,
+  "compose_project": "pinot-single-node-4c294bc51710",
+  "controller": "Rust deployment-controller",
+  "evidence_archive": "results/retired/1795974442119471000",
+  "exact_fields": true,
+  "input_sha256": "dd7f5846b908afb261275e5d5975a4f4522266a73deff478020f0be7dff4a84a",
+  "namespace_strategy": "canonical checkout path SHA256 prefix (12 hex)",
+  "pinot": "1.6.0",
+  "reporting_controller_source_sha256": {
+    "Cargo.lock": "095b4f91d38b7483f81ce660a6533b5cb87b156c89a6a39e0ebb9d151839cae9",
+    "Cargo.toml": "4b3e54e5030358c2c68784d70908024c5a390ff1b3c67eea47054bbb47944137",
+    "src/evidence.rs": "909529f3897579de1edcf6527f6ff47193c68274e5026d447f53b0af162ab264",
+    "src/main.rs": "8652b67658e80f5f844561c8b97b9176ec90bb43714dccc2e638d0c4624b3a22",
+    "src/process.rs": "e35fad3653741503b29bf2e2b55fec7a42335266890ecbcdeae7aeb20d1aaad1"
+  },
+  "rows": 3,
+  "shape": "one Pinot server, controller, broker and ZooKeeper; no replication/HA",
+  "verification_captures_sha256": {
+    "verified-1795974434631832000.json": "7d0530c991b60223659ae5a014633d2e98bd4caf5f70f746ccfa704dda1cae10",
+    "verified-1795974436702217000.json": "bbfca94d126144fcb67b9e83e7b4454bf828728be2612c21419d0b23894afe08",
+    "verified-1795974439396429000.json": "bc045c8cf7a2c8f8f08453f5d6a3bfa47249989a2d018b36cc35b1421d903def",
+    "verified-1795974441548237000.json": "89ae0226611205650d518b7ed4d1ec2711cad837c379150ae08e8e6eb7fffb51"
+  }
 }

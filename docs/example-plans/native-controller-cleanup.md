@@ -23,12 +23,12 @@ These are source groups, not 91 independent deployments.
 
 | Provisional destination | Original Python lines | Share |
 |---|---:|---:|
-| Rust | 46,612 | 33.12% |
-| C++ | 48,544 | 34.49% |
+| Rust | 46,373 | 32.95% |
+| C++ | 48,783 | 34.66% |
 | Retained Python | 45,596 | 32.39% |
 
 The ledger records a proposed allocation, not completed work. Start Rust with
-Pinot and Ozone minimal controllers; select coherent C++ controller projects next.
+Pinot and Ozone minimal controllers; the minimal SlateDB controller starts C++.
 Keep each example's Make lifecycle and ownership boundaries. Rebalance allocations
 when a language binding or integration requires Python: retain PySpark, native
 Python comparison workloads and binding-specific failed reproducers, including
@@ -66,4 +66,8 @@ Current progress: Ozone level 3 is complete on the base commit. Its report
 normalization is committed. The minimal Ozone Rust controller passed independent
 review, 18 offline tests, its live lifecycle, retained setup and repeated cleanup;
 its **352 original Python lines** are migrated. Pinot's minimal Rust controller
-remains under final review and is not counted as completed yet.
+also passed independent review, 16 offline tests and its checkout-isolated live
+lifecycle with retained setup and verified cleanup: **270 original Python lines**
+are migrated. Together these complete **622 original Python lines** in Rust. The minimal
+SlateDB controller is being migrated to C++; its Rust application remains native
+Rust and does not count toward the migration.
