@@ -51,8 +51,8 @@ remain explicit; no whole-system winner follows from mismatched operations.
 Deployment follow-up approved on 2026-11-28: add minimal examples without a
 performance campaign and benchmark separate Kubernetes deployments at **level 3**,
 using the latest stable system versions. SlateDB's two deployment examples now
-ran; Pinot's minimal one-server ingestion also passed. Pinot Helm and Ozone's
-deployment follow-ups are in progress. Each kind example
+ran; Pinot's minimal one-server ingestion and Ozone's minimal ten-object
+single-copy deployment also passed. Pinot Helm and Ozone Kubernetes are in progress. Each kind example
 owns its context and lifecycle; no real AWS resources are allowed.
 
 - SlateDB: [writer-fencing README and measured report](../../slatedb/writer-fencing/)
