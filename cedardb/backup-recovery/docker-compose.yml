@@ -1,4 +1,4 @@
-name: cedardb-backup-recovery
+name: ${CEDAR_LAB_PROJECT:?Use the example controller}
 services:
   cedar:
     image: cedardb/cedardb:v2026-11-18@sha256:1f9601c215afa8f9c0fa72a3d8b288364994e55abe8ef51cfff77921ea33c1d0
@@ -51,7 +51,7 @@ services:
       PGSSLMODE: disable
     entrypoint: [psql, -X, -v, ON_ERROR_STOP=1]
   backup-tools:
-    image: cedardb-recovery-backup:dev
+    image: ${CEDAR_LAB_BACKUP_IMAGE:-${CEDAR_LAB_PROJECT:?Use the example controller}-backup:dev}
     profiles: [tools]
     cpus: 1
     mem_limit: 512m
@@ -64,7 +64,7 @@ services:
       PGSSLMODE: disable
     entrypoint: [/orders-workload, maintenance]
   orders-workload:
-    image: cedardb-recovery-orders:dev
+    image: ${CEDAR_LAB_WORKLOAD_IMAGE:-${CEDAR_LAB_PROJECT:?Use the example controller}-orders:dev}
     build:
       context: ./orders-workload
       target: workload
@@ -101,7 +101,7 @@ services:
   postgres-backup:
     extends:
       service: orders-workload
-    image: cedardb-recovery-backup:dev
+    image: ${CEDAR_LAB_BACKUP_IMAGE:-${CEDAR_LAB_PROJECT:?Use the example controller}-backup:dev}
     build:
       context: ./orders-workload
       target: backup-tools
@@ -119,7 +119,7 @@ services:
     volumes:
       - postgres-restore-data:/var/lib/postgresql/data
   restore-tools:
-    image: cedardb-recovery-backup:dev
+    image: ${CEDAR_LAB_BACKUP_IMAGE:-${CEDAR_LAB_PROJECT:?Use the example controller}-backup:dev}
     profiles: [tools]
     cpus: 1
     mem_limit: 512m
@@ -133,6 +133,9 @@ volumes:
   postgres-data:
   backups:
   cedar-restore-data:
-    name: cedardb-backup-recovery-restore-${CEDAR_LAB_RESTORE_ID:-unset}-cedar
+    name: ${CEDAR_LAB_PROJECT:?Use the example controller}-restore-${CEDAR_LAB_RESTORE_ID:-unset}-cedar
   postgres-restore-data:
-    name: cedardb-backup-recovery-restore-${CEDAR_LAB_RESTORE_ID:-unset}-postgres
+    name: ${CEDAR_LAB_PROJECT:?Use the example controller}-restore-${CEDAR_LAB_RESTORE_ID:-unset}-postgres
+networks:
+  default:
+    internal: true

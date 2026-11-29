@@ -1,0 +1,1898 @@
+{
+  "acknowledged_loss": 0,
+  "acknowledged_transactions": 3129,
+  "cases": [
+    {
+      "actors": {
+        "reader": {
+          "cpu_limit": 1.0,
+          "image_id": "sha256:a6ac589cad374bfa25417dfe16e9a57bb2c86f9ff59c90f1ba8a85cd70512ad0",
+          "memory_limit_bytes": 536870912
+        },
+        "writer": {
+          "cpu_limit": 1.0,
+          "image_id": "sha256:a6ac589cad374bfa25417dfe16e9a57bb2c86f9ff59c90f1ba8a85cd70512ad0",
+          "memory_limit_bytes": 536870912
+        }
+      },
+      "backend": "cedar",
+      "config": {
+        "backend": "cedar",
+        "backend_contract": {
+          "atomicity": "Each two-row change and its receipt are one synchronous database transaction. Group count, amount sum and payload length stay fixed, while stored bodies and revisions genuinely change.",
+          "client": {
+            "arrival": "ticker-paced closed loop; missed ticks under backpressure are not queued",
+            "connect_timeout_s": 2,
+            "connections_per_actor": 1,
+            "driver": "pgx/v5 v5.7.6",
+            "live_operation_timeout_s": 3,
+            "max_in_flight_per_actor": 1,
+            "protocol": "simple text",
+            "rollback_cleanup_timeout_s": 1,
+            "snapshot_read_rate_ceiling_per_s": 20,
+            "statement_cache": "disabled",
+            "tls": "disabled on the isolated lab network",
+            "write_rate_ceiling_per_s": 50
+          },
+          "consistency": "CedarDB snapshot isolation and PostgreSQL REPEATABLE READ for mutation/read transactions. Analytical SELECTs are individually snapshot-consistent. No serializable, multi-writer conflict or general linearizability claim.",
+          "data": {
+            "customers": 10000,
+            "default_rows": 1000000,
+            "groups": 100,
+            "mutable_pairs_default": 10000,
+            "nulls": false,
+            "pattern": "Each selected pair receives UPDATE then DELETE/reinsert; cycle through the configured pair window. Same analytical bucket, balanced signed amount adjustment, same payload length. One final pair remains historical and immutable.",
+            "payload": "192 bytes of repeated customer prefix plus 64 ASCII SHA256 hex characters; versioned suffix for actual mutations",
+            "payload_bytes": 256,
+            "types": "BIGINT PK id; INTEGER customer/amount; TEXT payload; BIGINT revision"
+          },
+          "deletes": "Two rows are deleted and reinserted inside one transaction; readers must never see the transient missing pair. Permanent delete/TTL/reclamation workloads remain separate.",
+          "durability": "Every connection sets/checks CedarDB async_commit=off or PostgreSQL synchronous_commit=on, fsync=on, full_page_writes=on. Retained-volume process/container crash is distinct from device/power loss.",
+          "limits": "Single Docker VM, no HA/replica/sharding claim. Same-key multi-writer conflicts, arbitrary update effects, permanent deletes, verified OS-cold access, open-loop saturation, disk EIO/full and physical power-loss recovery are unqualified. CedarDB engine source is closed; inspect versioned public APIs, shipped configuration and pinned pgx/PostgreSQL source.",
+          "namespace": "New UUID schema per case; preserve failed schemas. Drop a successful schema only after actors stop and complete external exports are fsynced/verified. Base orders fixture remains unchanged and independently verified.",
+          "operations": [
+            "paired row UPDATE",
+            "paired DELETE and reinsert",
+            "transactional native receipt",
+            "four-body repeatable-read snapshot",
+            "100-bucket analytical aggregate",
+            "ordered full-row and receipt export"
+          ],
+          "oracle": "Native receipt set must include every ACK and only externally intended sequences. Replay committed sequences, then verify every seeded row/version/body and all 100 group invariants. Independent snapshots verify latest committed pair and an older untouched pair; UTC prior-ACK watermark check uses a documented 10ms guard.",
+          "resources": "One active backend per performance cell, 4 CPUs/6 GiB/no swap. Each Go actor has 1 CPU/512 MiB/no swap; 1 analytical actor alone or 3 actors with mutations. Whole-store counters include the retained immutable base fixture as well as mutable data, receipts, indexes, WAL and engine files.",
+          "retries": "No mutation replay. All submitted errors remain ambiguous until native receipts and complete bodies are reconciled with fsynced external intents. Later requests use new sequence IDs."
+        },
+        "contract": "Synchronous repeatable-read transactions. Each paired UPDATE or DELETE/reinsert and its native receipt commit atomically. External intent/ACK journal; no mutation retries. Whole group totals stay fixed while actual queried bodies change.",
+        "created_ns": 1795983018859147000,
+        "generation": "4c7799f9129d43fb806eccd3a918fb6a",
+        "identity": "62326f5e2ef441138d3a538ed264e6ac",
+        "pairs": 8,
+        "reader_rate": 20,
+        "rows": 10000,
+        "source_sha256": {
+          "config/contract.json": "c9fd29a01d7745b628f06955328369c55ad4128cb2d392e21fbe9c3908b52203",
+          "config/mutable-contract.json": "3d554f4ef76142c041499fce6134ee171f9be498e6900f81018320b8eb805eea",
+          "deployment-controller/CMakeLists.txt": "05008c275fdf7f35a0b308baa8a71301d346359fadf9ed7ad444958dbaf38623",
+          "deployment-controller/src/cedar.hpp": "fbabbc1308d8bca79af4d159c8d87d907362dbadb37ae96635b78137578eda46",
+          "deployment-controller/src/evidence.cpp": "65b1a2393c530dec51843f268fdb62866669085121ca362c9b28f9679e18bd98",
+          "deployment-controller/src/lab.cpp": "e7a3935a03eb33d63e6f70f21c9f4e7bae9c93ff11fb09dd21972ffb429f511d",
+          "deployment-controller/src/lifecycle.cpp": "b698ed8076cccafe83318fd6271cb30e791092f374ce4676f749bee3db04cea7",
+          "deployment-controller/src/main.cpp": "e04ccdc19194269de7b4d68c40a279be0b1843b5cb98e9cdb8369e3031ef64dc",
+          "deployment-controller/src/oracle.cpp": "b56238e99ccbdfde5e061fcd093e0d7c140fad5ac95b32fd7617ac42f177ccdf",
+          "deployment-controller/src/ownership.hpp": "a2235bea4611934deaed991800e7361e8d12b47cd79806bbb2fd6af4b59ab869",
+          "deployment-controller/src/process.cpp": "f25691d42fa1c4b04e4ddbf5cac7598f63db2e2a0d183f486f50537f8fca50e5",
+          "deployment-controller/src/recovery.cpp": "95cdafa525f1ec90f7e41b6dd9d99242bd936868415fc080325cb3be4438a78d",
+          "deployment-controller/src/report.cpp": "e0fda29a8528abc5ec0dc215f1b7127b00238c861f817f89e7d22aa3144dcb8d",
+          "deployment-controller/src/resources.cpp": "693544030c193f926239c86bf83f16ee0484ff98d840774ab5f130a6768268b1",
+          "deployment-controller/tests/tests.cpp": "98f386d17b0ac54d0e878830d5cf98fdff0e472d90f0939bc135b773b2cdb59d",
+          "docker-compose.yml": "70f99ce213a2f6dab0593248985751ead3644ba8391d23a3ad8f095f821838cb",
+          "orders-workload/Dockerfile": "25b508b62456be94d2e63608a3314c93aa46633e620837465a703e61ed0c5bc9",
+          "orders-workload/analytics.go": "7c877b4ff3c713c7979f750abfe50f9b8cd7004e00da5691f9d724d653d4abaf",
+          "orders-workload/analytics_test.go": "0a40aeeb571efef90e3e3827bc80b8dd557bca1b4ada3838f41e88569c4d96a6",
+          "orders-workload/go.mod": "640974387b995fa723f98e37f36c28ad67eba09cc0ddb5f13f24dbef24e46916",
+          "orders-workload/go.sum": "4e7e05768d607a1cc09d1dbe92d138751e9111200e8eadf2be5d7c99b189e834",
+          "orders-workload/main.go": "240286bc6ddac85f525cc7d77ffe313f3f9602835b33c163e6e67b0da75af576",
+          "orders-workload/mutable.go": "adf0a77169041245785ee38ea414333d821af02bdeb70fbdf4451dd0fd657fad",
+          "orders-workload/mutable_test.go": "87872c937f2b206d350d772524129a004543fac521f6f0780064215e0d95d0e5",
+          "orders-workload/process_test.go": "178ba50732f8ae3f9b3701eff7de4f70098be3bcdbd9e022a482694f835eb4d6",
+          "postgres-initdb/10-backup-auth.sh": "0aceb882d70cfaa08cee0cb13c4afa0a644c95e498f85c24a3e868a24dba48f4",
+          "projects/analytical-contention/deployment-controller/src/analysis.hpp": "94236f8ac6168f897baca83a4e7d9ce297ecc9268a790c36909aaf4f1ed7fc46",
+          "projects/analytical-contention/deployment-controller/src/analytics.cpp": "ef7f88f1d451700a2d82a8bac5721407eed99237a6632d6a0d98bfcb1c8de6db",
+          "projects/analytical-contention/deployment-controller/src/report.cpp": "6f011eb7bcaacc2d801f1cb6512d791009cc7304126dc13a5f402a2f06c9cc3b",
+          "projects/analytical-contention/deployment-controller/src/tests.cpp": "b84b88d966a52c7d039400cfceb7a3ad25e06d3b5ee149cc53ad60cb04382dc1",
+          "projects/transactional-mutations/deployment-controller/src/benchmark.cpp": "ca6365dca112d86ecf350f50acd8c733e9b5e5e94c8bf6a1e6687f5f1be0c8ae",
+          "projects/transactional-mutations/deployment-controller/src/lab.cpp": "eed23d139447678e55634de73503cd5a0f4cafff7f3de2fa3d19cfd8d3da52ce",
+          "projects/transactional-mutations/deployment-controller/src/mutable.hpp": "81e3189f1ffc1b703115ced97fb7960b9e48742af5443917724c32f76513a77c",
+          "projects/transactional-mutations/deployment-controller/src/oracle.cpp": "618c92465fb5dbfe45ddbe2a0cda664cc43c119a99a32b4ced889231c49522df",
+          "projects/transactional-mutations/deployment-controller/src/report.cpp": "8cdfafff180626be030ae166c5c0742edb12325f91388ccddf51658094d95aec",
+          "projects/transactional-mutations/deployment-controller/src/tests.cpp": "2393bf7eee86e6c5c95c997f759d4b7eceb70b515dd7310d9d97833b68e84092"
+        },
+        "writer_rate": 50
+      },
+      "crash": true,
+      "native_compression": {
+        "available": true,
+        "query": "SELECT v.attributename,v.encoding,v.generalcompression,v.uncompressedsize,v.encodedsize,v.compressedsize FROM cedardb_compression_info v JOIN pg_class c ON c.oid=v.oid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relname='mutable_orders' AND n.nspname='mutable_62326f5e2ef441138d3a538ed264e6ac'",
+        "records": [
+          {
+            "children_peak_rss_kib": 0,
+            "children_system_cpu_seconds": 0,
+            "children_user_cpu_seconds": 0,
+            "cpu.max": "100000 100000\n",
+            "cpu.stat": "usage_usec 11882\nuser_usec 5941\nsystem_usec 5941\nnice_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+            "cpu_percent_one_core_100_self_and_reaped_children": 5.526269651101632,
+            "io.stat": "",
+            "kind": "process-resources",
+            "main_cpu_seconds_self_and_reaped_children": 0.0017730000000000003,
+            "main_wall_seconds": 0.032083125,
+            "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+            "memory.max": "536870912\n",
+            "memory.peak": "7225344\n",
+            "memory.swap.max": "0\n",
+            "peak_rss_kib": 14132,
+            "scope": "Linux Docker process lifetime; CPU covers all Go threads. Native cgroup peaks include charged cache/kernel memory.",
+            "system_cpu_seconds": 0.004954,
+            "timing_scope": "Main wall time and CPU deltas bracket the operation and connection close; process-lifetime totals separately include runtime startup. Rusage/timer calls add small measurement overhead; native counters are sampled before final JSON/exit. Cgroup counters include parent/children; do not add them to process CPU again.",
+            "user_cpu_seconds": 0.005736
+          }
+        ],
+        "scope": "Native cold-column statistics for this case's mutable_orders; empty rows do not establish no compression"
+      },
+      "native_controls": {
+        "kind": "mutable-negative-controls",
+        "passed": true,
+        "readonly_sqlstate": "25006",
+        "rollback_sqlstate": "22012"
+      },
+      "phases": {
+        "baseline": {
+          "reader": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 100,
+              "p50_ms": 1.5972084999999998,
+              "p99_ms": 2.8115,
+              "rate": 19.928774559723546
+            }
+          },
+          "writer": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 251,
+              "p50_ms": 5.6565,
+              "p99_ms": 9.891792,
+              "rate": 50.0212241449061
+            }
+          }
+        },
+        "outage": {
+          "reader": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 101,
+              "p50_ms": 0.413041,
+              "p99_ms": 0.847042,
+              "rate": 19.9630702964931
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            }
+          },
+          "writer": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 253,
+              "p50_ms": 0.395125,
+              "p99_ms": 1.946167,
+              "rate": 50.00650282190846
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            }
+          }
+        },
+        "recovered": {
+          "reader": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 201,
+              "p50_ms": 1.499917,
+              "p99_ms": 3.222166,
+              "rate": 19.927780138487165
+            }
+          },
+          "writer": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 504,
+              "p50_ms": 5.5685,
+              "p99_ms": 10.762916,
+              "rate": 49.9681651233708
+            }
+          }
+        }
+      },
+      "proof": {
+        "acknowledged_loss": 0,
+        "acknowledged_transactions": 935,
+        "applied_unacknowledged_intents": 1,
+        "committed_transactions": 936,
+        "compression": [
+          {
+            "archive_bytes": 607311,
+            "codec": "gzip",
+            "compression_library": {
+              "compiled_version": "1.3.2",
+              "container": "gzip",
+              "cpu_clock": "CLOCK_THREAD_CPUTIME_ID",
+              "level": 1,
+              "name": "zlib",
+              "runtime_version": "1.3.2"
+            },
+            "cpu_ns": 8532167,
+            "file": "rows.csv",
+            "level": 1,
+            "ratio": 4.522498357513696,
+            "scope": "Off-path CSV compressibility, not native engine compression",
+            "source_bytes": 2746563,
+            "wall_ns": 8606875
+          },
+          {
+            "archive_bytes": 3241,
+            "codec": "gzip",
+            "compression_library": {
+              "compiled_version": "1.3.2",
+              "container": "gzip",
+              "cpu_clock": "CLOCK_THREAD_CPUTIME_ID",
+              "level": 1,
+              "name": "zlib",
+              "runtime_version": "1.3.2"
+            },
+            "cpu_ns": 56583,
+            "file": "receipts.csv",
+            "level": 1,
+            "ratio": 7.263807466831225,
+            "scope": "Off-path CSV compressibility, not native engine compression",
+            "source_bytes": 23542,
+            "wall_ns": 56959
+          }
+        ],
+        "groups_verified": 100,
+        "intents": 1218,
+        "last_committed_seq": 1218,
+        "read_history": {
+          "ack_lower_bound_clock_guard_ms": 10,
+          "mismatches": 0,
+          "requests": 475,
+          "scope": "Four-body repeatable-read snapshots and prior-ACK watermark lower bounds; shared-VM UTC with a conservative guard, not a general linearizability proof",
+          "successful_snapshots": 362
+        },
+        "receipt_export_sha256": "98947cdf0aeeea7149eab88700c3171ea59f0d506c26b535592d2279605ad1cb",
+        "row_export_sha256": "6406e2645b4435279befc996dbe29ce7723967e3061c6fd1ccd59802a8222ac6",
+        "seed_rows_verified": 10000,
+        "wrong_duplicate_or_partial_rows": 0
+      },
+      "raw_result_sha256": "a1ad7118abe5cc92865aecb9c4f7625c644cb7a8da3dc5afb59e6d4f7cd444f2",
+      "resources": {
+        "cedar": {
+          "average_cpu_percent_one_core_100_observed_intervals": 14.048978099840687,
+          "cpu_percent_one_core_100_min_max": [
+            3.5594045235619225,
+            18.098135526182656
+          ],
+          "io_and_network": {
+            "block_254:0_read_bytes": {
+              "counter_resets": 1,
+              "observed_delta": 0,
+              "observed_seconds": 23.242388000000002,
+              "per_second": 0.0
+            },
+            "block_254:0_write_bytes": {
+              "counter_resets": 1,
+              "observed_delta": 24911872,
+              "observed_seconds": 23.242388000000002,
+              "per_second": 1071829.2801927237
+            },
+            "native_block_254:0_read_bytes": {
+              "counter_resets": 1,
+              "observed_delta": 0,
+              "observed_seconds": 23.242393999999997,
+              "per_second": 0.0
+            },
+            "native_block_254:0_read_operations": {
+              "counter_resets": 1,
+              "observed_delta": 0,
+              "observed_seconds": 23.242393999999997,
+              "per_second": 0.0
+            },
+            "native_block_254:0_write_bytes": {
+              "counter_resets": 1,
+              "observed_delta": 24911872,
+              "observed_seconds": 23.242393999999997,
+              "per_second": 1071829.0035011026
+            },
+            "native_block_254:0_write_operations": {
+              "counter_resets": 1,
+              "observed_delta": 5726,
+              "observed_seconds": 23.242393999999997,
+              "per_second": 246.36016410357732
+            },
+            "network_eth0_rx_bytes": {
+              "counter_resets": 1,
+              "observed_delta": 1512053,
+              "observed_seconds": 23.242388000000002,
+              "per_second": 65055.83677546386
+            },
+            "network_eth0_tx_bytes": {
+              "counter_resets": 1,
+              "observed_delta": 3934099,
+              "observed_seconds": 23.242388000000002,
+              "per_second": 169263.97580145378
+            }
+          },
+          "io_scope": "Kernel per-device and per-interface counters, with reset intervals excluded. Missing fields are unavailable, not zero. Do not sum stacked devices or both endpoints into physical traffic; raw counters remain authoritative.",
+          "observed_counter_resets": 1,
+          "observed_cpu_core_seconds": 3.265318,
+          "sampled_charged_memory_bytes_min_mean_max": [
+            125263872.0,
+            154169958.4,
+            197459968.0
+          ],
+          "sampled_disk_bytes_min_max": {
+            "/backups": {
+              "allocated_bytes": [
+                55156736,
+                55156736
+              ],
+              "logical_bytes": [
+                54952758,
+                54952758
+              ]
+            },
+            "/var/lib/cedardb/data/database": {
+              "allocated_bytes": [
+                1616867328,
+                1623883776
+              ],
+              "logical_bytes": [
+                13451274,
+                47342216
+              ]
+            }
+          },
+          "samples": 20,
+          "scope": "About 1s cadence. CPU covers deltas between usable native samples; restart/reset intervals and initial/final partial intervals are excluded, not estimated. Raw block I/O and all native fields remain in JSONL. This is not process RSS or a complete CPU total across crashes.",
+          "unavailable_samples": 4
+        },
+        "reader": {
+          "average_cpu_percent_one_core_100_observed_intervals": 0.7560544570604102,
+          "cpu_percent_one_core_100_min_max": [
+            0.5957843478472787,
+            1.101273375948416
+          ],
+          "io_and_network": {
+            "network_eth0_rx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 561831,
+              "observed_seconds": 22.062960999999998,
+              "per_second": 25464.895668355668
+            },
+            "network_eth0_tx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 247313,
+              "observed_seconds": 22.062960999999998,
+              "per_second": 11209.420168036377
+            }
+          },
+          "io_scope": "Kernel per-device and per-interface counters, with reset intervals excluded. Missing fields are unavailable, not zero. Do not sum stacked devices or both endpoints into physical traffic; raw counters remain authoritative.",
+          "observed_counter_resets": 0,
+          "observed_cpu_core_seconds": 0.16680800000000004,
+          "sampled_charged_memory_bytes_min_mean_max": [
+            3198976.0,
+            7279047.111111111,
+            8654848.0
+          ],
+          "sampled_disk_bytes_min_max": {},
+          "samples": 18,
+          "scope": "About 1s cadence. CPU covers deltas between usable native samples; restart/reset intervals and initial/final partial intervals are excluded, not estimated. Raw block I/O and all native fields remain in JSONL. This is not process RSS or a complete CPU total across crashes.",
+          "unavailable_samples": 2
+        },
+        "writer": {
+          "average_cpu_percent_one_core_100_observed_intervals": 2.488943875939638,
+          "cpu_percent_one_core_100_min_max": [
+            1.9617820533745531,
+            3.2420709137523978
+          ],
+          "io_and_network": {
+            "network_eth0_rx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 445806,
+              "observed_seconds": 22.056102,
+              "per_second": 20212.365720833175
+            },
+            "network_eth0_tx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 1112659,
+              "observed_seconds": 22.056102,
+              "per_second": 50446.76525344324
+            }
+          },
+          "io_scope": "Kernel per-device and per-interface counters, with reset intervals excluded. Missing fields are unavailable, not zero. Do not sum stacked devices or both endpoints into physical traffic; raw counters remain authoritative.",
+          "observed_counter_resets": 0,
+          "observed_cpu_core_seconds": 0.548964,
+          "sampled_charged_memory_bytes_min_mean_max": [
+            5533696.0,
+            8621624.888888888,
+            10264576.0
+          ],
+          "sampled_disk_bytes_min_max": {},
+          "samples": 18,
+          "scope": "About 1s cadence. CPU covers deltas between usable native samples; restart/reset intervals and initial/final partial intervals are excluded, not estimated. Raw block I/O and all native fields remain in JSONL. This is not process RSS or a complete CPU total across crashes.",
+          "unavailable_samples": 2
+        }
+      },
+      "source_directory": "results/mutable/62326f5e2ef441138d3a538ed264e6ac"
+    },
+    {
+      "actors": {
+        "reader": {
+          "cpu_limit": 1.0,
+          "image_id": "sha256:a6ac589cad374bfa25417dfe16e9a57bb2c86f9ff59c90f1ba8a85cd70512ad0",
+          "memory_limit_bytes": 536870912
+        },
+        "writer": {
+          "cpu_limit": 1.0,
+          "image_id": "sha256:a6ac589cad374bfa25417dfe16e9a57bb2c86f9ff59c90f1ba8a85cd70512ad0",
+          "memory_limit_bytes": 536870912
+        }
+      },
+      "backend": "cedar",
+      "config": {
+        "backend": "cedar",
+        "backend_contract": {
+          "atomicity": "Each two-row change and its receipt are one synchronous database transaction. Group count, amount sum and payload length stay fixed, while stored bodies and revisions genuinely change.",
+          "client": {
+            "arrival": "ticker-paced closed loop; missed ticks under backpressure are not queued",
+            "connect_timeout_s": 2,
+            "connections_per_actor": 1,
+            "driver": "pgx/v5 v5.7.6",
+            "live_operation_timeout_s": 3,
+            "max_in_flight_per_actor": 1,
+            "protocol": "simple text",
+            "rollback_cleanup_timeout_s": 1,
+            "snapshot_read_rate_ceiling_per_s": 20,
+            "statement_cache": "disabled",
+            "tls": "disabled on the isolated lab network",
+            "write_rate_ceiling_per_s": 50
+          },
+          "consistency": "CedarDB snapshot isolation and PostgreSQL REPEATABLE READ for mutation/read transactions. Analytical SELECTs are individually snapshot-consistent. No serializable, multi-writer conflict or general linearizability claim.",
+          "data": {
+            "customers": 10000,
+            "default_rows": 1000000,
+            "groups": 100,
+            "mutable_pairs_default": 10000,
+            "nulls": false,
+            "pattern": "Each selected pair receives UPDATE then DELETE/reinsert; cycle through the configured pair window. Same analytical bucket, balanced signed amount adjustment, same payload length. One final pair remains historical and immutable.",
+            "payload": "192 bytes of repeated customer prefix plus 64 ASCII SHA256 hex characters; versioned suffix for actual mutations",
+            "payload_bytes": 256,
+            "types": "BIGINT PK id; INTEGER customer/amount; TEXT payload; BIGINT revision"
+          },
+          "deletes": "Two rows are deleted and reinserted inside one transaction; readers must never see the transient missing pair. Permanent delete/TTL/reclamation workloads remain separate.",
+          "durability": "Every connection sets/checks CedarDB async_commit=off or PostgreSQL synchronous_commit=on, fsync=on, full_page_writes=on. Retained-volume process/container crash is distinct from device/power loss.",
+          "limits": "Single Docker VM, no HA/replica/sharding claim. Same-key multi-writer conflicts, arbitrary update effects, permanent deletes, verified OS-cold access, open-loop saturation, disk EIO/full and physical power-loss recovery are unqualified. CedarDB engine source is closed; inspect versioned public APIs, shipped configuration and pinned pgx/PostgreSQL source.",
+          "namespace": "New UUID schema per case; preserve failed schemas. Drop a successful schema only after actors stop and complete external exports are fsynced/verified. Base orders fixture remains unchanged and independently verified.",
+          "operations": [
+            "paired row UPDATE",
+            "paired DELETE and reinsert",
+            "transactional native receipt",
+            "four-body repeatable-read snapshot",
+            "100-bucket analytical aggregate",
+            "ordered full-row and receipt export"
+          ],
+          "oracle": "Native receipt set must include every ACK and only externally intended sequences. Replay committed sequences, then verify every seeded row/version/body and all 100 group invariants. Independent snapshots verify latest committed pair and an older untouched pair; UTC prior-ACK watermark check uses a documented 10ms guard.",
+          "resources": "One active backend per performance cell, 4 CPUs/6 GiB/no swap. Each Go actor has 1 CPU/512 MiB/no swap; 1 analytical actor alone or 3 actors with mutations. Whole-store counters include the retained immutable base fixture as well as mutable data, receipts, indexes, WAL and engine files.",
+          "retries": "No mutation replay. All submitted errors remain ambiguous until native receipts and complete bodies are reconciled with fsynced external intents. Later requests use new sequence IDs."
+        },
+        "contract": "Synchronous repeatable-read transactions. Each paired UPDATE or DELETE/reinsert and its native receipt commit atomically. External intent/ACK journal; no mutation retries. Whole group totals stay fixed while actual queried bodies change.",
+        "created_ns": 1795982931321333000,
+        "generation": "4c7799f9129d43fb806eccd3a918fb6a",
+        "identity": "924c2a83e15f469b835d6a93f4af35f2",
+        "pairs": 8,
+        "reader_rate": 20,
+        "rows": 10000,
+        "source_sha256": {
+          "config/contract.json": "c9fd29a01d7745b628f06955328369c55ad4128cb2d392e21fbe9c3908b52203",
+          "config/mutable-contract.json": "3d554f4ef76142c041499fce6134ee171f9be498e6900f81018320b8eb805eea",
+          "deployment-controller/CMakeLists.txt": "05008c275fdf7f35a0b308baa8a71301d346359fadf9ed7ad444958dbaf38623",
+          "deployment-controller/src/cedar.hpp": "fbabbc1308d8bca79af4d159c8d87d907362dbadb37ae96635b78137578eda46",
+          "deployment-controller/src/evidence.cpp": "65b1a2393c530dec51843f268fdb62866669085121ca362c9b28f9679e18bd98",
+          "deployment-controller/src/lab.cpp": "e7a3935a03eb33d63e6f70f21c9f4e7bae9c93ff11fb09dd21972ffb429f511d",
+          "deployment-controller/src/lifecycle.cpp": "b698ed8076cccafe83318fd6271cb30e791092f374ce4676f749bee3db04cea7",
+          "deployment-controller/src/main.cpp": "e04ccdc19194269de7b4d68c40a279be0b1843b5cb98e9cdb8369e3031ef64dc",
+          "deployment-controller/src/oracle.cpp": "b56238e99ccbdfde5e061fcd093e0d7c140fad5ac95b32fd7617ac42f177ccdf",
+          "deployment-controller/src/ownership.hpp": "a2235bea4611934deaed991800e7361e8d12b47cd79806bbb2fd6af4b59ab869",
+          "deployment-controller/src/process.cpp": "f25691d42fa1c4b04e4ddbf5cac7598f63db2e2a0d183f486f50537f8fca50e5",
+          "deployment-controller/src/recovery.cpp": "95cdafa525f1ec90f7e41b6dd9d99242bd936868415fc080325cb3be4438a78d",
+          "deployment-controller/src/report.cpp": "e0fda29a8528abc5ec0dc215f1b7127b00238c861f817f89e7d22aa3144dcb8d",
+          "deployment-controller/src/resources.cpp": "693544030c193f926239c86bf83f16ee0484ff98d840774ab5f130a6768268b1",
+          "deployment-controller/tests/tests.cpp": "98f386d17b0ac54d0e878830d5cf98fdff0e472d90f0939bc135b773b2cdb59d",
+          "docker-compose.yml": "70f99ce213a2f6dab0593248985751ead3644ba8391d23a3ad8f095f821838cb",
+          "orders-workload/Dockerfile": "25b508b62456be94d2e63608a3314c93aa46633e620837465a703e61ed0c5bc9",
+          "orders-workload/analytics.go": "7c877b4ff3c713c7979f750abfe50f9b8cd7004e00da5691f9d724d653d4abaf",
+          "orders-workload/analytics_test.go": "0a40aeeb571efef90e3e3827bc80b8dd557bca1b4ada3838f41e88569c4d96a6",
+          "orders-workload/go.mod": "640974387b995fa723f98e37f36c28ad67eba09cc0ddb5f13f24dbef24e46916",
+          "orders-workload/go.sum": "4e7e05768d607a1cc09d1dbe92d138751e9111200e8eadf2be5d7c99b189e834",
+          "orders-workload/main.go": "240286bc6ddac85f525cc7d77ffe313f3f9602835b33c163e6e67b0da75af576",
+          "orders-workload/mutable.go": "adf0a77169041245785ee38ea414333d821af02bdeb70fbdf4451dd0fd657fad",
+          "orders-workload/mutable_test.go": "87872c937f2b206d350d772524129a004543fac521f6f0780064215e0d95d0e5",
+          "orders-workload/process_test.go": "178ba50732f8ae3f9b3701eff7de4f70098be3bcdbd9e022a482694f835eb4d6",
+          "postgres-initdb/10-backup-auth.sh": "0aceb882d70cfaa08cee0cb13c4afa0a644c95e498f85c24a3e868a24dba48f4",
+          "projects/analytical-contention/deployment-controller/src/analysis.hpp": "94236f8ac6168f897baca83a4e7d9ce297ecc9268a790c36909aaf4f1ed7fc46",
+          "projects/analytical-contention/deployment-controller/src/analytics.cpp": "ef7f88f1d451700a2d82a8bac5721407eed99237a6632d6a0d98bfcb1c8de6db",
+          "projects/analytical-contention/deployment-controller/src/report.cpp": "6f011eb7bcaacc2d801f1cb6512d791009cc7304126dc13a5f402a2f06c9cc3b",
+          "projects/analytical-contention/deployment-controller/src/tests.cpp": "b84b88d966a52c7d039400cfceb7a3ad25e06d3b5ee149cc53ad60cb04382dc1",
+          "projects/transactional-mutations/deployment-controller/src/benchmark.cpp": "ca6365dca112d86ecf350f50acd8c733e9b5e5e94c8bf6a1e6687f5f1be0c8ae",
+          "projects/transactional-mutations/deployment-controller/src/lab.cpp": "eed23d139447678e55634de73503cd5a0f4cafff7f3de2fa3d19cfd8d3da52ce",
+          "projects/transactional-mutations/deployment-controller/src/mutable.hpp": "81e3189f1ffc1b703115ced97fb7960b9e48742af5443917724c32f76513a77c",
+          "projects/transactional-mutations/deployment-controller/src/oracle.cpp": "618c92465fb5dbfe45ddbe2a0cda664cc43c119a99a32b4ced889231c49522df",
+          "projects/transactional-mutations/deployment-controller/src/report.cpp": "8cdfafff180626be030ae166c5c0742edb12325f91388ccddf51658094d95aec",
+          "projects/transactional-mutations/deployment-controller/src/tests.cpp": "2393bf7eee86e6c5c95c997f759d4b7eceb70b515dd7310d9d97833b68e84092"
+        },
+        "writer_rate": 50
+      },
+      "crash": false,
+      "native_compression": {
+        "available": true,
+        "query": "SELECT v.attributename,v.encoding,v.generalcompression,v.uncompressedsize,v.encodedsize,v.compressedsize FROM cedardb_compression_info v JOIN pg_class c ON c.oid=v.oid JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relname='mutable_orders' AND n.nspname='mutable_924c2a83e15f469b835d6a93f4af35f2'",
+        "records": [
+          {
+            "children_peak_rss_kib": 0,
+            "children_system_cpu_seconds": 0,
+            "children_user_cpu_seconds": 0,
+            "cpu.max": "100000 100000\n",
+            "cpu.stat": "usage_usec 11687\nuser_usec 8765\nsystem_usec 2921\nnice_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+            "cpu_percent_one_core_100_self_and_reaped_children": 6.208540947024119,
+            "io.stat": "",
+            "kind": "process-resources",
+            "main_cpu_seconds_self_and_reaped_children": 0.002031,
+            "main_wall_seconds": 0.032713,
+            "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+            "memory.max": "536870912\n",
+            "memory.peak": "7323648\n",
+            "memory.swap.max": "0\n",
+            "peak_rss_kib": 13724,
+            "scope": "Linux Docker process lifetime; CPU covers all Go threads. Native cgroup peaks include charged cache/kernel memory.",
+            "system_cpu_seconds": 0.001918,
+            "timing_scope": "Main wall time and CPU deltas bracket the operation and connection close; process-lifetime totals separately include runtime startup. Rusage/timer calls add small measurement overhead; native counters are sampled before final JSON/exit. Cgroup counters include parent/children; do not add them to process CPU again.",
+            "user_cpu_seconds": 0.008634
+          }
+        ],
+        "scope": "Native cold-column statistics for this case's mutable_orders; empty rows do not establish no compression"
+      },
+      "native_controls": {
+        "kind": "mutable-negative-controls",
+        "passed": true,
+        "readonly_sqlstate": "25006",
+        "rollback_sqlstate": "22012"
+      },
+      "phases": {
+        "baseline": {
+          "reader": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 100,
+              "p50_ms": 1.495708,
+              "p99_ms": 3.2775,
+              "rate": 19.886824084137174
+            }
+          },
+          "writer": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 251,
+              "p50_ms": 5.205667,
+              "p99_ms": 16.130292,
+              "rate": 49.91592845118431
+            }
+          }
+        }
+      },
+      "proof": {
+        "acknowledged_loss": 0,
+        "acknowledged_transactions": 623,
+        "applied_unacknowledged_intents": 0,
+        "committed_transactions": 623,
+        "compression": [
+          {
+            "archive_bytes": 607302,
+            "codec": "gzip",
+            "compression_library": {
+              "compiled_version": "1.3.2",
+              "container": "gzip",
+              "cpu_clock": "CLOCK_THREAD_CPUTIME_ID",
+              "level": 1,
+              "name": "zlib",
+              "runtime_version": "1.3.2"
+            },
+            "cpu_ns": 8043916,
+            "file": "rows.csv",
+            "level": 1,
+            "ratio": 4.522539033298096,
+            "scope": "Off-path CSV compressibility, not native engine compression",
+            "source_bytes": 2746547,
+            "wall_ns": 8057958
+          },
+          {
+            "archive_bytes": 2100,
+            "codec": "gzip",
+            "compression_library": {
+              "compiled_version": "1.3.2",
+              "container": "gzip",
+              "cpu_clock": "CLOCK_THREAD_CPUTIME_ID",
+              "level": 1,
+              "name": "zlib",
+              "runtime_version": "1.3.2"
+            },
+            "cpu_ns": 30000,
+            "file": "receipts.csv",
+            "level": 1,
+            "ratio": 7.37952380952381,
+            "scope": "Off-path CSV compressibility, not native engine compression",
+            "source_bytes": 15497,
+            "wall_ns": 30209
+          }
+        ],
+        "groups_verified": 100,
+        "intents": 623,
+        "last_committed_seq": 623,
+        "read_history": {
+          "ack_lower_bound_clock_guard_ms": 10,
+          "mismatches": 0,
+          "requests": 238,
+          "scope": "Four-body repeatable-read snapshots and prior-ACK watermark lower bounds; shared-VM UTC with a conservative guard, not a general linearizability proof",
+          "successful_snapshots": 238
+        },
+        "receipt_export_sha256": "41b0482f6dd94f7cb28128a350537a5073b89a90abcb6ad37c29ea97bdd354d9",
+        "row_export_sha256": "c7ed3be4d30aa30d62c387519c682859f6ebc3aaac980b35a1b9b324a56da46d",
+        "seed_rows_verified": 10000,
+        "wrong_duplicate_or_partial_rows": 0
+      },
+      "raw_result_sha256": "376e15169ae2c4dc13ce1f788ec91026cd9a35debe5f36bab3b0c9bee81644be",
+      "resources": {
+        "cedar": {
+          "average_cpu_percent_one_core_100_observed_intervals": 86.10237563217211,
+          "cpu_percent_one_core_100_min_max": [
+            4.226191915041054,
+            225.98013131618947
+          ],
+          "io_and_network": {
+            "block_254:0_read_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 655360,
+              "observed_seconds": 16.689284,
+              "per_second": 39268.31133079166
+            },
+            "block_254:0_write_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 19574784,
+              "observed_seconds": 16.689284,
+              "per_second": 1172895.3740615833
+            },
+            "native_block_254:0_read_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 655360,
+              "observed_seconds": 16.689285,
+              "per_second": 39268.30897788611
+            },
+            "native_block_254:0_read_operations": {
+              "counter_resets": 0,
+              "observed_delta": 10,
+              "observed_seconds": 16.689285,
+              "per_second": 0.5991868435346391
+            },
+            "native_block_254:0_write_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 19574784,
+              "observed_seconds": 16.689285,
+              "per_second": 1172895.3037832356
+            },
+            "native_block_254:0_write_operations": {
+              "counter_resets": 0,
+              "observed_delta": 4135,
+              "observed_seconds": 16.689285,
+              "per_second": 247.76375980157326
+            },
+            "network_eth0_rx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 3561105,
+              "observed_seconds": 16.689284,
+              "per_second": 213376.73922979558
+            },
+            "network_eth0_tx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 34927311,
+              "observed_seconds": 16.689284,
+              "per_second": 2092798.6485220096
+            }
+          },
+          "io_scope": "Kernel per-device and per-interface counters, with reset intervals excluded. Missing fields are unavailable, not zero. Do not sum stacked devices or both endpoints into physical traffic; raw counters remain authoritative.",
+          "observed_counter_resets": 0,
+          "observed_cpu_core_seconds": 14.36987,
+          "sampled_charged_memory_bytes_min_mean_max": [
+            163090432.0,
+            191278226.2857143,
+            194891776.0
+          ],
+          "sampled_disk_bytes_min_max": {
+            "/backups": {
+              "allocated_bytes": [
+                55156736,
+                55156736
+              ],
+              "logical_bytes": [
+                54952758,
+                54952758
+              ]
+            },
+            "/var/lib/cedardb/data/database": {
+              "allocated_bytes": [
+                1616326656,
+                1616867328
+              ],
+              "logical_bytes": [
+                20997271,
+                37319338
+              ]
+            }
+          },
+          "samples": 14,
+          "scope": "About 1s cadence. CPU covers deltas between usable native samples; restart/reset intervals and initial/final partial intervals are excluded, not estimated. Raw block I/O and all native fields remain in JSONL. This is not process RSS or a complete CPU total across crashes.",
+          "unavailable_samples": 0
+        },
+        "reader": {
+          "average_cpu_percent_one_core_100_observed_intervals": 0.5826433318077178,
+          "cpu_percent_one_core_100_min_max": [
+            0.436450883390062,
+            0.7370314419743382
+          ],
+          "io_and_network": {
+            "network_eth0_rx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 357886,
+              "observed_seconds": 10.529083,
+              "per_second": 33990.23447720946
+            },
+            "network_eth0_tx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 156492,
+              "observed_seconds": 10.529083,
+              "per_second": 14862.832784203525
+            }
+          },
+          "io_scope": "Kernel per-device and per-interface counters, with reset intervals excluded. Missing fields are unavailable, not zero. Do not sum stacked devices or both endpoints into physical traffic; raw counters remain authoritative.",
+          "observed_counter_resets": 0,
+          "observed_cpu_core_seconds": 0.061347,
+          "sampled_charged_memory_bytes_min_mean_max": [
+            3194880.0,
+            5425379.555555556,
+            7966720.0
+          ],
+          "sampled_disk_bytes_min_max": {},
+          "samples": 9,
+          "scope": "About 1s cadence. CPU covers deltas between usable native samples; restart/reset intervals and initial/final partial intervals are excluded, not estimated. Raw block I/O and all native fields remain in JSONL. This is not process RSS or a complete CPU total across crashes.",
+          "unavailable_samples": 2
+        },
+        "writer": {
+          "average_cpu_percent_one_core_100_observed_intervals": 2.0180087940205595,
+          "cpu_percent_one_core_100_min_max": [
+            1.6477536029290676,
+            2.527764164813209
+          ],
+          "io_and_network": {
+            "network_eth0_rx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 285228,
+              "observed_seconds": 10.528745,
+              "per_second": 27090.408211045095
+            },
+            "network_eth0_tx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 714327,
+              "observed_seconds": 10.528745,
+              "per_second": 67845.40797597435
+            }
+          },
+          "io_scope": "Kernel per-device and per-interface counters, with reset intervals excluded. Missing fields are unavailable, not zero. Do not sum stacked devices or both endpoints into physical traffic; raw counters remain authoritative.",
+          "observed_counter_resets": 0,
+          "observed_cpu_core_seconds": 0.21247099999999997,
+          "sampled_charged_memory_bytes_min_mean_max": [
+            5459968.0,
+            7357326.222222222,
+            8581120.0
+          ],
+          "sampled_disk_bytes_min_max": {},
+          "samples": 9,
+          "scope": "About 1s cadence. CPU covers deltas between usable native samples; restart/reset intervals and initial/final partial intervals are excluded, not estimated. Raw block I/O and all native fields remain in JSONL. This is not process RSS or a complete CPU total across crashes.",
+          "unavailable_samples": 2
+        }
+      },
+      "source_directory": "results/mutable/924c2a83e15f469b835d6a93f4af35f2"
+    },
+    {
+      "actors": {
+        "reader": {
+          "cpu_limit": 1.0,
+          "image_id": "sha256:a6ac589cad374bfa25417dfe16e9a57bb2c86f9ff59c90f1ba8a85cd70512ad0",
+          "memory_limit_bytes": 536870912
+        },
+        "writer": {
+          "cpu_limit": 1.0,
+          "image_id": "sha256:a6ac589cad374bfa25417dfe16e9a57bb2c86f9ff59c90f1ba8a85cd70512ad0",
+          "memory_limit_bytes": 536870912
+        }
+      },
+      "backend": "postgres",
+      "config": {
+        "backend": "postgres",
+        "backend_contract": {
+          "atomicity": "Each two-row change and its receipt are one synchronous database transaction. Group count, amount sum and payload length stay fixed, while stored bodies and revisions genuinely change.",
+          "client": {
+            "arrival": "ticker-paced closed loop; missed ticks under backpressure are not queued",
+            "connect_timeout_s": 2,
+            "connections_per_actor": 1,
+            "driver": "pgx/v5 v5.7.6",
+            "live_operation_timeout_s": 3,
+            "max_in_flight_per_actor": 1,
+            "protocol": "simple text",
+            "rollback_cleanup_timeout_s": 1,
+            "snapshot_read_rate_ceiling_per_s": 20,
+            "statement_cache": "disabled",
+            "tls": "disabled on the isolated lab network",
+            "write_rate_ceiling_per_s": 50
+          },
+          "consistency": "CedarDB snapshot isolation and PostgreSQL REPEATABLE READ for mutation/read transactions. Analytical SELECTs are individually snapshot-consistent. No serializable, multi-writer conflict or general linearizability claim.",
+          "data": {
+            "customers": 10000,
+            "default_rows": 1000000,
+            "groups": 100,
+            "mutable_pairs_default": 10000,
+            "nulls": false,
+            "pattern": "Each selected pair receives UPDATE then DELETE/reinsert; cycle through the configured pair window. Same analytical bucket, balanced signed amount adjustment, same payload length. One final pair remains historical and immutable.",
+            "payload": "192 bytes of repeated customer prefix plus 64 ASCII SHA256 hex characters; versioned suffix for actual mutations",
+            "payload_bytes": 256,
+            "types": "BIGINT PK id; INTEGER customer/amount; TEXT payload; BIGINT revision"
+          },
+          "deletes": "Two rows are deleted and reinserted inside one transaction; readers must never see the transient missing pair. Permanent delete/TTL/reclamation workloads remain separate.",
+          "durability": "Every connection sets/checks CedarDB async_commit=off or PostgreSQL synchronous_commit=on, fsync=on, full_page_writes=on. Retained-volume process/container crash is distinct from device/power loss.",
+          "limits": "Single Docker VM, no HA/replica/sharding claim. Same-key multi-writer conflicts, arbitrary update effects, permanent deletes, verified OS-cold access, open-loop saturation, disk EIO/full and physical power-loss recovery are unqualified. CedarDB engine source is closed; inspect versioned public APIs, shipped configuration and pinned pgx/PostgreSQL source.",
+          "namespace": "New UUID schema per case; preserve failed schemas. Drop a successful schema only after actors stop and complete external exports are fsynced/verified. Base orders fixture remains unchanged and independently verified.",
+          "operations": [
+            "paired row UPDATE",
+            "paired DELETE and reinsert",
+            "transactional native receipt",
+            "four-body repeatable-read snapshot",
+            "100-bucket analytical aggregate",
+            "ordered full-row and receipt export"
+          ],
+          "oracle": "Native receipt set must include every ACK and only externally intended sequences. Replay committed sequences, then verify every seeded row/version/body and all 100 group invariants. Independent snapshots verify latest committed pair and an older untouched pair; UTC prior-ACK watermark check uses a documented 10ms guard.",
+          "resources": "One active backend per performance cell, 4 CPUs/6 GiB/no swap. Each Go actor has 1 CPU/512 MiB/no swap; 1 analytical actor alone or 3 actors with mutations. Whole-store counters include the retained immutable base fixture as well as mutable data, receipts, indexes, WAL and engine files.",
+          "retries": "No mutation replay. All submitted errors remain ambiguous until native receipts and complete bodies are reconciled with fsynced external intents. Later requests use new sequence IDs."
+        },
+        "contract": "Synchronous repeatable-read transactions. Each paired UPDATE or DELETE/reinsert and its native receipt commit atomically. External intent/ACK journal; no mutation retries. Whole group totals stay fixed while actual queried bodies change.",
+        "created_ns": 1795982950580156000,
+        "generation": "4c7799f9129d43fb806eccd3a918fb6a",
+        "identity": "dab82c64636747d393419b013bee51a8",
+        "pairs": 8,
+        "reader_rate": 20,
+        "rows": 10000,
+        "source_sha256": {
+          "config/contract.json": "c9fd29a01d7745b628f06955328369c55ad4128cb2d392e21fbe9c3908b52203",
+          "config/mutable-contract.json": "3d554f4ef76142c041499fce6134ee171f9be498e6900f81018320b8eb805eea",
+          "deployment-controller/CMakeLists.txt": "05008c275fdf7f35a0b308baa8a71301d346359fadf9ed7ad444958dbaf38623",
+          "deployment-controller/src/cedar.hpp": "fbabbc1308d8bca79af4d159c8d87d907362dbadb37ae96635b78137578eda46",
+          "deployment-controller/src/evidence.cpp": "65b1a2393c530dec51843f268fdb62866669085121ca362c9b28f9679e18bd98",
+          "deployment-controller/src/lab.cpp": "e7a3935a03eb33d63e6f70f21c9f4e7bae9c93ff11fb09dd21972ffb429f511d",
+          "deployment-controller/src/lifecycle.cpp": "b698ed8076cccafe83318fd6271cb30e791092f374ce4676f749bee3db04cea7",
+          "deployment-controller/src/main.cpp": "e04ccdc19194269de7b4d68c40a279be0b1843b5cb98e9cdb8369e3031ef64dc",
+          "deployment-controller/src/oracle.cpp": "b56238e99ccbdfde5e061fcd093e0d7c140fad5ac95b32fd7617ac42f177ccdf",
+          "deployment-controller/src/ownership.hpp": "a2235bea4611934deaed991800e7361e8d12b47cd79806bbb2fd6af4b59ab869",
+          "deployment-controller/src/process.cpp": "f25691d42fa1c4b04e4ddbf5cac7598f63db2e2a0d183f486f50537f8fca50e5",
+          "deployment-controller/src/recovery.cpp": "95cdafa525f1ec90f7e41b6dd9d99242bd936868415fc080325cb3be4438a78d",
+          "deployment-controller/src/report.cpp": "e0fda29a8528abc5ec0dc215f1b7127b00238c861f817f89e7d22aa3144dcb8d",
+          "deployment-controller/src/resources.cpp": "693544030c193f926239c86bf83f16ee0484ff98d840774ab5f130a6768268b1",
+          "deployment-controller/tests/tests.cpp": "98f386d17b0ac54d0e878830d5cf98fdff0e472d90f0939bc135b773b2cdb59d",
+          "docker-compose.yml": "70f99ce213a2f6dab0593248985751ead3644ba8391d23a3ad8f095f821838cb",
+          "orders-workload/Dockerfile": "25b508b62456be94d2e63608a3314c93aa46633e620837465a703e61ed0c5bc9",
+          "orders-workload/analytics.go": "7c877b4ff3c713c7979f750abfe50f9b8cd7004e00da5691f9d724d653d4abaf",
+          "orders-workload/analytics_test.go": "0a40aeeb571efef90e3e3827bc80b8dd557bca1b4ada3838f41e88569c4d96a6",
+          "orders-workload/go.mod": "640974387b995fa723f98e37f36c28ad67eba09cc0ddb5f13f24dbef24e46916",
+          "orders-workload/go.sum": "4e7e05768d607a1cc09d1dbe92d138751e9111200e8eadf2be5d7c99b189e834",
+          "orders-workload/main.go": "240286bc6ddac85f525cc7d77ffe313f3f9602835b33c163e6e67b0da75af576",
+          "orders-workload/mutable.go": "adf0a77169041245785ee38ea414333d821af02bdeb70fbdf4451dd0fd657fad",
+          "orders-workload/mutable_test.go": "87872c937f2b206d350d772524129a004543fac521f6f0780064215e0d95d0e5",
+          "orders-workload/process_test.go": "178ba50732f8ae3f9b3701eff7de4f70098be3bcdbd9e022a482694f835eb4d6",
+          "postgres-initdb/10-backup-auth.sh": "0aceb882d70cfaa08cee0cb13c4afa0a644c95e498f85c24a3e868a24dba48f4",
+          "projects/analytical-contention/deployment-controller/src/analysis.hpp": "94236f8ac6168f897baca83a4e7d9ce297ecc9268a790c36909aaf4f1ed7fc46",
+          "projects/analytical-contention/deployment-controller/src/analytics.cpp": "ef7f88f1d451700a2d82a8bac5721407eed99237a6632d6a0d98bfcb1c8de6db",
+          "projects/analytical-contention/deployment-controller/src/report.cpp": "6f011eb7bcaacc2d801f1cb6512d791009cc7304126dc13a5f402a2f06c9cc3b",
+          "projects/analytical-contention/deployment-controller/src/tests.cpp": "b84b88d966a52c7d039400cfceb7a3ad25e06d3b5ee149cc53ad60cb04382dc1",
+          "projects/transactional-mutations/deployment-controller/src/benchmark.cpp": "ca6365dca112d86ecf350f50acd8c733e9b5e5e94c8bf6a1e6687f5f1be0c8ae",
+          "projects/transactional-mutations/deployment-controller/src/lab.cpp": "eed23d139447678e55634de73503cd5a0f4cafff7f3de2fa3d19cfd8d3da52ce",
+          "projects/transactional-mutations/deployment-controller/src/mutable.hpp": "81e3189f1ffc1b703115ced97fb7960b9e48742af5443917724c32f76513a77c",
+          "projects/transactional-mutations/deployment-controller/src/oracle.cpp": "618c92465fb5dbfe45ddbe2a0cda664cc43c119a99a32b4ced889231c49522df",
+          "projects/transactional-mutations/deployment-controller/src/report.cpp": "8cdfafff180626be030ae166c5c0742edb12325f91388ccddf51658094d95aec",
+          "projects/transactional-mutations/deployment-controller/src/tests.cpp": "2393bf7eee86e6c5c95c997f759d4b7eceb70b515dd7310d9d97833b68e84092"
+        },
+        "writer_rate": 50
+      },
+      "crash": false,
+      "native_compression": {
+        "available": true,
+        "query": "SELECT coalesce(pg_column_compression(payload),'none'),count(*),sum(pg_column_size(payload)) FROM \"mutable_dab82c64636747d393419b013bee51a8\".mutable_orders GROUP BY pg_column_compression(payload)",
+        "records": [
+          [
+            "none",
+            10000,
+            2600000
+          ],
+          {
+            "children_peak_rss_kib": 0,
+            "children_system_cpu_seconds": 0,
+            "children_user_cpu_seconds": 0,
+            "cpu.max": "100000 100000\n",
+            "cpu.stat": "usage_usec 12140\nuser_usec 4046\nsystem_usec 8093\nnice_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+            "cpu_percent_one_core_100_self_and_reaped_children": 30.386654882533332,
+            "io.stat": "",
+            "kind": "process-resources",
+            "main_cpu_seconds_self_and_reaped_children": 0.001837,
+            "main_wall_seconds": 0.006045417,
+            "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+            "memory.max": "536870912\n",
+            "memory.peak": "6848512\n",
+            "memory.swap.max": "0\n",
+            "peak_rss_kib": 13904,
+            "scope": "Linux Docker process lifetime; CPU covers all Go threads. Native cgroup peaks include charged cache/kernel memory.",
+            "system_cpu_seconds": 0.006927,
+            "timing_scope": "Main wall time and CPU deltas bracket the operation and connection close; process-lifetime totals separately include runtime startup. Rusage/timer calls add small measurement overhead; native counters are sampled before final JSON/exit. Cgroup counters include parent/children; do not add them to process CPU again.",
+            "user_cpu_seconds": 0.003958
+          }
+        ],
+        "scope": "Actual mutable payload storage/compression; tuple, index, receipt, WAL and base fixture bytes are separate"
+      },
+      "native_controls": {
+        "kind": "mutable-negative-controls",
+        "passed": true,
+        "readonly_sqlstate": "25006",
+        "rollback_sqlstate": "22012"
+      },
+      "phases": {
+        "baseline": {
+          "reader": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 102,
+              "p50_ms": 0.6391465000000001,
+              "p99_ms": 1.462875,
+              "rate": 20.01611100699681
+            }
+          },
+          "writer": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 255,
+              "p50_ms": 0.931375,
+              "p99_ms": 2.901583,
+              "rate": 50.04027751749202
+            }
+          }
+        }
+      },
+      "proof": {
+        "acknowledged_loss": 0,
+        "acknowledged_transactions": 630,
+        "applied_unacknowledged_intents": 0,
+        "committed_transactions": 630,
+        "compression": [
+          {
+            "archive_bytes": 607287,
+            "codec": "gzip",
+            "compression_library": {
+              "compiled_version": "1.3.2",
+              "container": "gzip",
+              "cpu_clock": "CLOCK_THREAD_CPUTIME_ID",
+              "level": 1,
+              "name": "zlib",
+              "runtime_version": "1.3.2"
+            },
+            "cpu_ns": 8048792,
+            "file": "rows.csv",
+            "level": 1,
+            "ratio": 4.522650740094881,
+            "scope": "Off-path CSV compressibility, not native engine compression",
+            "source_bytes": 2746547,
+            "wall_ns": 8058333
+          },
+          {
+            "archive_bytes": 2121,
+            "codec": "gzip",
+            "compression_library": {
+              "compiled_version": "1.3.2",
+              "container": "gzip",
+              "cpu_clock": "CLOCK_THREAD_CPUTIME_ID",
+              "level": 1,
+              "name": "zlib",
+              "runtime_version": "1.3.2"
+            },
+            "cpu_ns": 35540,
+            "file": "receipts.csv",
+            "level": 1,
+            "ratio": 7.3894389438943895,
+            "scope": "Off-path CSV compressibility, not native engine compression",
+            "source_bytes": 15673,
+            "wall_ns": 35959
+          }
+        ],
+        "groups_verified": 100,
+        "intents": 630,
+        "last_committed_seq": 630,
+        "read_history": {
+          "ack_lower_bound_clock_guard_ms": 10,
+          "mismatches": 0,
+          "requests": 239,
+          "scope": "Four-body repeatable-read snapshots and prior-ACK watermark lower bounds; shared-VM UTC with a conservative guard, not a general linearizability proof",
+          "successful_snapshots": 239
+        },
+        "receipt_export_sha256": "c9ce49d0d98f0b6a5f697ee86a998ddb7116359938845909917b54e927096190",
+        "row_export_sha256": "0100fcc0237795c91bb657ab280f4c8afea5c222e3db8342a2951ffe39b162d5",
+        "seed_rows_verified": 10000,
+        "wrong_duplicate_or_partial_rows": 0
+      },
+      "raw_result_sha256": "79a3f98f3931c64188026811f70fa4c8f6ea919a6312e36b4955117ab4133013",
+      "resources": {
+        "postgres": {
+          "average_cpu_percent_one_core_100_observed_intervals": 39.37175855952482,
+          "cpu_percent_one_core_100_min_max": [
+            2.124437778565769,
+            101.91029836676198
+          ],
+          "io_and_network": {
+            "block_254:0_read_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 0,
+              "observed_seconds": 16.588304,
+              "per_second": 0.0
+            },
+            "block_254:0_write_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 3694592,
+              "observed_seconds": 16.588304,
+              "per_second": 222722.70872296527
+            },
+            "native_block_254:0_read_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 0,
+              "observed_seconds": 16.588297,
+              "per_second": 0.0
+            },
+            "native_block_254:0_read_operations": {
+              "counter_resets": 0,
+              "observed_delta": 0,
+              "observed_seconds": 16.588297,
+              "per_second": 0.0
+            },
+            "native_block_254:0_write_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 3694592,
+              "observed_seconds": 16.588297,
+              "per_second": 222722.80270843956
+            },
+            "native_block_254:0_write_operations": {
+              "counter_resets": 0,
+              "observed_delta": 657,
+              "observed_seconds": 16.588297,
+              "per_second": 39.60623564914469
+            },
+            "network_eth0_rx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 1641277,
+              "observed_seconds": 16.588304,
+              "per_second": 98941.82069487032
+            },
+            "network_eth0_tx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 10920818,
+              "observed_seconds": 16.588304,
+              "per_second": 658344.45763714
+            }
+          },
+          "io_scope": "Kernel per-device and per-interface counters, with reset intervals excluded. Missing fields are unavailable, not zero. Do not sum stacked devices or both endpoints into physical traffic; raw counters remain authoritative.",
+          "observed_counter_resets": 0,
+          "observed_cpu_core_seconds": 6.531106999999999,
+          "sampled_charged_memory_bytes_min_mean_max": [
+            97976320.0,
+            108855881.14285715,
+            112054272.0
+          ],
+          "sampled_disk_bytes_min_max": {
+            "/var/lib/postgresql/data": {
+              "allocated_bytes": [
+                61591552,
+                65294336
+              ],
+              "logical_bytes": [
+                61529491,
+                65232275
+              ]
+            }
+          },
+          "samples": 14,
+          "scope": "About 1s cadence. CPU covers deltas between usable native samples; restart/reset intervals and initial/final partial intervals are excluded, not estimated. Raw block I/O and all native fields remain in JSONL. This is not process RSS or a complete CPU total across crashes.",
+          "unavailable_samples": 0
+        },
+        "reader": {
+          "average_cpu_percent_one_core_100_observed_intervals": 0.5480651961225422,
+          "cpu_percent_one_core_100_min_max": [
+            0.4048659433806948,
+            0.7773837553074623
+          ],
+          "io_and_network": {
+            "network_eth0_rx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 356185,
+              "observed_seconds": 10.44602,
+              "per_second": 34097.67547831614
+            },
+            "network_eth0_tx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 155747,
+              "observed_seconds": 10.44602,
+              "per_second": 14909.697664756528
+            }
+          },
+          "io_scope": "Kernel per-device and per-interface counters, with reset intervals excluded. Missing fields are unavailable, not zero. Do not sum stacked devices or both endpoints into physical traffic; raw counters remain authoritative.",
+          "observed_counter_resets": 0,
+          "observed_cpu_core_seconds": 0.057250999999999996,
+          "sampled_charged_memory_bytes_min_mean_max": [
+            3162112.0,
+            5417187.555555556,
+            7962624.0
+          ],
+          "sampled_disk_bytes_min_max": {},
+          "samples": 9,
+          "scope": "About 1s cadence. CPU covers deltas between usable native samples; restart/reset intervals and initial/final partial intervals are excluded, not estimated. Raw block I/O and all native fields remain in JSONL. This is not process RSS or a complete CPU total across crashes.",
+          "unavailable_samples": 2
+        },
+        "writer": {
+          "average_cpu_percent_one_core_100_observed_intervals": 1.8281762660975847,
+          "cpu_percent_one_core_100_min_max": [
+            1.3222113695280924,
+            2.57378788065666
+          ],
+          "io_and_network": {
+            "network_eth0_rx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 282572,
+              "observed_seconds": 10.44489,
+              "per_second": 27053.611861876958
+            },
+            "network_eth0_tx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 707591,
+              "observed_seconds": 10.44489,
+              "per_second": 67745.18448734262
+            }
+          },
+          "io_scope": "Kernel per-device and per-interface counters, with reset intervals excluded. Missing fields are unavailable, not zero. Do not sum stacked devices or both endpoints into physical traffic; raw counters remain authoritative.",
+          "observed_counter_resets": 0,
+          "observed_cpu_core_seconds": 0.19095099999999998,
+          "sampled_charged_memory_bytes_min_mean_max": [
+            5533696.0,
+            7441066.666666667,
+            8650752.0
+          ],
+          "sampled_disk_bytes_min_max": {},
+          "samples": 9,
+          "scope": "About 1s cadence. CPU covers deltas between usable native samples; restart/reset intervals and initial/final partial intervals are excluded, not estimated. Raw block I/O and all native fields remain in JSONL. This is not process RSS or a complete CPU total across crashes.",
+          "unavailable_samples": 2
+        }
+      },
+      "source_directory": "results/mutable/dab82c64636747d393419b013bee51a8"
+    },
+    {
+      "actors": {
+        "reader": {
+          "cpu_limit": 1.0,
+          "image_id": "sha256:a6ac589cad374bfa25417dfe16e9a57bb2c86f9ff59c90f1ba8a85cd70512ad0",
+          "memory_limit_bytes": 536870912
+        },
+        "writer": {
+          "cpu_limit": 1.0,
+          "image_id": "sha256:a6ac589cad374bfa25417dfe16e9a57bb2c86f9ff59c90f1ba8a85cd70512ad0",
+          "memory_limit_bytes": 536870912
+        }
+      },
+      "backend": "postgres",
+      "config": {
+        "backend": "postgres",
+        "backend_contract": {
+          "atomicity": "Each two-row change and its receipt are one synchronous database transaction. Group count, amount sum and payload length stay fixed, while stored bodies and revisions genuinely change.",
+          "client": {
+            "arrival": "ticker-paced closed loop; missed ticks under backpressure are not queued",
+            "connect_timeout_s": 2,
+            "connections_per_actor": 1,
+            "driver": "pgx/v5 v5.7.6",
+            "live_operation_timeout_s": 3,
+            "max_in_flight_per_actor": 1,
+            "protocol": "simple text",
+            "rollback_cleanup_timeout_s": 1,
+            "snapshot_read_rate_ceiling_per_s": 20,
+            "statement_cache": "disabled",
+            "tls": "disabled on the isolated lab network",
+            "write_rate_ceiling_per_s": 50
+          },
+          "consistency": "CedarDB snapshot isolation and PostgreSQL REPEATABLE READ for mutation/read transactions. Analytical SELECTs are individually snapshot-consistent. No serializable, multi-writer conflict or general linearizability claim.",
+          "data": {
+            "customers": 10000,
+            "default_rows": 1000000,
+            "groups": 100,
+            "mutable_pairs_default": 10000,
+            "nulls": false,
+            "pattern": "Each selected pair receives UPDATE then DELETE/reinsert; cycle through the configured pair window. Same analytical bucket, balanced signed amount adjustment, same payload length. One final pair remains historical and immutable.",
+            "payload": "192 bytes of repeated customer prefix plus 64 ASCII SHA256 hex characters; versioned suffix for actual mutations",
+            "payload_bytes": 256,
+            "types": "BIGINT PK id; INTEGER customer/amount; TEXT payload; BIGINT revision"
+          },
+          "deletes": "Two rows are deleted and reinserted inside one transaction; readers must never see the transient missing pair. Permanent delete/TTL/reclamation workloads remain separate.",
+          "durability": "Every connection sets/checks CedarDB async_commit=off or PostgreSQL synchronous_commit=on, fsync=on, full_page_writes=on. Retained-volume process/container crash is distinct from device/power loss.",
+          "limits": "Single Docker VM, no HA/replica/sharding claim. Same-key multi-writer conflicts, arbitrary update effects, permanent deletes, verified OS-cold access, open-loop saturation, disk EIO/full and physical power-loss recovery are unqualified. CedarDB engine source is closed; inspect versioned public APIs, shipped configuration and pinned pgx/PostgreSQL source.",
+          "namespace": "New UUID schema per case; preserve failed schemas. Drop a successful schema only after actors stop and complete external exports are fsynced/verified. Base orders fixture remains unchanged and independently verified.",
+          "operations": [
+            "paired row UPDATE",
+            "paired DELETE and reinsert",
+            "transactional native receipt",
+            "four-body repeatable-read snapshot",
+            "100-bucket analytical aggregate",
+            "ordered full-row and receipt export"
+          ],
+          "oracle": "Native receipt set must include every ACK and only externally intended sequences. Replay committed sequences, then verify every seeded row/version/body and all 100 group invariants. Independent snapshots verify latest committed pair and an older untouched pair; UTC prior-ACK watermark check uses a documented 10ms guard.",
+          "resources": "One active backend per performance cell, 4 CPUs/6 GiB/no swap. Each Go actor has 1 CPU/512 MiB/no swap; 1 analytical actor alone or 3 actors with mutations. Whole-store counters include the retained immutable base fixture as well as mutable data, receipts, indexes, WAL and engine files.",
+          "retries": "No mutation replay. All submitted errors remain ambiguous until native receipts and complete bodies are reconciled with fsynced external intents. Later requests use new sequence IDs."
+        },
+        "contract": "Synchronous repeatable-read transactions. Each paired UPDATE or DELETE/reinsert and its native receipt commit atomically. External intent/ACK journal; no mutation retries. Whole group totals stay fixed while actual queried bodies change.",
+        "created_ns": 1795983049995919000,
+        "generation": "4c7799f9129d43fb806eccd3a918fb6a",
+        "identity": "f4f6333a514e4bab8bba442bcb8f6cd4",
+        "pairs": 8,
+        "reader_rate": 20,
+        "rows": 10000,
+        "source_sha256": {
+          "config/contract.json": "c9fd29a01d7745b628f06955328369c55ad4128cb2d392e21fbe9c3908b52203",
+          "config/mutable-contract.json": "3d554f4ef76142c041499fce6134ee171f9be498e6900f81018320b8eb805eea",
+          "deployment-controller/CMakeLists.txt": "05008c275fdf7f35a0b308baa8a71301d346359fadf9ed7ad444958dbaf38623",
+          "deployment-controller/src/cedar.hpp": "fbabbc1308d8bca79af4d159c8d87d907362dbadb37ae96635b78137578eda46",
+          "deployment-controller/src/evidence.cpp": "65b1a2393c530dec51843f268fdb62866669085121ca362c9b28f9679e18bd98",
+          "deployment-controller/src/lab.cpp": "e7a3935a03eb33d63e6f70f21c9f4e7bae9c93ff11fb09dd21972ffb429f511d",
+          "deployment-controller/src/lifecycle.cpp": "b698ed8076cccafe83318fd6271cb30e791092f374ce4676f749bee3db04cea7",
+          "deployment-controller/src/main.cpp": "e04ccdc19194269de7b4d68c40a279be0b1843b5cb98e9cdb8369e3031ef64dc",
+          "deployment-controller/src/oracle.cpp": "b56238e99ccbdfde5e061fcd093e0d7c140fad5ac95b32fd7617ac42f177ccdf",
+          "deployment-controller/src/ownership.hpp": "a2235bea4611934deaed991800e7361e8d12b47cd79806bbb2fd6af4b59ab869",
+          "deployment-controller/src/process.cpp": "f25691d42fa1c4b04e4ddbf5cac7598f63db2e2a0d183f486f50537f8fca50e5",
+          "deployment-controller/src/recovery.cpp": "95cdafa525f1ec90f7e41b6dd9d99242bd936868415fc080325cb3be4438a78d",
+          "deployment-controller/src/report.cpp": "e0fda29a8528abc5ec0dc215f1b7127b00238c861f817f89e7d22aa3144dcb8d",
+          "deployment-controller/src/resources.cpp": "693544030c193f926239c86bf83f16ee0484ff98d840774ab5f130a6768268b1",
+          "deployment-controller/tests/tests.cpp": "98f386d17b0ac54d0e878830d5cf98fdff0e472d90f0939bc135b773b2cdb59d",
+          "docker-compose.yml": "70f99ce213a2f6dab0593248985751ead3644ba8391d23a3ad8f095f821838cb",
+          "orders-workload/Dockerfile": "25b508b62456be94d2e63608a3314c93aa46633e620837465a703e61ed0c5bc9",
+          "orders-workload/analytics.go": "7c877b4ff3c713c7979f750abfe50f9b8cd7004e00da5691f9d724d653d4abaf",
+          "orders-workload/analytics_test.go": "0a40aeeb571efef90e3e3827bc80b8dd557bca1b4ada3838f41e88569c4d96a6",
+          "orders-workload/go.mod": "640974387b995fa723f98e37f36c28ad67eba09cc0ddb5f13f24dbef24e46916",
+          "orders-workload/go.sum": "4e7e05768d607a1cc09d1dbe92d138751e9111200e8eadf2be5d7c99b189e834",
+          "orders-workload/main.go": "240286bc6ddac85f525cc7d77ffe313f3f9602835b33c163e6e67b0da75af576",
+          "orders-workload/mutable.go": "adf0a77169041245785ee38ea414333d821af02bdeb70fbdf4451dd0fd657fad",
+          "orders-workload/mutable_test.go": "87872c937f2b206d350d772524129a004543fac521f6f0780064215e0d95d0e5",
+          "orders-workload/process_test.go": "178ba50732f8ae3f9b3701eff7de4f70098be3bcdbd9e022a482694f835eb4d6",
+          "postgres-initdb/10-backup-auth.sh": "0aceb882d70cfaa08cee0cb13c4afa0a644c95e498f85c24a3e868a24dba48f4",
+          "projects/analytical-contention/deployment-controller/src/analysis.hpp": "94236f8ac6168f897baca83a4e7d9ce297ecc9268a790c36909aaf4f1ed7fc46",
+          "projects/analytical-contention/deployment-controller/src/analytics.cpp": "ef7f88f1d451700a2d82a8bac5721407eed99237a6632d6a0d98bfcb1c8de6db",
+          "projects/analytical-contention/deployment-controller/src/report.cpp": "6f011eb7bcaacc2d801f1cb6512d791009cc7304126dc13a5f402a2f06c9cc3b",
+          "projects/analytical-contention/deployment-controller/src/tests.cpp": "b84b88d966a52c7d039400cfceb7a3ad25e06d3b5ee149cc53ad60cb04382dc1",
+          "projects/transactional-mutations/deployment-controller/src/benchmark.cpp": "ca6365dca112d86ecf350f50acd8c733e9b5e5e94c8bf6a1e6687f5f1be0c8ae",
+          "projects/transactional-mutations/deployment-controller/src/lab.cpp": "eed23d139447678e55634de73503cd5a0f4cafff7f3de2fa3d19cfd8d3da52ce",
+          "projects/transactional-mutations/deployment-controller/src/mutable.hpp": "81e3189f1ffc1b703115ced97fb7960b9e48742af5443917724c32f76513a77c",
+          "projects/transactional-mutations/deployment-controller/src/oracle.cpp": "618c92465fb5dbfe45ddbe2a0cda664cc43c119a99a32b4ced889231c49522df",
+          "projects/transactional-mutations/deployment-controller/src/report.cpp": "8cdfafff180626be030ae166c5c0742edb12325f91388ccddf51658094d95aec",
+          "projects/transactional-mutations/deployment-controller/src/tests.cpp": "2393bf7eee86e6c5c95c997f759d4b7eceb70b515dd7310d9d97833b68e84092"
+        },
+        "writer_rate": 50
+      },
+      "crash": true,
+      "native_compression": {
+        "available": true,
+        "query": "SELECT coalesce(pg_column_compression(payload),'none'),count(*),sum(pg_column_size(payload)) FROM \"mutable_f4f6333a514e4bab8bba442bcb8f6cd4\".mutable_orders GROUP BY pg_column_compression(payload)",
+        "records": [
+          [
+            "none",
+            10000,
+            2600000
+          ],
+          {
+            "children_peak_rss_kib": 0,
+            "children_system_cpu_seconds": 0,
+            "children_user_cpu_seconds": 0,
+            "cpu.max": "100000 100000\n",
+            "cpu.stat": "usage_usec 12291\nuser_usec 7563\nsystem_usec 4727\nnice_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+            "cpu_percent_one_core_100_self_and_reaped_children": 33.18059152735769,
+            "io.stat": "",
+            "kind": "process-resources",
+            "main_cpu_seconds_self_and_reaped_children": 0.0022900000000000004,
+            "main_wall_seconds": 0.006901625,
+            "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+            "memory.max": "536870912\n",
+            "memory.peak": "7327744\n",
+            "memory.swap.max": "0\n",
+            "peak_rss_kib": 14356,
+            "scope": "Linux Docker process lifetime; CPU covers all Go threads. Native cgroup peaks include charged cache/kernel memory.",
+            "system_cpu_seconds": 0.003058,
+            "timing_scope": "Main wall time and CPU deltas bracket the operation and connection close; process-lifetime totals separately include runtime startup. Rusage/timer calls add small measurement overhead; native counters are sampled before final JSON/exit. Cgroup counters include parent/children; do not add them to process CPU again.",
+            "user_cpu_seconds": 0.008156
+          }
+        ],
+        "scope": "Actual mutable payload storage/compression; tuple, index, receipt, WAL and base fixture bytes are separate"
+      },
+      "native_controls": {
+        "kind": "mutable-negative-controls",
+        "passed": true,
+        "readonly_sqlstate": "25006",
+        "rollback_sqlstate": "22012"
+      },
+      "phases": {
+        "baseline": {
+          "reader": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 101,
+              "p50_ms": 0.644125,
+              "p99_ms": 1.649334,
+              "rate": 19.954850668566525
+            }
+          },
+          "writer": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 253,
+              "p50_ms": 1.004042,
+              "p99_ms": 2.793792,
+              "rate": 49.98591306086467
+            }
+          }
+        },
+        "outage": {
+          "reader": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 103,
+              "p50_ms": 0.471334,
+              "p99_ms": 1.354291,
+              "rate": 20.151220234642373
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            }
+          },
+          "writer": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 159,
+              "p50_ms": 0.473417,
+              "p99_ms": 1.66525,
+              "rate": 31.107223469011043
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            }
+          }
+        },
+        "recovered": {
+          "reader": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 200,
+              "p50_ms": 0.6513125,
+              "p99_ms": 1.67325,
+              "rate": 19.952250274642726
+            }
+          },
+          "writer": {
+            "ambiguous": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "fail": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "mismatch": {
+              "count": 0,
+              "p50_ms": null,
+              "p99_ms": null,
+              "rate": 0.0
+            },
+            "ok": {
+              "count": 501,
+              "p50_ms": 1.002292,
+              "p99_ms": 3.661917,
+              "rate": 49.98038693798002
+            }
+          }
+        }
+      },
+      "proof": {
+        "acknowledged_loss": 0,
+        "acknowledged_transactions": 941,
+        "applied_unacknowledged_intents": 0,
+        "committed_transactions": 941,
+        "compression": [
+          {
+            "archive_bytes": 607322,
+            "codec": "gzip",
+            "compression_library": {
+              "compiled_version": "1.3.2",
+              "container": "gzip",
+              "cpu_clock": "CLOCK_THREAD_CPUTIME_ID",
+              "level": 1,
+              "name": "zlib",
+              "runtime_version": "1.3.2"
+            },
+            "cpu_ns": 8208875,
+            "file": "rows.csv",
+            "level": 1,
+            "ratio": 4.522416444653742,
+            "scope": "Off-path CSV compressibility, not native engine compression",
+            "source_bytes": 2746563,
+            "wall_ns": 8224792
+          },
+          {
+            "archive_bytes": 3177,
+            "codec": "gzip",
+            "compression_library": {
+              "compiled_version": "1.3.2",
+              "container": "gzip",
+              "cpu_clock": "CLOCK_THREAD_CPUTIME_ID",
+              "level": 1,
+              "name": "zlib",
+              "runtime_version": "1.3.2"
+            },
+            "cpu_ns": 46916,
+            "file": "receipts.csv",
+            "level": 1,
+            "ratio": 7.417374881964117,
+            "scope": "Off-path CSV compressibility, not native engine compression",
+            "source_bytes": 23565,
+            "wall_ns": 47375
+          }
+        ],
+        "groups_verified": 100,
+        "intents": 1117,
+        "last_committed_seq": 1117,
+        "read_history": {
+          "ack_lower_bound_clock_guard_ms": 10,
+          "mismatches": 0,
+          "requests": 474,
+          "scope": "Four-body repeatable-read snapshots and prior-ACK watermark lower bounds; shared-VM UTC with a conservative guard, not a general linearizability proof",
+          "successful_snapshots": 364
+        },
+        "receipt_export_sha256": "d2774768849953eb23a4a4e6b3d6e4f31885da4840e96fe1022e55d915930060",
+        "row_export_sha256": "74ce4afb493e11740b5ee3da3e7380e22eb8968a58e2099d4afba8d8ecef5243",
+        "seed_rows_verified": 10000,
+        "wrong_duplicate_or_partial_rows": 0
+      },
+      "raw_result_sha256": "6b48417fdf876475e2e88a87109cc427557a70b22e4efe7254badbdb54855602",
+      "resources": {
+        "postgres": {
+          "average_cpu_percent_one_core_100_observed_intervals": 4.862593552632898,
+          "cpu_percent_one_core_100_min_max": [
+            2.6296496633409823,
+            6.700775566552553
+          ],
+          "io_and_network": {
+            "block_254:0_read_bytes": {
+              "counter_resets": 1,
+              "observed_delta": 0,
+              "observed_seconds": 23.257897,
+              "per_second": 0.0
+            },
+            "block_254:0_write_bytes": {
+              "counter_resets": 1,
+              "observed_delta": 3788800,
+              "observed_seconds": 23.257897,
+              "per_second": 162903.808542965
+            },
+            "native_block_254:0_read_bytes": {
+              "counter_resets": 1,
+              "observed_delta": 0,
+              "observed_seconds": 23.257921999999997,
+              "per_second": 0.0
+            },
+            "native_block_254:0_read_operations": {
+              "counter_resets": 1,
+              "observed_delta": 0,
+              "observed_seconds": 23.257921999999997,
+              "per_second": 0.0
+            },
+            "native_block_254:0_write_bytes": {
+              "counter_resets": 1,
+              "observed_delta": 3788800,
+              "observed_seconds": 23.257921999999997,
+              "per_second": 162903.63343724346
+            },
+            "native_block_254:0_write_operations": {
+              "counter_resets": 1,
+              "observed_delta": 930,
+              "observed_seconds": 23.257921999999997,
+              "per_second": 39.98637539501595
+            },
+            "network_eth0_rx_bytes": {
+              "counter_resets": 1,
+              "observed_delta": 1512170,
+              "observed_seconds": 23.257897,
+              "per_second": 65017.48631873295
+            },
+            "network_eth0_tx_bytes": {
+              "counter_resets": 1,
+              "observed_delta": 3936503,
+              "observed_seconds": 23.257897,
+              "per_second": 169254.46870798335
+            }
+          },
+          "io_scope": "Kernel per-device and per-interface counters, with reset intervals excluded. Missing fields are unavailable, not zero. Do not sum stacked devices or both endpoints into physical traffic; raw counters remain authoritative.",
+          "observed_counter_resets": 1,
+          "observed_cpu_core_seconds": 1.1309370000000003,
+          "sampled_charged_memory_bytes_min_mean_max": [
+            79785984.0,
+            91951308.8,
+            110014464.0
+          ],
+          "sampled_disk_bytes_min_max": {
+            "/var/lib/postgresql/data": {
+              "allocated_bytes": [
+                61599744,
+                65335296
+              ],
+              "logical_bytes": [
+                61537683,
+                65273235
+              ]
+            }
+          },
+          "samples": 20,
+          "scope": "About 1s cadence. CPU covers deltas between usable native samples; restart/reset intervals and initial/final partial intervals are excluded, not estimated. Raw block I/O and all native fields remain in JSONL. This is not process RSS or a complete CPU total across crashes.",
+          "unavailable_samples": 4
+        },
+        "reader": {
+          "average_cpu_percent_one_core_100_observed_intervals": 0.8062445195261093,
+          "cpu_percent_one_core_100_min_max": [
+            0.5675139764599774,
+            1.0982699978381163
+          ],
+          "io_and_network": {
+            "network_eth0_rx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 565619,
+              "observed_seconds": 22.068118999999996,
+              "per_second": 25630.594071021646
+            },
+            "network_eth0_tx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 248377,
+              "observed_seconds": 22.068118999999996,
+              "per_second": 11255.014530237038
+            }
+          },
+          "io_scope": "Kernel per-device and per-interface counters, with reset intervals excluded. Missing fields are unavailable, not zero. Do not sum stacked devices or both endpoints into physical traffic; raw counters remain authoritative.",
+          "observed_counter_resets": 0,
+          "observed_cpu_core_seconds": 0.17792300000000003,
+          "sampled_charged_memory_bytes_min_mean_max": [
+            3207168.0,
+            7232398.222222222,
+            8638464.0
+          ],
+          "sampled_disk_bytes_min_max": {},
+          "samples": 18,
+          "scope": "About 1s cadence. CPU covers deltas between usable native samples; restart/reset intervals and initial/final partial intervals are excluded, not estimated. Raw block I/O and all native fields remain in JSONL. This is not process RSS or a complete CPU total across crashes.",
+          "unavailable_samples": 2
+        },
+        "writer": {
+          "average_cpu_percent_one_core_100_observed_intervals": 2.1959765027740246,
+          "cpu_percent_one_core_100_min_max": [
+            0.2317147797231086,
+            3.3355464059865265
+          ],
+          "io_and_network": {
+            "network_eth0_rx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 451249,
+              "observed_seconds": 22.062349,
+              "per_second": 20453.352451273433
+            },
+            "network_eth0_tx_bytes": {
+              "counter_resets": 0,
+              "observed_delta": 1125796,
+              "observed_seconds": 22.062349,
+              "per_second": 51027.929981526446
+            }
+          },
+          "io_scope": "Kernel per-device and per-interface counters, with reset intervals excluded. Missing fields are unavailable, not zero. Do not sum stacked devices or both endpoints into physical traffic; raw counters remain authoritative.",
+          "observed_counter_resets": 0,
+          "observed_cpu_core_seconds": 0.484484,
+          "sampled_charged_memory_bytes_min_mean_max": [
+            5529600.0,
+            8370631.111111111,
+            9854976.0
+          ],
+          "sampled_disk_bytes_min_max": {},
+          "samples": 18,
+          "scope": "About 1s cadence. CPU covers deltas between usable native samples; restart/reset intervals and initial/final partial intervals are excluded, not estimated. Raw block I/O and all native fields remain in JSONL. This is not process RSS or a complete CPU total across crashes.",
+          "unavailable_samples": 2
+        }
+      },
+      "source_directory": "results/mutable/f4f6333a514e4bab8bba442bcb8f6cd4"
+    }
+  ],
+  "generation": "4c7799f9129d43fb806eccd3a918fb6a",
+  "limits": [
+    "single Docker VM; no HA, host power-loss or independent-disk proof",
+    "one writer per schema; no multi-writer conflict qualification",
+    "host-controller and whole-VM costs incomplete",
+    "sanitizer rebuild overlapped bounded functional mutation checks"
+  ],
+  "raw_evidence": "Ignored results/mutable directories; historical reports unchanged",
+  "scope": "10,000-row functional/recovery validation; no sustained or comparative performance qualification",
+  "workload_image": "sha256:a6ac589cad374bfa25417dfe16e9a57bb2c86f9ff59c90f1ba8a85cd70512ad0"
+}

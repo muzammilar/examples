@@ -8,8 +8,10 @@
 4. `make down` — stop the example, retaining its volumes and witness histories.
 5. `make docker-down` — remove owned infrastructure/state, preserving ignored result journals.
 
-Docker Compose, a local Unix Docker API and host Python 3.11+ are required.
-No host Go compiler is needed. No host ports are exposed. The example contains
+Docker Compose, a local Unix Docker API and the repository's `nix develop` C++
+toolchain are required. Run `EXAMPLES_LOAD_DOTENV=0 nix develop` from the repository
+root before entering this directory. No host Go compiler is needed. No host ports
+are exposed. The example contains
 its own Go source, Dockerfile, module pins, deployment, oracle and controllers.
 Both backends have 4 CPUs / 6 GiB from startup. Each independent writer/reader
 has 1 CPU / 512 MiB. They share a Docker VM; this is not independent-host HA.
@@ -19,7 +21,8 @@ The five commands were also run separately against a fresh fixture on
 duplicate/missing-key controls. Setup took **61.30 s**, tests **95.32 s**, and
 both cleanup steps exited successfully. No example containers or volumes remained;
 unrelated resources were retained. See [LIFECYCLE_RESULTS.json](reports/LIFECYCLE_RESULTS.json).
-Use `make cli` for an interactive CedarDB SQL session.
+Use `make cli SQL='SELECT count(*) FROM orders'` for a bounded, captured CedarDB
+query through the managed workload service. It is not an interactive SQL terminal.
 
 [Analytical contention under concurrent appends](projects/analytical-contention/docs/HTAP.md) extends this same
 infrastructure with `make benchmark-htap`: a fixed million-row aggregate, alone
@@ -55,7 +58,8 @@ make test-production
 observations, not saturation or sustained-capacity measurements. Read/write
 actors run independently through the outage or native online backup. A stopped
 single instance is expected to be unavailable. The final verifier checks every
-old/new body against a Python oracle and the durable Go witness, not just counts.
+old/new body against an independent controller oracle and the durable Go witness,
+not just counts.
 New histories never reuse IDs. Verified CSV exports are removed only after proof
 metadata is fsynced; failed exports and histories remain evidence.
 
@@ -68,6 +72,90 @@ The root owns common deployment, builds and raw evidence.
 |---|---|---|
 | [Analytical contention](projects/analytical-contention/README.md) | `projects/analytical-contention/` | `benchmark-htap` |
 | [Transactional mutations](projects/transactional-mutations/README.md) | `projects/transactional-mutations/` | `test-mutable` |
+
+### Native controller migration
+
+The parent-owned [C++ controller](deployment-controller/) links the common
+lifecycle, resource sampler, append oracle and the two project-local controllers.
+Go remains the application/workload language. Original Python sources and published
+reports remain available as historical evidence and offline parity references;
+the Make lifecycle does not invoke a Python shim. Three fresh non-author reviews,
+strict LLVM 22 builds and ASan/UBSan checks preceded native validation. The
+10,000-row fixture passed the five-command lifecycle, separate retained-state
+setup/test and repeated cleanup, six append recovery cases and four transactional
+mutation cases. Original Python remains until the standalone functional-report
+entry point is restored in C++; the source-line migration is not complete yet.
+
+The [new C++ recovery results](reports/CPP_VERIFIED_RESULTS.json) record **5,675
+acknowledged appends with zero missing required ACKs** across six cases. The four
+[mutation cases](reports/CPP_MUTATION_SMOKE_PASS1.json) verified **3,129
+acknowledged transactions with zero acknowledged loss**. These are bounded
+correctness/recovery checks, not new throughput rankings.
+
+| Backend | Case | Writer ACKs | Longest writer success gap (s) | Observed DB CPU (core-s) | Sampled charged memory max (MiB) | DB allocated after (MiB) |
+|---|---|---:|---:|---:|---:|---:|
+| CedarDB | Graceful stop | 688 | 5.565 | 1.740 | 143.55 | 1540.38 |
+| CedarDB | Crash | 701 | 5.563 | 1.811 | 123.36 | 1541.45 |
+| CedarDB | Backup/restore | 1428 | 0.040 | 4.269 | 155.54 | 1541.45 |
+| PostgreSQL | Graceful stop | 691 | 5.483 | 0.561 | 129.25 | 42.02 |
+| PostgreSQL | Crash | 698 | 5.565 | 0.610 | 79.18 | 42.24 |
+| PostgreSQL | Backup/restore | 1469 | 0.045 | 1.353 | 98.03 | 58.72 |
+
+Success gaps include pacing/reconnect and the deliberate five-second outage;
+they are not precise failover times. CPU covers sampled intervals, memory includes
+charged cache, and allocated bytes include catalog/index/WAL/ballast files. Native
+compression, per-device disk read/write bytes and operations, network counters,
+sampling gaps and backup RPO remain separately scoped in the JSON. Initial exports
+from both backends matched at **2,726,499 CSV bytes**, **589,691 gzip bytes**
+(**4.624× CSV compressibility**, not engine compression). Host-controller and
+whole-VM costs are not fully measured; a sanitizer rebuild overlapped the bounded
+mutation checks. No uncontended performance comparison is claimed.
+
+The CSV dependency is the 289 KB single-header `csv-parser` 2.3.0, pinned to commit
+`105b44d819a37d9329df16ca4417c3b3f6c2ad98` and verified by SHA-256 in CMake.
+It is downloaded only into ignored `.build/controller/dependencies/`. JSON, hashes,
+compression, HTTP and process handling use nlohmann JSON, Boost and zlib; no cloud
+SDK or credentials are needed. CSV verification streams rows and checks every
+declared non-null field; counts are not the oracle.
+The filename API uses bounded moving memory-map windows. The rejected stream API
+corrupted fields at a 10 MB boundary; the [migration findings and regression](docs/CONTROLLER_MIGRATION.md)
+retain that failure separately from database results.
+
+Each canonical checkout receives its own hashed Compose project, local image
+names, volumes, network and task names. Docker's endpoint must be an explicit
+local Unix socket and is pinned before mutations. Images are recorded by immutable
+ID after a source-input-checked build. The binary also embeds its own controller
+source manifest and refuses to attribute a different source tree to that build.
+Raw CLI captures, pending task identities, histories and failed outcomes stay in
+ignored `results/`; generated binaries/dependencies stay in `.build/`.
+
+An interrupted infrastructure creation or task launch may leave a durable
+`bootstrap-intent.json` or a `tasks/*.json` receipt marked `launching`.
+Inspect the recorded project, endpoint, exact task name and native container ID,
+then inspect that task's logs, mounts and database state before recovery. A failed
+CLI/deadline does not establish that the task did nothing. Do not delete receipts
+to rerun setup or replay an ambiguous seed/mutation. Unreceipted or replaced native
+resources require manual inspection; the controller deliberately refuses adoption.
+Interrupted storage teardown uses a durable intent and archive reservation;
+retry `make docker-down` against the same owned resources and evidence. Missing
+witnesses or replacement resource identities block deletion.
+
+`make check-controls` builds and runs offline oracles, report gates and native-tool
+fakes, without starting Docker. The explicit read-only replay commands are:
+
+```sh
+.build/controller/cedar-controller analytical-replay results/htap/<cohort>
+.build/controller/cedar-controller mutable-cohort-replay results/mutable-benchmark/<cohort>
+.build/controller/cedar-controller mutable-replay results/mutable/<case>
+.build/controller/cedar-controller mutable-replay results/mutable/<case> --archive
+```
+
+Historical replay keeps original source hashes and qualifications, marks unverified
+resource epochs, and cannot establish current-source qualification or a new
+performance winner. New recovery publication uses `reports/CPP_VERIFIED_RESULTS.json`
+so that the original `VERIFIED_RESULTS.json` remains unchanged.
+`--archive` requires the recorded pre-teardown archive receipt and verifies those
+exported bodies/receipts against it; it does not requalify historical readers.
 
 
 ## Durability and backup boundaries
@@ -199,6 +287,13 @@ Request clocks bracket connection/configuration when needed, SQL and body valida
 Per-device kernel block counters, not logical query bytes or proof of physical host traffic. Docker Desktop sharing/cache can move I/O outside a container. Native io.stat operation counters remain in snapshots; Docker API IOPS/latency/queue fields are unavailable on this cgroup-v2 runtime rather than zero.
 
 CPU values cover observed counter intervals, not complete CPU totals across crashes. **Historical measurement limitation:** the Python sampler excluded decreasing counters but did not bind samples to a native process-start identity. If a restarted process's counter had already exceeded the previous sample, it could include an invalid cross-restart delta. The historical reports' claim that all restart intervals were excluded is therefore unproven; retain their numbers as recorded, but do not use affected intervals to rank systems. Initial/final partial intervals are also absent. Native memory peaks are lifetime-since-start counters, not per-phase peaks; sampled means/maxima cover the case. Database bytes include catalog/index/WAL data. Shared backups are counted once in the disk series; restore copies, actor peaks, native client CPU/RSS, controller costs, per-device I/O bytes/rates and phase summaries are retained in [VERIFIED_RESULTS.json](reports/VERIFIED_RESULTS.json). Raw samples/history remain ignored under `results/`.
+
+**Historical gzip CPU limitation:** the Python verifier measured process CPU while
+its sampler thread could also run. Those recorded gzip CPU values may therefore
+include observer work; they are not isolated codec CPU and remain unchanged.
+The C++ verifier uses the calling thread's CPU clock and records the zlib runtime
+version separately. This does not retroactively correct or requalify old numbers.
+
 
 **cedar restore:** 1,000,000 baseline rows and **5,951 pre-backup ACKs** verified, **0 required missing**. **2,609 later source ACKs** were outside the restored snapshot at case end: measured snapshot RPO, not source data loss. Writes to the restore session were rejected and its complete body remained valid. The archive is mounted read-only for cloning; the database opens a separate verified copy on fresh owned storage.
 

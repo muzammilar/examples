@@ -21,7 +21,10 @@ are currently paused; these commands document the existing workflows.
 
 ## Files
 
-- `scripts/`: project controllers and report generation.
+- `deployment-controller/src/`: C++ analytical scenario, evidence reducer and
+  offline regressions, linked into the parent's single controller executable.
+- `scripts/`: original Python implementation, retained during migration until
+  the replacement completes independent review and native lifecycle validation.
 - `tests/`: offline tests, when present; run the parent lab's controller checks.
 - `docs/`: detailed procedures and limitations, when present.
 - `reports/`: compact tracked measurements, when present.
@@ -33,3 +36,23 @@ are currently paused; these commands document the existing workflows.
 
 `make benchmark` selects the existing analytical experiment. Ask for performance
 depth before running it; cleanup does not authorize another experiment.
+
+## Migration evidence
+
+The C++ reducer was replayed offline against all 12 archived sustained cells.
+Every original metric, status, configuration/source hash and comparison field
+matched the published report. This is numerical replay, not a new deployment or
+benchmark. Historical source identity is not assigned to the current checkout.
+
+Historical resource samples lack native container epochs. Positive counter deltas
+alone cannot exclude a restart, so their published arithmetic remains available
+but does not newly qualify a resource-efficiency ranking. New qualification
+requires native resource epochs, exact raw-cell agreement, fresh database process
+identity per cell, unchanged process identity within a cell and bounded owned
+evidence paths. The read-only replay reports these historical limitations without
+changing the original files or erasing failed evidence.
+
+An explicitly requested future C++ qualification writes
+`reports/CPP_HTAP_RESULTS.json` and `docs/CPP_HTAP.md`. It preserves the original
+`reports/HTAP_RESULTS.json` and `docs/HTAP.md`; migration checks do not generate
+a new performance result.

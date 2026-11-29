@@ -1,7 +1,3 @@
-empty :=
-space := $(empty) $(empty)
-MODULE_DIRS := scripts tests $(sort $(wildcard projects/*/scripts projects/*/tests))
-export PYTHONPATH := $(subst $(space),:,$(addprefix $(CURDIR)/,$(MODULE_DIRS)))
 SHELL := /bin/sh
 ROWS ?= 1000000
 RATE ?= 50
@@ -10,52 +6,35 @@ ANALYTICS_WARMUP_S ?= 60
 ANALYTICS_DURATION_S ?= 300
 HTAP_RESULTS_DIR ?=
 MUTABLE_RESULTS_DIR ?=
-export ROWS RATE
-export TRIALS ANALYTICS_WARMUP_S ANALYTICS_DURATION_S
+SQL ?= SELECT version()
+BUILD_DIR := .build/controller
+CONTROLLER := $(BUILD_DIR)/cedar-controller
+export ROWS RATE TRIALS ANALYTICS_WARMUP_S ANALYTICS_DURATION_S
+export SQL
 .NOTPARALLEL:
-.PHONY: docker-up up test check-controls graceful crash backup test-production report benchmark-htap report-htap status cli down docker-down
-docker-up:
-	python3 scripts/control.py docker-up
-up:
-	python3 scripts/control.py up
-check-controls:
-	python3 -m unittest test_control test_htap test_htap_report test_mutable
-test: check-controls
-	python3 scripts/control.py test
-	python3 scripts/driver_checks.py
-graceful:
-	python3 scripts/control.py graceful
-crash:
-	python3 scripts/control.py crash
-backup:
-	python3 scripts/control.py backup
-test-production: check-controls
-	python3 scripts/control.py test-production
-report:
-	python3 scripts/report.py
-benchmark-htap:
-	python3 projects/analytical-contention/scripts/htap.py
+.PHONY: controller check-controls docker-up up test graceful crash backup test-production report benchmark-htap report-htap test-mutable test-mutable-recovery test-mutable-benchmark benchmark-mutable report-mutable-benchmark status cli down docker-down
+controller: ## Build the native C++ controller; no services are started
+	@test ! -L .build && { test ! -e .build || test -d .build; } || { echo 'Build parent must be a real example-owned directory'; exit 1; }
+	@mkdir -p .build
+	@test "$$(cd .build && pwd -P)" = "$$(pwd -P)/.build" && test ! -L $(BUILD_DIR) || { echo 'Build context escaped owned space'; exit 1; }
+	cmake -S deployment-controller -B $(BUILD_DIR) -DCMAKE_BUILD_TYPE=Release
+	cmake --build $(BUILD_DIR) --parallel 3
+check-controls: controller ## Run isolated offline correctness, evidence and report controls
+	ctest --test-dir $(BUILD_DIR) --output-on-failure
 
-.PHONY: test-mutable test-mutable-recovery test-mutable-benchmark benchmark-mutable report-mutable-benchmark
-test-mutable: check-controls
-	python3 projects/transactional-mutations/scripts/mutable_lab.py
-test-mutable-recovery: check-controls
-	python3 projects/transactional-mutations/scripts/mutable_lab.py --crash
-test-mutable-benchmark: check-controls
-	TRIALS=1 ANALYTICS_WARMUP_S=2 ANALYTICS_DURATION_S=10 python3 projects/transactional-mutations/scripts/mutable_benchmark.py
-benchmark-mutable: check-controls
-	python3 projects/transactional-mutations/scripts/mutable_benchmark.py
-report-mutable-benchmark:
+docker-up up graceful crash backup test-production status cli down docker-down: controller
+	$(CONTROLLER) $@
+test: check-controls
+	$(CONTROLLER) test
+report: controller
+	$(CONTROLLER) report
+benchmark-htap: check-controls
+	$(CONTROLLER) benchmark-htap
+test-mutable test-mutable-recovery test-mutable-benchmark benchmark-mutable: check-controls
+	$(CONTROLLER) $@
+report-htap: controller
+	@test -n "$(HTAP_RESULTS_DIR)" || { echo 'Set HTAP_RESULTS_DIR=results/htap/<run-id>'; exit 1; }
+	$(CONTROLLER) report-htap "$(HTAP_RESULTS_DIR)"
+report-mutable-benchmark: controller
 	@test -n "$(MUTABLE_RESULTS_DIR)" || { echo 'Set MUTABLE_RESULTS_DIR=results/mutable-benchmark/<run-id>'; exit 1; }
-	python3 projects/transactional-mutations/scripts/mutable_benchmark_report.py "$(MUTABLE_RESULTS_DIR)"
-report-htap:
-	@test -n "$(HTAP_RESULTS_DIR)" || { echo 'Set HTAP_RESULTS_DIR=results/htap/<run-id> from the completed benchmark'; exit 1; }
-	python3 projects/analytical-contention/scripts/htap_report.py "$(HTAP_RESULTS_DIR)"
-status:
-	python3 scripts/control.py status
-cli:
-	docker compose --profile tools run --rm sql
-down:
-	python3 scripts/control.py down
-docker-down:
-	python3 scripts/control.py docker-down
+	$(CONTROLLER) report-mutable-benchmark "$(MUTABLE_RESULTS_DIR)"

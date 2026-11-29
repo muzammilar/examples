@@ -27,6 +27,10 @@ are currently paused; these commands document the existing workflows.
 - `reports/`: compact tracked measurements, when present.
 - Raw run histories remain in the parent's ignored `results/`, at their original paths.
 
+New C++ benchmark qualification publishes `reports/CPP_MUTABLE_BENCHMARK_RESULTS.json`
+and `docs/CPP_MUTABLE_BENCHMARK.md`. Historical reports and their source manifests
+remain unchanged; read-only historical replay does not publish new qualification.
+
 ## Guides
 
 - [Mutable](docs/MUTABLE.md)
