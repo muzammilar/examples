@@ -1,0 +1,67 @@
+# Recent-example cleanup and native-language migration
+
+User-selected scope: examples changed during the last month, followed by a
+Rust/C++ migration measured by **original Python source lines**, approximately
+one third Rust, one third C++, one third retained Python. This is a staged cleanup,
+not a claim that the migration or a repository-wide review is complete.
+
+## Frozen baseline
+
+Base commit: `e5a0324` (completed Ozone level-3 recovery). Select tracked regular
+`.py` files touched in Git history from `2026-10-30T00:00:00-07:00` through
+`2026-11-29T23:59:59-08:00`, counting their contents at that base commit.
+Exclude generated/vendor directories (`.build`, `results`, `vendor`,
+`node_modules`, `target`, `.venv`, `venv`, `third_party`, `__pycache__`,
+`site-packages`). Count physical source lines including blank lines and tests;
+also record nonblank lines. Symlink aliases do not count again.
+
+The baseline contains **734 files, 140,752 physical lines and 131,281 nonblank
+lines**, grouped into **91 source owners** in the [baseline ledger](native-controller-baseline.csv).
+An owner is the nearest lexical ancestor containing both README and Makefile;
+explicit shared workload/controller directories remain separately identified.
+These are source groups, not 91 independent deployments.
+
+| Provisional destination | Original Python lines | Share |
+|---|---:|---:|
+| Rust | 46,612 | 33.12% |
+| C++ | 48,544 | 34.49% |
+| Retained Python | 45,596 | 32.39% |
+
+The ledger records a proposed allocation, not completed work. Start Rust with
+Pinot and Ozone minimal controllers; select coherent C++ controller projects next.
+Keep each example's Make lifecycle and ownership boundaries. Rebalance allocations
+when a language binding or integration requires Python: retain PySpark, native
+Python comparison workloads and binding-specific failed reproducers, including
+`clickhouse_scanner`. Do not erase experiments to reach a percentage.
+
+## Completion and quality gates
+
+1. Read the complete example and its callers, reports and raw evidence. Identify
+   dead code, false-success paths, broken recovery and duplicated result dumps.
+   Separate cleanup from a behavioral change and preserve historical failures.
+2. Port a coherent responsibility using Cargo or CMake, standard libraries and
+   small maintained dependencies. Preserve independent correctness checks,
+   deadlines, ambiguity handling, ownership guards and resumable cleanup.
+3. Have three or four independent agents review actual implementation and
+   evidence. Reproduce confirmed bugs, fix them and rerun affected checks.
+4. Run offline checks and the example's live five-command lifecycle, retained-state
+   setup and affected recovery cases. Compare semantic outputs and original result
+   metrics. Record exactly what ran; do not rerun broad performance campaigns just
+   to change a controller language.
+
+Count original Python lines as migrated only when the replacement passes these
+gates and the old implementation is removed. Existing Rust/C++ does not count.
+Track dead-code deletion separately from migrated code. Replacement line counts
+are not a target: simplify rather than pad code to match the original size.
+Partial and blocked projects remain explicit in the ledger. Commit completed
+examples separately, with source, tests, concise results and remaining limitations.
+
+For reports, retain every verdict, numeric measurement, unit and provenance needed
+to assess the experiment. Deduplicate repeated environment/configuration records
+with explicit references; prove old-to-new metric parity before replacing a report.
+Raw histories, caches, builds and full inspections stay ignored. Preserve negative
+results and the only usable recovery copy throughout cleanup.
+
+Current progress: Ozone level 3 is complete on the base commit. Its report
+normalization and the first two Rust controller migrations are under review;
+none of their original Python lines are counted as completed migration yet.

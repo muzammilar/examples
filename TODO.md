@@ -5,6 +5,12 @@ Candidate databases and systems to add as examples. Branch names follow the exis
 
 ## Current priority batch
 
+**Active follow-up:** clean recent examples' code and reports, then migrate roughly
+one third of original Python source lines to Rust and one third to C++, retaining
+one third Python. See the [frozen baseline and review gates](docs/example-plans/native-controller-cleanup.md).
+Preserve Python-specific experiments and all failed results; completed migrations
+require independent review and live lifecycle validation.
+
 **Accepted next batch (2026-11-28): Pinot, local Apache Ozone S3 and SlateDB,
 performance level 3.** See the [bounded plan](docs/example-plans/pinot-ozone-slatedb.md).
 MongoDB change streams remain on the backlog for later; Temporal is not selected.

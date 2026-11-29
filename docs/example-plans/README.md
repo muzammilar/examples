@@ -9,6 +9,7 @@ Research reviewed on 2026-11-26 against the repository inventory, AGENTS.md and 
 | Data services | [Document, search, KV, graph, edge and authorization](data-services.md) |
 | Storage and lakehouse | [Catalogs, publication, compaction, fencing and restore](storage-and-lakehouse.md) |
 | Existing systems | [Follow-ups using the current labs](existing-systems.md) |
+| Recent-example code and results cleanup | [Native controller migration and frozen Python-line baseline](native-controller-cleanup.md) |
 
 ## Give an agent one assignment
 
