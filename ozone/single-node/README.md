@@ -99,6 +99,13 @@ The Python controller and its replaced tests/preparation script were removed.
 The [smoke report](reports/SMOKE.json) links the archived case and source-witness
 hash; raw lifecycle logs remain ignored under the repository's `.build/migration/`.
 
+Resource coverage remains incomplete: native Rust workload cgroup captures are
+retained with the case, but this minimal lifecycle did not collect per-role Ozone
+CPU/memory series, backend disk-I/O/space growth or a native compression ratio.
+Those values are unmeasured here; resource limits are not substitutes. The
+correctness pass does not qualify a holistic performance comparison. The replicated
+examples have their own separately scoped measurements.
+
 ## Limits and next steps
 
 `RATIS/ONE` provides no redundant data copy. Losing this DataNode's disk can lose
