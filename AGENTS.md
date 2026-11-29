@@ -294,6 +294,20 @@ only when it is outside that test's declared topology; never reduce required
 replication or durability to fit another experiment. Keep faults and lifecycle
 operations serial within each owned example and preserve separate result histories.
 
+**Use compilation waits for parallel agent work.** Whenever code is compiling,
+dispatch an independent coding, modification, review, research or documentation
+task to another agent instead of only waiting. Start a new agent or reuse an idle
+one; if all agent slots are busy, keep their independent work progressing rather
+than exceeding the concurrency limit. Give each agent a clear scope and separate
+file ownership, and coordinate edits to shared files. Respect the combined CPU,
+memory and disk budget; queue additional builds when necessary.
+
+**Do not overlap performance benchmarks with compilation or other heavy work.**
+Benchmark results can be distorted by competing builds and tests. Finish or pause
+those jobs before timed trials, and do not assign performance benchmarks as the
+parallel task during a build. Independent functional checks may overlap within
+the resource budget; their timings remain diagnostics.
+
 Isolate comparative benchmark trials from other resource-intensive jobs on the
 same host. Record actual co-tenancy in every run. Timings collected during
 parallel functional tests are diagnostics; they do not establish an uncontended
