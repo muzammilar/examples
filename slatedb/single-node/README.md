@@ -14,6 +14,14 @@ Executed: **100 keys × 1,024 B = 102,400 acknowledged value bytes**, zero missi
 or wrong values. Retained `make up` and all five lifecycle commands passed.
 [Smoke result](reports/SMOKE.json). This minimal example is not benchmarked.
 
+The review follow-up rebuilt the Rust workload with formatting, release tests and
+Clippy, then reran all five lifecycle commands and separate retained-state setup.
+All 100 keys still matched, and six verification invocations each produced their
+own timestamped native resource capture. These are container-lifetime counters;
+do not sum overlapping snapshots. `make check` rejects partial completion (even
+when the smaller acknowledged set is durable). Setup also rejects unreceipted
+containers, volumes and networks; a sentinel-volume regression preserved its data.
+
 SlateDB **0.18.1** is an embedded Rust library, not a server. One writer runs over
 one local SeaweedFS **4.55** backend; the reader runs afterward in a fresh process.
 There is no replicated SlateDB cluster, simultaneous multi-writer claim or backend
