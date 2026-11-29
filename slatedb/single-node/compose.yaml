@@ -1,6 +1,6 @@
 name: slatedb-single-node
 x-workload: &workload
-  image: slatedb-single-node-workload:local
+  image: '${LAB_WORKLOAD_IMAGE:?use Make}'
   pull_policy: never
   profiles: [tools]
   user: '${LAB_UID:?use Make}:0'

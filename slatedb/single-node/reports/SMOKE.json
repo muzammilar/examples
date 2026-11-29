@@ -1,9 +1,101 @@
 {
-  "slatedb": "0.18.1",
-  "shape": "single writer over one local SeaweedFS",
-  "keys": 100,
-  "value_bytes": 1024,
-  "correctness": "all acknowledged bodies exactly verified",
   "benchmarked": false,
-  "cleaned": true
+  "cleaned": true,
+  "compose_project": "slatedb-single-node-4f3bf1816aa9",
+  "controller": "C++",
+  "correctness": "all acknowledged bodies exactly verified",
+  "evidence_archive": "results/retired/1795977416251538000-27912-47",
+  "keys": 100,
+  "resource_capture_observations": {
+    "available_fields": 19,
+    "details": {
+      "resources-1795977406138924000-27674-41.json": {
+        "captures": {
+          "cgroup-writer-a-1795977406004210836.json": {
+            "invocation_sha256": "ffb2c608737121237afbd36f907b3c083cb27cd8f3094038c86befde79b368bc",
+            "retained": true
+          }
+        },
+        "observation_sha256": "136eb25a3fca019b7532e23a00b2c41be81faa9ae3981f285a806c48f8b26171",
+        "retained_capture_count": 1
+      },
+      "resources-1795977406850909000-27674-68.json": {
+        "captures": {
+          "cgroup-verify-1795977406741850628.json": {
+            "invocation_sha256": "9a64d74ae1f765f702911ef65817e3bcc0661d522aa7d20d83d7f42c44b31340",
+            "retained": true
+          }
+        },
+        "observation_sha256": "f6c03721c61825cbcafb371b67e5e68d861db7600c19cb9c4ea1fced4b576e80",
+        "retained_capture_count": 1
+      },
+      "resources-1795977409029632000-27750-27.json": {
+        "captures": {
+          "cgroup-verify-1795977408902463421.json": {
+            "invocation_sha256": "e85cd4432b0f1a5d9b975ceb89e30fc8ae13e2d92cde2e92b7c792cc7625435f",
+            "retained": true
+          }
+        },
+        "observation_sha256": "664a827a4a0967886ea4b49d3e7877acd9074a84ffe7197ba30da1fa009b020b",
+        "retained_capture_count": 1
+      },
+      "resources-1795977411616201000-27801-45.json": {
+        "captures": {
+          "cgroup-verify-1795977411488973797.json": {
+            "invocation_sha256": "023c297a46ba164e709520e49b193d668591bf1c44421e614fbff4794295360b",
+            "retained": true
+          }
+        },
+        "observation_sha256": "f7554144f9bf323b4fb175bebce4c5583f9171fab4c8056154483d2fc0f5071a",
+        "retained_capture_count": 1
+      },
+      "resources-1795977413807017000-27860-27.json": {
+        "captures": {
+          "cgroup-verify-1795977413645877298.json": {
+            "invocation_sha256": "697ae8890fb438ffa91f253cdd4bd6db0f60ca3dca778a5f8386e286c56978a4",
+            "retained": true
+          }
+        },
+        "observation_sha256": "4152e3c72ce444d89e8a7189e158a2838871a946ddacbc5f2ed11a7504110134",
+        "retained_capture_count": 1
+      },
+      "resources-1795977416249640000-27912-45.json": {
+        "captures": {
+          "cgroup-verify-1795977416105023632.json": {
+            "invocation_sha256": "922ca1deed6cc450d6f6871c11b60771dbffffcdd96e2ced01d9a5097ee7112a",
+            "retained": true
+          }
+        },
+        "observation_sha256": "ad92e6a976ab4c3b7d6b8799968996ef945afd8c66151bb3fedab341d6ae34f9",
+        "retained_capture_count": 1
+      }
+    },
+    "invocations": 6,
+    "missing_or_ambiguous_capture_invocations": 0,
+    "scope": "Capture retention reconciled against each invocation hash, frozen case-file inventory and actual archived file; resource gaps are separate from data correctness",
+    "single_retained_capture_invocations": 6,
+    "unavailable_fields": 5
+  },
+  "resource_coverage": {
+    "reason": "Minimal 100-key migration verification, not a performance campaign; configured limits and Lz4 settings are not measurements",
+    "retained_diagnostics": "Actual per-invocation cgroup capture presence/count and unavailable fields are recorded separately; available native snapshots and writer/read latencies are retained, never summed",
+    "scope": "Correctness-only smoke; holistic benchmark evidence incomplete",
+    "unmeasured": [
+      "backend CPU/memory",
+      "backend disk read/write bytes and IOPS",
+      "backend disk usage",
+      "network traffic",
+      "data compression ratio"
+    ]
+  },
+  "run": "run-1795977405139875169",
+  "shape": "single writer over one local SeaweedFS",
+  "slatedb": "0.18.1",
+  "source_sha256": "a7964413ee92d1c0baca787b4404d984c97355c8efee3d488bcf85ed959867c9",
+  "value_bytes": 1024,
+  "workload_image": {
+    "id": "sha256:053193275ca48ca0ed5a914216d07e271a83e6d8f21257f5109455e5eca0b9b2",
+    "manifest_sha256": "8c7bb571b4e9187e8f89fad17ed91112aadfea4b17cafa53c53a9dcd2a12f935"
+  },
+  "workload_source_sha256": "8c7bb571b4e9187e8f89fad17ed91112aadfea4b17cafa53c53a9dcd2a12f935"
 }

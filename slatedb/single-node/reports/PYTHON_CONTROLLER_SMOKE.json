@@ -1,0 +1,9 @@
+{
+  "slatedb": "0.18.1",
+  "shape": "single writer over one local SeaweedFS",
+  "keys": 100,
+  "value_bytes": 1024,
+  "correctness": "all acknowledged bodies exactly verified",
+  "benchmarked": false,
+  "cleaned": true
+}

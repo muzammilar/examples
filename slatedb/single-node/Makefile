@@ -1,11 +1,14 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-PYTHON ?= python3.13
+CMAKE ?= cmake
+BUILD := .build/deployment-controller
 .NOTPARALLEL:
-.PHONY: docker-up up test down docker-down status
-docker-up up test down docker-down status:
-	$(PYTHON) scripts/lab.py $@
-
-.PHONY: check
-check:
-	$(PYTHON) -m unittest discover -s scripts -p 'test_*.py'
+.PHONY: docker-up up test down docker-down status project controller check
+docker-up up test down docker-down status project: controller
+	$(BUILD)/slatedb-controller $@
+controller:
+	$(CMAKE) -S deployment-controller -B $(BUILD) -DBUILD_TESTING=ON
+	$(CMAKE) --build $(BUILD) -j2
+check: controller
+	clang-format --dry-run --Werror deployment-controller/src/*.cpp deployment-controller/src/*.hpp deployment-controller/tests/*.cpp
+	ctest --test-dir $(BUILD) --output-on-failure

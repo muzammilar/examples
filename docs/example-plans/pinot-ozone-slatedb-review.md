@@ -21,7 +21,7 @@ depth remains **level 3**; code review is not permission to add a deeper benchma
 | Ozone minimal | Rust controller migration: 25 offline regressions, full lifecycle, retained setup and exact ten-object readback passed. Identity-bound cleanup, repeated cleanup and retryable report publication passed; replaced Python source removed. |
 | Ozone Compose S3 recovery | Archive-index regressions and offline reduction passed; all published numeric values unchanged. Historical failed native-verifier/restart findings remain. |
 | Ozone Kubernetes StatefulSets | Original stock-RPC OM availability failed; all 523 ACK bodies recovered. A fresh gateway-tuned profile passed control, OM/DataNode recovery, six bounded trials, 1,307 ACK-object readback, retained setup and cleanup. Historical failure remains failed. |
-| SlateDB minimal | Rust fmt/release test/Clippy/build, full lifecycle, retained setup and exact 100-key readback passed; six independent verifier resource captures retained. |
+| SlateDB minimal | C++ controller passed strict compiler/format/CTest, five-command lifecycle, retained setup and repeated cleanup. All 100 ACK bodies independently checked; six writer/verifier captures retained with matching hashes. Historical Python-controller results remain separate; native Rust workload unchanged. |
 | SlateDB Compose fencing | Five provenance/capture regressions, build/hash check and new 10,000-key healthy control/lifecycle passed. Historical handoff performance campaign not repeated; native shared-workload fencing reran in Kubernetes. |
 | SlateDB Kubernetes applications | All 30 controller/report regressions, control, native fencing, retained-PVC replacement, nine bounded trials, retained setup, verified cleanup and repeat cleanup passed. Bulk median 5,467 keys/s; full current readback covered 419,456 ACK keys. |
 
@@ -43,8 +43,11 @@ could delete tracked workload source, and Ozone's manifest output leaf could
 overwrite it. Isolated fake-source sentinels reproduced both failures; no real
 source was touched. Real/disjoint build-path checks and atomic manifest publication
 now protect Ozone; its 25 offline controls also reject witness/archive aliases
-before destructive removal. SlateDB's corresponding C++ guards
-are under final review before its first native lifecycle.
+before destructive removal. SlateDB's corresponding C++ guards passed review and
+its native lifecycle. Additional fixes freeze the workload image ID, reject linked
+archive witnesses and duplicate network IDs before removal, and reconcile resource
+retention against original/frozen/actual hashes. Both controllers retain private
+partial-publication files without ever treating their bytes as a valid report.
 
 | Area | Defect and impact | Correction / evidence |
 |---|---|---|
