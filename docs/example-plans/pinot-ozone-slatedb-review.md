@@ -27,6 +27,15 @@ depth remains **level 3**; code review is not permission to add a deeper benchma
 
 ## Confirmed defects
 
+The native-controller follow-up also fixed interrupted ingestion, orphaned
+subprocesses, unlabelled replacement-resource deletion and report publication
+ordering. Ozone's report had trusted case status and the presence of an older
+readback: it now validates the fixture, the latest captured verifier and its
+receipt lifetime, fault/restoration records and outage ACKs against the journal.
+Negative controls cover missing/corrupt evidence and recognizable unsupported Pod
+shapes. All 12 original cases and 11 trials remain, including the failed case;
+the original 119/94 ACK outage counts were independently replayed, not rerun.
+
 | Area | Defect and impact | Correction / evidence |
 |---|---|---|
 | Pinot producer, Compose/Kubernetes | `ProduceSync` returns callback-ordered results. Pairing `result[i]` with input `batch[i]` could journal the wrong event as acknowledged when partitions had mixed outcomes. | Map `result.Record` identity to its actual event; reordered mixed-success regression. Pinned SDK tests passed in Docker. Prior all-success corpora still contained every event; this does not retroactively show data loss. |

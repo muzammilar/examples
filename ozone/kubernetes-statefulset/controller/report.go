@@ -9,9 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type sampleStatistic struct {
@@ -240,17 +242,22 @@ func caseDirectories() (map[string]string, error) {
 	roots = append(roots, archived...)
 	cases := map[string]string{}
 	for _, root := range roots {
-		fixtures, err := filepath.Glob(filepath.Join(root, "*/fixture.json"))
+		entries, err := os.ReadDir(root)
+		if os.IsNotExist(err) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
-		for _, fixture := range fixtures {
-			directory := filepath.Dir(fixture)
-			name := filepath.Base(directory)
+		for _, entry := range entries {
+			name := entry.Name()
+			if !entry.IsDir() || !strings.HasPrefix(name, "run-") {
+				continue
+			}
 			if _, exists := cases[name]; exists {
 				return nil, fmt.Errorf("duplicate historical run ID %s", name)
 			}
-			cases[name] = directory
+			cases[name] = filepath.Join(root, name)
 		}
 	}
 	return cases, nil
@@ -275,6 +282,242 @@ type qualificationCase struct {
 	Passed, Complete, Control bool
 	Objects, Payload          int
 	Trial                     bool
+	EvidenceError             string
+}
+
+type verifierExit struct {
+	StartedAt, FinishedAt time.Time
+	ExitCode              *int
+}
+
+type verifyAttempt struct {
+	path, phase string
+	sequence    uint64
+	exit        *verifierExit
+}
+
+func (a verifyAttempt) contains(receipt time.Time) bool {
+	// Both clocks belong to the workload node. Kubernetes serializes its
+	// container timestamps to whole seconds; the receipt filename uses nanoseconds.
+	second := receipt.Truncate(time.Second)
+	return a.exit != nil && !a.exit.StartedAt.IsZero() && !a.exit.FinishedAt.IsZero() &&
+		!second.Before(a.exit.StartedAt) && !second.After(a.exit.FinishedAt)
+}
+
+func capturedVerifiers() (map[string][]verifyAttempt, error) {
+	paths, err := filepath.Glob("results/object-*.json")
+	if err != nil {
+		return nil, err
+	}
+	attempts := map[string][]verifyAttempt{}
+	for _, path := range paths {
+		var pod struct {
+			Metadata struct{ Name string }
+			Spec     struct {
+				Containers []struct {
+					Name string
+					Args []string
+				}
+			}
+			Status struct {
+				Phase             string
+				ContainerStatuses []struct {
+					Name  string
+					State struct{ Terminated *verifierExit }
+				}
+			}
+		}
+		if err := readJSON(path, &pod); err != nil {
+			return nil, err
+		}
+		for _, container := range pod.Spec.Containers {
+			args := container.Args
+			if len(args) < 2 || args[0] != "verify" {
+				continue
+			}
+			at, err := strconv.ParseUint(strings.TrimPrefix(pod.Metadata.Name, "object-"), 10, 64)
+			if err != nil || filepath.Base(path) != pod.Metadata.Name+".json" {
+				return nil, fmt.Errorf("invalid verifier Pod identity in %s", path)
+			}
+			// Preserve recognizable attempts even when their shape cannot prove success.
+			attempt := verifyAttempt{path: path, phase: pod.Status.Phase, sequence: at}
+			statuses := pod.Status.ContainerStatuses
+			if len(pod.Spec.Containers) == 1 && len(args) == 2 && container.Name == "workload" &&
+				len(statuses) == 1 && statuses[0].Name == "workload" {
+				attempt.exit = statuses[0].State.Terminated
+			}
+			attempts[args[1]] = append(attempts[args[1]], attempt)
+		}
+	}
+	for _, run := range attempts {
+		sort.Slice(run, func(i, j int) bool { return run[i].sequence < run[j].sequence })
+	}
+	return attempts, nil
+}
+
+// Rust writes the receipt only after successful body/list verification. The
+// Pod outcome alone cannot establish that an older retained receipt belongs to it.
+func bindVerifier(attempts []verifyAttempt, readback string) (map[string]any, error) {
+	if len(attempts) == 0 || readback == "" {
+		return nil, fmt.Errorf("missing captured verifier or exact readback")
+	}
+	last := attempts[len(attempts)-1]
+	if last.phase != "Succeeded" || last.exit == nil || last.exit.ExitCode == nil || *last.exit.ExitCode != 0 {
+		return nil, fmt.Errorf("latest verifier %s lacks successful workload termination (phase %q)", last.path, last.phase)
+	}
+	name := filepath.Base(readback)
+	ns, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(name, "verify-"), ".json"), 10, 64)
+	written := time.Unix(0, ns)
+	if err != nil || !last.contains(written) {
+		return nil, fmt.Errorf("%s falls outside latest verifier %s", name, last.path)
+	}
+	for _, previous := range attempts[:len(attempts)-1] {
+		if previous.contains(written) {
+			return nil, fmt.Errorf("%s overlaps multiple verifier lifetimes", name)
+		}
+	}
+	proof, err := evidenceReference(last.path)
+	if err != nil {
+		return nil, err
+	}
+	proof["readback"] = name
+	return proof, nil
+}
+
+func checkCaseEvidence(dir, readback string, c qualificationCase) error {
+	var fixture struct {
+		Run     string
+		Objects int
+		Payload int `json:"payload_bytes"`
+	}
+	if err := readJSON(filepath.Join(dir, "fixture.json"), &fixture); err != nil {
+		return err
+	}
+	if fixture.Run != c.Run || fixture.Objects != c.Objects || fixture.Payload != c.Payload {
+		return fmt.Errorf("fixture run, object count or payload size differs from trial")
+	}
+	var done struct{ Attempted, Acknowledged, Ambiguous int }
+	if err := readJSON(filepath.Join(dir, "writer-done.json"), &done); err != nil {
+		return err
+	}
+	if c.Objects <= 0 || c.Payload <= 0 || done.Attempted != c.Objects ||
+		done.Ambiguous < 0 || done.Acknowledged+done.Ambiguous != c.Objects ||
+		done.Acknowledged*100 < c.Objects*95 {
+		return fmt.Errorf("writer receipt differs from trial corpus")
+	}
+	objects, size := done.Acknowledged, int64(done.Acknowledged)*int64(c.Payload)
+	if c.Kind == "healthy" {
+		var multipart struct {
+			Objects int
+			Bytes   int64 `json:"acknowledged_bytes"`
+		}
+		if err := readJSON(filepath.Join(dir, "multipart-done.json"), &multipart); err != nil {
+			return err
+		}
+		if multipart.Objects <= 0 || multipart.Bytes <= 0 || done.Ambiguous != 0 {
+			return fmt.Errorf("incomplete healthy publication receipt")
+		}
+		objects += multipart.Objects
+		size += multipart.Bytes
+	}
+	var proof struct {
+		Passed               bool
+		Acknowledged, Listed int
+		Bytes                int64 `json:"acknowledged_bytes"`
+		Ambiguous            *int  `json:"ambiguous_present"`
+		Missing, Mismatch    *int
+	}
+	if readback == "" {
+		return fmt.Errorf("missing exact readback")
+	}
+	if err := readJSON(readback, &proof); err != nil {
+		return err
+	}
+	if !proof.Passed || proof.Missing == nil || *proof.Missing != 0 || proof.Mismatch == nil || *proof.Mismatch != 0 ||
+		proof.Acknowledged != objects || proof.Bytes != size || proof.Ambiguous == nil ||
+		*proof.Ambiguous < 0 || *proof.Ambiguous > done.Ambiguous || proof.Listed != objects+*proof.Ambiguous {
+		return fmt.Errorf("exact readback did not reconcile the acknowledged corpus and listed objects")
+	}
+	if c.Kind == "healthy" {
+		return nil
+	}
+
+	var fault struct {
+		Target, Mechanism string
+		AtNS              int64  `json:"at_ns"`
+		Original          string `json:"original_pod_uid"`
+		Protected         *replicaProof
+	}
+	var progress struct {
+		Target   string
+		Original string `json:"original_pod_uid"`
+		Leader   string `json:"replacement_leader_gate"`
+		ACKs     int    `json:"source_acks_during_outage"`
+		StartNS  int64  `json:"outage_start_ns"`
+		ReturnNS int64  `json:"return_requested_ns"`
+	}
+	var restored struct {
+		Target   string
+		Original string `json:"original_pod_uid"`
+		New      string `json:"new_pod_uid"`
+		Verified bool   `json:"replacement_verified"`
+		AtNS     int64  `json:"at_ns"`
+	}
+	for _, file := range []struct {
+		name   string
+		record any
+	}{{"fault.json", &fault}, {"outage-progress.json", &progress}, {"fault-restoration.json", &restored}} {
+		if err := readJSON(filepath.Join(dir, file.name), file.record); err != nil {
+			return err
+		}
+	}
+	if fault.Target == "" || fault.Mechanism != "StatefulSet scale to zero with retained PVC" ||
+		progress.Target != fault.Target || restored.Target != fault.Target ||
+		progress.Original != fault.Original || restored.Original != fault.Original ||
+		!restored.Verified || verifyRestoredUID(fault.Original, restored.New) != nil ||
+		progress.ACKs <= 0 || progress.ACKs > done.Acknowledged {
+		return fmt.Errorf("fault, live outage and restoration receipts disagree")
+	}
+	if fault.AtNS <= 0 || progress.StartNS < fault.AtNS || progress.ReturnNS <= progress.StartNS || restored.AtNS < progress.ReturnNS {
+		return fmt.Errorf("outage interval is missing or inconsistent with fault injection and restoration")
+	}
+	acks, err := acknowledgedDuring(filepath.Join(dir, "writer.jsonl"), progress.StartNS, progress.ReturnNS)
+	if err != nil {
+		return err
+	}
+	if acks != progress.ACKs {
+		return fmt.Errorf("outage receipt reports %d ACKs but writer journal records %d in the interval", progress.ACKs, acks)
+	}
+	switch c.Kind {
+	case "om-failover":
+		var om struct {
+			Leader   string
+			Original string `json:"original_pod_uid"`
+			Target   string `json:"original_target"`
+			Pod      string `json:"pod_uid"`
+		}
+		if err := readJSON(filepath.Join(dir, "replacement-om.json"), &om); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(fault.Target, "om") || om.Original != fault.Original || om.Target != fault.Target ||
+			!strings.HasPrefix(om.Leader, "om") || om.Leader == fault.Target || om.Leader != progress.Leader ||
+			verifyRestoredUID(fault.Original, om.Pod) != nil {
+			return fmt.Errorf("replacement OM leader evidence disagrees with outage")
+		}
+	case "datanode-loss":
+		p := fault.Protected
+		if !strings.HasPrefix(fault.Target, "dn") || p == nil || p.ContainerID <= 0 || p.TargetUUID == "" ||
+			len(p.HealthyIDs) != 3 || !slices.Contains(p.HealthyIDs, p.TargetUUID) {
+			return fmt.Errorf("fault target lacks captured replica placement")
+		}
+		slices.Sort(p.HealthyIDs)
+		if p.HealthyIDs[0] == "" || len(slices.Compact(p.HealthyIDs)) != 3 {
+			return fmt.Errorf("fault target's three replica identities must be distinct and nonempty")
+		}
+	default:
+		return fmt.Errorf("unknown qualification case %q", c.Kind)
+	}
+	return nil
 }
 
 func qualification(cases []qualificationCase) map[string]any {
@@ -305,7 +548,7 @@ func qualification(cases []qualificationCase) map[string]any {
 	qualified := false
 	for key, items := range profiles {
 		control, om, dn := false, false, false
-		bad := 0
+		bad, evidenceGaps := 0, 0
 		repeats := map[int]int{}
 		runs := []string{}
 		for _, c := range items {
@@ -316,6 +559,12 @@ func qualification(cases []qualificationCase) map[string]any {
 			}
 			if !c.Trial {
 				bad++
+				continue
+			}
+			if c.EvidenceError != "" {
+				// Keep the original scenario status. An unproven gate cannot
+				// qualify a profile, even when another repeat succeeded.
+				evidenceGaps++
 				continue
 			}
 			switch c.Kind {
@@ -332,8 +581,12 @@ func qualification(cases []qualificationCase) map[string]any {
 			}
 		}
 		sort.Strings(runs)
-		pass := bad == 0 && control && om && dn && repeats[1024] >= 3 && repeats[262144] >= 3
-		summaries[key] = map[string]any{"qualified": pass, "runs": runs, "healthy_control": control, "om_failover": om, "datanode_loss": dn, "failed_or_incomplete_cases": bad, "matrix_repeats_by_payload_bytes": repeats}
+		pass := bad == 0 && evidenceGaps == 0 && control && om && dn && repeats[1024] >= 3 && repeats[262144] >= 3
+		summary := map[string]any{"qualified": pass, "runs": runs, "healthy_control": control, "om_failover": om, "datanode_loss": dn, "failed_or_incomplete_cases": bad, "matrix_repeats_by_payload_bytes": repeats}
+		if evidenceGaps != 0 {
+			summary["unproven_cases"] = evidenceGaps
+		}
+		summaries[key] = summary
 		if key == latest {
 			qualified = pass
 		}
@@ -353,6 +606,13 @@ func evidenceReference(path string) (map[string]any, error) {
 		return nil, err
 	}
 	return map[string]any{"path": filepath.ToSlash(path), "sha256": fmt.Sprintf("%x", hash.Sum(nil)), "bytes": size}, nil
+}
+
+func retainedJSON(body []byte) any {
+	if !json.Valid(body) {
+		return map[string]string{"unavailable": "Invalid JSON in retained evidence; see raw_evidence for the original bytes"}
+	}
+	return json.RawMessage(body)
 }
 
 // compactQualification removes duplicated presentation, not measurements. Raw
@@ -454,11 +714,11 @@ func compactQualification(output map[string]any, directories map[string]string) 
 			if _, exists := references[name]; !exists {
 				continue
 			}
-			var summary any
-			if err := readJSON(filepath.Join(directories[run], name), &summary); err != nil {
+			body, err := os.ReadFile(filepath.Join(directories[run], name))
+			if err != nil {
 				return err
 			}
-			c[name] = summary
+			c[name] = retainedJSON(body)
 		}
 	}
 	trialIDs := []string{}
@@ -479,7 +739,7 @@ func compactQualification(output map[string]any, directories map[string]string) 
 			}
 		}
 		delete(trial, "run")
-		if reflect.DeepEqual(trial["final_verification"], c["latest_readback"]) {
+		if trial["final_verification"] != nil && reflect.DeepEqual(trial["final_verification"], c["latest_readback"]) {
 			delete(trial, "final_verification")
 			trial["final_verification_ref"] = "latest_readback"
 		}
@@ -531,7 +791,15 @@ func compactQualification(output map[string]any, directories map[string]string) 
 }
 
 func report() error {
+	return writeReport("reports/QUALIFICATION.json")
+}
+
+func writeReport(destination string) error {
 	cases, err := caseDirectories()
+	if err != nil {
+		return err
+	}
+	verifiers, err := capturedVerifiers()
 	if err != nil {
 		return err
 	}
@@ -597,26 +865,25 @@ func report() error {
 		}
 		for _, name := range []string{"fixture", "writer-done", "outage-progress"} {
 			body, err := os.ReadFile(filepath.Join(directory, name+".json"))
-			if os.IsNotExist(err) && name == "outage-progress" {
+			if os.IsNotExist(err) && (name == "outage-progress" || name == "fixture") {
 				continue
 			}
 			if err != nil {
 				return err
 			}
-			row[name] = json.RawMessage(body)
+			row[name] = retainedJSON(body)
 		}
 		verifications, err := filepath.Glob(filepath.Join(directory, "verify-*.json"))
 		if err != nil {
 			return err
 		}
-		if len(verifications) == 0 {
-			return fmt.Errorf("no exact verification for %s", trial.Run)
+		if len(verifications) != 0 {
+			last, err := os.ReadFile(verifications[len(verifications)-1])
+			if err != nil {
+				return err
+			}
+			row["final_verification"] = retainedJSON(last)
 		}
-		last, err := os.ReadFile(verifications[len(verifications)-1])
-		if err != nil {
-			return err
-		}
-		row["final_verification"] = json.RawMessage(last)
 		seconds := float64(trial.After.AtNS-trial.Before.AtNS) / 1e9
 		actors := map[string]any{}
 		for name, after := range trial.After.Actors {
@@ -668,7 +935,7 @@ func report() error {
 		statusErr := readJSON(filepath.Join(directory, "case-status.json"), &status)
 		trial, hasTrial := trialRuns[name]
 		kind, _ := status["kind"].(string)
-		qualificationCases = append(qualificationCases, qualificationCase{Run: name, Kind: kind, Profile: identities[name].key(), Passed: status["passed"] == true, Complete: statusErr == nil, Control: controls[name], Trial: hasTrial, Objects: trial.Objects, Payload: trial.Payload})
+		c := qualificationCase{Run: name, Kind: kind, Profile: identities[name].key(), Passed: status["passed"] == true, Complete: statusErr == nil, Control: controls[name], Trial: hasTrial, Objects: trial.Objects, Payload: trial.Payload}
 		if err := statusErr; err != nil {
 			status = map[string]any{"incomplete": true, "error": err.Error()}
 		}
@@ -682,19 +949,33 @@ func report() error {
 			if err != nil {
 				return err
 			}
-			status[file] = json.RawMessage(body)
+			status[file] = retainedJSON(body)
 		}
 		verified, err := filepath.Glob(filepath.Join(directory, "verify-*.json"))
 		if err != nil {
 			return err
 		}
+		readback := ""
 		if len(verified) > 0 {
-			body, err := os.ReadFile(verified[len(verified)-1])
+			readback = verified[len(verified)-1]
+			body, err := os.ReadFile(readback)
 			if err != nil {
 				return err
 			}
-			status["latest_readback"] = json.RawMessage(body)
+			status["latest_readback"] = retainedJSON(body)
 		}
+		if c.Profile != "" && c.Complete && c.Passed && c.Trial {
+			proof, err := bindVerifier(verifiers[name], readback)
+			if err == nil {
+				status["qualification_verifier_pod"] = proof
+				err = checkCaseEvidence(directory, readback, c)
+			}
+			if err != nil {
+				c.EvidenceError = err.Error()
+				status["qualification_evidence_error"] = c.EvidenceError
+			}
+		}
+		qualificationCases = append(qualificationCases, c)
 		header, err := os.ReadFile("results/environment-" + name + ".json")
 		if os.IsNotExist(err) {
 			status["environment"] = map[string]string{"unavailable": "Environment capture did not complete; execution identity is unknown"}
@@ -740,5 +1021,5 @@ func report() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile("reports/QUALIFICATION.json", append(body, '\n'), 0644)
+	return os.WriteFile(destination, append(body, '\n'), 0644)
 }

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 func TestResourceDeltaRequiresEpochAcrossEachCapture(t *testing.T) {
@@ -134,15 +135,56 @@ func TestReportRetainsPreHeaderFailuresAndIncompleteCases(t *testing.T) {
 	if err := os.MkdirAll("reports", 0755); err != nil {
 		t.Fatal(err)
 	}
+	// Kubernetes records workload container start/finish at whole-second precision.
+	saveVerifier := func(name, run, phase string, second int64) string {
+		t.Helper()
+		stamp := time.Unix(second, 0).UTC().Format(time.RFC3339)
+		exitCode := 0
+		if phase != "Succeeded" {
+			exitCode = 1
+		}
+		terminated := map[string]any{"exitCode": exitCode, "startedAt": stamp, "finishedAt": stamp}
+		path := "results/" + name + ".json"
+		mustSave(path, map[string]any{
+			"metadata": map[string]any{"name": name},
+			"spec":     map[string]any{"containers": []any{map[string]any{"name": "workload", "args": []string{"verify", run}}}},
+			"status":   map[string]any{"phase": phase, "containerStatuses": []any{map[string]any{"name": "workload", "state": map[string]any{"terminated": terminated}}}},
+		})
+		return path
+	}
 	// First establish a complete, identified historical profile through report(),
 	// rather than only exercising the qualification helper.
 	historical := qualifiedProfile("config/source", 1)
-	for _, c := range historical {
+	for i, c := range historical {
+		if c.Objects == 0 {
+			c.Objects, c.Payload = 16, 1024
+		}
 		directory := filepath.Join("results/retired/first/cases", c.Run)
-		mustSave(filepath.Join(directory, "fixture.json"), map[string]any{"run": c.Run})
+		mustSave(filepath.Join(directory, "fixture.json"), map[string]any{"run": c.Run, "objects": c.Objects, "payload_bytes": c.Payload})
 		mustSave(filepath.Join(directory, "case-status.json"), map[string]any{"passed": true, "kind": c.Kind})
-		mustSave(filepath.Join(directory, "writer-done.json"), map[string]any{"acknowledged": 128, "duration_s_including_gate": 1})
-		mustSave(filepath.Join(directory, "verify-1.json"), map[string]any{"checked": 128})
+		mustSave(filepath.Join(directory, "writer-done.json"), map[string]any{"attempted": c.Objects, "acknowledged": c.Objects, "ambiguous": 0, "duration_s_including_gate": 1})
+		acks, size := c.Objects, c.Objects*c.Payload
+		if c.Kind == "healthy" {
+			mustSave(filepath.Join(directory, "multipart-done.json"), map[string]any{"objects": 2, "acknowledged_bytes": 64})
+			acks, size = acks+2, size+64
+		} else {
+			target := "dn1"
+			var protected *replicaProof
+			if c.Kind == "om-failover" {
+				target = "om1"
+				mustSave(filepath.Join(directory, "replacement-om.json"), map[string]any{"original_target": target, "original_pod_uid": "old", "leader": "om2", "pod_uid": "other"})
+			} else {
+				protected = &replicaProof{ContainerID: 1, HealthyIDs: []string{"a", "b", "c"}, TargetUUID: "a"}
+			}
+			mustSave(filepath.Join(directory, "fault.json"), map[string]any{"target": target, "original_pod_uid": "old", "mechanism": "StatefulSet scale to zero with retained PVC", "protected": protected, "at_ns": 10})
+			mustSave(filepath.Join(directory, "outage-progress.json"), map[string]any{"target": target, "original_pod_uid": "old", "source_acks_during_outage": 1, "replacement_leader_gate": "om2", "outage_start_ns": 20, "return_requested_ns": 30})
+			mustSave(filepath.Join(directory, "fault-restoration.json"), map[string]any{"target": target, "original_pod_uid": "old", "new_pod_uid": "new", "replacement_verified": true, "at_ns": 40})
+			if err := os.WriteFile(filepath.Join(directory, "writer.jsonl"), []byte("{\"outcome\":\"ack\",\"at_ns\":25}\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		mustSave(filepath.Join(directory, "verify-1.json"), map[string]any{"passed": true, "acknowledged": acks, "acknowledged_bytes": size, "listed": acks, "ambiguous_present": 0, "missing": 0, "mismatch": 0})
+		saveVerifier(fmt.Sprintf("object-%d", i+1), c.Run, "Succeeded", 0)
 		mustSave("results/environment-"+c.Run+".json", executionIdentity{Configuration: "config", Source: "source"})
 		mustSave("results/trial-"+c.Run+".json", map[string]any{"run": c.Run, "kind": c.Kind, "objects": c.Objects, "payload_bytes": c.Payload})
 		if err := os.WriteFile("results/resources-"+c.Run+".jsonl", nil, 0644); err != nil {
@@ -161,6 +203,125 @@ func TestReportRetainsPreHeaderFailuresAndIncompleteCases(t *testing.T) {
 	}
 	if initial["qualified"] != true {
 		t.Fatal("identified historical fixture did not qualify")
+	}
+	// Incomplete restores may have valid JSON (or an older readback) and retain
+	// the positive historical case status. Neither establishes a new verdict.
+	directory := filepath.Join("results/retired/first/cases", historical[1].Run)
+	requireUnqualified := func() {
+		t.Helper()
+		if err := report(); err != nil {
+			t.Fatal(err)
+		}
+		var got struct {
+			Qualified bool
+			Cases     map[string]map[string]any `json:"all_case_statuses"`
+		}
+		if err := readJSON("reports/QUALIFICATION.json", &got); err != nil {
+			t.Fatal(err)
+		}
+		c := got.Cases[historical[1].Run]
+		if got.Qualified || c["passed"] != true || c["qualification_evidence_error"] == nil {
+			t.Fatalf("unproven case qualified or historical status lost: qualified=%v, original=%v, reason=%v", got.Qualified, c["passed"], c["qualification_evidence_error"])
+		}
+	}
+	for _, proof := range []map[string]any{
+		{"checked": 16},
+		{"passed": false, "acknowledged": 16, "acknowledged_bytes": 16 * 1024, "listed": 16, "ambiguous_present": 0, "missing": 0, "mismatch": 0},
+		{"passed": true, "acknowledged": 15, "acknowledged_bytes": 16 * 1024, "listed": 16, "ambiguous_present": 0, "missing": 0, "mismatch": 0},
+		{"passed": true, "acknowledged": 16, "acknowledged_bytes": 16 * 1024, "listed": 16, "ambiguous_present": 0, "missing": 0, "mismatch": 1},
+	} {
+		p := filepath.Join(directory, "verify-2.json")
+		mustSave(p, proof)
+		requireUnqualified()
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"verify-1.json", "fault-restoration.json", "replacement-om.json", "fixture.json", "writer.jsonl"} {
+		path := filepath.Join(directory, name)
+		if err := os.Rename(path, path+".missing"); err != nil {
+			t.Fatal(err)
+		}
+		requireUnqualified()
+		if err := os.WriteFile(path, []byte("{"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		requireUnqualified()
+		if err := os.Rename(path+".missing", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	progressPath := filepath.Join(directory, "outage-progress.json")
+	var progress map[string]any
+	if err := readJSON(progressPath, &progress); err != nil {
+		t.Fatal(err)
+	}
+	for key, invalid := range map[string]int{"source_acks_during_outage": 2, "outage_start_ns": 0, "return_requested_ns": 50} {
+		before := progress[key]
+		progress[key] = invalid
+		if err := os.Remove(progressPath); err != nil {
+			t.Fatal(err)
+		}
+		mustSave(progressPath, progress)
+		requireUnqualified()
+		progress[key] = before
+	}
+	if err := os.Remove(progressPath); err != nil {
+		t.Fatal(err)
+	}
+	mustSave(progressPath, progress)
+	run := historical[1].Run
+	fixture := filepath.Join(directory, "fixture.json")
+	if err := os.Remove(fixture); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []map[string]any{
+		{"run": "another-run", "objects": 16, "payload_bytes": 1024},
+		{"run": run, "objects": 17, "payload_bytes": 1024},
+		{"run": run, "objects": 16, "payload_bytes": 512},
+	} {
+		mustSave(fixture, invalid)
+		requireUnqualified()
+		if err := os.Remove(fixture); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustSave(fixture, map[string]any{"run": run, "objects": 16, "payload_bytes": 1024})
+	if err := os.Remove("results/object-2.json"); err != nil {
+		t.Fatal(err)
+	}
+	requireUnqualified() // no captured verifier for this run
+	saveVerifier("object-2", run, "Succeeded", 0)
+	pod := saveVerifier("object-20", run, "Failed", 1)
+	requireUnqualified()
+	success := saveVerifier("object-21", run, "Succeeded", 2)
+	requireUnqualified() // only the receipt from the original attempt survived
+	if err := os.Remove(success); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(pod); err != nil {
+		t.Fatal(err)
+	}
+	overlap := saveVerifier("object-22", run, "Succeeded", 0)
+	requireUnqualified() // second-resolution intervals cannot distinguish these Pods
+	if err := os.Remove(overlap); err != nil {
+		t.Fatal(err)
+	}
+	// A changed Pod layout or command line still identifies a later attempt.
+	for _, containers := range [][]map[string]any{
+		{{"name": "sidecar"}, {"name": "workload", "args": []string{"verify", run}}},
+		{{"name": "workload", "args": []string{"verify", run, "--unexpected"}}},
+	} {
+		path := "results/object-23.json"
+		mustSave(path, map[string]any{
+			"metadata": map[string]any{"name": "object-23"},
+			"spec":     map[string]any{"containers": containers},
+			"status":   map[string]any{"phase": "Failed"},
+		})
+		requireUnqualified()
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	// A failure can occur after init but before environmentHeader finishes. A
@@ -347,11 +508,32 @@ func TestPublishedReportCompactionParity(t *testing.T) {
 			assertSame(run+"/trial/"+key, expected, actual)
 		}
 	}
-	compactBytes, err := json.MarshalIndent(compact, "", "  ")
+	published, err := os.ReadFile("reports/QUALIFICATION.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("exact metric/evidence parity: %d -> %d bytes", len(originalBytes), len(compactBytes))
+	regenerated := filepath.Join(t.TempDir(), "qualification.json")
+	if err := writeReport(regenerated); err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := os.ReadFile(regenerated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(fresh, published) {
+		t.Fatal("published report differs from the preserved raw results")
+	}
+	current := decode(published)
+	for _, value := range current["all_case_statuses"].(map[string]any) {
+		c := value.(map[string]any)
+		delete(c, "qualification_verifier_pod") // v1 did not link the proving Pod
+	}
+	compactBytes, err := json.Marshal(compact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertSame("published historical measurements", decode(compactBytes), current)
+	t.Logf("exact historical metric/evidence parity: %d -> %d bytes", len(originalBytes), len(published))
 }
 
 func TestCompactReportWithNoCompletedTrials(t *testing.T) {

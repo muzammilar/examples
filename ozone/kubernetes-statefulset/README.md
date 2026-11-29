@@ -117,6 +117,13 @@ Native Pod startup environments are checked against the ConfigMap so an update
 cannot relabel unchanged Pods. Configuration changes require explicit safe rolling
 maintenance; ConfigMap reapply alone does not restart a JVM.
 
+The report also checks the source fixture against each trial, complete writer
+and multipart counts, exact readback counters and the recorded fault/restoration
+receipts. A passing case status alone is insufficient. Missing or contradictory
+evidence, a failed latest captured verifier, or a stale readback cannot qualify a
+profile. These checks preserve the original scenario verdict and expose a separate
+evidence gap rather than rewriting a historical pass as observed data corruption.
+
 ## Focused baseline numbers
 
 Three repeats per cell, with **128 sequential unique-key PUTs**, a live reader,

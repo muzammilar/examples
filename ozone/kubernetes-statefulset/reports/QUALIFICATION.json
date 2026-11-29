@@ -3191,6 +3191,12 @@
       "objects": 16,
       "passed": true,
       "payload_bytes": 1024,
+      "qualification_verifier_pod": {
+        "bytes": 9715,
+        "path": "results/object-1795971119516208000.json",
+        "readback": "verify-1795971120255919968.json",
+        "sha256": "e3322502020c63ba72c784b04867e3099032b5d7290c31b142bc982d584a94c7"
+      },
       "raw_evidence": {
         "case-status.json": {
           "bytes": 84,
@@ -4422,6 +4428,12 @@
       },
       "passed": true,
       "payload_bytes": 262144,
+      "qualification_verifier_pod": {
+        "bytes": 9715,
+        "path": "results/object-1795971121976001000.json",
+        "readback": "verify-1795971123439309136.json",
+        "sha256": "7c5e7b48c2c369274b7adca6cdbefd5a273a5ffb19602a35351146135d85991e"
+      },
       "raw_evidence": {
         "case-status.json": {
           "bytes": 91,
@@ -5595,6 +5607,12 @@
       "objects": 128,
       "passed": true,
       "payload_bytes": 1024,
+      "qualification_verifier_pod": {
+        "bytes": 9715,
+        "path": "results/object-1795971126083605000.json",
+        "readback": "verify-1795971127061212846.json",
+        "sha256": "f71c598b4b22bd2a336d2ee1a05bbf13f4fb52c7ceb1ef665f133fd0fb2b3396"
+      },
       "raw_evidence": {
         "case-status.json": {
           "bytes": 85,
@@ -6734,6 +6752,12 @@
       "objects": 128,
       "passed": true,
       "payload_bytes": 262144,
+      "qualification_verifier_pod": {
+        "bytes": 9717,
+        "path": "results/object-1795971129078295000.json",
+        "readback": "verify-1795971130192568542.json",
+        "sha256": "43b2dbfec47200af0962a38c0524c421abc09448a08a91c7036b05ff6d0ffcd0"
+      },
       "raw_evidence": {
         "case-status.json": {
           "bytes": 87,
@@ -7901,6 +7925,12 @@
       "objects": 128,
       "passed": true,
       "payload_bytes": 1024,
+      "qualification_verifier_pod": {
+        "bytes": 9717,
+        "path": "results/object-1795971132049217000.json",
+        "readback": "verify-1795971132912115668.json",
+        "sha256": "8208c8f990a8e0166276a44e7513b6c7d48de95e3587bc40f29a9b383ee99555"
+      },
       "raw_evidence": {
         "case-status.json": {
           "bytes": 85,
@@ -9040,6 +9070,12 @@
       "objects": 128,
       "passed": true,
       "payload_bytes": 262144,
+      "qualification_verifier_pod": {
+        "bytes": 9717,
+        "path": "results/object-1795971135053785000.json",
+        "readback": "verify-1795971136006836670.json",
+        "sha256": "86f8f12873b84dfa5c417f6e27879bb773bd8067fb13073a986515efc51e8f6b"
+      },
       "raw_evidence": {
         "case-status.json": {
           "bytes": 87,
@@ -10194,6 +10230,12 @@
       "objects": 128,
       "passed": true,
       "payload_bytes": 1024,
+      "qualification_verifier_pod": {
+        "bytes": 9717,
+        "path": "results/object-1795971138065181000.json",
+        "readback": "verify-1795971138886626963.json",
+        "sha256": "291121a128c49a3c0fb44a1aa9d10382c8a62990fb93549d6438b5aad614dfcb"
+      },
       "raw_evidence": {
         "case-status.json": {
           "bytes": 85,
@@ -11305,6 +11347,12 @@
       "objects": 128,
       "passed": true,
       "payload_bytes": 262144,
+      "qualification_verifier_pod": {
+        "bytes": 9717,
+        "path": "results/object-1795971141060237000.json",
+        "readback": "verify-1795971142057293839.json",
+        "sha256": "915bd1eb8dfc9de2ceef1252717df5000f7b29b34930e994cf782ac0da2db0f3"
+      },
       "raw_evidence": {
         "case-status.json": {
           "bytes": 87,
@@ -12492,6 +12540,12 @@
       },
       "passed": true,
       "payload_bytes": 262144,
+      "qualification_verifier_pod": {
+        "bytes": 9717,
+        "path": "results/object-1795971144059310000.json",
+        "readback": "verify-1795971145346808924.json",
+        "sha256": "ea3cc7cc956fd70c2b9b782fb5667ded309ce9328dd40e69a32013a2fee11544"
+      },
       "raw_evidence": {
         "case-status.json": {
           "bytes": 93,
