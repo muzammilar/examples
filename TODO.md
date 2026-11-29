@@ -572,7 +572,7 @@ Plan and source links: [`observability/README.md`](observability/README.md), inc
 
 ## Rust embedded database backlog
 
-- [x] SlateDB initial Compose workload: [durable writer fencing](slatedb/writer-fencing/) passed the healthy control and paused-writer handoff; 103,200 acknowledged bodies survived each handoff. Kubernetes, backend loss/restore and deeper maintenance cases remain follow-ups. [Embedded-storage designs](docs/example-plans/storage-and-lakehouse.md#embedded-engines-and-memory-grids)
+- [x] SlateDB: [Compose writer fencing](slatedb/writer-fencing/), [minimal 100-key example](slatedb/single-node/) and [Kubernetes applications](slatedb/kubernetes-application/) ran. Kubernetes's corrected bulk matrix measured 5,590 keys/s median; native fencing preserved 103,456 ACK keys. Retained-PVC backend replacement passed. Live backend loss/restore, replicated object storage and deeper maintenance remain follow-ups. [Embedded-storage designs](docs/example-plans/storage-and-lakehouse.md#embedded-engines-and-memory-grids)
 
 - [x] [Initial candidate research](rust/EMBEDDED_DATABASE_SURVEY.md): Fjall 3.1.13,
   redb 5.0.0 and Turso 0.8.4 documentation and selected source paths reviewed;

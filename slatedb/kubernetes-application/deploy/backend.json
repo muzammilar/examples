@@ -1,0 +1,173 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "object-store",
+        "namespace": "slatedb-lab"
+      },
+      "spec": {
+        "selector": {
+          "app": "object-store"
+        },
+        "ports": [
+          {
+            "name": "s3",
+            "port": 8333,
+            "targetPort": 8333
+          },
+          {
+            "name": "filer",
+            "port": 8888,
+            "targetPort": 8888
+          },
+          {
+            "name": "master",
+            "port": 9333,
+            "targetPort": 9333
+          },
+          {
+            "name": "master-grpc",
+            "port": 19333,
+            "targetPort": 19333
+          },
+          {
+            "name": "filer-grpc",
+            "port": 18888,
+            "targetPort": 18888
+          },
+          {
+            "name": "volume",
+            "port": 8080,
+            "targetPort": 8080
+          },
+          {
+            "name": "volume-grpc",
+            "port": 18080,
+            "targetPort": 18080
+          }
+        ]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "StatefulSet",
+      "metadata": {
+        "name": "object-store",
+        "namespace": "slatedb-lab"
+      },
+      "spec": {
+        "serviceName": "object-store",
+        "replicas": 1,
+        "selector": {
+          "matchLabels": {
+            "app": "object-store"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "object-store"
+            }
+          },
+          "spec": {
+            "nodeSelector": {
+              "kubernetes.io/hostname": "slatedb-application-worker"
+            },
+            "containers": [
+              {
+                "name": "object-store",
+                "image": "chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+                "imagePullPolicy": "IfNotPresent",
+                "args": [
+                  "server",
+                  "-ip=object-store",
+                  "-ip.bind=0.0.0.0",
+                  "-dir=/data",
+                  "-master.dir=/data",
+                  "-master.volumeSizeLimitMB=32",
+                  "-master.telemetry=false",
+                  "-volume.max=48",
+                  "-filer",
+                  "-s3",
+                  "-s3.config=/etc/seaweedfs/s3.json"
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "250m",
+                    "memory": "256Mi"
+                  },
+                  "limits": {
+                    "cpu": "2",
+                    "memory": "1Gi"
+                  }
+                },
+                "env": [
+                  {
+                    "name": "GOMEMLIMIT",
+                    "value": "768MiB"
+                  }
+                ],
+                "volumeMounts": [
+                  {
+                    "name": "data",
+                    "mountPath": "/data"
+                  },
+                  {
+                    "name": "config",
+                    "mountPath": "/etc/seaweedfs",
+                    "readOnly": true
+                  }
+                ],
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/cluster/status",
+                    "port": 9333
+                  },
+                  "initialDelaySeconds": 3,
+                  "periodSeconds": 2
+                },
+                "startupProbe": {
+                  "httpGet": {
+                    "path": "/cluster/status",
+                    "port": 9333
+                  },
+                  "periodSeconds": 2,
+                  "failureThreshold": 90
+                }
+              }
+            ],
+            "volumes": [
+              {
+                "name": "config",
+                "configMap": {
+                  "name": "object-config"
+                }
+              }
+            ]
+          }
+        },
+        "volumeClaimTemplates": [
+          {
+            "metadata": {
+              "name": "data"
+            },
+            "spec": {
+              "accessModes": [
+                "ReadWriteOnce"
+              ],
+              "resources": {
+                "requests": {
+                  "storage": "2Gi"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -7,12 +7,19 @@ replicas: an opened writer fences its predecessor; readers refresh asynchronousl
 
 | Example | Purpose | Deployment |
 |---|---|---|
+| [Minimal writer/reader](single-node/) | 100 durable keys and fresh exact readback; no benchmark | One writer and one local S3 backend |
 | [Writer fencing](writer-fencing/) | Durable batch acknowledgements, independent readers and paused-writer handoff | Containerized Rust processes and one local SeaweedFS S3 backend |
+| [Kubernetes applications](kubernetes-application/) | Focused batch benchmarks, whole-writer-worker pause/takeover, native fencing and retained-PVC replacement | Dedicated three-node kind cluster, Rust Pods and one local S3 backend |
 
-Pinned native library: **0.18.1**. This first pass implements the representative
-workload rather than inventing a SlateDB operator. Single-process behavior is
-covered by the healthy control. Kubernetes application Jobs/Pods and a replicated
-object backend remain unrun follow-ups; a single backend is not an HA deployment.
+Pinned native library: latest stable **0.18.1**, rechecked for this deployment
+batch. Kubernetes's corrected 100,000-key bulk matrix measured **5,590 keys/s
+median (5,475–5,619)** in 128-key durable batches. A paused-writer handoff preserved
+**103,456/103,456 ACK keys**, and backend Pod replacement preserved every completed
+case. Source/backend sizing failures remain recorded. These local diagnostics
+do not establish an overall performance winner. Replicated object storage,
+independent restore and deeper compaction/failure cases remain follow-ups; a
+single backend is not an HA deployment. SlateDB has no database-server operator
+to install: the Kubernetes example deploys the embedded library's applications.
 
 Production boundaries: object-store conditional updates must actually work,
 writer-local read-your-writes differs from independently refreshed reader

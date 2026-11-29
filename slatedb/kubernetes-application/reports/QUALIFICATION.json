@@ -1,0 +1,4252 @@
+{
+  "slatedb": "0.18.1",
+  "depth": 3,
+  "backend_contract": {
+    "backend": "slatedb 0.18.1 on local SeaweedFS 4.55",
+    "operations_in_this_example": [
+      "ordered put batches",
+      "get",
+      "full scan",
+      "writer takeover"
+    ],
+    "consistency": {
+      "writer": "read-your-writes",
+      "independent_reader": "asynchronous managed-checkpoint refresh; final exact scan required",
+      "ownership": "single native writer epoch, predecessor fenced"
+    },
+    "acknowledgement": "native WriteHandle.await_durable then fsynced witness",
+    "ambiguous_outcomes": "invoked but not acknowledged; reconcile exact bodies separately",
+    "atomicity": "native WriteBatch; atomic visibility across reader scans is not qualified here",
+    "idempotency": "unique deterministic per-actor keys; server dedup not claimed",
+    "delete_ttl": "not exercised; no TTL claim",
+    "payload_bytes": {
+      "min": 64,
+      "max": 1048576,
+      "default": 1024
+    },
+    "batch_keys": 128,
+    "reference_client": {
+      "object_store": "0.14.2",
+      "endpoint": "http://object-store:8333",
+      "path_style": true,
+      "connect_timeout_s": 5,
+      "request_timeout_s": 10,
+      "object_store_retries": 0,
+      "slatedb_object_store_retries": 2,
+      "durable_batch_external_timeout_s": 30,
+      "db_open_external_timeout_s": 60,
+      "actor_external_timeout_s": 240,
+      "writer_cpu": 1,
+      "writer_memory_mib": 768,
+      "reader_cpu": 1,
+      "reader_memory_mib": 768
+    },
+    "storage": {
+      "copies": 1,
+      "filer_fsync": true,
+      "compression": "native LZ4",
+      "wal_flush_ms": 20,
+      "manifest_poll_ms": 200,
+      "l0_sst_bytes": 8388608
+    },
+    "retry_policy": "no harness mutation retry; timed-out mutations remain ambiguous",
+    "unqualified": [
+      "physical power loss",
+      "backend HA",
+      "continuous multi-writer service",
+      "bounded reader convergence SLA",
+      "delete and TTL",
+      "independent restore"
+    ]
+  },
+  "matrix": [
+    {
+      "keys": 1000,
+      "batch": 1,
+      "repeats": 3,
+      "keys_per_s": {
+        "median": 44.66308004515808,
+        "min": 44.660943726486906,
+        "max": 44.696170943075984
+      },
+      "scope": "Native writer elapsed time, including durable WAL acknowledgement; each cell's full input independently verified. No physical cold-read or cross-system claim."
+    },
+    {
+      "keys": 1000,
+      "batch": 128,
+      "repeats": 3,
+      "keys_per_s": {
+        "median": 5475.211900692819,
+        "min": 5402.071713949758,
+        "max": 5574.129546159724
+      },
+      "scope": "Native writer elapsed time, including durable WAL acknowledgement; each cell's full input independently verified. No physical cold-read or cross-system claim."
+    },
+    {
+      "keys": 100000,
+      "batch": 128,
+      "repeats": 3,
+      "keys_per_s": {
+        "median": 5589.872036188183,
+        "min": 5474.737028874015,
+        "max": 5618.976011919713
+      },
+      "scope": "Native writer elapsed time, including durable WAL acknowledgement; each cell's full input independently verified. No physical cold-read or cross-system claim."
+    }
+  ],
+  "trials": [
+    {
+      "run": "run-1795925812810904178",
+      "kind": "healthy",
+      "rows": 1000,
+      "batch": 1,
+      "before": {
+        "cpu.stat": "usage_usec 4187024\nuser_usec 3394750\nsystem_usec 792273\nnice_usec 0\nnr_periods 1154\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "353378304\n",
+        "memory.peak": "361562112\n",
+        "io.stat": "254:0 rbytes=0 wbytes=13471744 rios=0 wios=696 dbytes=0 dios=0\n",
+        "allocated_kib": "11140\t/data\n",
+        "at_ns": 1795925814480928000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 7297204\nuser_usec 5876369\nsystem_usec 1420835\nnice_usec 0\nnr_periods 1454\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "384815104\n",
+        "memory.peak": "391335936\n",
+        "io.stat": "254:0 rbytes=0 wbytes=28049408 rios=0 wios=4081 dbytes=0 dios=0\n",
+        "allocated_kib": "13204\t/data\n",
+        "at_ns": 1795925847846989000
+      },
+      "objects": {
+        "object_bytes": 1314248,
+        "objects": 1015,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "writer-a": {
+        "acknowledged_keys": 1000,
+        "durable_batch_latency": {
+          "count": 1000,
+          "max": 34175,
+          "mean": 21998.314000000006,
+          "min": 7212,
+          "p50": 21871,
+          "p95": 25663,
+          "p99": 28175,
+          "p999": 32959,
+          "unit": "us"
+        },
+        "duration_s": 22.413158052
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 572927\nuser_usec 343756\nsystem_usec 229171\nnice_usec 0\nnr_periods 224\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "9310208\n"
+      },
+      "correctness": {
+        "a_acknowledged": 1000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 1000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 748543,
+            "mean": 94692.31600000008,
+            "min": 3250,
+            "p50": 5795,
+            "p95": 293375,
+            "p99": 420351,
+            "p999": 717823,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 0.195597875,
+          "logical_ack_value_bytes": 1024000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 42015,
+            "mean": 4138.432,
+            "min": 2958,
+            "p50": 3751,
+            "p95": 6211,
+            "p99": 13879,
+            "p999": 20927,
+            "unit": "ns"
+          },
+          "stored_keys": 1000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 31,
+              "min": 0.5320809,
+              "max": 12.9012224,
+              "mean": 8.45731235483871
+            },
+            "memory_usage_bytes": {
+              "samples": 31,
+              "min": 352768000,
+              "max": 380801024,
+              "mean": 362746648.7741935
+            },
+            "working_set_bytes": {
+              "samples": 31,
+              "min": 340992000,
+              "max": 367984640,
+              "mean": 350688421.16129035
+            }
+          },
+          {
+            "name": "writer-run-1795925812810904178",
+            "cpu_pct_one_core": {
+              "samples": 19,
+              "min": 2.0672298,
+              "max": 2.8922906,
+              "mean": 2.425636636842105
+            },
+            "memory_usage_bytes": {
+              "samples": 20,
+              "min": 2834432,
+              "max": 4145152,
+              "mean": 3580518.4
+            },
+            "working_set_bytes": {
+              "samples": 20,
+              "min": 2813952,
+              "max": 4141056,
+              "mean": 3574988.8
+            }
+          },
+          {
+            "name": "reader-run-1795925812810904178",
+            "cpu_pct_one_core": {
+              "samples": 21,
+              "min": 1.7879299,
+              "max": 2.2820766,
+              "mean": 1.9842452761904763
+            },
+            "memory_usage_bytes": {
+              "samples": 21,
+              "min": 4440064,
+              "max": 5939200,
+              "mean": 5544033.523809524
+            },
+            "working_set_bytes": {
+              "samples": 21,
+              "min": 4427776,
+              "max": 5914624,
+              "mean": 5521212.952380952
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 33.366061,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 3110180,
+            "throttled_usec": 0,
+            "system_usec": 628562,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 300,
+            "user_usec": 2481619,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 3385,
+            "wbytes": 14577664
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 101.45039296067941,
+          "wbytes": 436900.95753286546
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 11407360,
+        "after": 13520896
+      }
+    },
+    {
+      "run": "run-1795925849846090083",
+      "kind": "healthy",
+      "rows": 1000,
+      "batch": 128,
+      "before": {
+        "cpu.stat": "usage_usec 7334985\nuser_usec 5896848\nsystem_usec 1438136\nnice_usec 0\nnr_periods 1477\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "385392640\n",
+        "memory.peak": "391495680\n",
+        "io.stat": "254:0 rbytes=0 wbytes=28049408 rios=0 wios=4081 dbytes=0 dios=0\n",
+        "allocated_kib": "13204\t/data\n",
+        "at_ns": 1795925851824345000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 7658383\nuser_usec 6153839\nsystem_usec 1504543\nnice_usec 0\nnr_periods 1558\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "390529024\n",
+        "memory.peak": "396869632\n",
+        "io.stat": "254:0 rbytes=0 wbytes=29458432 rios=0 wios=4166 dbytes=0 dios=0\n",
+        "allocated_kib": "14300\t/data\n",
+        "at_ns": 1795925862629178000
+      },
+      "objects": {
+        "object_bytes": 1100588,
+        "objects": 23,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "writer-a": {
+        "acknowledged_keys": 1000,
+        "durable_batch_latency": {
+          "count": 8,
+          "max": 26335,
+          "mean": 22178.0,
+          "min": 18912,
+          "p50": 21167,
+          "p95": 26335,
+          "p99": 26335,
+          "p999": 26335,
+          "unit": "us"
+        },
+        "duration_s": 0.188221333
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 38664\nuser_usec 22450\nsystem_usec 16214\nnice_usec 0\nnr_periods 9\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "7573504\n"
+      },
+      "correctness": {
+        "a_acknowledged": 1000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 1000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 643071,
+            "mean": 95304.73700000002,
+            "min": 3540,
+            "p50": 5795,
+            "p95": 308479,
+            "p99": 430591,
+            "p999": 634367,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 0.195040958,
+          "logical_ack_value_bytes": 1024000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 14463,
+            "mean": 3637.040999999999,
+            "min": 2916,
+            "p50": 3125,
+            "p95": 6795,
+            "p99": 8255,
+            "p999": 13839,
+            "unit": "ns"
+          },
+          "stored_keys": 1000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 10,
+              "min": 3.139489,
+              "max": 12.9012224,
+              "mean": 5.09183568
+            },
+            "memory_usage_bytes": {
+              "samples": 10,
+              "min": 380801024,
+              "max": 388427776,
+              "mean": 386902425.6
+            },
+            "working_set_bytes": {
+              "samples": 10,
+              "min": 367984640,
+              "max": 374378496,
+              "mean": 373099724.8
+            }
+          },
+          {
+            "name": "writer-run-1795925849846090083",
+            "memory_usage_bytes": {
+              "samples": 1,
+              "min": 4599808,
+              "max": 4599808,
+              "mean": 4599808
+            },
+            "working_set_bytes": {
+              "samples": 1,
+              "min": 4366336,
+              "max": 4366336,
+              "mean": 4366336
+            }
+          },
+          {
+            "name": "reader-run-1795925849846090083",
+            "cpu_pct_one_core": {
+              "samples": 1,
+              "min": 1.4865968,
+              "max": 1.4865968,
+              "mean": 1.4865968
+            },
+            "memory_usage_bytes": {
+              "samples": 2,
+              "min": 4362240,
+              "max": 4386816,
+              "mean": 4374528
+            },
+            "working_set_bytes": {
+              "samples": 2,
+              "min": 4349952,
+              "max": 4374528,
+              "mean": 4362240
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 10.804833,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 323398,
+            "throttled_usec": 0,
+            "system_usec": 66407,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 81,
+            "user_usec": 256991,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 85,
+            "wbytes": 1409024
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 7.866849955015501,
+          "wbytes": 130406.82812959718
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 13520896,
+        "after": 14643200
+      }
+    },
+    {
+      "run": "run-1795925863502015756",
+      "kind": "healthy",
+      "rows": 100000,
+      "batch": 128,
+      "before": {
+        "cpu.stat": "usage_usec 7691235\nuser_usec 6163499\nsystem_usec 1527736\nnice_usec 0\nnr_periods 1576\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "391041024\n",
+        "memory.peak": "397443072\n",
+        "io.stat": "254:0 rbytes=0 wbytes=29458432 rios=0 wios=4166 dbytes=0 dios=0\n",
+        "allocated_kib": "14300\t/data\n",
+        "at_ns": 1795925865765365000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 16967233\nuser_usec 14088741\nsystem_usec 2878492\nnice_usec 0\nnr_periods 1918\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "645013504\n",
+        "memory.peak": "817893376\n",
+        "io.stat": "254:0 rbytes=0 wbytes=196648960 rios=0 wios=7820 dbytes=0 dios=0\n",
+        "allocated_kib": "167268\t/data\n",
+        "at_ns": 1795925902718583000
+      },
+      "objects": {
+        "object_bytes": 155838175,
+        "objects": 857,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "writer-a": {
+        "acknowledged_keys": 100000,
+        "durable_batch_latency": {
+          "count": 782,
+          "max": 239615,
+          "mean": 21785.63938618926,
+          "min": 4924,
+          "p50": 20719,
+          "p95": 23711,
+          "p99": 34111,
+          "p999": 239615,
+          "unit": "us"
+        },
+        "duration_s": 18.223541383
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 1895124\nuser_usec 1695750\nsystem_usec 199374\nnice_usec 0\nnr_periods 185\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "166281216\n"
+      },
+      "correctness": {
+        "a_acknowledged": 100000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 100000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 945151,
+            "mean": 96422.50599999996,
+            "min": 3666,
+            "p50": 8003,
+            "p95": 291583,
+            "p99": 358399,
+            "p999": 486655,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 9.201474005,
+          "logical_ack_value_bytes": 102400000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 15295,
+            "mean": 3966.5910000000003,
+            "min": 3332,
+            "p50": 3625,
+            "p95": 5251,
+            "p99": 6667,
+            "p999": 10255,
+            "unit": "ns"
+          },
+          "stored_keys": 100000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 34,
+              "min": 2.5690947,
+              "max": 37.0579922,
+              "mean": 13.16550594117647
+            },
+            "memory_usage_bytes": {
+              "samples": 34,
+              "min": 388902912,
+              "max": 701513728,
+              "mean": 582339162.3529412
+            },
+            "working_set_bytes": {
+              "samples": 34,
+              "min": 374284288,
+              "max": 586665984,
+              "mean": 494573808.9411765
+            }
+          },
+          {
+            "name": "writer-run-1795925863502015756",
+            "cpu_pct_one_core": {
+              "samples": 16,
+              "min": 6.9543792,
+              "max": 20.0747189,
+              "mean": 9.9610623125
+            },
+            "memory_usage_bytes": {
+              "samples": 17,
+              "min": 8613888,
+              "max": 139984896,
+              "mean": 90242349.1764706
+            },
+            "working_set_bytes": {
+              "samples": 17,
+              "min": 8609792,
+              "max": 139808768,
+              "mean": 90126456.47058824
+            }
+          },
+          {
+            "name": "reader-run-1795925863502015756",
+            "cpu_pct_one_core": {
+              "samples": 16,
+              "min": 2.0287364,
+              "max": 2.3949255,
+              "mean": 2.19836003125
+            },
+            "memory_usage_bytes": {
+              "samples": 17,
+              "min": 17252352,
+              "max": 21340160,
+              "mean": 20132803.76470588
+            },
+            "working_set_bytes": {
+              "samples": 17,
+              "min": 16986112,
+              "max": 21057536,
+              "mean": 19871623.529411763
+            }
+          },
+          {
+            "name": "tool-1795925888256678000",
+            "cpu_pct_one_core": {
+              "samples": 8,
+              "min": 38.5912003,
+              "max": 39.8624012,
+              "mean": 39.413558325
+            },
+            "memory_usage_bytes": {
+              "samples": 9,
+              "min": 90144768,
+              "max": 98328576,
+              "mean": 94135182.22222222
+            },
+            "working_set_bytes": {
+              "samples": 9,
+              "min": 67969024,
+              "max": 76152832,
+              "mean": 71959438.22222222
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 36.953218,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 9275998,
+            "throttled_usec": 0,
+            "system_usec": 1350756,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 342,
+            "user_usec": 7925242,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 3654,
+            "wbytes": 167190528
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 98.88178074234293,
+          "wbytes": 4524383.451530527
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 14643200,
+        "after": 171282432
+      }
+    },
+    {
+      "run": "run-1795925903835019886",
+      "kind": "healthy",
+      "rows": 1000,
+      "batch": 1,
+      "before": {
+        "cpu.stat": "usage_usec 17001915\nuser_usec 14104185\nsystem_usec 2897730\nnice_usec 0\nnr_periods 1936\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "644349952\n",
+        "memory.peak": "817893376\n",
+        "io.stat": "254:0 rbytes=0 wbytes=196648960 rios=0 wios=7820 dbytes=0 dios=0\n",
+        "allocated_kib": "167268\t/data\n",
+        "at_ns": 1795925906080626000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 20226181\nuser_usec 16662866\nsystem_usec 3563315\nnice_usec 0\nnr_periods 2233\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "648654848\n",
+        "memory.peak": "817893376\n",
+        "io.stat": "254:0 rbytes=0 wbytes=211058688 rios=0 wios=11200 dbytes=0 dios=0\n",
+        "allocated_kib": "169176\t/data\n",
+        "at_ns": 1795925938641084000
+      },
+      "objects": {
+        "object_bytes": 1314254,
+        "objects": 1015,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "writer-a": {
+        "acknowledged_keys": 1000,
+        "durable_batch_latency": {
+          "count": 1000,
+          "max": 34431,
+          "mean": 22061.000000000007,
+          "min": 9856,
+          "p50": 21903,
+          "p95": 25695,
+          "p99": 27903,
+          "p999": 33247,
+          "unit": "us"
+        },
+        "duration_s": 22.47295501
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 589305\nuser_usec 360718\nsystem_usec 228587\nnice_usec 0\nnr_periods 227\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "6844416\n"
+      },
+      "correctness": {
+        "a_acknowledged": 1000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 1000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 703487,
+            "mean": 97827.218,
+            "min": 3250,
+            "p50": 6043,
+            "p95": 323327,
+            "p99": 493055,
+            "p999": 675839,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 0.201852584,
+          "logical_ack_value_bytes": 1024000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 28175,
+            "mean": 4016.3689999999997,
+            "min": 3082,
+            "p50": 3709,
+            "p95": 5751,
+            "p99": 7459,
+            "p999": 16167,
+            "unit": "ns"
+          },
+          "stored_keys": 1000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 30,
+              "min": 7.0226415,
+              "max": 37.0579922,
+              "mean": 14.553361453333334
+            },
+            "memory_usage_bytes": {
+              "samples": 30,
+              "min": 641392640,
+              "max": 647397376,
+              "mean": 644472832
+            },
+            "working_set_bytes": {
+              "samples": 30,
+              "min": 470155264,
+              "max": 474214400,
+              "mean": 472550604.8
+            }
+          },
+          {
+            "name": "writer-run-1795925903835019886",
+            "cpu_pct_one_core": {
+              "samples": 19,
+              "min": 1.9314805,
+              "max": 2.7978321,
+              "mean": 2.463960542105263
+            },
+            "memory_usage_bytes": {
+              "samples": 20,
+              "min": 2822144,
+              "max": 4132864,
+              "mean": 3563724.8
+            },
+            "working_set_bytes": {
+              "samples": 20,
+              "min": 2801664,
+              "max": 4128768,
+              "mean": 3558195.2
+            }
+          },
+          {
+            "name": "reader-run-1795925903835019886",
+            "cpu_pct_one_core": {
+              "samples": 21,
+              "min": 1.6749076,
+              "max": 2.1725015,
+              "mean": 1.9744775857142858
+            },
+            "memory_usage_bytes": {
+              "samples": 22,
+              "min": 4366336,
+              "max": 5869568,
+              "mean": 5523456
+            },
+            "working_set_bytes": {
+              "samples": 22,
+              "min": 4354048,
+              "max": 5849088,
+              "mean": 5502417.454545454
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 32.560458,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 3224266,
+            "throttled_usec": 0,
+            "system_usec": 665585,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 297,
+            "user_usec": 2558681,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 3380,
+            "wbytes": 14409728
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 103.80689362539066,
+          "wbytes": 442552.9886588205
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 171282432,
+        "after": 173236224
+      }
+    },
+    {
+      "run": "run-1795925940038122875",
+      "kind": "healthy",
+      "rows": 1000,
+      "batch": 128,
+      "before": {
+        "cpu.stat": "usage_usec 20259504\nuser_usec 16669618\nsystem_usec 3589885\nnice_usec 0\nnr_periods 2252\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "648622080\n",
+        "memory.peak": "817893376\n",
+        "io.stat": "254:0 rbytes=0 wbytes=211058688 rios=0 wios=11200 dbytes=0 dios=0\n",
+        "allocated_kib": "169176\t/data\n",
+        "at_ns": 1795925941705786000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 20581619\nuser_usec 16934244\nsystem_usec 3647375\nnice_usec 0\nnr_periods 2333\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "650293248\n",
+        "memory.peak": "817893376\n",
+        "io.stat": "254:0 rbytes=0 wbytes=212660224 rios=0 wios=11289 dbytes=0 dios=0\n",
+        "allocated_kib": "170444\t/data\n",
+        "at_ns": 1795925953079080000
+      },
+      "objects": {
+        "object_bytes": 1100590,
+        "objects": 23,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "writer-a": {
+        "acknowledged_keys": 1000,
+        "durable_batch_latency": {
+          "count": 8,
+          "max": 23903,
+          "mean": 21620.0,
+          "min": 19600,
+          "p50": 20655,
+          "p95": 23903,
+          "p99": 23903,
+          "p999": 23903,
+          "unit": "us"
+        },
+        "duration_s": 0.184808958
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 41049\nuser_usec 27006\nsystem_usec 14043\nnice_usec 0\nnr_periods 10\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "7229440\n"
+      },
+      "correctness": {
+        "a_acknowledged": 1000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 1000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 635391,
+            "mean": 95877.9070000001,
+            "min": 3540,
+            "p50": 5835,
+            "p95": 315647,
+            "p99": 418047,
+            "p999": 632319,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 0.195503917,
+          "logical_ack_value_bytes": 1024000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 9671,
+            "mean": 3622.9279999999994,
+            "min": 2874,
+            "p50": 3085,
+            "p95": 6751,
+            "p99": 8003,
+            "p999": 9215,
+            "unit": "ns"
+          },
+          "stored_keys": 1000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 11,
+              "min": 2.3038707,
+              "max": 12.7363283,
+              "mean": 7.994302118181818
+            },
+            "memory_usage_bytes": {
+              "samples": 11,
+              "min": 647397376,
+              "max": 648327168,
+              "mean": 647820008.7272727
+            },
+            "working_set_bytes": {
+              "samples": 11,
+              "min": 474030080,
+              "max": 474214400,
+              "mean": 474130618.1818182
+            }
+          },
+          {
+            "name": "writer-run-1795925940038122875",
+            "memory_usage_bytes": {
+              "samples": 1,
+              "min": 4444160,
+              "max": 4444160,
+              "mean": 4444160
+            },
+            "working_set_bytes": {
+              "samples": 1,
+              "min": 4440064,
+              "max": 4440064,
+              "mean": 4440064
+            }
+          },
+          {
+            "name": "reader-run-1795925940038122875",
+            "cpu_pct_one_core": {
+              "samples": 1,
+              "min": 1.5262368,
+              "max": 1.5262368,
+              "mean": 1.5262368
+            },
+            "memory_usage_bytes": {
+              "samples": 2,
+              "min": 4685824,
+              "max": 4718592,
+              "mean": 4702208
+            },
+            "working_set_bytes": {
+              "samples": 2,
+              "min": 4673536,
+              "max": 4706304,
+              "mean": 4689920
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 11.373294,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 322115,
+            "throttled_usec": 0,
+            "system_usec": 57490,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 81,
+            "user_usec": 264626,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 89,
+            "wbytes": 1601536
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 7.825349454608314,
+          "wbytes": 140815.49285545596
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 173236224,
+        "after": 174534656
+      }
+    },
+    {
+      "run": "run-1795925954427571382",
+      "kind": "healthy",
+      "rows": 100000,
+      "batch": 128,
+      "before": {
+        "cpu.stat": "usage_usec 20614049\nuser_usec 16948271\nsystem_usec 3665777\nnice_usec 0\nnr_periods 2352\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "649846784\n",
+        "memory.peak": "817893376\n",
+        "io.stat": "254:0 rbytes=0 wbytes=212660224 rios=0 wios=11289 dbytes=0 dios=0\n",
+        "allocated_kib": "170444\t/data\n",
+        "at_ns": 1795925956682586000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 29841255\nuser_usec 24918436\nsystem_usec 4922818\nnice_usec 0\nnr_periods 2708\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "860782592\n",
+        "memory.peak": "1023901696\n",
+        "io.stat": "254:0 rbytes=0 wbytes=361484288 rios=0 wios=14892 dbytes=0 dios=0\n",
+        "allocated_kib": "305568\t/data\n",
+        "at_ns": 1795925995135364000
+      },
+      "objects": {
+        "object_bytes": 137791659,
+        "objects": 844,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "writer-a": {
+        "acknowledged_keys": 100000,
+        "durable_batch_latency": {
+          "count": 782,
+          "max": 1028095,
+          "mean": 22755.565217391286,
+          "min": 8592,
+          "p50": 20767,
+          "p95": 23663,
+          "p99": 28879,
+          "p999": 1028095,
+          "unit": "us"
+        },
+        "duration_s": 19.027026467
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 1842329\nuser_usec 1642896\nsystem_usec 199433\nnice_usec 0\nnr_periods 194\nnr_throttled 1\nthrottled_usec 10937\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "185880576\n"
+      },
+      "correctness": {
+        "a_acknowledged": 100000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 100000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 4024319,
+            "mean": 134988.32399999996,
+            "min": 4748,
+            "p50": 9671,
+            "p95": 416767,
+            "p99": 956415,
+            "p999": 2895871,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 9.258657546,
+          "logical_ack_value_bytes": 102400000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 23919,
+            "mean": 4607.132000000001,
+            "min": 3832,
+            "p50": 4127,
+            "p95": 6167,
+            "p99": 8751,
+            "p999": 18015,
+            "unit": "ns"
+          },
+          "stored_keys": 100000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 35,
+              "min": 2.3038707,
+              "max": 35.0891018,
+              "mean": 12.179963205714285
+            },
+            "memory_usage_bytes": {
+              "samples": 35,
+              "min": 648327168,
+              "max": 970829824,
+              "mean": 839651093.9428571
+            },
+            "working_set_bytes": {
+              "samples": 35,
+              "min": 474030080,
+              "max": 672088064,
+              "mean": 586782661.4857143
+            }
+          },
+          {
+            "name": "writer-run-1795925954427571382",
+            "cpu_pct_one_core": {
+              "samples": 16,
+              "min": 6.6811137,
+              "max": 18.5845385,
+              "mean": 9.449819125
+            },
+            "memory_usage_bytes": {
+              "samples": 17,
+              "min": 8413184,
+              "max": 176529408,
+              "mean": 92157831.52941176
+            },
+            "working_set_bytes": {
+              "samples": 17,
+              "min": 7651328,
+              "max": 176328704,
+              "mean": 92032542.11764705
+            }
+          },
+          {
+            "name": "reader-run-1795925954427571382",
+            "cpu_pct_one_core": {
+              "samples": 18,
+              "min": 1.6066681,
+              "max": 2.4342415,
+              "mean": 2.1675307666666668
+            },
+            "memory_usage_bytes": {
+              "samples": 19,
+              "min": 17182720,
+              "max": 29351936,
+              "mean": 23092601.263157893
+            },
+            "working_set_bytes": {
+              "samples": 19,
+              "min": 16916480,
+              "max": 29065216,
+              "mean": 22834122.10526316
+            }
+          },
+          {
+            "name": "tool-1795925980666659000",
+            "cpu_pct_one_core": {
+              "samples": 7,
+              "min": 38.4740998,
+              "max": 39.4968951,
+              "mean": 38.92424974285714
+            },
+            "memory_usage_bytes": {
+              "samples": 8,
+              "min": 90521600,
+              "max": 98021376,
+              "mean": 94344704
+            },
+            "working_set_bytes": {
+              "samples": 8,
+              "min": 68345856,
+              "max": 75845632,
+              "mean": 72168960
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 38.452778,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 9227206,
+            "throttled_usec": 0,
+            "system_usec": 1257041,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 356,
+            "user_usec": 7970165,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 3603,
+            "wbytes": 148824064
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 93.69934208654573,
+          "wbytes": 3870307.2116142036
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 174534656,
+        "after": 312901632
+      }
+    },
+    {
+      "run": "run-1795926342440871548",
+      "kind": "healthy",
+      "rows": 1000,
+      "batch": 1,
+      "before": {
+        "cpu.stat": "usage_usec 27153783\nuser_usec 23509393\nsystem_usec 3644390\nnice_usec 0\nnr_periods 922\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "413577216\n",
+        "memory.peak": "420282368\n",
+        "io.stat": "254:0 rbytes=0 wbytes=1552384 rios=0 wios=138 dbytes=0 dios=0\n",
+        "allocated_kib": "304616\t/data\n",
+        "at_ns": 1795926345266988000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 30321565\nuser_usec 25986102\nsystem_usec 4335463\nnice_usec 0\nnr_periods 1224\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "424189952\n",
+        "memory.peak": "430788608\n",
+        "io.stat": "254:0 rbytes=0 wbytes=15962112 rios=0 wios=3519 dbytes=0 dios=0\n",
+        "allocated_kib": "306576\t/data\n",
+        "at_ns": 1795926378376097000
+      },
+      "objects": {
+        "object_bytes": 1314244,
+        "objects": 1015,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "backend_pod_uid": "388c6b90-6481-490b-ba6e-f9b93588392d",
+      "backend_args": [
+        "server",
+        "-ip=object-store",
+        "-ip.bind=0.0.0.0",
+        "-dir=/data",
+        "-master.dir=/data",
+        "-master.volumeSizeLimitMB=32",
+        "-master.telemetry=false",
+        "-volume.max=48",
+        "-filer",
+        "-s3",
+        "-s3.config=/etc/seaweedfs/s3.json"
+      ],
+      "writer-a": {
+        "acknowledged_keys": 1000,
+        "durable_batch_latency": {
+          "count": 1000,
+          "max": 38303,
+          "mean": 21975.747999999996,
+          "min": 9296,
+          "p50": 21839,
+          "p95": 25711,
+          "p99": 28127,
+          "p999": 35167,
+          "unit": "us"
+        },
+        "duration_s": 22.390928551000002
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 569990\nuser_usec 325708\nsystem_usec 244281\nnice_usec 0\nnr_periods 227\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "7413760\n"
+      },
+      "correctness": {
+        "a_acknowledged": 1000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 1000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 526847,
+            "mean": 94491.10099999997,
+            "min": 3540,
+            "p50": 5835,
+            "p95": 308479,
+            "p99": 396799,
+            "p999": 524799,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 0.197081958,
+          "logical_ack_value_bytes": 1024000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 12839,
+            "mean": 3428.803000000001,
+            "min": 2874,
+            "p50": 3083,
+            "p95": 4459,
+            "p99": 7003,
+            "p999": 12167,
+            "unit": "ns"
+          },
+          "stored_keys": 1000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 30,
+              "min": 12.8459765,
+              "max": 35.8467237,
+              "mean": 27.090285633333334
+            },
+            "memory_usage_bytes": {
+              "samples": 30,
+              "min": 411811840,
+              "max": 422289408,
+              "mean": 415707682.1333333
+            },
+            "working_set_bytes": {
+              "samples": 30,
+              "min": 410595328,
+              "max": 419799040,
+              "mean": 414019174.4
+            }
+          },
+          {
+            "name": "reader-run-1795926342440871548",
+            "cpu_pct_one_core": {
+              "samples": 22,
+              "min": 1.6178541,
+              "max": 2.1089414,
+              "mean": 1.9301082090909092
+            },
+            "memory_usage_bytes": {
+              "samples": 23,
+              "min": 4395008,
+              "max": 7573504,
+              "mean": 5568422.956521739
+            },
+            "working_set_bytes": {
+              "samples": 23,
+              "min": 4386816,
+              "max": 7536640,
+              "mean": 5548655.304347826
+            }
+          },
+          {
+            "name": "writer-run-1795926342440871548",
+            "cpu_pct_one_core": {
+              "samples": 19,
+              "min": 2.0866563,
+              "max": 2.5936985,
+              "mean": 2.411130457894737
+            },
+            "memory_usage_bytes": {
+              "samples": 20,
+              "min": 2826240,
+              "max": 3858432,
+              "mean": 3568230.4
+            },
+            "working_set_bytes": {
+              "samples": 20,
+              "min": 2822144,
+              "max": 3854336,
+              "mean": 3563520
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 33.109109,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 3167782,
+            "throttled_usec": 0,
+            "system_usec": 691073,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 302,
+            "user_usec": 2476709,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 3381,
+            "wbytes": 14409728
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 102.11691290152207,
+          "wbytes": 435219.4436884424
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 311926784,
+        "after": 313933824
+      }
+    },
+    {
+      "run": "run-1795926379094733217",
+      "kind": "healthy",
+      "rows": 1000,
+      "batch": 128,
+      "before": {
+        "cpu.stat": "usage_usec 30359046\nuser_usec 25999501\nsystem_usec 4359545\nnice_usec 0\nnr_periods 1244\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "424427520\n",
+        "memory.peak": "433139712\n",
+        "io.stat": "254:0 rbytes=0 wbytes=15962112 rios=0 wios=3519 dbytes=0 dios=0\n",
+        "allocated_kib": "306576\t/data\n",
+        "at_ns": 1795926381354611000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 30660493\nuser_usec 26244769\nsystem_usec 4415724\nnice_usec 0\nnr_periods 1335\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "425611264\n",
+        "memory.peak": "433139712\n",
+        "io.stat": "254:0 rbytes=0 wbytes=17367040 rios=0 wios=3604 dbytes=0 dios=0\n",
+        "allocated_kib": "307668\t/data\n",
+        "at_ns": 1795926392383588000
+      },
+      "objects": {
+        "object_bytes": 1100603,
+        "objects": 23,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "backend_pod_uid": "388c6b90-6481-490b-ba6e-f9b93588392d",
+      "backend_args": [
+        "server",
+        "-ip=object-store",
+        "-ip.bind=0.0.0.0",
+        "-dir=/data",
+        "-master.dir=/data",
+        "-master.volumeSizeLimitMB=32",
+        "-master.telemetry=false",
+        "-volume.max=48",
+        "-filer",
+        "-s3",
+        "-s3.config=/etc/seaweedfs/s3.json"
+      ],
+      "writer-a": {
+        "acknowledged_keys": 1000,
+        "durable_batch_latency": {
+          "count": 8,
+          "max": 28703,
+          "mean": 21770.0,
+          "min": 17344,
+          "p50": 20463,
+          "p95": 28703,
+          "p99": 28703,
+          "p999": 28703,
+          "unit": "us"
+        },
+        "duration_s": 0.185114166
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 36254\nuser_usec 21526\nsystem_usec 14728\nnice_usec 0\nnr_periods 7\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "8241152\n"
+      },
+      "correctness": {
+        "a_acknowledged": 1000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 1000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 747007,
+            "mean": 95882.81000000003,
+            "min": 3500,
+            "p50": 5959,
+            "p95": 307455,
+            "p99": 466687,
+            "p999": 737791,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 0.195642542,
+          "logical_ack_value_bytes": 1024000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 16215,
+            "mean": 3545.5770000000007,
+            "min": 2958,
+            "p50": 3209,
+            "p95": 4835,
+            "p99": 6295,
+            "p999": 12711,
+            "unit": "ns"
+          },
+          "stored_keys": 1000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 10,
+              "min": 4.0526946,
+              "max": 12.8459765,
+              "mean": 5.81135098
+            },
+            "memory_usage_bytes": {
+              "samples": 10,
+              "min": 422289408,
+              "max": 423780352,
+              "mean": 423482163.2
+            },
+            "working_set_bytes": {
+              "samples": 10,
+              "min": 419442688,
+              "max": 419799040,
+              "mean": 419513958.4
+            }
+          },
+          {
+            "name": "reader-run-1795926379094733217",
+            "cpu_pct_one_core": {
+              "samples": 2,
+              "min": 1.3830751,
+              "max": 1.3987241,
+              "mean": 1.3908996
+            },
+            "memory_usage_bytes": {
+              "samples": 3,
+              "min": 4448256,
+              "max": 4976640,
+              "mean": 4627114.666666667
+            },
+            "working_set_bytes": {
+              "samples": 3,
+              "min": 4440064,
+              "max": 4743168,
+              "mean": 4542464
+            }
+          },
+          {
+            "name": "writer-run-1795926379094733217",
+            "memory_usage_bytes": {
+              "samples": 1,
+              "min": 4358144,
+              "max": 4358144,
+              "mean": 4358144
+            },
+            "working_set_bytes": {
+              "samples": 1,
+              "min": 4354048,
+              "max": 4354048,
+              "mean": 4354048
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 11.028977,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 301447,
+            "throttled_usec": 0,
+            "system_usec": 56179,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 91,
+            "user_usec": 245268,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 85,
+            "wbytes": 1404928
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 7.706970465166443,
+          "wbytes": 127385.16001982777
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 313933824,
+        "after": 315052032
+      }
+    },
+    {
+      "run": "run-1795926393283313835",
+      "kind": "healthy",
+      "rows": 100000,
+      "batch": 128,
+      "before": {
+        "cpu.stat": "usage_usec 30699425\nuser_usec 26263709\nsystem_usec 4435715\nnice_usec 0\nnr_periods 1354\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "426102784\n",
+        "memory.peak": "433336320\n",
+        "io.stat": "254:0 rbytes=0 wbytes=17367040 rios=0 wios=3604 dbytes=0 dios=0\n",
+        "allocated_kib": "307668\t/data\n",
+        "at_ns": 1795926395256198000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 39755223\nuser_usec 34104536\nsystem_usec 5650686\nnice_usec 0\nnr_periods 1689\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "682958848\n",
+        "memory.peak": "811839488\n",
+        "io.stat": "254:0 rbytes=0 wbytes=170708992 rios=0 wios=7206 dbytes=0 dios=0\n",
+        "allocated_kib": "447472\t/data\n",
+        "at_ns": 1795926432070840000
+      },
+      "objects": {
+        "object_bytes": 142297915,
+        "objects": 845,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "backend_pod_uid": "388c6b90-6481-490b-ba6e-f9b93588392d",
+      "backend_args": [
+        "server",
+        "-ip=object-store",
+        "-ip.bind=0.0.0.0",
+        "-dir=/data",
+        "-master.dir=/data",
+        "-master.volumeSizeLimitMB=32",
+        "-master.telemetry=false",
+        "-volume.max=48",
+        "-filer",
+        "-s3",
+        "-s3.config=/etc/seaweedfs/s3.json"
+      ],
+      "writer-a": {
+        "acknowledged_keys": 100000,
+        "durable_batch_latency": {
+          "count": 782,
+          "max": 227071,
+          "mean": 21288.42199488491,
+          "min": 6396,
+          "p50": 20783,
+          "p95": 23887,
+          "p99": 30207,
+          "p999": 227071,
+          "unit": "us"
+        },
+        "duration_s": 17.889497175
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 1835523\nuser_usec 1639590\nsystem_usec 195932\nnice_usec 0\nnr_periods 182\nnr_throttled 1\nthrottled_usec 22182\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "173510656\n"
+      },
+      "correctness": {
+        "a_acknowledged": 100000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 100000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 1314815,
+            "mean": 94921.37800000001,
+            "min": 4500,
+            "p50": 8423,
+            "p95": 281087,
+            "p99": 356863,
+            "p999": 580095,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 9.155010962,
+          "logical_ack_value_bytes": 102400000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 11879,
+            "mean": 4236.817999999999,
+            "min": 3666,
+            "p50": 3917,
+            "p95": 5419,
+            "p99": 6459,
+            "p999": 11295,
+            "unit": "ns"
+          },
+          "stored_keys": 100000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 34,
+              "min": 4.0526946,
+              "max": 34.5139419,
+              "mean": 14.478166141176471
+            },
+            "memory_usage_bytes": {
+              "samples": 34,
+              "min": 423780352,
+              "max": 797503488,
+              "mean": 616640391.5294118
+            },
+            "working_set_bytes": {
+              "samples": 34,
+              "min": 419442688,
+              "max": 655904768,
+              "mean": 533653022.11764705
+            }
+          },
+          {
+            "name": "reader-run-1795926393283313835",
+            "cpu_pct_one_core": {
+              "samples": 17,
+              "min": 1.8010868,
+              "max": 2.4499563,
+              "mean": 2.163702382352941
+            },
+            "memory_usage_bytes": {
+              "samples": 18,
+              "min": 10207232,
+              "max": 21807104,
+              "mean": 19816675.555555556
+            },
+            "working_set_bytes": {
+              "samples": 18,
+              "min": 9531392,
+              "max": 21528576,
+              "mean": 19516074.666666668
+            }
+          },
+          {
+            "name": "writer-run-1795926393283313835",
+            "cpu_pct_one_core": {
+              "samples": 15,
+              "min": 7.6050046,
+              "max": 10.3809057,
+              "mean": 9.173817433333333
+            },
+            "memory_usage_bytes": {
+              "samples": 16,
+              "min": 8675328,
+              "max": 102514688,
+              "mean": 73454848
+            },
+            "working_set_bytes": {
+              "samples": 16,
+              "min": 8515584,
+              "max": 102424576,
+              "mean": 73362432
+            }
+          },
+          {
+            "name": "tool-1795926418119864000",
+            "cpu_pct_one_core": {
+              "samples": 7,
+              "min": 38.7288999,
+              "max": 40.0401188,
+              "mean": 39.38989458571429
+            },
+            "memory_usage_bytes": {
+              "samples": 8,
+              "min": 90308608,
+              "max": 98283520,
+              "mean": 94454784
+            },
+            "working_set_bytes": {
+              "samples": 8,
+              "min": 68132864,
+              "max": 76107776,
+              "mean": 72279040
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 36.814642,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 9055798,
+            "throttled_usec": 0,
+            "system_usec": 1214971,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 335,
+            "user_usec": 7840827,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 3602,
+            "wbytes": 153341952
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 97.84150556183597,
+          "wbytes": 4165243.600630423
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 315052032,
+        "after": 458211328
+      }
+    },
+    {
+      "run": "run-1795926433430684965",
+      "kind": "healthy",
+      "rows": 1000,
+      "batch": 1,
+      "before": {
+        "cpu.stat": "usage_usec 39791146\nuser_usec 34118621\nsystem_usec 5672525\nnice_usec 0\nnr_periods 1708\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "682737664\n",
+        "memory.peak": "811839488\n",
+        "io.stat": "254:0 rbytes=0 wbytes=170708992 rios=0 wios=7206 dbytes=0 dios=0\n",
+        "allocated_kib": "447472\t/data\n",
+        "at_ns": 1795926435045440000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 42988836\nuser_usec 36662274\nsystem_usec 6326562\nnice_usec 0\nnr_periods 1996\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "685015040\n",
+        "memory.peak": "811839488\n",
+        "io.stat": "254:0 rbytes=0 wbytes=185102336 rios=0 wios=10582 dbytes=0 dios=0\n",
+        "allocated_kib": "449392\t/data\n",
+        "at_ns": 1795926467624099000
+      },
+      "objects": {
+        "object_bytes": 1314250,
+        "objects": 1015,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "backend_pod_uid": "388c6b90-6481-490b-ba6e-f9b93588392d",
+      "backend_args": [
+        "server",
+        "-ip=object-store",
+        "-ip.bind=0.0.0.0",
+        "-dir=/data",
+        "-master.dir=/data",
+        "-master.volumeSizeLimitMB=32",
+        "-master.telemetry=false",
+        "-volume.max=48",
+        "-filer",
+        "-s3",
+        "-s3.config=/etc/seaweedfs/s3.json"
+      ],
+      "writer-a": {
+        "acknowledged_keys": 1000,
+        "durable_batch_latency": {
+          "count": 1000,
+          "max": 36287,
+          "mean": 21963.308999999987,
+          "min": 2904,
+          "p50": 21871,
+          "p95": 25487,
+          "p99": 28015,
+          "p999": 36095,
+          "unit": "us"
+        },
+        "duration_s": 22.373281176
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 585537\nuser_usec 365805\nsystem_usec 219732\nnice_usec 0\nnr_periods 227\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "7434240\n"
+      },
+      "correctness": {
+        "a_acknowledged": 1000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 1000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 804351,
+            "mean": 93620.26500000001,
+            "min": 3292,
+            "p50": 5751,
+            "p95": 289791,
+            "p99": 378623,
+            "p999": 667647,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 0.190739125,
+          "logical_ack_value_bytes": 1024000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 15295,
+            "mean": 3673.4500000000003,
+            "min": 2916,
+            "p50": 3417,
+            "p95": 5167,
+            "p99": 6167,
+            "p999": 15167,
+            "unit": "ns"
+          },
+          "stored_keys": 1000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 30,
+              "min": 9.238966,
+              "max": 34.5139419,
+              "mean": 15.924030126666667
+            },
+            "memory_usage_bytes": {
+              "samples": 30,
+              "min": 681553920,
+              "max": 683442176,
+              "mean": 682537915.7333333
+            },
+            "working_set_bytes": {
+              "samples": 30,
+              "min": 534011904,
+              "max": 534900736,
+              "mean": 534481715.2
+            }
+          },
+          {
+            "name": "reader-run-1795926433430684965",
+            "cpu_pct_one_core": {
+              "samples": 21,
+              "min": 1.7595428,
+              "max": 2.3672677,
+              "mean": 2.047952838095238
+            },
+            "memory_usage_bytes": {
+              "samples": 22,
+              "min": 4182016,
+              "max": 7233536,
+              "mean": 5937524.363636363
+            },
+            "working_set_bytes": {
+              "samples": 22,
+              "min": 4173824,
+              "max": 7200768,
+              "mean": 5910714.181818182
+            }
+          },
+          {
+            "name": "writer-run-1795926433430684965",
+            "cpu_pct_one_core": {
+              "samples": 19,
+              "min": 1.9914235,
+              "max": 2.5644203,
+              "mean": 2.4220405
+            },
+            "memory_usage_bytes": {
+              "samples": 20,
+              "min": 2961408,
+              "max": 3784704,
+              "mean": 3436544
+            },
+            "working_set_bytes": {
+              "samples": 20,
+              "min": 2957312,
+              "max": 3776512,
+              "mean": 3432038.4
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 32.578659,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 3197690,
+            "throttled_usec": 0,
+            "system_usec": 654037,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 288,
+            "user_usec": 2543653,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 3376,
+            "wbytes": 14393344
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 103.62611917206291,
+          "wbytes": 441802.83786389115
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 458211328,
+        "after": 460177408
+      }
+    },
+    {
+      "run": "run-1795926469098617801",
+      "kind": "healthy",
+      "rows": 1000,
+      "batch": 128,
+      "before": {
+        "cpu.stat": "usage_usec 43029835\nuser_usec 36680619\nsystem_usec 6349215\nnice_usec 0\nnr_periods 2016\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "685203456\n",
+        "memory.peak": "811839488\n",
+        "io.stat": "254:0 rbytes=0 wbytes=185102336 rios=0 wios=10582 dbytes=0 dios=0\n",
+        "allocated_kib": "449392\t/data\n",
+        "at_ns": 1795926471317814000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 43354999\nuser_usec 36944758\nsystem_usec 6410241\nnice_usec 0\nnr_periods 2085\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "690597888\n",
+        "memory.peak": "811839488\n",
+        "io.stat": "254:0 rbytes=0 wbytes=186515456 rios=0 wios=10668 dbytes=0 dios=0\n",
+        "allocated_kib": "450668\t/data\n",
+        "at_ns": 1795926481290878000
+      },
+      "objects": {
+        "object_bytes": 1100568,
+        "objects": 23,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "backend_pod_uid": "388c6b90-6481-490b-ba6e-f9b93588392d",
+      "backend_args": [
+        "server",
+        "-ip=object-store",
+        "-ip.bind=0.0.0.0",
+        "-dir=/data",
+        "-master.dir=/data",
+        "-master.volumeSizeLimitMB=32",
+        "-master.telemetry=false",
+        "-volume.max=48",
+        "-filer",
+        "-s3",
+        "-s3.config=/etc/seaweedfs/s3.json"
+      ],
+      "writer-a": {
+        "acknowledged_keys": 1000,
+        "durable_batch_latency": {
+          "count": 8,
+          "max": 27103,
+          "mean": 21032.0,
+          "min": 18752,
+          "p50": 20159,
+          "p95": 27103,
+          "p99": 27103,
+          "p999": 27103,
+          "unit": "us"
+        },
+        "duration_s": 0.179400208
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 34955\nuser_usec 18725\nsystem_usec 16229\nnice_usec 0\nnr_periods 6\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "7598080\n"
+      },
+      "correctness": {
+        "a_acknowledged": 1000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 1000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 767487,
+            "mean": 98686.32400000005,
+            "min": 3666,
+            "p50": 6043,
+            "p95": 315135,
+            "p99": 435199,
+            "p999": 766463,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 0.204710958,
+          "logical_ack_value_bytes": 1024000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 15671,
+            "mean": 3557.8120000000013,
+            "min": 2916,
+            "p50": 3209,
+            "p95": 4919,
+            "p99": 6167,
+            "p999": 14047,
+            "unit": "ns"
+          },
+          "stored_keys": 1000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 10,
+              "min": 1.8758247,
+              "max": 9.238966,
+              "mean": 5.55739535
+            },
+            "memory_usage_bytes": {
+              "samples": 10,
+              "min": 683442176,
+              "max": 688926720,
+              "mean": 686184448
+            },
+            "working_set_bytes": {
+              "samples": 10,
+              "min": 534011904,
+              "max": 538193920,
+              "mean": 536102912
+            }
+          },
+          {
+            "name": "reader-run-1795926469098617801",
+            "cpu_pct_one_core": {
+              "samples": 1,
+              "min": 1.6246609,
+              "max": 1.6246609,
+              "mean": 1.6246609
+            },
+            "memory_usage_bytes": {
+              "samples": 2,
+              "min": 4493312,
+              "max": 5165056,
+              "mean": 4829184
+            },
+            "working_set_bytes": {
+              "samples": 2,
+              "min": 4481024,
+              "max": 4931584,
+              "mean": 4706304
+            }
+          },
+          {
+            "name": "writer-run-1795926469098617801",
+            "memory_usage_bytes": {
+              "samples": 1,
+              "min": 6488064,
+              "max": 6488064,
+              "mean": 6488064
+            },
+            "working_set_bytes": {
+              "samples": 1,
+              "min": 6483968,
+              "max": 6483968,
+              "mean": 6483968
+            }
+          },
+          {
+            "name": "tool-1795926476159137000",
+            "memory_usage_bytes": {
+              "samples": 1,
+              "min": 5120000,
+              "max": 5120000,
+              "mean": 5120000
+            },
+            "working_set_bytes": {
+              "samples": 1,
+              "min": 4878336,
+              "max": 4878336,
+              "mean": 4878336
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 9.973064,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 325164,
+            "throttled_usec": 0,
+            "system_usec": 61026,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 69,
+            "user_usec": 264139,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 86,
+            "wbytes": 1413120
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 8.623227525663125,
+          "wbytes": 141693.66605889623
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 460177408,
+        "after": 461484032
+      }
+    },
+    {
+      "run": "run-1795926482999027001",
+      "kind": "healthy",
+      "rows": 100000,
+      "batch": 128,
+      "before": {
+        "cpu.stat": "usage_usec 43398217\nuser_usec 36967476\nsystem_usec 6430741\nnice_usec 0\nnr_periods 2111\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "690401280\n",
+        "memory.peak": "811839488\n",
+        "io.stat": "254:0 rbytes=0 wbytes=186515456 rios=0 wios=10668 dbytes=0 dios=0\n",
+        "allocated_kib": "450668\t/data\n",
+        "at_ns": 1795926485231122000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 52485114\nuser_usec 44770715\nsystem_usec 7714399\nnice_usec 0\nnr_periods 2463\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "873574400\n",
+        "memory.peak": "1027665920\n",
+        "io.stat": "254:0 rbytes=0 wbytes=339841024 rios=0 wios=14274 dbytes=0 dios=0\n",
+        "allocated_kib": "590196\t/data\n",
+        "at_ns": 1795926523307646000
+      },
+      "objects": {
+        "object_bytes": 142297278,
+        "objects": 845,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "backend_pod_uid": "388c6b90-6481-490b-ba6e-f9b93588392d",
+      "backend_args": [
+        "server",
+        "-ip=object-store",
+        "-ip.bind=0.0.0.0",
+        "-dir=/data",
+        "-master.dir=/data",
+        "-master.volumeSizeLimitMB=32",
+        "-master.telemetry=false",
+        "-volume.max=48",
+        "-filer",
+        "-s3",
+        "-s3.config=/etc/seaweedfs/s3.json"
+      ],
+      "writer-a": {
+        "acknowledged_keys": 100000,
+        "durable_batch_latency": {
+          "count": 782,
+          "max": 247167,
+          "mean": 21788.62148337595,
+          "min": 7540,
+          "p50": 20751,
+          "p95": 24063,
+          "p99": 32799,
+          "p999": 247167,
+          "unit": "us"
+        },
+        "duration_s": 18.265717508
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 1849966\nuser_usec 1653709\nsystem_usec 196257\nnice_usec 0\nnr_periods 185\nnr_throttled 1\nthrottled_usec 93486\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "171397120\n"
+      },
+      "correctness": {
+        "a_acknowledged": 100000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 100000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 839167,
+            "mean": 96846.97199999998,
+            "min": 4748,
+            "p50": 8423,
+            "p95": 291327,
+            "p99": 372735,
+            "p999": 617471,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 9.107149546,
+          "logical_ack_value_bytes": 102400000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 16335,
+            "mean": 4428.395000000002,
+            "min": 3790,
+            "p50": 4043,
+            "p95": 5751,
+            "p99": 6711,
+            "p999": 15591,
+            "unit": "ns"
+          },
+          "stored_keys": 100000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 35,
+              "min": 1.8758247,
+              "max": 38.0815227,
+              "mean": 13.61763867142857
+            },
+            "memory_usage_bytes": {
+              "samples": 35,
+              "min": 688926720,
+              "max": 987746304,
+              "mean": 851159215.5428572
+            },
+            "working_set_bytes": {
+              "samples": 35,
+              "min": 538193920,
+              "max": 706932736,
+              "mean": 621589650.2857143
+            }
+          },
+          {
+            "name": "reader-run-1795926482999027001",
+            "cpu_pct_one_core": {
+              "samples": 17,
+              "min": 0.9641841,
+              "max": 2.5650526,
+              "mean": 2.1258510294117645
+            },
+            "memory_usage_bytes": {
+              "samples": 18,
+              "min": 10575872,
+              "max": 23187456,
+              "mean": 20313429.333333332
+            },
+            "working_set_bytes": {
+              "samples": 18,
+              "min": 9863168,
+              "max": 22908928,
+              "mean": 20009187.555555556
+            }
+          },
+          {
+            "name": "writer-run-1795926482999027001",
+            "cpu_pct_one_core": {
+              "samples": 16,
+              "min": 6.9669762,
+              "max": 20.4141302,
+              "mean": 9.8949131875
+            },
+            "memory_usage_bytes": {
+              "samples": 17,
+              "min": 8593408,
+              "max": 168161280,
+              "mean": 97567683.76470588
+            },
+            "working_set_bytes": {
+              "samples": 17,
+              "min": 8433664,
+              "max": 168157184,
+              "mean": 97481185.88235295
+            }
+          },
+          {
+            "name": "tool-1795926508313362000",
+            "cpu_pct_one_core": {
+              "samples": 7,
+              "min": 38.8121821,
+              "max": 39.6447192,
+              "mean": 39.25977565714285
+            },
+            "memory_usage_bytes": {
+              "samples": 8,
+              "min": 90132480,
+              "max": 98152448,
+              "mean": 94270464
+            },
+            "working_set_bytes": {
+              "samples": 8,
+              "min": 67956736,
+              "max": 75976704,
+              "mean": 72094720
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 38.076524,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 9086897,
+            "throttled_usec": 0,
+            "system_usec": 1283658,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 352,
+            "user_usec": 7803239,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 3606,
+            "wbytes": 153325568
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 94.70402287771857,
+          "wbytes": 4026774.292737436
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 461484032,
+        "after": 604360704
+      }
+    },
+    {
+      "run": "run-1795926524497679632",
+      "kind": "healthy",
+      "rows": 1000,
+      "batch": 1,
+      "before": {
+        "cpu.stat": "usage_usec 52525684\nuser_usec 44789009\nsystem_usec 7736674\nnice_usec 0\nnr_periods 2487\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "874299392\n",
+        "memory.peak": "1027665920\n",
+        "io.stat": "254:0 rbytes=0 wbytes=339841024 rios=0 wios=14274 dbytes=0 dios=0\n",
+        "allocated_kib": "590196\t/data\n",
+        "at_ns": 1795926526747540000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 55904740\nuser_usec 47500523\nsystem_usec 8404216\nnice_usec 0\nnr_periods 2793\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "882425856\n",
+        "memory.peak": "1027665920\n",
+        "io.stat": "254:0 rbytes=0 wbytes=354263040 rios=0 wios=17658 dbytes=0 dios=0\n",
+        "allocated_kib": "592316\t/data\n",
+        "at_ns": 1795926560849083000
+      },
+      "objects": {
+        "object_bytes": 1314249,
+        "objects": 1015,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "backend_pod_uid": "388c6b90-6481-490b-ba6e-f9b93588392d",
+      "backend_args": [
+        "server",
+        "-ip=object-store",
+        "-ip.bind=0.0.0.0",
+        "-dir=/data",
+        "-master.dir=/data",
+        "-master.volumeSizeLimitMB=32",
+        "-master.telemetry=false",
+        "-volume.max=48",
+        "-filer",
+        "-s3",
+        "-s3.config=/etc/seaweedfs/s3.json"
+      ],
+      "writer-a": {
+        "acknowledged_keys": 1000,
+        "durable_batch_latency": {
+          "count": 1000,
+          "max": 35999,
+          "mean": 21943.861999999997,
+          "min": 6296,
+          "p50": 21855,
+          "p95": 25935,
+          "p99": 28975,
+          "p999": 33055,
+          "unit": "us"
+        },
+        "duration_s": 22.389857551
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 623627\nuser_usec 342747\nsystem_usec 280879\nnice_usec 0\nnr_periods 225\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "7520256\n"
+      },
+      "correctness": {
+        "a_acknowledged": 1000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 1000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 1102847,
+            "mean": 95550.14700000007,
+            "min": 3500,
+            "p50": 5959,
+            "p95": 307711,
+            "p99": 402431,
+            "p999": 749055,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 0.203223166,
+          "logical_ack_value_bytes": 1024000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 11127,
+            "mean": 3478.378999999999,
+            "min": 2916,
+            "p50": 3167,
+            "p95": 4543,
+            "p99": 5835,
+            "p999": 8167,
+            "unit": "ns"
+          },
+          "stored_keys": 1000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 31,
+              "min": 6.8433067,
+              "max": 38.0815227,
+              "mean": 16.647750106451614
+            },
+            "memory_usage_bytes": {
+              "samples": 31,
+              "min": 872026112,
+              "max": 880377856,
+              "mean": 875557128.2580645
+            },
+            "working_set_bytes": {
+              "samples": 31,
+              "min": 578433024,
+              "max": 585322496,
+              "mean": 581168094.967742
+            }
+          },
+          {
+            "name": "writer-run-1795926524497679632",
+            "cpu_pct_one_core": {
+              "samples": 19,
+              "min": 2.2687742,
+              "max": 3.1757626,
+              "mean": 2.750980184210526
+            },
+            "memory_usage_bytes": {
+              "samples": 20,
+              "min": 2805760,
+              "max": 3686400,
+              "mean": 3414016
+            },
+            "working_set_bytes": {
+              "samples": 20,
+              "min": 2781184,
+              "max": 3682304,
+              "mean": 3406438.4
+            }
+          },
+          {
+            "name": "reader-run-1795926524497679632",
+            "cpu_pct_one_core": {
+              "samples": 20,
+              "min": 1.7028397,
+              "max": 2.4676851,
+              "mean": 2.0290839149999997
+            },
+            "memory_usage_bytes": {
+              "samples": 21,
+              "min": 4784128,
+              "max": 6774784,
+              "mean": 6018389.333333333
+            },
+            "working_set_bytes": {
+              "samples": 21,
+              "min": 4763648,
+              "max": 6750208,
+              "mean": 5994788.571428572
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 34.101543,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 3379056,
+            "throttled_usec": 0,
+            "system_usec": 667542,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 306,
+            "user_usec": 2711514,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 3384,
+            "wbytes": 14422016
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 99.23304643429185,
+          "wbytes": 422913.8839846631
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 604360704,
+        "after": 606531584
+      }
+    },
+    {
+      "run": "run-1795926561954912885",
+      "kind": "healthy",
+      "rows": 1000,
+      "batch": 128,
+      "before": {
+        "cpu.stat": "usage_usec 55948822\nuser_usec 47516806\nsystem_usec 8432015\nnice_usec 0\nnr_periods 2817\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "881725440\n",
+        "memory.peak": "1027665920\n",
+        "io.stat": "254:0 rbytes=0 wbytes=354263040 rios=0 wios=17658 dbytes=0 dios=0\n",
+        "allocated_kib": "592316\t/data\n",
+        "at_ns": 1795926564798292000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 56258757\nuser_usec 47776975\nsystem_usec 8481781\nnice_usec 0\nnr_periods 2902\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "883134464\n",
+        "memory.peak": "1027665920\n",
+        "io.stat": "254:0 rbytes=0 wbytes=355672064 rios=0 wios=17743 dbytes=0 dios=0\n",
+        "allocated_kib": "593408\t/data\n",
+        "at_ns": 1795926576772447000
+      },
+      "objects": {
+        "object_bytes": 1100642,
+        "objects": 23,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "backend_pod_uid": "388c6b90-6481-490b-ba6e-f9b93588392d",
+      "backend_args": [
+        "server",
+        "-ip=object-store",
+        "-ip.bind=0.0.0.0",
+        "-dir=/data",
+        "-master.dir=/data",
+        "-master.volumeSizeLimitMB=32",
+        "-master.telemetry=false",
+        "-volume.max=48",
+        "-filer",
+        "-s3",
+        "-s3.config=/etc/seaweedfs/s3.json"
+      ],
+      "writer-a": {
+        "acknowledged_keys": 1000,
+        "durable_batch_latency": {
+          "count": 8,
+          "max": 28431,
+          "mean": 20921.5,
+          "min": 10000,
+          "p50": 20607,
+          "p95": 28431,
+          "p99": 28431,
+          "p999": 28431,
+          "unit": "us"
+        },
+        "duration_s": 0.182641333
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 38696\nuser_usec 31786\nsystem_usec 6910\nnice_usec 0\nnr_periods 10\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "8019968\n"
+      },
+      "correctness": {
+        "a_acknowledged": 1000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 1000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 1056767,
+            "mean": 99929.07599999994,
+            "min": 3416,
+            "p50": 6003,
+            "p95": 319999,
+            "p99": 453119,
+            "p999": 1038335,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 0.1988115,
+          "logical_ack_value_bytes": 1024000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 24543,
+            "mean": 3587.5199999999986,
+            "min": 2958,
+            "p50": 3209,
+            "p95": 4751,
+            "p99": 5711,
+            "p999": 16463,
+            "unit": "ns"
+          },
+          "stored_keys": 1000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 11,
+              "min": 2.7773575,
+              "max": 3.2058092,
+              "mean": 3.1668590454545456
+            },
+            "memory_usage_bytes": {
+              "samples": 11,
+              "min": 880492544,
+              "max": 881557504,
+              "mean": 880589358.5454545
+            },
+            "working_set_bytes": {
+              "samples": 11,
+              "min": 584687616,
+              "max": 584740864,
+              "mean": 584736023.2727273
+            }
+          },
+          {
+            "name": "writer-run-1795926561954912885",
+            "memory_usage_bytes": {
+              "samples": 1,
+              "min": 4427776,
+              "max": 4427776,
+              "mean": 4427776
+            },
+            "working_set_bytes": {
+              "samples": 1,
+              "min": 4218880,
+              "max": 4218880,
+              "mean": 4218880
+            }
+          },
+          {
+            "name": "reader-run-1795926561954912885",
+            "cpu_pct_one_core": {
+              "samples": 1,
+              "min": 1.5701308,
+              "max": 1.5701308,
+              "mean": 1.5701308
+            },
+            "memory_usage_bytes": {
+              "samples": 2,
+              "min": 4435968,
+              "max": 4464640,
+              "mean": 4450304
+            },
+            "working_set_bytes": {
+              "samples": 2,
+              "min": 4423680,
+              "max": 4452352,
+              "mean": 4438016
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 11.974155,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 309935,
+            "throttled_usec": 0,
+            "system_usec": 49766,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 85,
+            "user_usec": 260169,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 85,
+            "wbytes": 1409024
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 7.098621990445255,
+          "wbytes": 117672.10295841335
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 606531584,
+        "after": 607649792
+      }
+    },
+    {
+      "run": "run-1795926577585467795",
+      "kind": "healthy",
+      "rows": 100000,
+      "batch": 128,
+      "before": {
+        "cpu.stat": "usage_usec 56300635\nuser_usec 47791550\nsystem_usec 8509085\nnice_usec 0\nnr_periods 2928\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "882978816\n",
+        "memory.peak": "1027665920\n",
+        "io.stat": "254:0 rbytes=0 wbytes=355672064 rios=0 wios=17743 dbytes=0 dios=0\n",
+        "allocated_kib": "593408\t/data\n",
+        "at_ns": 1795926579836743000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 65458495\nuser_usec 55706875\nsystem_usec 9751620\nnice_usec 0\nnr_periods 3267\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "909213696\n",
+        "memory.peak": "1075572736\n",
+        "io.stat": "254:0 rbytes=4096 wbytes=508981248 rios=1 wios=21364 dbytes=0 dios=0\n",
+        "allocated_kib": "733144\t/data\n",
+        "at_ns": 1795926616886800000
+      },
+      "objects": {
+        "object_bytes": 142295163,
+        "objects": 844,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "backend_pod_uid": "388c6b90-6481-490b-ba6e-f9b93588392d",
+      "backend_args": [
+        "server",
+        "-ip=object-store",
+        "-ip.bind=0.0.0.0",
+        "-dir=/data",
+        "-master.dir=/data",
+        "-master.volumeSizeLimitMB=32",
+        "-master.telemetry=false",
+        "-volume.max=48",
+        "-filer",
+        "-s3",
+        "-s3.config=/etc/seaweedfs/s3.json"
+      ],
+      "writer-a": {
+        "acknowledged_keys": 100000,
+        "durable_batch_latency": {
+          "count": 782,
+          "max": 220671,
+          "mean": 21203.58312020462,
+          "min": 8172,
+          "p50": 20735,
+          "p95": 23967,
+          "p99": 29055,
+          "p999": 220671,
+          "unit": "us"
+        },
+        "duration_s": 17.796836966
+      },
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 1828734\nuser_usec 1612708\nsystem_usec 216025\nnice_usec 0\nnr_periods 181\nnr_throttled 1\nthrottled_usec 51308\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "162951168\n"
+      },
+      "correctness": {
+        "a_acknowledged": 100000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 100000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 931327,
+            "mean": 95049.38,
+            "min": 4624,
+            "p50": 8255,
+            "p95": 281087,
+            "p99": 355839,
+            "p999": 679935,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 9.218418129,
+          "logical_ack_value_bytes": 102400000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 19055,
+            "mean": 4299.812000000001,
+            "min": 3750,
+            "p50": 4001,
+            "p95": 5583,
+            "p99": 6627,
+            "p999": 14423,
+            "unit": "ns"
+          },
+          "stored_keys": 100000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 34,
+              "min": 2.7773575,
+              "max": 35.7003199,
+              "mean": 11.526488744117646
+            },
+            "memory_usage_bytes": {
+              "samples": 34,
+              "min": 881557504,
+              "max": 1061273600,
+              "mean": 974525620.7058823
+            },
+            "working_set_bytes": {
+              "samples": 34,
+              "min": 584687616,
+              "max": 787652608,
+              "mean": 696316626.8235294
+            }
+          },
+          {
+            "name": "reader-run-1795926577585467795",
+            "cpu_pct_one_core": {
+              "samples": 17,
+              "min": 1.8314469,
+              "max": 2.6327262,
+              "mean": 2.1688792352941175
+            },
+            "memory_usage_bytes": {
+              "samples": 18,
+              "min": 10846208,
+              "max": 20414464,
+              "mean": 19052088.888888888
+            },
+            "working_set_bytes": {
+              "samples": 18,
+              "min": 10170368,
+              "max": 20107264,
+              "mean": 18748984.888888888
+            }
+          },
+          {
+            "name": "writer-run-1795926577585467795",
+            "cpu_pct_one_core": {
+              "samples": 15,
+              "min": 7.4152197,
+              "max": 25.3744013,
+              "mean": 10.252897833333334
+            },
+            "memory_usage_bytes": {
+              "samples": 16,
+              "min": 8450048,
+              "max": 149663744,
+              "mean": 92803328
+            },
+            "working_set_bytes": {
+              "samples": 16,
+              "min": 8290304,
+              "max": 149499904,
+              "mean": 92712448
+            }
+          },
+          {
+            "name": "tool-1795926602488449000",
+            "cpu_pct_one_core": {
+              "samples": 8,
+              "min": 38.8149576,
+              "max": 39.6119412,
+              "mean": 39.111370074999996
+            },
+            "memory_usage_bytes": {
+              "samples": 9,
+              "min": 90202112,
+              "max": 98504704,
+              "mean": 94175232
+            },
+            "working_set_bytes": {
+              "samples": 9,
+              "min": 68026368,
+              "max": 76328960,
+              "mean": 71999488
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 37.050057,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 9157860,
+            "throttled_usec": 0,
+            "system_usec": 1242535,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 339,
+            "user_usec": 7915325,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 1,
+            "dios": 0,
+            "rbytes": 4096,
+            "wios": 3621,
+            "wbytes": 153309184
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.026990511782478497,
+          "dios": 0.0,
+          "rbytes": 110.55313626103192,
+          "wios": 97.73264316435464,
+          "wbytes": 4137893.337114164
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 607649792,
+        "after": 750739456
+      }
+    },
+    {
+      "run": "run-1795926710491276010",
+      "kind": "fencing",
+      "rows": 100000,
+      "batch": 128,
+      "before": {
+        "cpu.stat": "usage_usec 98016148\nuser_usec 83989514\nsystem_usec 14026633\nnice_usec 0\nnr_periods 4052\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "880992256\n",
+        "memory.peak": "1075572736\n",
+        "io.stat": "254:0 rbytes=1490944 wbytes=509452288 rios=36 wios=21479 dbytes=0 dios=0\n",
+        "allocated_kib": "733272\t/data\n",
+        "at_ns": 1795926712686017000
+      },
+      "after": {
+        "cpu.stat": "usage_usec 107728194\nuser_usec 92298931\nsystem_usec 15429262\nnice_usec 0\nnr_periods 4412\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "memory.current": "913096704\n",
+        "memory.peak": "1075572736\n",
+        "io.stat": "254:0 rbytes=1490944 wbytes=666980352 rios=36 wios=25232 dbytes=0 dios=0\n",
+        "allocated_kib": "876516\t/data\n",
+        "at_ns": 1795926750962433000
+      },
+      "objects": {
+        "object_bytes": 146081600,
+        "objects": 880,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "backend_pod_uid": "388c6b90-6481-490b-ba6e-f9b93588392d",
+      "backend_args": [
+        "server",
+        "-ip=object-store",
+        "-ip.bind=0.0.0.0",
+        "-dir=/data",
+        "-master.dir=/data",
+        "-master.volumeSizeLimitMB=32",
+        "-master.telemetry=false",
+        "-volume.max=48",
+        "-filer",
+        "-s3",
+        "-s3.config=/etc/seaweedfs/s3.json"
+      ],
+      "native-writer-a": {
+        "cpu.stat": "usage_usec 62566\nuser_usec 44518\nsystem_usec 18048\nnice_usec 0\nnr_periods 8\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "8691712\n"
+      },
+      "writer-b": {
+        "acknowledged_keys": 100000,
+        "durable_batch_latency": {
+          "count": 782,
+          "max": 226047,
+          "mean": 21624.644501278788,
+          "min": 10696,
+          "p50": 20815,
+          "p95": 23871,
+          "p99": 28959,
+          "p999": 226047,
+          "unit": "us"
+        },
+        "duration_s": 18.105229716
+      },
+      "native-writer-b": {
+        "cpu.stat": "usage_usec 1847870\nuser_usec 1639240\nsystem_usec 208630\nnice_usec 0\nnr_periods 183\nnr_throttled 1\nthrottled_usec 98430\nnr_bursts 0\nburst_usec 0\n",
+        "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+        "memory.peak": "170348544\n"
+      },
+      "correctness": {
+        "a_acknowledged": 3456,
+        "b_acknowledged": 100000,
+        "kind": "fencing",
+        "passed": true,
+        "readback": {
+          "acknowledged": 103456,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 1299455,
+            "mean": 102502.70400000004,
+            "min": 4664,
+            "p50": 8959,
+            "p95": 315903,
+            "p99": 440831,
+            "p999": 705023,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 9.700562796,
+          "logical_ack_value_bytes": 105938944,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 142591,
+            "mean": 5001.185000000002,
+            "min": 3832,
+            "p50": 4627,
+            "p95": 6375,
+            "p99": 8003,
+            "p999": 37855,
+            "unit": "ns"
+          },
+          "stored_keys": 103456
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "native_fencing": {
+        "elapsed_us": 121,
+        "error": "Closed error: detected newer DB client",
+        "native_kind": "Closed(Fenced)"
+      },
+      "sampled_resources": {
+        "actors": [
+          {
+            "name": "object-store-0",
+            "cpu_pct_one_core": {
+              "samples": 35,
+              "min": 14.8053886,
+              "max": 33.9225121,
+              "mean": 20.688718171428572
+            },
+            "memory_usage_bytes": {
+              "samples": 35,
+              "min": 879947776,
+              "max": 1072971776,
+              "mean": 1005573851.4285715
+            },
+            "working_set_bytes": {
+              "samples": 35,
+              "min": 641277952,
+              "max": 950267904,
+              "mean": 800891465.1428572
+            }
+          },
+          {
+            "name": "reader-run-1795926710491276010",
+            "cpu_pct_one_core": {
+              "samples": 19,
+              "min": 1.8261642,
+              "max": 2.5926699,
+              "mean": 2.1407773157894736
+            },
+            "memory_usage_bytes": {
+              "samples": 20,
+              "min": 10137600,
+              "max": 26935296,
+              "mean": 20262297.6
+            },
+            "working_set_bytes": {
+              "samples": 20,
+              "min": 9490432,
+              "max": 26660864,
+              "mean": 19976192
+            }
+          },
+          {
+            "name": "writer-run-1795926710491276010",
+            "memory_usage_bytes": {
+              "samples": 1,
+              "min": 8404992,
+              "max": 8404992,
+              "mean": 8404992
+            },
+            "working_set_bytes": {
+              "samples": 1,
+              "min": 8364032,
+              "max": 8364032,
+              "mean": 8364032
+            }
+          },
+          {
+            "name": "successor-run-1795926710491276010",
+            "cpu_pct_one_core": {
+              "samples": 16,
+              "min": 7.1238581,
+              "max": 10.3291836,
+              "mean": 9.52692548125
+            },
+            "memory_usage_bytes": {
+              "samples": 16,
+              "min": 29265920,
+              "max": 156663808,
+              "mean": 103925248
+            },
+            "working_set_bytes": {
+              "samples": 16,
+              "min": 29175808,
+              "max": 156598272,
+              "mean": 103832832
+            }
+          },
+          {
+            "name": "tool-1795926736760660000",
+            "cpu_pct_one_core": {
+              "samples": 9,
+              "min": 37.7223599,
+              "max": 44.8778526,
+              "mean": 39.29656227777778
+            },
+            "memory_usage_bytes": {
+              "samples": 10,
+              "min": 25821184,
+              "max": 102109184,
+              "mean": 90727219.2
+            },
+            "working_set_bytes": {
+              "samples": 10,
+              "min": 15847424,
+              "max": 79130624,
+              "mean": 69049139.2
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "backend_deltas": {
+        "observed_s": 38.276416,
+        "counters": {
+          "cpu.stat": {
+            "usage_usec": 9712046,
+            "throttled_usec": 0,
+            "system_usec": 1402629,
+            "nr_bursts": 0,
+            "nice_usec": 0,
+            "nr_periods": 360,
+            "user_usec": 8309417,
+            "burst_usec": 0,
+            "nr_throttled": 0
+          },
+          "io.stat": {
+            "dbytes": 0,
+            "rios": 0,
+            "dios": 0,
+            "rbytes": 0,
+            "wios": 3753,
+            "wbytes": 157528064
+          }
+        },
+        "io_per_s": {
+          "dbytes": 0.0,
+          "rios": 0.0,
+          "dios": 0.0,
+          "rbytes": 0.0,
+          "wios": 98.0499323656635,
+          "wbytes": 4115538.508098564
+        }
+      },
+      "backend_allocated_bytes": {
+        "before": 750870528,
+        "after": 897552384
+      }
+    }
+  ],
+  "failed_cases": [
+    {
+      "run": "run-1795925996104367804",
+      "passed": false,
+      "pre_input_failure": true,
+      "acknowledged": 0,
+      "invoked_user_mutations": 0,
+      "scope": "Native manifest initialization failed before database open; empty source journal preserved. Not a passing benchmark."
+    }
+  ],
+  "backend_restarts": [
+    {
+      "old_uid": "388c6b90-6481-490b-ba6e-f9b93588392d",
+      "new_uid": "756039ac-083f-4f15-b6fc-3a478562d46c",
+      "scope": "Quiescent retained-PVC restart and complete exact readback, not live backend outage availability"
+    }
+  ],
+  "cleanup": [
+    {
+      "passed": true,
+      "cluster": "slatedb-application",
+      "node_volumes_removed": [
+        "5d8f40729185700ff68c922056d9d374162f10437ea144007fd146806bcd7693",
+        "68371852ff1859d4f28a4777c18b2547bab1339f8f749af987089544e6d39efd",
+        "8503358e5a736bff34a9f69b673513d42e4bae0d2364eadde2fabe3079c12930"
+      ],
+      "private_kubeconfig_removed": true
+    }
+  ],
+  "environment": {
+    "environment-docker": {
+      "NCPU": 11,
+      "MemTotal": 26216296448,
+      "ServerVersion": "29.5.3",
+      "KernelVersion": "6.12.76-linuxkit",
+      "OperatingSystem": "Docker Desktop",
+      "Driver": "overlayfs"
+    },
+    "environment-kubernetes-compatible": {
+      "clientVersion": {
+        "major": "1",
+        "minor": "37",
+        "gitVersion": "v1.37.0",
+        "gitCommit": "f54c212e3a2f75d674b717a9b29052b20b60aefc",
+        "gitTreeState": "clean",
+        "buildDate": "2026-08-26T10:48:06Z",
+        "goVersion": "go1.26.6",
+        "compiler": "gc",
+        "platform": "darwin/arm64"
+      },
+      "kustomizeVersion": "v5.8.1",
+      "serverVersion": {
+        "major": "1",
+        "minor": "37",
+        "emulationMajor": "1",
+        "emulationMinor": "37",
+        "minCompatibilityMajor": "1",
+        "minCompatibilityMinor": "36",
+        "gitVersion": "v1.37.0",
+        "gitCommit": "f54c212e3a2f75d674b717a9b29052b20b60aefc",
+        "gitTreeState": "clean",
+        "buildDate": "2026-08-26T10:44:25Z",
+        "goVersion": "go1.26.6",
+        "compiler": "gc",
+        "platform": "linux/arm64"
+      }
+    },
+    "environment-kubernetes": {
+      "clientVersion": {
+        "major": "1",
+        "minor": "34",
+        "gitVersion": "v1.34.1",
+        "gitCommit": "93248f9ae092f571eb870b7664c534bfc7d00f03",
+        "gitTreeState": "clean",
+        "buildDate": "2025-09-09T19:44:50Z",
+        "goVersion": "go1.24.6",
+        "compiler": "gc",
+        "platform": "darwin/arm64"
+      },
+      "kustomizeVersion": "v5.7.1",
+      "serverVersion": {
+        "major": "1",
+        "minor": "37",
+        "emulationMajor": "1",
+        "emulationMinor": "37",
+        "minCompatibilityMajor": "1",
+        "minCompatibilityMinor": "36",
+        "gitVersion": "v1.37.0",
+        "gitCommit": "f54c212e3a2f75d674b717a9b29052b20b60aefc",
+        "gitTreeState": "clean",
+        "buildDate": "2026-08-26T10:44:25Z",
+        "goVersion": "go1.26.6",
+        "compiler": "gc",
+        "platform": "linux/arm64"
+      }
+    },
+    "environment-nodes": {
+      "apiVersion": "v1",
+      "items": [
+        {
+          "apiVersion": "v1",
+          "kind": "Node",
+          "metadata": {
+            "annotations": {
+              "node.alpha.kubernetes.io/ttl": "0",
+              "volumes.kubernetes.io/controller-managed-attach-detach": "true"
+            },
+            "creationTimestamp": "2026-11-29T04:12:04Z",
+            "labels": {
+              "beta.kubernetes.io/arch": "arm64",
+              "beta.kubernetes.io/os": "linux",
+              "kubernetes.io/arch": "arm64",
+              "kubernetes.io/hostname": "slatedb-application-control-plane",
+              "kubernetes.io/os": "linux",
+              "node-role.kubernetes.io/control-plane": "",
+              "node.kubernetes.io/exclude-from-external-load-balancers": ""
+            },
+            "name": "slatedb-application-control-plane",
+            "resourceVersion": "3495",
+            "uid": "1578e838-d6c8-4acd-aa41-0355c4a856b0"
+          },
+          "spec": {
+            "podCIDR": "10.244.0.0/24",
+            "podCIDRs": [
+              "10.244.0.0/24"
+            ],
+            "providerID": "kind://docker/slatedb-application/slatedb-application-control-plane",
+            "taints": [
+              {
+                "effect": "NoSchedule",
+                "key": "node-role.kubernetes.io/control-plane"
+              }
+            ]
+          },
+          "status": {
+            "addresses": [
+              {
+                "address": "172.18.0.3",
+                "type": "InternalIP"
+              },
+              {
+                "address": "slatedb-application-control-plane",
+                "type": "Hostname"
+              }
+            ],
+            "allocatable": {
+              "cpu": "11",
+              "ephemeral-storage": "83954712576",
+              "hugepages-1Gi": "0",
+              "hugepages-2Mi": "0",
+              "hugepages-32Mi": "0",
+              "hugepages-64Ki": "0",
+              "memory": "25601852Ki",
+              "pods": "110"
+            },
+            "capacity": {
+              "cpu": "11",
+              "ephemeral-storage": "83954712576",
+              "hugepages-1Gi": "0",
+              "hugepages-2Mi": "0",
+              "hugepages-32Mi": "0",
+              "hugepages-64Ki": "0",
+              "memory": "25601852Ki",
+              "pods": "110"
+            },
+            "conditions": [
+              {
+                "lastHeartbeatTime": "2026-11-29T04:29:27Z",
+                "lastTransitionTime": "2026-11-29T04:12:03Z",
+                "message": "kubelet has sufficient memory available",
+                "reason": "KubeletHasSufficientMemory",
+                "status": "False",
+                "type": "MemoryPressure"
+              },
+              {
+                "lastHeartbeatTime": "2026-11-29T04:29:27Z",
+                "lastTransitionTime": "2026-11-29T04:12:03Z",
+                "message": "kubelet has no disk pressure",
+                "reason": "KubeletHasNoDiskPressure",
+                "status": "False",
+                "type": "DiskPressure"
+              },
+              {
+                "lastHeartbeatTime": "2026-11-29T04:29:27Z",
+                "lastTransitionTime": "2026-11-29T04:12:03Z",
+                "message": "kubelet has sufficient PID available",
+                "reason": "KubeletHasSufficientPID",
+                "status": "False",
+                "type": "PIDPressure"
+              },
+              {
+                "lastHeartbeatTime": "2026-11-29T04:29:27Z",
+                "lastTransitionTime": "2026-11-29T04:12:24Z",
+                "message": "kubelet is posting ready status",
+                "reason": "KubeletReady",
+                "status": "True",
+                "type": "Ready"
+              }
+            ],
+            "daemonEndpoints": {
+              "kubeletEndpoint": {
+                "Port": 10250
+              }
+            },
+            "declaredFeatures": [
+              "ExtendWebSocketsToKubelet",
+              "InPlacePodLevelResourcesVerticalScaling",
+              "InPlacePodVerticalScalingInitContainers",
+              "RestartAllContainersOnContainerExits"
+            ],
+            "features": {
+              "supplementalGroupsPolicy": true
+            },
+            "images": [
+              {
+                "names": [
+                  "docker.io/library/import-2026-08-26@sha256:4fbbef5581e6ed60b96426e3786371b57da07f66e350b4ff2b0077413c2b0444",
+                  "registry.k8s.io/kube-apiserver-arm64:v1.37.0",
+                  "registry.k8s.io/kube-apiserver:v1.37.0"
+                ],
+                "sizeBytes": 97074036
+              },
+              {
+                "names": [
+                  "docker.io/library/import-2026-08-26@sha256:dda35f6553455c1dde75aebfbb20759d24b7de776b884eb06415f242f276200c",
+                  "registry.k8s.io/kube-controller-manager-arm64:v1.37.0",
+                  "registry.k8s.io/kube-controller-manager:v1.37.0"
+                ],
+                "sizeBytes": 85082212
+              },
+              {
+                "names": [
+                  "docker.io/library/import-2026-08-26@sha256:d5e740cce95911da5590b633aae2f7f7e3370ec9d212d4dbbbf3bf19fa07551f",
+                  "registry.k8s.io/kube-proxy-arm64:v1.37.0",
+                  "registry.k8s.io/kube-proxy:v1.37.0"
+                ],
+                "sizeBytes": 84533341
+              },
+              {
+                "names": [
+                  "docker.io/library/import-2026-08-26@sha256:2aa78b45454b3df79d15bf6a57b4f9871f11ce16c8b645109ba2310076d228dd",
+                  "registry.k8s.io/kube-scheduler-arm64:v1.37.0",
+                  "registry.k8s.io/kube-scheduler:v1.37.0"
+                ],
+                "sizeBytes": 59129565
+              },
+              {
+                "names": [
+                  "docker.io/kindest/kindnetd:v20260820-69b56db7"
+                ],
+                "sizeBytes": 35652389
+              },
+              {
+                "names": [
+                  "registry.k8s.io/coredns/coredns:v1.14.6"
+                ],
+                "sizeBytes": 21239459
+              },
+              {
+                "names": [
+                  "registry.k8s.io/etcd:3.7.0-0"
+                ],
+                "sizeBytes": 20455189
+              },
+              {
+                "names": [
+                  "docker.io/kindest/local-path-provisioner:v20260820-69b56db7"
+                ],
+                "sizeBytes": 14217939
+              },
+              {
+                "names": [
+                  "docker.io/kindest/local-path-helper:v20260131-7181c60a"
+                ],
+                "sizeBytes": 2740462
+              },
+              {
+                "names": [
+                  "registry.k8s.io/pause:3.10"
+                ],
+                "sizeBytes": 267933
+              }
+            ],
+            "nodeInfo": {
+              "architecture": "arm64",
+              "bootID": "5b42cc12-b274-40d5-94ce-0ceaf5d54599",
+              "containerRuntimeVersion": "containerd://2.3.4",
+              "kernelVersion": "6.12.76-linuxkit",
+              "kubeProxyVersion": "",
+              "kubeletVersion": "v1.37.0",
+              "machineID": "75ef42a4a0f14df28fd246760828d251",
+              "operatingSystem": "linux",
+              "osImage": "Debian GNU/Linux 13 (trixie)",
+              "runningInUserNamespace": false,
+              "swap": {
+                "capacity": 1073737728
+              },
+              "systemUUID": "75ef42a4a0f14df28fd246760828d251"
+            },
+            "runtimeHandlers": [
+              {
+                "features": {
+                  "recursiveReadOnlyMounts": true,
+                  "userNamespaces": true
+                },
+                "name": ""
+              },
+              {
+                "features": {
+                  "recursiveReadOnlyMounts": true,
+                  "userNamespaces": true
+                },
+                "name": "runc"
+              },
+              {
+                "features": {
+                  "recursiveReadOnlyMounts": true,
+                  "userNamespaces": true
+                },
+                "name": "test-handler"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "v1",
+          "kind": "Node",
+          "metadata": {
+            "annotations": {
+              "node.alpha.kubernetes.io/ttl": "0",
+              "volumes.kubernetes.io/controller-managed-attach-detach": "true"
+            },
+            "creationTimestamp": "2026-11-29T04:12:14Z",
+            "labels": {
+              "beta.kubernetes.io/arch": "arm64",
+              "beta.kubernetes.io/os": "linux",
+              "kubernetes.io/arch": "arm64",
+              "kubernetes.io/hostname": "slatedb-application-worker",
+              "kubernetes.io/os": "linux"
+            },
+            "name": "slatedb-application-worker",
+            "resourceVersion": "3387",
+            "uid": "2998727b-93ae-41ed-9c28-7ab26c48b14d"
+          },
+          "spec": {
+            "podCIDR": "10.244.2.0/24",
+            "podCIDRs": [
+              "10.244.2.0/24"
+            ],
+            "providerID": "kind://docker/slatedb-application/slatedb-application-worker"
+          },
+          "status": {
+            "addresses": [
+              {
+                "address": "172.18.0.4",
+                "type": "InternalIP"
+              },
+              {
+                "address": "slatedb-application-worker",
+                "type": "Hostname"
+              }
+            ],
+            "allocatable": {
+              "cpu": "11",
+              "ephemeral-storage": "83954712576",
+              "hugepages-1Gi": "0",
+              "hugepages-2Mi": "0",
+              "hugepages-32Mi": "0",
+              "hugepages-64Ki": "0",
+              "memory": "25601852Ki",
+              "pods": "110"
+            },
+            "capacity": {
+              "cpu": "11",
+              "ephemeral-storage": "83954712576",
+              "hugepages-1Gi": "0",
+              "hugepages-2Mi": "0",
+              "hugepages-32Mi": "0",
+              "hugepages-64Ki": "0",
+              "memory": "25601852Ki",
+              "pods": "110"
+            },
+            "conditions": [
+              {
+                "lastHeartbeatTime": "2026-11-29T04:29:03Z",
+                "lastTransitionTime": "2026-11-29T04:12:14Z",
+                "message": "kubelet has sufficient memory available",
+                "reason": "KubeletHasSufficientMemory",
+                "status": "False",
+                "type": "MemoryPressure"
+              },
+              {
+                "lastHeartbeatTime": "2026-11-29T04:29:03Z",
+                "lastTransitionTime": "2026-11-29T04:12:14Z",
+                "message": "kubelet has no disk pressure",
+                "reason": "KubeletHasNoDiskPressure",
+                "status": "False",
+                "type": "DiskPressure"
+              },
+              {
+                "lastHeartbeatTime": "2026-11-29T04:29:03Z",
+                "lastTransitionTime": "2026-11-29T04:12:14Z",
+                "message": "kubelet has sufficient PID available",
+                "reason": "KubeletHasSufficientPID",
+                "status": "False",
+                "type": "PIDPressure"
+              },
+              {
+                "lastHeartbeatTime": "2026-11-29T04:29:03Z",
+                "lastTransitionTime": "2026-11-29T04:12:26Z",
+                "message": "kubelet is posting ready status",
+                "reason": "KubeletReady",
+                "status": "True",
+                "type": "Ready"
+              }
+            ],
+            "daemonEndpoints": {
+              "kubeletEndpoint": {
+                "Port": 10250
+              }
+            },
+            "declaredFeatures": [
+              "ExtendWebSocketsToKubelet",
+              "InPlacePodLevelResourcesVerticalScaling",
+              "InPlacePodVerticalScalingInitContainers",
+              "RestartAllContainersOnContainerExits"
+            ],
+            "features": {
+              "supplementalGroupsPolicy": true
+            },
+            "images": [
+              {
+                "names": [
+                  "docker.io/chrislusf/seaweedfs@sha256:1d857dc0ff7f0829e5f0228c7dd8d6907b4d1e7b01b553eb5c05c17c9a9a7b49",
+                  "docker.io/library/import-2026-11-29@sha256:1d857dc0ff7f0829e5f0228c7dd8d6907b4d1e7b01b553eb5c05c17c9a9a7b49",
+                  "docker.io/library/import-2026-11-29@sha256:b8579549139c42b3928d97c917f25995b6f2a0478f57426722802d3b3ecba130"
+                ],
+                "sizeBytes": 279583981
+              },
+              {
+                "names": [
+                  "docker.io/library/import-2026-08-26@sha256:4fbbef5581e6ed60b96426e3786371b57da07f66e350b4ff2b0077413c2b0444",
+                  "registry.k8s.io/kube-apiserver-arm64:v1.37.0",
+                  "registry.k8s.io/kube-apiserver:v1.37.0"
+                ],
+                "sizeBytes": 97074036
+              },
+              {
+                "names": [
+                  "docker.io/library/import-2026-08-26@sha256:dda35f6553455c1dde75aebfbb20759d24b7de776b884eb06415f242f276200c",
+                  "registry.k8s.io/kube-controller-manager-arm64:v1.37.0",
+                  "registry.k8s.io/kube-controller-manager:v1.37.0"
+                ],
+                "sizeBytes": 85081821
+              },
+              {
+                "names": [
+                  "docker.io/library/import-2026-08-26@sha256:d5e740cce95911da5590b633aae2f7f7e3370ec9d212d4dbbbf3bf19fa07551f",
+                  "registry.k8s.io/kube-proxy-arm64:v1.37.0",
+                  "registry.k8s.io/kube-proxy:v1.37.0"
+                ],
+                "sizeBytes": 84532964
+              },
+              {
+                "names": [
+                  "docker.io/library/import-2026-08-26@sha256:2aa78b45454b3df79d15bf6a57b4f9871f11ce16c8b645109ba2310076d228dd",
+                  "registry.k8s.io/kube-scheduler-arm64:v1.37.0",
+                  "registry.k8s.io/kube-scheduler:v1.37.0"
+                ],
+                "sizeBytes": 59129565
+              },
+              {
+                "names": [
+                  "docker.io/library/import-2026-11-29@sha256:829a5b6fb081d9a858a0a52c3f7cf0f7c68fe5b9f959ea10ed0efb2d83319127",
+                  "docker.io/library/slatedb-kubernetes-workload:local"
+                ],
+                "sizeBytes": 36031828
+              },
+              {
+                "names": [
+                  "docker.io/kindest/kindnetd:v20260820-69b56db7"
+                ],
+                "sizeBytes": 35652389
+              },
+              {
+                "names": [
+                  "registry.k8s.io/coredns/coredns:v1.14.6"
+                ],
+                "sizeBytes": 21239459
+              },
+              {
+                "names": [
+                  "registry.k8s.io/etcd:3.7.0-0"
+                ],
+                "sizeBytes": 20455189
+              },
+              {
+                "names": [
+                  "docker.io/kindest/local-path-provisioner:v20260820-69b56db7"
+                ],
+                "sizeBytes": 14217939
+              },
+              {
+                "names": [
+                  "docker.io/kindest/local-path-helper:v20260131-7181c60a"
+                ],
+                "sizeBytes": 2740462
+              },
+              {
+                "names": [
+                  "docker.io/library/import-2026-11-29@sha256:f428e494237ea41f7fc137e1e5ea49d055e0badc179b7e172004ba664bf66903"
+                ],
+                "sizeBytes": 567358
+              },
+              {
+                "names": [
+                  "registry.k8s.io/pause:3.10"
+                ],
+                "sizeBytes": 267933
+              }
+            ],
+            "nodeInfo": {
+              "architecture": "arm64",
+              "bootID": "5b42cc12-b274-40d5-94ce-0ceaf5d54599",
+              "containerRuntimeVersion": "containerd://2.3.4",
+              "kernelVersion": "6.12.76-linuxkit",
+              "kubeProxyVersion": "",
+              "kubeletVersion": "v1.37.0",
+              "machineID": "2d40104b482e4f93b3973899be2acb88",
+              "operatingSystem": "linux",
+              "osImage": "Debian GNU/Linux 13 (trixie)",
+              "runningInUserNamespace": false,
+              "swap": {
+                "capacity": 1073737728
+              },
+              "systemUUID": "2d40104b482e4f93b3973899be2acb88"
+            },
+            "runtimeHandlers": [
+              {
+                "features": {
+                  "recursiveReadOnlyMounts": true,
+                  "userNamespaces": true
+                },
+                "name": ""
+              },
+              {
+                "features": {
+                  "recursiveReadOnlyMounts": true,
+                  "userNamespaces": true
+                },
+                "name": "runc"
+              },
+              {
+                "features": {
+                  "recursiveReadOnlyMounts": true,
+                  "userNamespaces": true
+                },
+                "name": "test-handler"
+              }
+            ]
+          }
+        },
+        {
+          "apiVersion": "v1",
+          "kind": "Node",
+          "metadata": {
+            "annotations": {
+              "node.alpha.kubernetes.io/ttl": "0",
+              "volumes.kubernetes.io/controller-managed-attach-detach": "true"
+            },
+            "creationTimestamp": "2026-11-29T04:12:14Z",
+            "labels": {
+              "beta.kubernetes.io/arch": "arm64",
+              "beta.kubernetes.io/os": "linux",
+              "kubernetes.io/arch": "arm64",
+              "kubernetes.io/hostname": "slatedb-application-worker2",
+              "kubernetes.io/os": "linux"
+            },
+            "name": "slatedb-application-worker2",
+            "resourceVersion": "3044",
+            "uid": "74109963-dc83-46de-8c66-6a345f6d6e08"
+          },
+          "spec": {
+            "podCIDR": "10.244.1.0/24",
+            "podCIDRs": [
+              "10.244.1.0/24"
+            ],
+            "providerID": "kind://docker/slatedb-application/slatedb-application-worker2"
+          },
+          "status": {
+            "addresses": [
+              {
+                "address": "172.18.0.2",
+                "type": "InternalIP"
+              },
+              {
+                "address": "slatedb-application-worker2",
+                "type": "Hostname"
+              }
+            ],
+            "allocatable": {
+              "cpu": "11",
+              "ephemeral-storage": "83954712576",
+              "hugepages-1Gi": "0",
+              "hugepages-2Mi": "0",
+              "hugepages-32Mi": "0",
+              "hugepages-64Ki": "0",
+              "memory": "25601852Ki",
+              "pods": "110"
+            },
+            "capacity": {
+              "cpu": "11",
+              "ephemeral-storage": "83954712576",
+              "hugepages-1Gi": "0",
+              "hugepages-2Mi": "0",
+              "hugepages-32Mi": "0",
+              "hugepages-64Ki": "0",
+              "memory": "25601852Ki",
+              "pods": "110"
+            },
+            "conditions": [
+              {
+                "lastHeartbeatTime": "2026-11-29T04:27:30Z",
+                "lastTransitionTime": "2026-11-29T04:12:14Z",
+                "message": "kubelet has sufficient memory available",
+                "reason": "KubeletHasSufficientMemory",
+                "status": "False",
+                "type": "MemoryPressure"
+              },
+              {
+                "lastHeartbeatTime": "2026-11-29T04:27:30Z",
+                "lastTransitionTime": "2026-11-29T04:12:14Z",
+                "message": "kubelet has no disk pressure",
+                "reason": "KubeletHasNoDiskPressure",
+                "status": "False",
+                "type": "DiskPressure"
+              },
+              {
+                "lastHeartbeatTime": "2026-11-29T04:27:30Z",
+                "lastTransitionTime": "2026-11-29T04:12:14Z",
+                "message": "kubelet has sufficient PID available",
+                "reason": "KubeletHasSufficientPID",
+                "status": "False",
+                "type": "PIDPressure"
+              },
+              {
+                "lastHeartbeatTime": "2026-11-29T04:27:30Z",
+                "lastTransitionTime": "2026-11-29T04:12:25Z",
+                "message": "kubelet is posting ready status",
+                "reason": "KubeletReady",
+                "status": "True",
+                "type": "Ready"
+              }
+            ],
+            "daemonEndpoints": {
+              "kubeletEndpoint": {
+                "Port": 10250
+              }
+            },
+            "declaredFeatures": [
+              "ExtendWebSocketsToKubelet",
+              "InPlacePodLevelResourcesVerticalScaling",
+              "InPlacePodVerticalScalingInitContainers",
+              "RestartAllContainersOnContainerExits"
+            ],
+            "features": {
+              "supplementalGroupsPolicy": true
+            },
+            "images": [
+              {
+                "names": [
+                  "docker.io/library/import-2026-08-26@sha256:4fbbef5581e6ed60b96426e3786371b57da07f66e350b4ff2b0077413c2b0444",
+                  "registry.k8s.io/kube-apiserver-arm64:v1.37.0",
+                  "registry.k8s.io/kube-apiserver:v1.37.0"
+                ],
+                "sizeBytes": 97074036
+              },
+              {
+                "names": [
+                  "docker.io/library/import-2026-08-26@sha256:dda35f6553455c1dde75aebfbb20759d24b7de776b884eb06415f242f276200c",
+                  "registry.k8s.io/kube-controller-manager-arm64:v1.37.0",
+                  "registry.k8s.io/kube-controller-manager:v1.37.0"
+                ],
+                "sizeBytes": 85081821
+              },
+              {
+                "names": [
+                  "docker.io/library/import-2026-08-26@sha256:d5e740cce95911da5590b633aae2f7f7e3370ec9d212d4dbbbf3bf19fa07551f",
+                  "registry.k8s.io/kube-proxy-arm64:v1.37.0",
+                  "registry.k8s.io/kube-proxy:v1.37.0"
+                ],
+                "sizeBytes": 84532964
+              },
+              {
+                "names": [
+                  "docker.io/library/import-2026-08-26@sha256:2aa78b45454b3df79d15bf6a57b4f9871f11ce16c8b645109ba2310076d228dd",
+                  "registry.k8s.io/kube-scheduler-arm64:v1.37.0",
+                  "registry.k8s.io/kube-scheduler:v1.37.0"
+                ],
+                "sizeBytes": 59129565
+              },
+              {
+                "names": [
+                  "docker.io/library/import-2026-11-29@sha256:829a5b6fb081d9a858a0a52c3f7cf0f7c68fe5b9f959ea10ed0efb2d83319127",
+                  "docker.io/library/slatedb-kubernetes-workload:local"
+                ],
+                "sizeBytes": 36031828
+              },
+              {
+                "names": [
+                  "docker.io/kindest/kindnetd:v20260820-69b56db7"
+                ],
+                "sizeBytes": 35652389
+              },
+              {
+                "names": [
+                  "registry.k8s.io/coredns/coredns:v1.14.6"
+                ],
+                "sizeBytes": 21239459
+              },
+              {
+                "names": [
+                  "registry.k8s.io/etcd:3.7.0-0"
+                ],
+                "sizeBytes": 20455189
+              },
+              {
+                "names": [
+                  "docker.io/kindest/local-path-provisioner:v20260820-69b56db7"
+                ],
+                "sizeBytes": 14217939
+              },
+              {
+                "names": [
+                  "docker.io/kindest/local-path-helper:v20260131-7181c60a"
+                ],
+                "sizeBytes": 2740462
+              },
+              {
+                "names": [
+                  "registry.k8s.io/pause:3.10"
+                ],
+                "sizeBytes": 267933
+              }
+            ],
+            "nodeInfo": {
+              "architecture": "arm64",
+              "bootID": "5b42cc12-b274-40d5-94ce-0ceaf5d54599",
+              "containerRuntimeVersion": "containerd://2.3.4",
+              "kernelVersion": "6.12.76-linuxkit",
+              "kubeProxyVersion": "",
+              "kubeletVersion": "v1.37.0",
+              "machineID": "43924f1a83854f88a450dc88c60d1055",
+              "operatingSystem": "linux",
+              "osImage": "Debian GNU/Linux 13 (trixie)",
+              "runningInUserNamespace": false,
+              "swap": {
+                "capacity": 1073737728
+              },
+              "systemUUID": "43924f1a83854f88a450dc88c60d1055"
+            },
+            "runtimeHandlers": [
+              {
+                "features": {
+                  "recursiveReadOnlyMounts": true,
+                  "userNamespaces": true
+                },
+                "name": ""
+              },
+              {
+                "features": {
+                  "recursiveReadOnlyMounts": true,
+                  "userNamespaces": true
+                },
+                "name": "runc"
+              },
+              {
+                "features": {
+                  "recursiveReadOnlyMounts": true,
+                  "userNamespaces": true
+                },
+                "name": "test-handler"
+              }
+            ]
+          }
+        }
+      ],
+      "kind": "List",
+      "metadata": {
+        "resourceVersion": ""
+      }
+    }
+  },
+  "limitations": [
+    "One local SeaweedFS backend; no independent-host/object-store HA or power-loss proof.",
+    "First six successful trials belong to an interrupted 16-volume-slot run; their rates are not pooled with the corrected 48-slot matrix.",
+    "Writer core-seconds/peak memory are native container lifetime counters; backend I/O deltas and sampled CPU/memory have different observation windows.",
+    "Object bytes include WAL/manifests/checkpoints/SST/GC backlog. Native LZ4 is enabled, but an isolated codec ratio is unavailable.",
+    "First/repeated point reads follow a full scan and do not establish physical cold storage.",
+    "Device I/O latency and queue depth are unavailable. Empty cgroup I/O counters are unavailable, not zero.",
+    "Initial orchestration used the host kubectl 1.34 against Kubernetes 1.37, outside supported skew. The timed data path used native Rust/S3 throughout; a matching example-local kubectl was subsequently installed for remaining checks.",
+    "Environment details were captured during the matrix, not before every trial; actor image/resource specs and kubelet histories remain preserved. This is a bounded local baseline, not stage-4 comparative qualification.",
+    "No matched competitor, saturation sweep, long soak or general linearizability proof."
+  ]
+}

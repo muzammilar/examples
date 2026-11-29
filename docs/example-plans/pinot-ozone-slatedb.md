@@ -48,6 +48,12 @@ remain explicit; no whole-system winner follows from mismatched operations.
 
 ## Executed first-pass evidence
 
+Deployment follow-up approved on 2026-11-28: add minimal examples without a
+performance campaign and benchmark separate Kubernetes deployments at **level 3**,
+using the latest stable system versions. SlateDB's two deployment examples now
+ran; Pinot and Ozone deployment follow-ups are in progress. Each kind example
+owns its context and lifecycle; no real AWS resources are allowed.
+
 - SlateDB: [writer-fencing README and measured report](../../slatedb/writer-fencing/)
   record the 10,000-key healthy control, two successor handoffs (100,000 keys
   each), native predecessor fencing and 103,200/103,200 exact acknowledged-body

@@ -1,0 +1,57 @@
+{
+  "backend": "slatedb 0.18.1 on local SeaweedFS 4.55",
+  "operations_in_this_example": [
+    "ordered put batches",
+    "get",
+    "full scan"
+  ],
+  "consistency": {
+    "writer": "read-your-writes",
+    "independent_reader": "asynchronous managed-checkpoint refresh; final exact scan required",
+    "ownership": "One writer only; takeover not exercised in this minimal example"
+  },
+  "acknowledgement": "native WriteHandle.await_durable then fsynced witness",
+  "ambiguous_outcomes": "invoked but not acknowledged; reconcile exact bodies separately",
+  "atomicity": "native WriteBatch; atomic visibility across reader scans is not qualified here",
+  "idempotency": "unique deterministic per-actor keys; server dedup not claimed",
+  "delete_ttl": "not exercised; no TTL claim",
+  "payload_bytes": {
+    "min": 64,
+    "max": 1048576,
+    "default": 1024
+  },
+  "batch_keys": 10,
+  "reference_client": {
+    "object_store": "0.14.2",
+    "endpoint": "http://object-store:8333",
+    "path_style": true,
+    "connect_timeout_s": 5,
+    "request_timeout_s": 10,
+    "object_store_retries": 0,
+    "slatedb_object_store_retries": 2,
+    "durable_batch_external_timeout_s": 30,
+    "db_open_external_timeout_s": 60,
+    "actor_external_timeout_s": 180,
+    "writer_cpu": 1,
+    "writer_memory_mib": 768,
+    "reader_cpu": 1,
+    "reader_memory_mib": 768
+  },
+  "storage": {
+    "copies": 1,
+    "filer_fsync": true,
+    "compression": "native LZ4",
+    "wal_flush_ms": 20,
+    "manifest_poll_ms": 200,
+    "l0_sst_bytes": 8388608
+  },
+  "retry_policy": "no harness mutation retry; timed-out mutations remain ambiguous",
+  "unqualified": [
+    "physical power loss",
+    "backend HA",
+    "continuous multi-writer service",
+    "bounded reader convergence SLA",
+    "delete and TTL",
+    "independent restore"
+  ]
+}
