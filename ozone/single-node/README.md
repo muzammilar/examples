@@ -45,7 +45,8 @@ Materialization rejects a symlinked/non-directory `.build` parent and any overla
 with tracked workload source before removing an old generated context. Atomic
 manifest replacement also unlinks a pre-existing output symlink without writing
 through it. Isolated sentinel regressions reproduce both former source-damage
-paths; **20 offline tests**, formatting and Clippy pass after these guards.
+paths. Cleanup also rejects linked/non-regular witnesses in active and archived
+locations before deleting infrastructure; regular hardlinks remain supported.
 
 `make check` runs offline Rust tests, formatting and strict Clippy checks. The
 regressions cover incomplete/ambiguous writers, incorrect readback summaries,
@@ -95,10 +96,10 @@ A fresh process does not establish physical cold storage.
 
 The Rust controller's full five-command lifecycle passed on **2026-11-29**:
 **10/10 ACK objects, 10,240 value bytes, zero missing or wrong bodies**. A separate
-retained-state `make up` verified the same corpus without reseeding. Cleanup and
-two additional cleanup invocations passed; independent Docker listings confirmed
-no owned containers, volumes or networks remained. The final retry exercised the
-report-publication fix. **18 offline tests**, formatting and
+retained-state `make up` verified the same corpus without reseeding. Repeated
+cleanup passed, including completed-archive retries after the publication and
+no-follow witness fixes; independent Docker listings confirmed no owned containers,
+volumes or networks remained. **23 offline tests**, formatting and
 strict Clippy passed; the signal helper runs in subprocesses for both signals.
 The Python controller and its replaced tests/preparation script were removed.
 The [smoke report](reports/SMOKE.json) links the archived case and source-witness

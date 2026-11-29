@@ -62,13 +62,12 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Current progress: Ozone level 3 is complete on the base commit. Its report
-normalization is committed. The minimal Ozone Rust controller passed independent
-review, its live lifecycle, retained setup and repeated cleanup; source-safety
-follow-ups now pass 20 offline tests. Of the original baseline,
-its **352 original Python lines** are migrated. Pinot's minimal Rust controller
-also passed independent review, 16 offline tests and its checkout-isolated live
-lifecycle with retained setup and verified cleanup: **270 original Python lines**
-are migrated. Together these complete **622 original Python lines** in Rust. The minimal
-SlateDB controller is being migrated to C++; its Rust application remains native
-Rust and does not count toward the migration.
+Current progress: Ozone level 3 and report normalization are committed. Completed
+migrations total **622 original Python lines in Rust**; existing native application
+code does not count.
+
+| Source owner | Destination | Original Python lines | Validation/status |
+|---|---|---:|---|
+| Ozone minimal | Rust | 352 | Independent review, 23 offline controls, live lifecycle/retained setup, repeated cleanup |
+| Pinot minimal | Rust | 270 | Independent review, 16 offline controls, live lifecycle/retained setup, verified cleanup |
+| SlateDB minimal | C++ | 239 | In progress; native Rust application unchanged, live C++ lifecycle pending |

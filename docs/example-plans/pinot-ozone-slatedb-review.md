@@ -42,7 +42,8 @@ Source preparation also had unsafe symlink paths: a redirected `.build` parent
 could delete tracked workload source, and Ozone's manifest output leaf could
 overwrite it. Isolated fake-source sentinels reproduced both failures; no real
 source was touched. Real/disjoint build-path checks and atomic manifest publication
-now protect Ozone; its 20 offline controls pass. SlateDB's corresponding C++ guards
+now protect Ozone; its 23 offline controls also reject witness/archive aliases
+before destructive removal. SlateDB's corresponding C++ guards
 are under final review before its first native lifecycle.
 
 | Area | Defect and impact | Correction / evidence |

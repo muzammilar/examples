@@ -13,6 +13,40 @@ const SOURCES: [&str; 5] = [
     "verified-down",
 ];
 
+fn source_shape(path: &Path, name: &str) -> Result<bool> {
+    let kind = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata.file_type(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    if name == "cases" {
+        if !kind.is_dir() {
+            return Err("Cases evidence must be a real directory".into());
+        }
+        case_tree(path)?;
+    } else if !kind.is_file() {
+        return Err(format!(
+            "Teardown evidence must be a regular file: {}",
+            path.display()
+        )
+        .into());
+    }
+    Ok(true)
+}
+
+fn case_tree(directory: &Path) -> Result<()> {
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            case_tree(&entry.path())?;
+        } else if !kind.is_file() {
+            return Err(format!("Non-regular case evidence: {}", entry.path().display()).into());
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Intent {
     pub inventory: Inventory,
@@ -23,6 +57,11 @@ pub struct Intent {
 
 impl Intent {
     pub fn reserve(results: &Path, inventory: Inventory, proof: String) -> Result<Self> {
+        for name in SOURCES {
+            if !source_shape(&results.join(name), name)? {
+                return Err(format!("Missing teardown source {name}").into());
+            }
+        }
         let case = fs::read_to_string(results.join("case"))?.trim().to_owned();
         checks::run_name(&case)?;
         let archive = state::unique_name()?;
@@ -57,7 +96,10 @@ impl Intent {
     fn source(&self, results: &Path, name: &str) -> Result<PathBuf> {
         let current = results.join(name);
         let archived = self.destination(results)?.join(name);
-        match (current.exists(), archived.exists()) {
+        match (
+            source_shape(&current, name)?,
+            source_shape(&archived, name)?,
+        ) {
             (true, false) => Ok(current),
             (false, true) => Ok(archived),
             _ => Err(
@@ -68,8 +110,18 @@ impl Intent {
 
     pub fn validate_source(&self, results: &Path) -> Result<()> {
         let destination = self.destination(results)?;
-        if fs::symlink_metadata(&destination)?.file_type().is_symlink() {
-            return Err("Archive is a symlink".into());
+        if !fs::symlink_metadata(&destination)?.file_type().is_dir() {
+            return Err("Archive must be a real directory".into());
+        }
+        // Validate every active/archived source before reading any receipt or
+        // witness. Matching bytes through a symlink do not make an owned archive.
+        for name in SOURCES {
+            self.source(results, name)?;
+        }
+        for name in ["archive-owner.json", "report.json"] {
+            if !source_shape(&destination.join(name), name)? && name == "archive-owner.json" {
+                return Err("Missing archive ownership receipt".into());
+            }
         }
         let owner: Self = state::read_json(&destination.join("archive-owner.json"))?;
         if &owner != self {
@@ -261,6 +313,122 @@ mod tests {
         assert!(intent.archive_sources(&root).is_err());
         assert!(root.join("owner.json").exists());
         fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn matching_external_source_links_block_cleanup_until_restored() -> Result<()> {
+        for archived in [false, true] {
+            for name in SOURCES {
+                let (root, intent) = fixture()?;
+                if archived {
+                    intent.archive_sources(&root)?;
+                }
+                let path = if archived {
+                    intent.destination(&root)?.join(name)
+                } else {
+                    root.join(name)
+                };
+                let outside = state::test_directory("external-source-sentinel")?;
+                let external = outside.join(name);
+                fs::write(outside.join("sentinel"), "unrelated external data")?;
+                fs::rename(&path, &external)?;
+                let original = if name == "cases" {
+                    state::witness_hash(&external.join("run-1"))?.into_bytes()
+                } else {
+                    fs::read(&external)?
+                };
+                let pending = fs::read(root.join("teardown.json"))?;
+                std::os::unix::fs::symlink(&external, &path)?;
+                assert!(
+                    intent.archive_sources(&root).is_err(),
+                    "accepted {name} symlink (archived={archived})"
+                );
+                assert!(fs::symlink_metadata(&path)?.file_type().is_symlink());
+                assert_eq!(fs::read(root.join("teardown.json"))?, pending);
+                assert_eq!(
+                    fs::read_to_string(outside.join("sentinel"))?,
+                    "unrelated external data"
+                );
+                let retained = if name == "cases" {
+                    state::witness_hash(&external.join("run-1"))?.into_bytes()
+                } else {
+                    fs::read(&external)?
+                };
+                assert_eq!(retained, original);
+                fs::remove_file(&path)?;
+                fs::rename(external, path)?;
+                intent.archive_sources(&root)?;
+                intent.finish(&root, &root.join("SMOKE.json"))?;
+                fs::remove_dir_all(root)?;
+                fs::remove_dir_all(outside)?;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn nested_case_links_and_fifos_are_rejected_without_reading_them() -> Result<()> {
+        for archived in [false, true] {
+            for name in [
+                "run-1",
+                "run-1/fixture.json",
+                "run-1/writer.jsonl",
+                "run-1/writer-done.json",
+            ] {
+                let (root, intent) = fixture()?;
+                if archived {
+                    intent.archive_sources(&root)?;
+                }
+                let cases = if archived {
+                    intent.destination(&root)?.join("cases")
+                } else {
+                    root.join("cases")
+                };
+                let path = cases.join(name);
+                let outside = state::test_directory("nested-external-sentinel")?;
+                let external = outside.join("original");
+                fs::write(outside.join("sentinel"), "preserve")?;
+                fs::rename(&path, &external)?;
+                std::os::unix::fs::symlink(&external, &path)?;
+                assert!(intent.archive_sources(&root).is_err());
+                assert!(root.join("teardown.json").is_file());
+                assert!(fs::symlink_metadata(&path)?.file_type().is_symlink());
+                assert_eq!(fs::read_to_string(outside.join("sentinel"))?, "preserve");
+                fs::remove_file(&path)?;
+                fs::rename(external, path)?;
+                let pipe = cases.join("unexpected-fifo");
+                assert!(
+                    std::process::Command::new("mkfifo")
+                        .arg(&pipe)
+                        .status()?
+                        .success()
+                );
+                assert!(intent.archive_sources(&root).is_err());
+                assert!(root.join("teardown.json").is_file());
+                fs::remove_file(pipe)?;
+                intent.archive_sources(&root)?;
+                intent.finish(&root, &root.join("SMOKE.json"))?;
+                fs::remove_dir_all(root)?;
+                fs::remove_dir_all(outside)?;
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn regular_hardlinked_source_receipts_remain_valid() -> Result<()> {
+        let (root, intent) = fixture()?;
+        let outside = state::test_directory("hardlink-source")?;
+        fs::hard_link(root.join("owner.json"), outside.join("owner"))?;
+        intent.archive_sources(&root)?;
+        intent.finish(&root, &root.join("SMOKE.json"))?;
+        assert_eq!(
+            state::read_json::<serde_json::Value>(&outside.join("owner"))?,
+            serde_json::json!({})
+        );
+        fs::remove_dir_all(root)?;
+        fs::remove_dir_all(outside)?;
         Ok(())
     }
 }
