@@ -12,6 +12,9 @@ func provision() error {
 	if err := deploy(); err != nil {
 		return err
 	}
+	if _, err := executionConfiguration(); err != nil {
+		return err
+	}
 	if _, err := omLeader(""); err != nil {
 		return err
 	}

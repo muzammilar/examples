@@ -130,6 +130,7 @@ func scenario(kind string, objects, payload int) (run string, resultErr error) {
 		return "", fmt.Errorf("insufficient current disk reserve before input: %d available, %d required", available*1024, required)
 	}
 	var target string
+	var outage *outageEvidence
 	var protected *replicaProof
 	if kind == "datanode-loss" {
 		proof, err := protectedContainer()
@@ -151,7 +152,9 @@ func scenario(kind string, objects, payload int) (run string, resultErr error) {
 	directory := filepath.Join("results/cases", run)
 	defer func() {
 		if target != "" {
-			resultErr = errors.Join(resultErr, scale(target, 1))
+			resultErr = retainFailedOutage(directory, outage, resultErr, func() error {
+				return restoreFaultTarget(directory, target, outage)
+			})
 		}
 		// Release finite actors on every failure; keep their Pods and histories for diagnosis.
 		for _, name := range []string{"release-writer", "stop-reader"} {
@@ -212,7 +215,12 @@ func scenario(kind string, objects, payload int) (run string, resultErr error) {
 		}
 	}
 	if target != "" {
-		if err := save(filepath.Join(directory, "fault.json"), map[string]any{"target": target, "mechanism": "StatefulSet scale to zero with retained PVC", "at_ns": time.Now().UnixNano(), "protected": protected}); err != nil {
+		uid, err := currentPodUID(target + "-0")
+		if err != nil {
+			return run, err
+		}
+		outage = &outageEvidence{Target: target, OriginalPodUID: uid}
+		if err := save(filepath.Join(directory, "fault.json"), map[string]any{"target": target, "original_pod_uid": uid, "mechanism": "StatefulSet scale to zero with retained PVC", "at_ns": time.Now().UnixNano(), "protected": protected}); err != nil {
 			return run, err
 		}
 		if err := scale(target, 0); err != nil {
@@ -222,12 +230,24 @@ func scenario(kind string, objects, payload int) (run string, resultErr error) {
 			return run, err
 		}
 		started := time.Now()
-		outageStartNS := time.Now().UnixNano()
+		outage.StartNS = time.Now().UnixNano()
 		if err := touch(filepath.Join(directory, "release-writer")); err != nil {
 			return run, err
 		}
 		if kind == "om-failover" {
-			if _, err := omLeader(target); err != nil {
+			leader, err := omLeader(target)
+			if err != nil {
+				return run, err
+			}
+			leaderUID, err := currentPodUID(leader + "-0")
+			if err != nil {
+				return run, err
+			}
+			if leader == target || leaderUID == outage.OriginalPodUID {
+				return run, fmt.Errorf("no independent replacement OM leader")
+			}
+			outage.ReplacementLeader = leader
+			if err := save(filepath.Join(directory, "replacement-om.json"), map[string]any{"leader": leader, "pod_uid": leaderUID, "original_target": target, "original_pod_uid": outage.OriginalPodUID, "at_ns": time.Now().UnixNano()}); err != nil {
 				return run, err
 			}
 		}
@@ -246,21 +266,14 @@ func scenario(kind string, objects, payload int) (run string, resultErr error) {
 		if _, err := workload("verify", strings.TrimSpace(string(control))); err != nil {
 			return run, err
 		}
-		returnRequestedNS := time.Now().UnixNano()
-		progress, err := acknowledgedDuring(filepath.Join(directory, "writer.jsonl"), outageStartNS, returnRequestedNS)
+		progress, err := outage.record(directory)
 		if err != nil {
 			return run, err
 		}
 		if progress == 0 {
 			return run, fmt.Errorf("no source ACK progress while the native member was absent")
 		}
-		if err := save(filepath.Join(directory, "outage-progress.json"), map[string]any{"outage_start_ns": outageStartNS, "return_requested_ns": returnRequestedNS, "source_acks_during_outage": progress}); err != nil {
-			return run, err
-		}
-		if err := scale(target, 1); err != nil {
-			return run, err
-		}
-		if _, err := kube(nil, "rollout", "status", "statefulset/"+target, "--timeout=180s"); err != nil {
+		if err := restoreFaultTarget(directory, target, outage); err != nil {
 			return run, err
 		}
 		target = ""

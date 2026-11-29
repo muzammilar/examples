@@ -2,8 +2,10 @@
 
 Three OM members, three SCM members, four DataNodes and one S3 gateway on an
 example-owned kind cluster. Executed with **Ozone 2.2.2** on 2026-11-29:
-healthy control and DataNode repair passed; **OM-outage availability failed**.
-Post-recovery data readback passed. This is not a qualified HA deployment.
+**the tuned gateway passes the bounded level-3 control, OM/DataNode recovery
+and six-trial baseline**. The original stock-RPC availability failure remains
+[documented separately](docs/stock-rpc-failure/). This local lab does not establish
+production HA or physical power-loss durability.
 
 ## Quick start
 
@@ -81,63 +83,75 @@ again. `make test` and `make benchmark` still reject a failed original case.
 
 ## Executed outcomes
 
-| Case | Measured outcome |
+Only the gateway changes its native RPC connection behavior: **1,000 ms TCP
+connect timeout and zero extra same-address connect-timeout retries**. Native
+`ozone getconf` confirms both values after startup. The client still uses its
+10-second request deadline, no mutation retries and the original error budget.
+The [failure analysis](docs/stock-rpc-failure/) explains the tagged implementation,
+upstream fix and cache/restart requirements. These are local-lab settings, not
+universal production defaults.
+
+| Case | Tuned-profile outcome |
 |---|---|
-| Healthy control | 16/16 single PUTs of 1 KiB, plus two 15 MiB multipart objects, exact independent readback |
-| OM leader outage | New native leader elected, but the gateway continued retrying the absent leader; old control GET timed out after 10 s. Failed availability gate. Writer eventually completed 251 ACKs and 5 ambiguous outcomes from 256 attempts. |
-| OM recovery | Original member restored without resetting storage. All 251 ACK bodies verified, zero missing/mismatch. Two ambiguous writes were present with correct bodies; three were not observed at verification time, which does not prove they never committed. |
-| DataNode outage | Removed a holder of the closed control container and live pipeline. Native DEAD detection and three matching surviving copies passed before return. 107 source ACKs occurred during 57.33 s of confirmed absence. |
-| DataNode publication | 254 ACKs and two ambiguous outcomes from 256 attempts; final exact readback and restored four-member health passed. |
-| Performance matrix | Blocked by the preserved failed OM case. No six-trial throughput qualification or performance winner is claimed. |
+| Healthy control | 16/16 1 KiB PUTs plus two 15 MiB multipart objects; exact readback |
+| OM leader outage | Different native leader while the original Pod was absent; 119 ACKs during 48.81 s absence; control GET passed during outage |
+| OM publication/recovery | 255 ACKs and one ambiguous timeout from 256 attempts; all ACK bodies and the present ambiguous object correct; restored Pod had a new UID |
+| DataNode outage | Native DEAD detection and three equal-sequence closed copies on surviving capacity before return; 94 ACKs during 54.30 s absence |
+| DataNode publication/recovery | 254 ACKs and two ambiguous timeouts from 256 attempts; all ACK and present ambiguous bodies correct; original member returned with retained storage/new Pod UID |
+| Retained setup and cleanup | Separate `make up` and final tests read 1,307 acknowledged objects, including multipart objects, without reseeding; three ambiguous objects were also present and correct. Namespace/PVCs, four kind nodes/volumes and private kubeconfig removed; repeated cleanup passed. |
 
-The OM failure is an observed S3-path availability problem in this configuration,
-not evidence that the quorum lost acknowledged data. Gateway logs show old-leader
-connection retries and stale leader suggestions during the outage; the exact
-contribution of native retry/election/DNS timing is not isolated. The client has
-no automatic retries and a 10 s request deadline, so internal recovery taking
-longer is visible as an ambiguous application result. Do not increase deadlines
-or replay inputs merely to relabel this run as passing.
+The stock-RPC run remains a failed **251-ACK / five-ambiguous** OM-availability
+case; successful data recovery never changes that verdict. A fresh tuned lifecycle
+has a separately captured configuration/source identity. Reporting requires its
+own healthy control, OM and DataNode gates and three trials per payload; it cannot
+borrow passing gates from the old profile or invent missing historical identities.
+Native Pod startup environments are checked against the ConfigMap so an update
+cannot relabel unchanged Pods. Configuration changes require explicit safe rolling
+maintenance; ConfigMap reapply alone does not restart a JVM.
 
-Diagnostic PUT p50/p99 were **26.127/42.687 ms** in the failed OM case and
-**19.103/84.415 ms** during DataNode loss, for successful requests only; the
-10-second ambiguous outcomes remain separately counted. Maximum sampled
-per-container working set was **475.9 MiB** across these cases. During the
-DataNode case, `dn1` used **5.922 core-seconds** and wrote **178,311,168 bytes /
-2,537 I/Os**, averaging **1.46 MB/s / 20.72 write IOPS** over the wider
-122.43-second observation window. Its observed block reads were zero in this
-cached workload; this is not a cold-disk result. Maximum sampled utilization of
-an individual actor was **100.22% of one core**, not whole-stack CPU.
+## Focused baseline numbers
 
-Allocated `/data` after the healthy control was **33,360–360,828 KiB per
-DataNode** and **249,952–249,984 KiB per OM**. These contain metadata/logs and
-replicated data, not just the source payload. Representative 256 KiB source
-samples compressed with gzip-6 to **695** and **262,207 bytes**; these describe
-synthetic input compressibility, not native Ozone compression. The
-[curated report](reports/QUALIFICATION.json) retains per-role CPU, memory,
-allocation, device read/write bytes/IOPS, network counter ranges, client settings,
-image digest, environment and the failed verdict. Device latency and queue depth
-were unavailable. These timings are recovery diagnostics, not repeated capacity
-benchmarks.
+Three repeats per cell, with **128 sequential unique-key PUTs**, a live reader,
+exact final body/LIST checks and two additional healthy multipart objects.
+No concurrency sweep, soak or cross-system winner is claimed.
 
-Final recovery readback covered **523 acknowledged objects** across all three
-cases (including two multipart objects), with zero missing/mismatched ACK bodies.
-All four owned kind nodes and their volumes, the namespace/PVCs and private
-kubeconfig were removed after verification. A separate repeated `make kind-down`
-passed. Raw success/failure histories remain under ignored `results/retired/`;
-fresh recreation after this lifecycle has not been rerun.
+| Value size | Median PUT/s (min–max) | Successful PUT p50 range | p99 range |
+|---|---:|---:|---:|
+| 1 KiB | 50.33 (42.71–52.59) | 13.663–18.015 ms | 24.111–33.247 ms |
+| 256 KiB | 45.66 (38.32–49.37) | 14.071–18.063 ms | 22.927–36.351 ms |
 
-Before/after native cgroup counters and allocated `/data` directories accompany
-kubelet CPU, memory, network and storage samples. Source PUT/GET latency and sample
-compressibility come from the Rust workload. Retained logs, metadata, historical
-cases and three copies must not be called an isolated compression ratio. Resource
-observation includes setup/catch-up/verification; source timings have a different
-window. Missing device counters/latency are unavailable, not zero. Existing data
-in a new process does not establish physical cold storage.
+Across the wider healthy-case windows, all 11 native roles together consumed
+**13.62–17.77 core-seconds**. Maximum sampled per-container working set was
+**443.21 MiB**; maximum sampled per-actor CPU was **19.71% of one core**, not a
+whole-VM peak. Host controllers and Kubernetes control-plane costs are outside
+these native-role totals. Native source/verifier CPU/memory captures and per-role
+sample ranges remain in the [curated report](reports/QUALIFICATION.json).
+
+On device **254:0**, summed native-role write accounting was:
+
+| Case payload | Native write bytes | Write I/Os | Observation window | Write rate / IOPS |
+|---|---:|---:|---:|---:|
+| 1 KiB | 109,608,960–109,948,928 | 5,343–5,402 | 17.44–18.64 s | 5.88–6.29 MB/s / 286.58–309.63 |
+| 256 KiB | 208,596,992–208,666,624 | 5,201–5,261 | 17.93–19.91 s | 10.48–11.63 MB/s / 264.24–293.17 |
+
+These windows include multipart, metadata, verification and background work,
+not just timed PUTs. Read bytes ranged **0–2,969,600** in cached trials; zero does
+not establish disk-free or physically cold reads. Devices remain separate;
+container restarts make counter differences unavailable. Device latency/queue
+depth were not exposed. Sampled network lifetime-counter ranges are retained.
+
+Whole-role allocated `/data` reached **3,441,988 KiB** after the matrix, including
+metadata, Ratis logs, replication and earlier cases. Representative 256 KiB
+source samples gzip-6 compressed to **695** and **262,207 bytes**. This measures
+input compressibility, not an isolated native Ozone compression ratio. Source
+PUT timing and resource windows differ; do not derive per-PUT resource costs from
+those whole-case totals.
 
 ## Gaps
 
-The performance matrix remains blocked by the OM availability finding. Native
-per-object replica-verifier coverage,
+The original stock-RPC failure remains failed; the tuned profile passes only
+the bounded cases above. Repeated leader failovers after multiple Pod IP changes,
+native per-object replica-verifier coverage,
 power loss, permanent disk replacement, quorum loss, scaling/rebalance, upgrades,
 independent restore, retention and matched competing S3 systems remain unrun.
 The independent [Compose recovery lab](../s3-recovery/) retains both its passing

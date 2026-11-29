@@ -7,7 +7,7 @@ These examples examine that operational split with exact object-body witnesses.
 |---|---|---|
 | [Minimal S3](single-node/) | Compose: one SCM, OM, DataNode and gateway; RATIS/ONE | 10 acknowledged 1 KiB objects, exact readback, retained setup and owned-volume cleanup passed; no benchmark. |
 | [S3 recovery](s3-recovery/) | Compose: 3 OM, 3 SCM, 4 DataNodes, RATIS/THREE, 1 gateway | 416 ACK bodies retained through OM/DN loss; 419 total published keys passed final native three-replica checks. Failed sizing, stale verifier placement and restart availability remain documented. |
-| [Kubernetes S3](kubernetes-statefulset/) | Private kind: 3 OM, 3 SCM, 4 DataNodes, RATIS/THREE, 1 gateway | Healthy control and DataNode repair passed; 107 writes ACKed during a 57.33 s DataNode outage. OM outage failed S3 availability; all 251 OM-case ACK bodies recovered. Benchmarks remain blocked by that failed case. |
+| [Kubernetes S3](kubernetes-statefulset/) | Private kind: 3 OM, 3 SCM, 4 DataNodes, RATIS/THREE, 1 gateway | Tuned gateway passed control, OM/DataNode recovery and six bounded trials: 50.33 / 45.66 PUT/s median at 1 KiB / 256 KiB. Full readback verified 1,307 ACK objects. Original stock-RPC OM availability failure remains documented separately. |
 
 ## Benchmark
 
@@ -23,7 +23,7 @@ These paced diagnostics are not capacity comparisons. See
 Completed: minimal single-copy setup, initial replicated Compose workload, retained setup, OM election,
 DataNode repair/rejoin, exact readback and guarded cleanup. One physical VM and
 disabled security cannot qualify production. Kubernetes deployment/recovery ran
-with the failed availability result above. Permanent
+with both the stock-RPC failure and tuned-profile results above. Permanent
 disk loss, quorum failures, upgrades, scaling and independent restore remain
 unrun. Compare the same object corpus with SeaweedFS, Garage and Ceph at matched
 resources in a later pass; no cross-system winner has been measured.

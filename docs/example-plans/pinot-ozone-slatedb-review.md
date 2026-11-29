@@ -8,7 +8,7 @@ and runs the live labs. README statements and prior exit codes were not accepted
 as sufficient evidence.
 
 The reviewed fixes have the executed validation recorded below. Passing source
-checks do not override Ozone's failed live availability result. The accepted performance
+checks do not override Ozone's original failed live availability result. The accepted performance
 depth remains **level 3**; code review is not permission to add a deeper benchmark.
 
 ## Revalidation by example
@@ -20,7 +20,7 @@ depth remains **level 3**; code review is not permission to add a deeper benchma
 | Pinot Kubernetes Helm | Worker outage, nine bounded trials, retained setup, fresh recreation and both cleanups passed. |
 | Ozone minimal | Completion regressions, full lifecycle, retained setup and exact ten-object readback passed. |
 | Ozone Compose S3 recovery | Archive-index regressions and offline reduction passed; all published numeric values unchanged. Historical failed native-verifier/restart findings remain. |
-| Ozone Kubernetes StatefulSets | Healthy control and DataNode repair passed; OM availability failed. All 523 ACK bodies recovered; failed qualification still blocks benchmarks. Verified cleanup and repeat cleanup passed. |
+| Ozone Kubernetes StatefulSets | Original stock-RPC OM availability failed; all 523 ACK bodies recovered. A fresh gateway-tuned profile passed control, OM/DataNode recovery, six bounded trials, 1,307 ACK-object readback, retained setup and cleanup. Historical failure remains failed. |
 | SlateDB minimal | Rust fmt/release test/Clippy/build, full lifecycle, retained setup and exact 100-key readback passed; six independent verifier resource captures retained. |
 | SlateDB Compose fencing | Five provenance/capture regressions, build/hash check and new 10,000-key healthy control/lifecycle passed. Historical handoff performance campaign not repeated; native shared-workload fencing reran in Kubernetes. |
 | SlateDB Kubernetes applications | All 30 controller/report regressions, control, native fencing, retained-PVC replacement, nine bounded trials, retained setup, verified cleanup and repeat cleanup passed. Bulk median 5,467 keys/s; full current readback covered 419,456 ACK keys. |
@@ -49,6 +49,10 @@ depth remains **level 3**; code review is not permission to add a deeper benchma
 | New Kubernetes capacity guards | Initial pre-import disk checks did not budget later retained trials. Large legal Ozone inputs could fill the shared Docker VM. | Check actual current free disk before each source fixture, budgeting replicated/transient bytes and an 8 GiB reserve. This is not a declared disk-full chaos experiment. |
 | Ozone recovery after a failed case | Strict qualification correctly blocked failed cases, but also made post-recovery verification and verified cleanup unreachable. | Add explicit operational recovery, requiring stopped actors, complete source accounting and exact ACK/present-ambiguous-body readback. Seal matching before/after source proofs without changing failed verdicts. Native recovery and cleanup passed; benchmark refusal was executed and preserved. |
 | Ozone archive source proof | Adding completion files to live source hashing without the archive hash would make completed-case cleanup fail even though empty offline fixtures passed. | Share one evidence-file predicate; regression includes writer/multipart completion through archival. Live namespace/cluster/volume cleanup and repeat cleanup passed. |
+| Ozone failed-outage evidence | Failing the control read before recording progress lost the ACK interval/native diagnostic cut. | Save outage progress and bounded gateway/OM logs before failure-path restoration; retain the primary error and require a different restored Pod UID. Offline error-path tests and both live tuned-profile faults passed. |
+| Ozone configuration provenance | A ConfigMap update could be hashed as new configuration while existing Pods retained old startup environments. | Compare every configured key with each running container's startup environment, plus native gateway RPC readback. Regression rejects stale/missing keys; retained setup passed the live check. |
+| Ozone preflight reporting | A preserved failure before environment capture had no header, causing all report generation to abort. | Record unavailable identity for missing headers and retain failed/incomplete cases; reject malformed existing headers. The actual report regression covers both missing and corrupt headers. |
+| Ozone qualification across profiles | A preserved historical failure prevented separately tuned fresh executions from ever qualifying. | Require each captured configuration/source profile's own control, OM/DataNode gates and three repeats per payload. Never borrow gates or reconstruct old identities. The original failed case remains failed while the tuned profile passes. |
 | SlateDB archive ownership | A reserved archive name alone could accept an unrelated directory created there before cleanup resumed. | Exclusively reserve and mark the archive before destruction; validate the complete ownership marker on retries. Collision/interruption regressions, live cleanup and repeated cleanup passed. |
 | SlateDB I/O accounting | Summing major:minor device counters could double-count stacked devices; treating missing fields as zero could fabricate a positive delta. | Keep devices separate and require unchanged device/field sets. Missing/empty data is unavailable. Offline stacked-device and changed-counter regressions pass. |
 | SlateDB source provenance | A mutable latest build manifest could be attributed to older retained trials, and repeated matrices could pool different revisions. | Preserve the original aggregate manifest as a documentary artifact, label current build output separately, seal new case preflight artifacts and compare both Kubernetes workers before input/timing. Missing historical per-case identity remains unavailable; matrices separate known source hashes and unknown historical lifecycles. |
@@ -82,7 +86,9 @@ Ozone Kubernetes's OM outage elected a new leader but failed gateway read
 availability. All 251 ACK bodies recovered, with two of five ambiguous objects
 present and correct. Its independent DataNode case repaired three matching
 copies and passed readback of 254 ACKs plus two present ambiguous writes. The
-failed OM verdict remains in the curated report and blocks the benchmark matrix.
+failed OM verdict remains in the curated report. The subsequent fresh gateway-tuned
+profile qualifies independently after passing its own recovery gates and six-trial
+matrix; it does not change the original failure.
 Cleanup archived all cases and removed the four owned kind nodes/volumes and
 private kubeconfig; repeat cleanup passed.
 

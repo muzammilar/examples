@@ -49,7 +49,12 @@
     "One gateway and one physical host are shared failure points",
     "Multipart correctness only ran healthy, not under fault",
     "No matched competitor or repeated throughput comparison",
-    "Kubernetes deployment not executed yet; no new qualification follows from existing Compose results"
+    "Bounded tuned-profile Kubernetes gates passed; original stock-RPC failure remains failed. Repeated Pod-IP churn/failovers and production HA remain unqualified."
   ],
-  "fault_mechanism": "Native role StatefulSet scales to zero then one, retaining PVC; not SIGKILL or worker/disk loss"
+  "fault_mechanism": "Native role StatefulSet scales to zero then one, retaining PVC; not SIGKILL or worker/disk loss",
+  "gateway_rpc": {
+    "ipc.client.connect.timeout_ms": 1000,
+    "ipc.client.connect.max.retries.on.timeouts": 0,
+    "scope": "Gateway-only 2.2.2 local-lab workaround for HDDS-17310; new JVM required, no change to application deadlines or outer failover-attempt count."
+  }
 }

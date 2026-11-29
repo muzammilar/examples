@@ -253,6 +253,91 @@ func caseDirectories() (map[string]string, error) {
 	return cases, nil
 }
 
+// Missing historical identities remain unknown: current source cannot establish
+// which executable or deployed configuration produced an earlier observation.
+type executionIdentity struct {
+	Configuration string `json:"configuration_sha256"`
+	Source        string `json:"workload_source_manifest_sha256"`
+}
+
+func (id executionIdentity) key() string {
+	if id.Configuration == "" || id.Source == "" {
+		return ""
+	}
+	return id.Configuration + "/" + id.Source
+}
+
+type qualificationCase struct {
+	Run, Kind, Profile        string
+	Passed, Complete, Control bool
+	Objects, Payload          int
+	Trial                     bool
+}
+
+func qualification(cases []qualificationCase) map[string]any {
+	latest := ""
+	latestRun := ""
+	latestAt := uint64(0)
+	for _, c := range cases {
+		at, _ := strconv.ParseUint(strings.TrimPrefix(c.Run, "run-"), 10, 64)
+		if at > latestAt {
+			latestAt, latest, latestRun = at, c.Profile, c.Run
+		}
+	}
+	failed, incomplete, unknown := 0, 0, 0
+	profiles := map[string][]qualificationCase{}
+	for _, c := range cases {
+		if !c.Complete {
+			incomplete++
+		} else if !c.Passed {
+			failed++
+		}
+		if c.Profile != "" {
+			profiles[c.Profile] = append(profiles[c.Profile], c)
+		} else {
+			unknown++
+		}
+	}
+	summaries := map[string]any{}
+	qualified := false
+	for key, items := range profiles {
+		control, om, dn := false, false, false
+		bad := 0
+		repeats := map[int]int{}
+		runs := []string{}
+		for _, c := range items {
+			runs = append(runs, c.Run)
+			if !c.Complete || !c.Passed {
+				bad++
+				continue
+			}
+			if !c.Trial {
+				bad++
+				continue
+			}
+			switch c.Kind {
+			case "healthy":
+				if c.Control {
+					control = true
+				} else if c.Objects == 128 {
+					repeats[c.Payload]++
+				}
+			case "om-failover":
+				om = true
+			case "datanode-loss":
+				dn = true
+			}
+		}
+		sort.Strings(runs)
+		pass := bad == 0 && control && om && dn && repeats[1024] >= 3 && repeats[262144] >= 3
+		summaries[key] = map[string]any{"qualified": pass, "runs": runs, "healthy_control": control, "om_failover": om, "datanode_loss": dn, "failed_or_incomplete_cases": bad, "matrix_repeats_by_payload_bytes": repeats}
+		if key == latest {
+			qualified = pass
+		}
+	}
+	return map[string]any{"qualified": qualified, "latest_executed_profile": latest, "latest_executed_run": latestRun, "unknown_identity_cases": unknown, "profiles": summaries, "historical_failed_cases": failed, "historical_incomplete_cases": incomplete, "scope": "Qualification applies to the latest executed source/configuration profile and requires healthy control, OM and datanode fault gates, and at least three 128-object trials each at 1024 and 262144 bytes. Unknown historical identities are not reconstructed; historical failures remain visible and unchanged."}
+}
+
 func report() error {
 	cases, err := caseDirectories()
 	if err != nil {
@@ -263,6 +348,15 @@ func report() error {
 		return err
 	}
 	var trials []any
+	identities := map[string]executionIdentity{}
+	for run := range cases {
+		var id executionIdentity
+		if err := readJSON("results/environment-"+run+".json", &id); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		identities[run] = id
+	}
+	trialRuns := map[string]trialReport{}
 	cells := map[string][]float64{}
 	controls := map[string]bool{}
 	controlPaths, err := filepath.Glob("results/retired/*/control-case")
@@ -296,7 +390,9 @@ func report() error {
 		if !status.Passed {
 			return fmt.Errorf("completed-trial report references failed source %s", trial.Run)
 		}
-		row := map[string]any{"run": trial.Run, "kind": trial.Kind, "objects": trial.Objects, "payload_bytes": trial.Payload}
+		trialRuns[trial.Run] = trial
+		id := identities[trial.Run]
+		row := map[string]any{"run": trial.Run, "kind": trial.Kind, "objects": trial.Objects, "payload_bytes": trial.Payload, "configuration_sha256": id.Configuration, "workload_source_manifest_sha256": id.Source}
 		var done struct {
 			Acknowledged int
 			Duration     float64 `json:"duration_s_including_gate"`
@@ -355,7 +451,11 @@ func report() error {
 		row["sampled_resources"] = sampled
 		trials = append(trials, row)
 		if trial.Kind == "healthy" && !controls[trial.Run] {
-			key := fmt.Sprintf("%d-objects-%d-bytes", trial.Objects, trial.Payload)
+			profile := id.key()
+			if profile == "" {
+				profile = "historical-identity-unavailable/" + filepath.Dir(filepath.Dir(directory))
+			}
+			key := fmt.Sprintf("%s/%d-objects-%d-bytes", profile, trial.Objects, trial.Payload)
 			cells[key] = append(cells[key], float64(done.Acknowledged)/done.Duration)
 		}
 	}
@@ -370,66 +470,69 @@ func report() error {
 		matrix[key] = map[string]any{"repeats": len(values), "sequential_puts_per_s": map[string]float64{"median": median, "min": values[0], "max": values[len(values)-1]}}
 	}
 	statuses := map[string]any{}
-	qualified := true
+	var qualificationCases []qualificationCase
 	for name, directory := range cases {
 		var status map[string]any
-		if err := readJSON(filepath.Join(directory, "case-status.json"), &status); err != nil {
-			statuses[name] = map[string]any{"incomplete": true, "error": err.Error()}
-			qualified = false
-		} else {
-			if status["passed"] != true {
-				qualified = false
-			}
-			// Include failed cases and their recovered readback, not just trials
-			// that reached the normal successful end-of-case snapshot.
-			for _, file := range []string{"fixture.json", "writer-done.json", "fault.json", "outage-progress.json"} {
-				body, err := os.ReadFile(filepath.Join(directory, file))
-				if os.IsNotExist(err) {
-					continue
-				}
-				if err != nil {
-					return err
-				}
-				status[file] = json.RawMessage(body)
-			}
-			verified, err := filepath.Glob(filepath.Join(directory, "verify-*.json"))
-			if err != nil {
-				return err
-			}
-			if len(verified) > 0 {
-				body, err := os.ReadFile(verified[len(verified)-1])
-				if err != nil {
-					return err
-				}
-				status["latest_readback"] = json.RawMessage(body)
-			}
-			header, err := os.ReadFile("results/environment-" + name + ".json")
-			if err != nil {
-				return err
-			}
-			status["environment"] = json.RawMessage(header)
-			captures, err := filepath.Glob(filepath.Join(directory, "cgroup-*.json"))
-			if err != nil {
-				return err
-			}
-			application := map[string]json.RawMessage{}
-			for _, path := range captures {
-				body, err := os.ReadFile(path)
-				if err != nil {
-					return err
-				}
-				application[filepath.Base(path)] = json.RawMessage(body)
-			}
-			status["application_native_cgroups"] = application
-			if sampled, err := sampleSummary("results/resources-" + name + ".jsonl"); err == nil {
-				status["sampled_resources"] = sampled
-			} else if !os.IsNotExist(err) {
-				return err
-			}
-			statuses[name] = status
+		statusErr := readJSON(filepath.Join(directory, "case-status.json"), &status)
+		trial, hasTrial := trialRuns[name]
+		kind, _ := status["kind"].(string)
+		qualificationCases = append(qualificationCases, qualificationCase{Run: name, Kind: kind, Profile: identities[name].key(), Passed: status["passed"] == true, Complete: statusErr == nil, Control: controls[name], Trial: hasTrial, Objects: trial.Objects, Payload: trial.Payload})
+		if err := statusErr; err != nil {
+			status = map[string]any{"incomplete": true, "error": err.Error()}
 		}
+		// Include failed cases and their recovered readback, not just trials
+		// that reached the normal successful end-of-case snapshot.
+		for _, file := range []string{"fixture.json", "writer-done.json", "fault.json", "outage-progress.json"} {
+			body, err := os.ReadFile(filepath.Join(directory, file))
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			status[file] = json.RawMessage(body)
+		}
+		verified, err := filepath.Glob(filepath.Join(directory, "verify-*.json"))
+		if err != nil {
+			return err
+		}
+		if len(verified) > 0 {
+			body, err := os.ReadFile(verified[len(verified)-1])
+			if err != nil {
+				return err
+			}
+			status["latest_readback"] = json.RawMessage(body)
+		}
+		header, err := os.ReadFile("results/environment-" + name + ".json")
+		if os.IsNotExist(err) {
+			status["environment"] = map[string]string{"unavailable": "Environment capture did not complete; execution identity is unknown"}
+		} else if err != nil {
+			return err
+		} else {
+			status["environment"] = json.RawMessage(header)
+		}
+		captures, err := filepath.Glob(filepath.Join(directory, "cgroup-*.json"))
+		if err != nil {
+			return err
+		}
+		application := map[string]json.RawMessage{}
+		for _, path := range captures {
+			body, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			application[filepath.Base(path)] = json.RawMessage(body)
+		}
+		status["application_native_cgroups"] = application
+		if sampled, err := sampleSummary("results/resources-" + name + ".jsonl"); err == nil {
+			status["sampled_resources"] = sampled
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		statuses[name] = status
 	}
-	output := map[string]any{"ozone": "2.2.2", "depth": 3, "qualified": qualified, "trials": trials, "matrix": matrix, "all_case_statuses": statuses, "limitations": []string{
+	qualificationSummary := qualification(qualificationCases)
+	output := map[string]any{"ozone": "2.2.2", "depth": 3, "qualified": qualificationSummary["qualified"], "qualification": qualificationSummary, "trials": trials, "matrix": matrix, "all_case_statuses": statuses, "limitations": []string{
 		"Control setup is excluded from the benchmark matrix. Failed availability cases remain failed after successful data recovery; a recovery receipt is not benchmark qualification.",
 		"Sequential native writer elapsed includes connection setup and source generation/journaling; no saturation or matched-competitor winner.",
 		"Resource deltas span snapshots around full cases, including multipart/catch-up/verification, not just PUT timing. Individual snapshot collection is not instantaneous.",

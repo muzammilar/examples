@@ -55,7 +55,14 @@ func roles() []role {
 			result = append(result, r)
 		}
 	}
-	return append(result, role{Name: "gateway", Worker: cluster + "-worker", Image: nativeImage, Memory: "1Gi", Command: "s3g", Port: 8333, Environment: []environment{{"WAITFOR", "om1:9862"}}})
+	return append(result, role{Name: "gateway", Worker: cluster + "-worker", Image: nativeImage, Memory: "1Gi", Command: "s3g", Port: 8333, Environment: []environment{
+		{"WAITFOR", "om1:9862"},
+		// 2.2.2 otherwise retries a blackholed OM address 45 times at 20s.
+		// Fail over within the unchanged 10s S3 deadline in this local lab.
+		// Upstream: https://issues.apache.org/jira/browse/HDDS-17310
+		{"CORE-SITE.XML_ipc.client.connect.timeout", "1000"},
+		{"CORE-SITE.XML_ipc.client.connect.max.retries.on.timeouts", "0"},
+	}})
 }
 
 func renderRole(r role) ([]byte, error) {

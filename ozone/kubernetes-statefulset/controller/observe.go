@@ -113,6 +113,10 @@ func sampleResources(run string) (func() error, error) {
 }
 
 func environmentHeader(run string, objects, payload int) error {
+	identity, err := executionConfiguration()
+	if err != nil {
+		return err
+	}
 	info, err := command(nil, "docker", "info", "--format", "{{json .}}")
 	if err != nil {
 		return err
@@ -133,13 +137,17 @@ func environmentHeader(run string, objects, payload int) error {
 	if err != nil {
 		return err
 	}
-	return save("results/environment-"+run+".json", map[string]any{
+	header := map[string]any{
 		"docker_vm": docker, "nodes": json.RawMessage(nodes), "tunables_in_order_aio_filemax_kernel_df": string(tunables),
 		"native_image": nativeImage, "objects": objects, "payload_bytes": payload, "seed": 20261128,
 		"topology": "three owned workers, one physical local Docker VM/default rack", "cotenancy": "only this lab's native roles, workload, live reader, admin CLI and observer; earlier cases retained",
 		"client_contract": "object_store 0.14.2, no retries, connect 5s/request 10s/PUT outer 15s, one writer in flight; source manifest in .build/source.sha256",
 		"disk_class":      "Docker Desktop virtual ext4 disk; physical device isolation unavailable", "at_ns": time.Now().UnixNano(),
-	})
+	}
+	for key, value := range identity {
+		header[key] = value
+	}
+	return save("results/environment-"+run+".json", header)
 }
 
 func boundedEnv(name string, fallback, low, high int) (int, error) {

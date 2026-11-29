@@ -59,9 +59,9 @@ using the latest stable system versions. SlateDB's two deployment examples now
 ran; Pinot's minimal one-server ingestion and Ozone's minimal ten-object
 single-copy deployment also passed. Pinot Helm passed worker recovery, nine
 bounded trials, retained setup, fresh recreation and cleanup. Ozone Kubernetes
-passed its healthy control, DataNode repair and verified cleanup; OM outage failed
-S3 availability, with exact post-recovery ACK readback passing and benchmarks
-blocked. SlateDB's review-fix revalidation passed the minimal lifecycle, fresh
+retains its failed stock-RPC OM availability result. A fresh gateway-tuned profile
+passed control, OM/DataNode recovery, six bounded trials, 1,307 ACK-object readback,
+retained setup and verified cleanup. SlateDB's review-fix revalidation passed the minimal lifecycle, fresh
 Kubernetes control/fencing/backend replacement, nine bounded trials, retained
 setup and cleanup, plus a new Compose control/provenance lifecycle. Each kind example
 owns its context and lifecycle; no real AWS resources are allowed.
