@@ -1,0 +1,4 @@
+order_id,customer,amount
+1,alice,125
+2,bob,250
+3,alice,375

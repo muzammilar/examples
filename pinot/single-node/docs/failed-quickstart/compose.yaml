@@ -1,0 +1,15 @@
+name: pinot-quickstart-route-failure
+services:
+  pinot:
+    image: apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915
+    command: [QuickStart, -type, EMPTY]
+    cpus: 2
+    mem_limit: 3g
+    environment:
+      JAVA_OPTS: -Xms256m -Xmx1536m -XX:MaxDirectMemorySize=512m
+    networks: [lab]
+    logging:
+      driver: json-file
+      options: {max-size: 16m, max-file: '2'}
+networks:
+  lab: {internal: true}

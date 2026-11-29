@@ -1,0 +1,19 @@
+{
+  "schemaName": "orders",
+  "dimensionFieldSpecs": [
+    {
+      "name": "order_id",
+      "dataType": "INT"
+    },
+    {
+      "name": "customer",
+      "dataType": "STRING"
+    }
+  ],
+  "metricFieldSpecs": [
+    {
+      "name": "amount",
+      "dataType": "INT"
+    }
+  ]
+}

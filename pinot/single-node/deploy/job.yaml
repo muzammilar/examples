@@ -1,0 +1,22 @@
+executionFrameworkSpec:
+  name: standalone
+  segmentGenerationJobRunnerClassName: org.apache.pinot.plugin.ingestion.batch.standalone.SegmentGenerationJobRunner
+  segmentTarPushJobRunnerClassName: org.apache.pinot.plugin.ingestion.batch.standalone.SegmentTarPushJobRunner
+jobType: SegmentCreationAndTarPush
+inputDirURI: file:///input
+includeFileNamePattern: glob:**/orders.csv
+outputDirURI: file:///data/generated
+pinotFSSpecs:
+  - scheme: file
+    className: org.apache.pinot.spi.filesystem.LocalPinotFS
+recordReaderSpec:
+  dataFormat: csv
+  className: org.apache.pinot.plugin.inputformat.csv.CSVRecordReader
+tableSpec:
+  tableName: orders
+  schemaURI: http://controller:9000/tables/orders/schema
+  tableConfigURI: http://controller:9000/tables/orders
+pinotClusterSpecs:
+  - controllerURI: http://controller:9000
+pushJobSpec:
+  pushAttempts: 1

@@ -1,0 +1,8 @@
+{
+  "pinot": "1.6.0",
+  "rows": 3,
+  "columns": 3,
+  "exact_fields": true,
+  "benchmarked": false,
+  "shape": "one Pinot server, controller, broker and ZooKeeper; no replication/HA"
+}

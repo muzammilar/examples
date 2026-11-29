@@ -1,0 +1,53 @@
+name: pinot-single-node
+x-pinot: &pinot
+  image: apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915
+  environment:
+    JAVA_OPTS: -Xms128m -Xmx384m -XX:MaxDirectMemorySize=128m -Dpinot.admin.system.exit=false
+  cpus: 1
+  mem_limit: 1g
+  networks: [lab]
+  logging: &logs
+    driver: json-file
+    options: {max-size: 16m, max-file: '2'}
+services:
+  zookeeper:
+    image: zookeeper:3.9.7@sha256:23f7fe549a6be53e39f9bf90cfa82542b4c7df8e8a19374ce4f3625cd11fa86b
+    environment: {ZOO_STANDALONE_ENABLED: 'true', ZOO_ADMINSERVER_ENABLED: 'false', JVMFLAGS: '-Xms64m -Xmx128m', ZOO_4LW_COMMANDS_WHITELIST: ruok}
+    cpus: 0.5
+    mem_limit: 256m
+    volumes: [zk-data:/data, zk-log:/datalog]
+    healthcheck:
+      test: [CMD-SHELL, 'echo ruok | nc -w 2 127.0.0.1 2181 | grep imok']
+      interval: 2s
+      timeout: 3s
+      retries: 40
+    networks: [lab]
+    logging: *logs
+  controller:
+    <<: *pinot
+    command: [StartController, -zkAddress, 'zookeeper:2181', -controllerHost, controller, -dataDir, /var/pinot/controller]
+    depends_on: {zookeeper: {condition: service_healthy}}
+    volumes: [controller:/var/pinot/controller]
+  broker:
+    <<: *pinot
+    command: [StartBroker, -zkAddress, 'zookeeper:2181', -brokerHost, broker]
+    depends_on: {controller: {condition: service_started}}
+  server:
+    <<: *pinot
+    command: [StartServer, -zkAddress, 'zookeeper:2181', -serverHost, server, -dataDir, /var/pinot/data, -segmentDir, /var/pinot/segments]
+    depends_on: {controller: {condition: service_started}}
+    volumes: [server:/var/pinot]
+  admin:
+    <<: *pinot
+    profiles: [tools]
+    environment: {JAVA_OPTS: '-Xms64m -Xmx256m -XX:MaxDirectMemorySize=128m'}
+    mem_limit: 512m
+    volumes: [./deploy:/input:ro, generated:/data]
+networks:
+  lab: {internal: true}
+volumes:
+  zk-data: {}
+  zk-log: {}
+  controller: {}
+  server: {}
+  generated: {}

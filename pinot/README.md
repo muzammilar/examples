@@ -6,11 +6,14 @@ an independent event history remains important for replay and reconciliation.
 
 | Example | Purpose | Topology |
 |---|---|---|
+| [Minimal offline ingestion](single-node/) | Three source rows, exact field readback and retained setup; no benchmark | One Pinot server plus controller, broker and ZooKeeper |
 | [Delivery status](delivery-status/) | Duplicate/late Kafka events, exact latest-state reconciliation and server crash/recovery | Three Pinot server replicas in isolated Compose |
 
 Pinned release: **1.6.0**. The first pass is the representative cluster workload.
-A minimal single-node deployment and the upstream Helm deployment in its own kind
-cluster remain unrun follow-ups. The Compose lab's Kafka and metadata/control roles
+A minimal one-server deployment now passed its five-command lifecycle; native
+QuickStart's internal-network startup failure remains documented. The upstream
+Helm deployment in its own kind cluster is in progress and not yet qualified.
+The Compose lab's Kafka and metadata/control roles
 are single instances; it qualifies a bounded Pinot server failure, not complete
 production HA, independent failure domains or permanent disk loss.
 
