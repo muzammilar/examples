@@ -2,6 +2,15 @@
 #include "cedar.hpp"
 #include <array>
 namespace cedar::mutable_workload {
+struct FunctionalReportArguments {
+  std::vector<fs::path> cases, failures;
+  fs::path diagnostic;
+  bool help = false;
+};
+FunctionalReportArguments parse_functional_report_arguments(const Args &);
+Json functional_group_metadata(const Json &cases, const Json &diagnostic,
+                               const Json &current_sources,
+                               const std::string &workload_image);
 std::array<int64_t, 2> pair_ids(int64_t index);
 Json row_body(int64_t identity, int64_t revision = 0, bool right = false);
 std::string operation(int64_t sequence);

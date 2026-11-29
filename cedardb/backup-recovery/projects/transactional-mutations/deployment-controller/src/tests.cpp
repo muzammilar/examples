@@ -50,8 +50,119 @@ void create_fixture(const fs::path &root) {
     rows += csv_row(row_body(id, id == 0 || id == 100 ? 2 : 0, id == 100));
   replace(root / "rows.csv", rows);
 }
+void functional_report_controls() {
+  const Args valid{"--cases", "one",  "two",
+                   "three",   "four", "--diagnostic-cohort",
+                   "cohort"};
+  auto parsed = parse_functional_report_arguments(valid);
+  require(parsed.cases ==
+                  std::vector<fs::path>{"one", "two", "three", "four"} &&
+              parsed.diagnostic == "cohort" && parsed.failures.empty() &&
+              !parsed.help,
+          "Standalone functional report flags preserve four selected cases");
+  auto reordered = parse_functional_report_arguments(
+      {"--failures", "failed-one", "failed-two", "--diagnostic-cohort=cohort",
+       "--cases", "one", "two", "three", "four"});
+  require(reordered.cases == parsed.cases &&
+              reordered.diagnostic == parsed.diagnostic &&
+              reordered.failures ==
+                  std::vector<fs::path>{"failed-one", "failed-two"},
+          "Report option order and optional failure paths");
+  auto empty_failures = valid;
+  empty_failures.push_back("--failures");
+  require(parse_functional_report_arguments(empty_failures).failures.empty(),
+          "Explicit --failures may contain zero cases");
+  require(parse_functional_report_arguments({"--help"}).help &&
+              parse_functional_report_arguments({"-h"}).help,
+          "Standalone report help needs no evidence paths");
+  for (const auto &args : std::vector<Args>{
+           {},
+           {"--cases", "one", "two", "three"},
+           {"--cases", "one", "two", "three", "four", "extra",
+            "--diagnostic-cohort", "cohort"},
+           {"--diagnostic-cohort", "cohort"},
+           {"--cases", "one", "two", "three", "four", "--diagnostic-cohort="},
+           {"--cases", "one", "two", "three", "four", "--unknown", "value"}})
+    rejects([&] { parse_functional_report_arguments(args); },
+            "missing/extra/unknown report arguments");
+  for (const auto &extra :
+       std::vector<Args>{{"--cases", "one", "two", "three", "four"},
+                         {"--diagnostic-cohort", "again"},
+                         {"--failures", "--failures"}}) {
+    auto duplicate = valid;
+    duplicate.insert(duplicate.end(), extra.begin(), extra.end());
+    rejects([&] { parse_functional_report_arguments(duplicate); },
+            "duplicate report option");
+  }
+  const Json sources = {{"deployment-controller/src/test.cpp", "pinned"}};
+  Json cells = Json::array();
+  for (const auto &backend : backends)
+    for (bool crash : {false, true})
+      cells.push_back({{"backend", backend},
+                       {"crash", crash},
+                       {"config",
+                        {{"rows", 10000},
+                         {"generation", "functional"},
+                         {"source_sha256", sources}}},
+                       {"native_after", {{"image_id", "sha256:" + backend}}}});
+  Json diagnostic = {
+      {"rows", 10000},
+      {"base_generation", "functional"},
+      {"source_sha256", sources},
+      {"workload_image", "sha256:workload"},
+      {"database_images",
+       {{"cedar", "sha256:cedar"}, {"postgres", "sha256:postgres"}}}};
+  auto relationship =
+      functional_group_metadata(cells, diagnostic, sources, "sha256:workload");
+  require(relationship.at("same_fixture_generation") == true &&
+              relationship.at("seed_rows_per_backend") == 10000,
+          "Matched functional/diagnostic fixture metadata");
+  diagnostic["base_generation"] = "fresh-diagnostic";
+  relationship =
+      functional_group_metadata(cells, diagnostic, sources, "sha256:workload");
+  require(relationship.at("same_fixture_generation") == false &&
+              relationship.at("functional_generation") == "functional" &&
+              relationship.at("diagnostic_generation") == "fresh-diagnostic",
+          "Separate diagnostic generation is explicit rather than silently "
+          "combined");
+  for (const auto &field : Args{"rows", "source_sha256", "workload_image",
+                                "database_images", "base_generation"}) {
+    auto wrong = diagnostic;
+    if (field == "rows")
+      wrong[field] = 20000;
+    else if (field == "source_sha256")
+      wrong[field] = Json::object();
+    else if (field == "database_images")
+      wrong[field]["cedar"] = "sha256:different";
+    else if (field == "base_generation")
+      wrong[field] = "";
+    else
+      wrong[field] = "sha256:different";
+    rejects(
+        [&] {
+          functional_group_metadata(cells, wrong, sources, "sha256:workload");
+        },
+        "diagnostic group disagreement " + field);
+  }
+  for (const auto &field : Args{"rows", "generation", "source_sha256"}) {
+    auto wrong = cells;
+    if (field == "rows")
+      wrong[0]["config"][field] = 20000;
+    else if (field == "generation")
+      wrong[0]["config"][field] = "other-functional";
+    else
+      wrong[0]["config"][field] = Json::object();
+    rejects(
+        [&] {
+          functional_group_metadata(wrong, diagnostic, sources,
+                                    "sha256:workload");
+        },
+        "functional group disagreement " + field);
+  }
+}
 } // namespace
 void offline_tests(const fs::path &lab_root) {
+  functional_report_controls();
   auto temporary = lab_root / ".build/mutable-controller-tests" / unique();
   directory(temporary);
   const auto known_left = row_body(0, 2), known_right = row_body(100, 2, true);

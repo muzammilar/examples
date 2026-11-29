@@ -1894,5 +1894,7 @@
   ],
   "raw_evidence": "Ignored results/mutable directories; historical reports unchanged",
   "scope": "10,000-row functional/recovery validation; no sustained or comparative performance qualification",
-  "workload_image": "sha256:a6ac589cad374bfa25417dfe16e9a57bb2c86f9ff59c90f1ba8a85cd70512ad0"
+  "workload_image": "sha256:a6ac589cad374bfa25417dfe16e9a57bb2c86f9ff59c90f1ba8a85cd70512ad0",
+  "tested_source_commit": "29ee99fb03964d96fbd3fdea7adbcd3d9016bf6a",
+  "source_commit_scope": "Runtime source files match this commit; the run preceded commit creation. This does not claim that commit was HEAD during execution."
 }

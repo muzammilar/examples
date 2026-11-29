@@ -73,18 +73,37 @@ The root owns common deployment, builds and raw evidence.
 | [Analytical contention](projects/analytical-contention/README.md) | `projects/analytical-contention/` | `benchmark-htap` |
 | [Transactional mutations](projects/transactional-mutations/README.md) | `projects/transactional-mutations/` | `test-mutable` |
 
+`make report-mutable-functional` curates four selected mutable recovery cases and
+a separate short diagnostic into that project's `CPP_MUTABLE_RESULTS.json`.
+Its [report workflow](projects/transactional-mutations/README.md#curate-functional-recovery-and-short-diagnostics)
+retains original reports and explicitly identifies different fixture generations;
+it does not publish a new performance comparison.
+
 ### Native controller migration
 
 The parent-owned [C++ controller](deployment-controller/) links the common
 lifecycle, resource sampler, append oracle and the two project-local controllers.
-Go remains the application/workload language. Original Python sources and published
-reports remain available as historical evidence and offline parity references;
-the Make lifecycle does not invoke a Python shim. Three fresh non-author reviews,
+Go remains the application/workload language. The 15 original Python files
+(5,264 lines) were verified against their baseline hashes and removed from the
+checkout. They remain available in the [Git baseline at `29ee99f`](https://github.com/muzammilar/examples/tree/29ee99f/cedardb/backup-recovery);
+original published reports and raw evidence remain unchanged. The Make lifecycle
+uses C++ without a Python shim. Three fresh non-author reviews,
 strict LLVM 22 builds and ASan/UBSan checks preceded native validation. The
 10,000-row fixture passed the five-command lifecycle, separate retained-state
 setup/test and repeated cleanup, six append recovery cases and four transactional
-mutation cases. Original Python remains until the standalone functional-report
-entry point is restored in C++; the source-line migration is not complete yet.
+mutation cases. Those first-cycle results remain bound to their tested source at
+`29ee99f`. The restored functional-report CLI also passed a second fresh
+10,000-row lifecycle: four healthy/crash cases verified **3,164 acknowledged
+transactions**, and the four short diagnostic cells verified another **1,361**,
+with zero acknowledged loss or wrong/partial bodies. The
+[separate native report](projects/transactional-mutations/reports/CPP_MUTABLE_RESULTS.json)
+preserves both historical failed/invalidated cases. Each diagnostic cell used
+2 seconds of warmup and 10 seconds of measurement; this is harness validation,
+not a sustained performance comparison. Final offline checks passed after Python
+removal, including ASan/UBSan (**18.35 s**). Teardown and repeated teardown passed;
+independent native listings found no owned containers, volumes or network and
+confirmed both unrelated kind control-plane containers remained. These second-cycle results are separate
+from the first-cycle numbers below.
 
 The [new C++ recovery results](reports/CPP_VERIFIED_RESULTS.json) record **5,675
 acknowledged appends with zero missing required ACKs** across six cases. The four
@@ -109,7 +128,10 @@ sampling gaps and backup RPO remain separately scoped in the JSON. Initial expor
 from both backends matched at **2,726,499 CSV bytes**, **589,691 gzip bytes**
 (**4.624× CSV compressibility**, not engine compression). Host-controller and
 whole-VM costs are not fully measured; a sanitizer rebuild overlapped the bounded
-mutation checks. No uncontended performance comparison is claimed.
+mutation checks. The second-cycle functional checks also overlapped a sanitizer
+build; that build finished before the short diagnostic cells. Two unrelated kind
+control-plane containers remained running. No uncontended performance comparison
+is claimed.
 
 The CSV dependency is the 289 KB single-header `csv-parser` 2.3.0, pinned to commit
 `105b44d819a37d9329df16ca4417c3b3f6c2ad98` and verified by SHA-256 in CMake.

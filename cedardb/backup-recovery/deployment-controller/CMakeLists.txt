@@ -39,7 +39,7 @@ add_library(controller src/evidence.cpp src/process.cpp src/oracle.cpp
   src/resources.cpp src/lab.cpp src/lifecycle.cpp src/recovery.cpp src/report.cpp
   "${ANALYTICAL}/analytics.cpp" "${ANALYTICAL}/report.cpp" "${ANALYTICAL}/tests.cpp"
   "${MUTABLE}/oracle.cpp" "${MUTABLE}/lab.cpp" "${MUTABLE}/benchmark.cpp"
-  "${MUTABLE}/report.cpp" "${MUTABLE}/tests.cpp")
+  "${MUTABLE}/report.cpp" "${MUTABLE}/functional_cli.cpp" "${MUTABLE}/tests.cpp")
 target_include_directories(controller PUBLIC src PRIVATE "${CMAKE_BINARY_DIR}")
 target_include_directories(controller SYSTEM PRIVATE "${CMAKE_BINARY_DIR}/dependencies")
 target_link_libraries(controller PUBLIC Boost::process Boost::filesystem

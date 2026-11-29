@@ -6,13 +6,16 @@ ANALYTICS_WARMUP_S ?= 60
 ANALYTICS_DURATION_S ?= 300
 HTAP_RESULTS_DIR ?=
 MUTABLE_RESULTS_DIR ?=
+MUTABLE_CASES ?=
+MUTABLE_DIAGNOSTIC_DIR ?=
+MUTABLE_FAILURES ?=
 SQL ?= SELECT version()
 BUILD_DIR := .build/controller
 CONTROLLER := $(BUILD_DIR)/cedar-controller
 export ROWS RATE TRIALS ANALYTICS_WARMUP_S ANALYTICS_DURATION_S
 export SQL
 .NOTPARALLEL:
-.PHONY: controller check-controls docker-up up test graceful crash backup test-production report benchmark-htap report-htap test-mutable test-mutable-recovery test-mutable-benchmark benchmark-mutable report-mutable-benchmark status cli down docker-down
+.PHONY: controller check-controls docker-up up test graceful crash backup test-production report benchmark-htap report-htap test-mutable test-mutable-recovery test-mutable-benchmark benchmark-mutable report-mutable-benchmark report-mutable-functional status cli down docker-down
 controller: ## Build the native C++ controller; no services are started
 	@test ! -L .build && { test ! -e .build || test -d .build; } || { echo 'Build parent must be a real example-owned directory'; exit 1; }
 	@mkdir -p .build
@@ -38,3 +41,6 @@ report-htap: controller
 report-mutable-benchmark: controller
 	@test -n "$(MUTABLE_RESULTS_DIR)" || { echo 'Set MUTABLE_RESULTS_DIR=results/mutable-benchmark/<run-id>'; exit 1; }
 	$(CONTROLLER) report-mutable-benchmark "$(MUTABLE_RESULTS_DIR)"
+report-mutable-functional: controller ## Curate four recovery cases and one short diagnostic
+	@test "$(words $(MUTABLE_CASES))" -eq 4 && test -n "$(MUTABLE_DIAGNOSTIC_DIR)" || { echo 'Set MUTABLE_CASES to four paths and MUTABLE_DIAGNOSTIC_DIR to one cohort'; exit 1; }
+	$(CONTROLLER) report-mutable-functional --cases $(foreach case_path,$(MUTABLE_CASES),"$(case_path)") --diagnostic-cohort "$(MUTABLE_DIAGNOSTIC_DIR)" --failures $(foreach failure_path,$(MUTABLE_FAILURES),"$(failure_path)")

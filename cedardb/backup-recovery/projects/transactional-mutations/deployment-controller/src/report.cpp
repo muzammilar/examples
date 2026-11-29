@@ -667,14 +667,69 @@ void verify_archives(Lab &lab) {
            "mutable-teardown-audit.json",
        {{"cases", checked}});
 }
+Json functional_group_metadata(const Json &cases, const Json &diagnostic,
+                               const Json &current_sources,
+                               const std::string &workload_image) {
+  require(cases.is_array() && cases.size() == 4,
+          "Functional report requires four cases");
+  require(current_sources.is_object() && !current_sources.empty() &&
+              diagnostic.at("source_sha256") == current_sources,
+          "Diagnostic source manifest is incomplete or differs from current "
+          "source");
+  require(!workload_image.empty() &&
+              diagnostic.at("workload_image") == Json(workload_image),
+          "Functional and diagnostic workload images differ");
+  std::set<std::string> generations;
+  std::set<int64_t> rows;
+  for (const auto &cell : cases) {
+    const auto &config = cell.at("config");
+    require(config.at("rows").is_number_integer(),
+            "Functional seed row count must be an integer");
+    require(config.at("source_sha256") == current_sources,
+            "Functional source manifest is incomplete or differs from current "
+            "source");
+    generations.insert(config.at("generation").get<std::string>());
+    rows.insert(config.at("rows").get<int64_t>());
+    const auto &observed_image =
+        cell.at("native_after").at("image_id").get_ref<const std::string &>();
+    const auto &declared_image = diagnostic.at("database_images")
+                                     .at(cell.at("backend").get<std::string>())
+                                     .get_ref<const std::string &>();
+    require(!observed_image.empty() && observed_image == declared_image,
+            "Functional and diagnostic database images differ");
+  }
+  require(generations.size() == 1 && !generations.begin()->empty(),
+          "Functional cases require one declared fixture generation");
+  require(rows.size() == 1 && *rows.begin() > 0 &&
+              diagnostic.at("rows").is_number_integer() &&
+              diagnostic.at("rows") == *rows.begin(),
+          "Functional and diagnostic seed row counts differ");
+  auto generation = diagnostic.at("base_generation").get<std::string>();
+  require(!generation.empty(), "Diagnostic fixture generation is missing");
+  return {{"functional_generation", *generations.begin()},
+          {"diagnostic_generation", generation},
+          {"same_fixture_generation", generation == *generations.begin()},
+          {"seed_rows_per_backend", *rows.begin()},
+          {"workload_image", workload_image},
+          {"scope",
+           "Separate functional/recovery and benchmark-harness diagnostic "
+           "groups on matched source, seed size and image identities. Pair "
+           "windows and traffic remain per-case settings. Generation agreement "
+           "does not establish identical whole-base contents or uninterrupted "
+           "fixture continuity. This is not comparative performance or a "
+           "same-generation sustained-benchmark prerequisite qualification."}};
+}
 Json functional_report(Lab &lab, const std::vector<fs::path> &paths,
                        const fs::path &diagnostic,
                        const std::vector<fs::path> &failed) {
   Json cases = Json::array();
   std::set<std::pair<std::string, bool>> coverage;
   std::set<std::string> images;
+  const auto current_sources = source_hashes(lab.root);
   auto owned = fs::canonical(lab.results / "mutable");
   for (const auto &path : paths) {
+    require(fs::is_directory(fs::symlink_status(path)),
+            "Functional case must be a real directory");
     auto root = fs::canonical(path);
     require(root.parent_path() == owned, "Select example-owned mutable case");
     auto config = load(root / "config.json"),
@@ -686,7 +741,7 @@ Json functional_report(Lab &lab, const std::vector<fs::path> &paths,
         load(root / "cleanup.json").at("schema_dropped_after_verification") ==
             true,
         "Case cleanup incomplete");
-    require(config.at("source_sha256") == source_hashes(lab.root),
+    require(config.at("source_sha256") == current_sources,
             "Current functional source manifest is incomplete or changed");
     verify_sources(lab.root, config.at("source_sha256"));
     matching_proof(replay(root, config.at("rows"), config.at("pairs"), true),
@@ -768,6 +823,8 @@ Json functional_report(Lab &lab, const std::vector<fs::path> &paths,
       expected.emplace(backend, crash);
   require(coverage == expected && images.size() == 1,
           "Require healthy and crash case per backend on one workload image");
+  require(fs::is_directory(fs::symlink_status(diagnostic)),
+          "Diagnostic cohort must be a real directory");
   auto cohort = fs::canonical(diagnostic);
   require(cohort.parent_path() ==
               fs::canonical(lab.results / "mutable-benchmark"),
@@ -777,21 +834,27 @@ Json functional_report(Lab &lab, const std::vector<fs::path> &paths,
               raw.at("config").at("diagnostic_only") == true,
           "Checkpoint accepts completed short diagnostic only, not comparative "
           "benchmark claims");
+  auto groups = functional_group_metadata(cases, raw.at("config"),
+                                          current_sources, *images.begin());
   std::set<std::pair<std::string, bool>> cells;
   Json diagnostic_cells = Json::array();
   for (const auto &cell : raw.at("cells")) {
     require(cell.at("passed") == true, "Diagnostic cell failed");
-    cells.emplace(cell.at("backend"), cell.at("concurrent"));
-    diagnostic_cells.push_back({{"backend", cell.at("backend")},
-                                {"concurrent", cell.at("concurrent")},
-                                {"identity", cell.at("identity")},
-                                {"verification", cell.at("verification")}});
+    require(cells.emplace(cell.at("backend"), cell.at("concurrent")).second,
+            "Duplicate diagnostic matrix cell");
+    const auto source =
+        load(owned_case(lab, cell.at("identity")) / "config.json");
+    require(source.at("source_sha256") == current_sources,
+            "Diagnostic cell source manifest is incomplete or changed");
+    diagnostic_cells.push_back(verify_cell(lab, cell, raw.at("config"), true));
   }
   require(cells == expected && raw.at("cells").size() == 4,
           "Diagnostic matrix incomplete");
   verify_sources(lab.root, raw.at("config").at("source_sha256"));
   Json failures = Json::object();
   for (const auto &path : failed) {
+    require(fs::is_directory(fs::symlink_status(path)),
+            "Preserved failure must be a real directory");
     auto root = fs::canonical(path);
     require(root.parent_path() == owned,
             "Select owned failed/invalidated mutable case");
@@ -812,6 +875,7 @@ Json functional_report(Lab &lab, const std::vector<fs::path> &paths,
                     "benchmark-harness diagnostic, not sustained million-row "
                     "or comparative performance qualification"},
           {"workload_image", *images.begin()},
+          {"fixture_relationship", groups},
           {"cases", cases},
           {"diagnostic_cohort",
            {{"source_directory",
@@ -836,6 +900,6 @@ Json functional_report(Lab &lab, const std::vector<fs::path> &paths,
                 "depth unavailable",
                 "snapshot reads combine recent and historical resident rows, "
                 "not isolated hot/warm/cold benchmarks"}},
-          {"publisher_source_sha256", source_hashes(lab.root)}};
+          {"publisher_source_sha256", current_sources}};
 }
 } // namespace cedar::mutable_workload

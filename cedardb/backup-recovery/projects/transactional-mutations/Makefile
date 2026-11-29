@@ -2,7 +2,7 @@
 LAB_DIR := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
 .DEFAULT_GOAL := help
 .NOTPARALLEL:
-.PHONY: help docker-up up test down docker-down check-controls
+.PHONY: help docker-up up test down docker-down check-controls report
 help:
 	@echo "Transactional mutations: make docker-up up test down docker-down (separate invocations)"
 docker-up:
@@ -17,3 +17,5 @@ docker-down:
 	$(MAKE) -C "$(LAB_DIR)" docker-down
 check-controls:
 	$(MAKE) -C "$(LAB_DIR)" check-controls
+report:
+	$(MAKE) -C "$(LAB_DIR)" report-mutable-functional

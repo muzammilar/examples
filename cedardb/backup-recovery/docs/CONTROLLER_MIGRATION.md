@@ -1,7 +1,17 @@
 # C++ controller migration findings
 
 These are controller/dependency findings, separate from database qualification.
-Original Python, Go and database results remain unchanged.
+The unchanged Go workload remains in the checkout. The 15 original Python files
+(5,264 lines) were hash-verified before removal and remain available in the
+[Git baseline at `29ee99f`](https://github.com/muzammilar/examples/tree/29ee99f/cedardb/backup-recovery).
+Original database results, source hashes and failed evidence remain unchanged.
+
+The standalone C++ `report-mutable-functional` entry point now preserves the
+original `--cases`, `--diagnostic-cohort` and optional `--failures` workflow. Its
+[usage and output scope](../projects/transactional-mutations/README.md#curate-functional-recovery-and-short-diagnostics)
+are documented separately. Offline checks pass; the fresh native cycle exercising
+this CLI remains pending. First-cycle native results belong to the tested
+`29ee99f` source and do not establish that second-cycle result.
 
 ## CSV stream corruption at a chunk boundary
 
@@ -45,8 +55,11 @@ native enumeration must contain no matching name or immutable ID. Container and
 network lists request full IDs and reject malformed/truncated or repeated IDs;
 volume names must be unique. Permission/daemon/list failures fail closed.
 Unrelated networks may legitimately share a name when their IDs differ.
-Offline fakes cover the real resource-specific error messages and these evidence
-rules. The parent validation run owns the native retry.
+Offline fakes cover the real resource-specific error messages, unlabelled
+replacements, malformed listings and these evidence rules. Corrected absence
+checks were exercised in the first completed native lifecycle. The initial failed
+startup log also remains ignored as `.build/migration/cedar-native-docker-up.log`
+at repository root.
 
 ## macOS sanitizer startup
 
@@ -65,19 +78,3 @@ disabled on macOS. The repository development shell now selects matching Clang
 and formatter 22.1.8. Failed logs and the stack sample remain ignored under
 `.build/migration/` at repository root; they are toolchain diagnostics, not a
 database failure or an application sanitizer finding.
-
-## Native resource absence
-
-The first C++ `make docker-up` attempt stopped before creating resources. It
-mistook an absent volume for a name collision because Docker returned lowercase
-`no such volume`, while the controller searched for uppercase `No such`.
-Network absence uses different wording again. This was a controller defect,
-not a storage or database failure.
-
-Absence checks now require a successful, bounded native resource listing with
-exact names and full immutable IDs. Failed inspection alone cannot prove absence;
-matching resources, malformed listings and daemon/listing errors block the
-operation. Tests cover the observed volume error, container/network variants,
-unlabelled replacements and malformed or failed listings. The initial failed
-startup log remains ignored as `.build/migration/cedar-native-docker-up.log`
-at repository root.

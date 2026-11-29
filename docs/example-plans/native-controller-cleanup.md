@@ -63,7 +63,7 @@ Raw histories, caches, builds and full inspections stay ignored. Preserve negati
 results and the only usable recovery copy throughout cleanup.
 
 Current progress: Ozone level 3 and report normalization are committed. Completed
-migrations total **861 original Python lines: 622 to Rust and 239 to C++**;
+migrations total **6,125 original Python lines: 622 to Rust and 5,503 to C++**;
 existing native application code does not count.
 
 After the CedarDB family, the next controller ports are SlateDB Kubernetes
@@ -78,13 +78,19 @@ this migration's approved source-line allocation.
 | Ozone minimal | Rust | 352 | Independent review, 25 offline controls, live lifecycle/retained setup, repeated cleanup |
 | Pinot minimal | Rust | 270 | Independent review, 16 offline controls, live lifecycle/retained setup, verified cleanup |
 | SlateDB minimal | C++ | 239 | Independent review, strict compiler/format/CTest checks, live lifecycle/retained setup and repeated cleanup; native Rust application unchanged |
-| CedarDB recovery and both projects | C++ | 5,264 | In progress; common controller and two project modules port together; Go application unchanged |
+| CedarDB recovery and both projects | C++ | 5,264 | Complete: three independent reviews, strict LLVM 22 and ASan/UBSan, historical numeric replay, two fresh 10,000-row lifecycles, six append recovery cases, healthy/crash mutations and short four-cell reporting diagnostic; Go application unchanged |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
 unbound cleanup, counter-reset inference without restart identities and historical
 source-layout inconsistencies. Fixes must preserve original reports and replay
 available CSV witnesses without relabeling old source identities. The roughly
-5.6 GB of retained mutable CSVs remain evidence, not cleanup candidates. Native
-revalidation will use the existing 10,000-row functional fixture and bounded
-recovery/diagnostic paths; no new sustained comparison is authorized by this port.
+5.6 GB of retained mutable CSVs remain evidence, not cleanup candidates. The native
+revalidation used the existing 10,000-row functional fixture and bounded
+recovery/diagnostic paths. Both fresh lifecycles and repeated cleanup passed;
+independent native listings confirmed removal of the owned containers, volumes
+and network. Original Python files are preserved in Git at `29ee99f` and removed
+from the checkout. First-cycle reports remain bound to that source; the final
+standalone reporter replays four fresh functional cases and four short diagnostic
+cells, retaining both historical negative outcomes. No new sustained comparison
+was authorized or run by this port.

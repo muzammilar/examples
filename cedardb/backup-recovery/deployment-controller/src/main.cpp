@@ -57,7 +57,8 @@ int main(int argc, char **argv) {
     cedar::source_hashes(root); // source identity belongs to this actual binary
     cedar::Lock lock(root / "results");
     bool offline = action == "report" || action == "report-htap" ||
-                   action == "report-mutable-benchmark";
+                   action == "report-mutable-benchmark" ||
+                   action == "report-mutable-functional";
     cedar::Lab lab(root, !offline);
     if (action == "report")
       cedar::publish_recovery(lab);
@@ -67,6 +68,9 @@ int main(int argc, char **argv) {
     } else if (action == "report-mutable-benchmark") {
       cedar::require(argc == 3, "report-mutable-benchmark COHORT");
       cedar::mutable_workload::publish(lab, argv[2]);
+    } else if (action == "report-mutable-functional") {
+      cedar::mutable_workload::publish_functional(
+          lab, cedar::Args(argv + 2, argv + argc));
     } else if (action == "benchmark-htap") {
       lab.guard_ready();
       cedar::analytical::benchmark(lab);

@@ -182,6 +182,7 @@ void publish(Lab &, const fs::path &);
 void offline_tests(const fs::path &);
 } // namespace analytical
 namespace mutable_workload {
+void publish_functional(Lab &, const Args &);
 Json curate_files(const fs::path &, const fs::path &,
                   bool check_current_source);
 Json replay(const fs::path &, int64_t rows, int64_t pairs, bool reader = true);

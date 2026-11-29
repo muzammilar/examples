@@ -1,7 +1,7 @@
 owner,python_files,original_python_lines,nonblank_lines,provisional_destination,status
-cedardb/backup-recovery,5,2038,1930,C++,in progress
-cedardb/backup-recovery/projects/analytical-contention,4,1014,964,C++,in progress
-cedardb/backup-recovery/projects/transactional-mutations,6,2212,2114,C++,in progress
+cedardb/backup-recovery,5,2038,1930,C++,complete
+cedardb/backup-recovery/projects/analytical-contention,4,1014,964,C++,complete
+cedardb/backup-recovery/projects/transactional-mutations,6,2212,2114,C++,complete
 ceph/filesystem-ha,40,4619,4282,Rust,planned
 ceph/s3-cluster,21,2699,2460,Rust,planned
 clickhouse/iceberg,4,1543,1410,Python,planned

@@ -10,11 +10,10 @@ guides and compact reports; it does not create a second independent cluster.
 ## Quick start
 
 Run these commands from this directory. They delegate to the parent lab's
-lifecycle and preserve its ownership and failed-evidence guards. Experiments
-are currently paused; these commands document the existing workflows.
+lifecycle and preserve its ownership and failed-evidence guards.
 
 1. `make docker-up` — prepare the parent lab infrastructure.
-2. `make up` — build/configure the lab workload.
+2. `make up` — seed and verify the parent fixture.
 3. `make test` — run the offline controller checks.
 4. `make down` — stop/remove the workload as documented by the parent.
 5. `make docker-down` — remove the parent lab's owned infrastructure.
@@ -23,11 +22,14 @@ are currently paused; these commands document the existing workflows.
 
 - `deployment-controller/src/`: C++ analytical scenario, evidence reducer and
   offline regressions, linked into the parent's single controller executable.
-- `scripts/`: original Python implementation, retained during migration until
-  the replacement completes independent review and native lifecycle validation.
-- `tests/`: offline tests, when present; run the parent lab's controller checks.
-- `docs/`: detailed procedures and limitations, when present.
-- `reports/`: compact tracked measurements, when present.
+- `deployment-controller/src/tests.cpp`: offline analytical and report regressions;
+  run the parent lab's `make check-controls`.
+- [Parent controller](../../deployment-controller/): common lifecycle, ownership,
+  process handling and resource collection.
+- [Go workload](../../orders-workload/): unchanged containerized application actors;
+  deployment remains owned by the parent lab.
+- `docs/`: detailed procedures and limitations.
+- `reports/`: compact tracked measurements.
 - Raw run histories remain in the parent's ignored `results/`, at their original paths.
 
 ## Guides
@@ -36,6 +38,9 @@ are currently paused; these commands document the existing workflows.
 
 `make benchmark` selects the existing analytical experiment. Ask for performance
 depth before running it; cleanup does not authorize another experiment.
+
+The original Python controllers/tests are no longer in the checkout; their
+hash-verified sources remain in the [Git baseline at `29ee99f`](https://github.com/muzammilar/examples/tree/29ee99f/cedardb/backup-recovery/projects/analytical-contention).
 
 ## Migration evidence
 
