@@ -81,6 +81,23 @@ fresh verification were executed. Setup findings: the native metadata path must
 exist, the HTTP client needs CA roots, and bucket creation must preserve existing
 state. A Docker/Cargo cache reused an old application binary during review;
 package-scoped cleaning plus image source hashes now prevent that harness error.
+
+The review follow-up adds native resource capture to full verification and uses
+timestamped files for distinct invocations. Historical full-verifier captures
+were missing; later files are not reconstructed. Captures are container-lifetime
+counters and may overlap, so do not sum them. The historical source manifest is
+preserved in [HISTORICAL_SOURCE.sha256](reports/HISTORICAL_SOURCE.sha256) as a
+documentary artifact, without retroactively binding it to individual cases. The
+report labels the last build-check manifest separately. New cases record the
+native preflight container's manifest/image identity; missing case provenance
+remains unavailable. A new build cannot relabel older measurements.
+
+The new provenance path was exercised through a separate **10,000-key** healthy
+control: all bodies matched, native preflight source/image identity was recorded,
+and the five-command cleanup passed. This functional follow-up overlapped
+independent kind cleanup; its timings are diagnostics, not a comparative
+benchmark. The two older Compose handoff measurements above were not rerun;
+the rebuilt shared workload's fencing was revalidated in the Kubernetes example.
 The failed pre-write attempt and earlier diagnostic runs remain in the report.
 The compiler image uses stable Rust 1.100.0: a 1.100.1 Docker artifact was not
 available when checked; the database library itself is pinned to latest stable

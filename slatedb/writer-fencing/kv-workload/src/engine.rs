@@ -30,7 +30,11 @@ impl Drop for FinalCounters<'_> {
             );
         }
         if let Err(error) = save_new(
-            self.0.directory().join(format!("cgroup-{}.json", self.1)),
+            self.0.directory().join(format!(
+                "cgroup-{}-{}.json",
+                self.1,
+                crate::corpus::timestamp_ns()
+            )),
             &counters,
         ) {
             eprintln!("Final resource capture failed: {error}");
@@ -163,6 +167,7 @@ pub async fn writer(f: &Fixture, actor: &str, stay_open: bool) -> Result<()> {
     Ok(())
 }
 pub async fn verify(f: &Fixture, report_name: &str) -> Result<serde_json::Value> {
+    let _counters = FinalCounters(f, "verify".into());
     let (ack, attempted) = witness::inventory(f)?;
     ensure!(!ack.is_empty(), "No durable acknowledgements to verify");
     let db = reader(f).await?;

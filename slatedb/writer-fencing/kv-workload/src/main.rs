@@ -14,6 +14,7 @@ use object_store::path::Path;
 async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
+        Some("source") => print!("{}", std::fs::read_to_string("/source.sha256")?),
         Some("init") => {
             let rows = args.get(1).context("rows")?.parse()?;
             let size = args.get(2).context("payload bytes")?.parse()?;

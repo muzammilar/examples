@@ -40,6 +40,12 @@ start_actor() {
   printf '%s\n' "$cid" > "results/cases/$current_run/$role.id"
   printf '%s\n' "$cid"
 }
+seal_source() {
+  local name="$PROJECT-$current_run-source"
+  (set -o noclobber; "${DC[@]}" run --no-deps --name "$name" verifier source > "results/cases/$current_run/image-source.sha256")
+  (set -o noclobber; docker inspect --format '{"container_id":{{json .Id}},"image_id":{{json .Image}}}' "$name" > "results/cases/$current_run/source-image.json")
+  docker rm "$name" > /dev/null
+}
 wait_actor() {
   local cid=$1 role=$2 until=$((SECONDS+180))
   while [[ $(docker inspect --format '{{.State.Running}}' "$cid") == true ]]; do
@@ -77,6 +83,7 @@ scenario() {
   required_kib=$((4*1024*1024 + 3*rows*${PAYLOAD_BYTES:-1024}/1024))
   [[ "$available_kib" -ge "$required_kib" ]] || { echo 'Insufficient Docker disk reserve; no source input started' >&2; return 1; }
   current_run=$(workload init "$rows" "${PAYLOAD_BYTES:-1024}" "${BATCH_SIZE:-128}")
+  seal_source
   printf '%s\n' "$kind" > "results/cases/$current_run/scenario"
   printf '%s\n' "$kind:publish" > results/phase
   (
@@ -123,7 +130,7 @@ case "${1:?command required}" in
 check)
   "${DC[@]}" --profile tools config --quiet
   "${DC[@]}" build verifier
-  (cd kv-workload && shasum -a 256 Cargo.toml Cargo.lock src/*.rs) > .build/expected-source.sha256
+  (cd kv-workload && shasum -a 256 Cargo.toml Cargo.lock Dockerfile .dockerignore src/*.rs) > .build/expected-source.sha256
   docker run --rm --network none --entrypoint cat slatedb-fencing-workload:local /source.sha256 > .build/image-source.sha256
   cmp .build/expected-source.sha256 .build/image-source.sha256
   ;;

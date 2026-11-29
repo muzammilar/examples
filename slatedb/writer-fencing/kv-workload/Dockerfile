@@ -3,10 +3,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends build-essential
 RUN rustup component add rustfmt clippy
 FROM toolchain AS build
 WORKDIR /src
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock Dockerfile .dockerignore ./
 COPY src ./src
 RUN cargo fmt --check
-RUN --mount=type=cache,id=slatedb-cargo-registry,target=/usr/local/cargo/registry --mount=type=cache,id=slatedb-cargo-target,target=/src/target cargo clean --release -p slatedb-fencing-workload && CARGO_BUILD_JOBS=2 cargo test --release --locked && CARGO_BUILD_JOBS=2 cargo clippy --release --locked -- -D warnings && CARGO_BUILD_JOBS=2 cargo build --release --locked && cp target/release/slatedb-fencing-workload /workload && sha256sum Cargo.toml Cargo.lock src/*.rs > /source.sha256
+RUN --mount=type=cache,id=slatedb-cargo-registry,target=/usr/local/cargo/registry --mount=type=cache,id=slatedb-cargo-target,target=/src/target cargo clean --release -p slatedb-fencing-workload && CARGO_BUILD_JOBS=2 cargo test --release --locked && CARGO_BUILD_JOBS=2 cargo clippy --release --locked -- -D warnings && CARGO_BUILD_JOBS=2 cargo build --release --locked && cp target/release/slatedb-fencing-workload /workload && sha256sum Cargo.toml Cargo.lock Dockerfile .dockerignore src/*.rs > /source.sha256
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 COPY --from=build /workload /workload
 COPY --from=build /source.sha256 /source.sha256

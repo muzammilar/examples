@@ -2,6 +2,159 @@
   "scope": "Level 3 local correctness and writer takeover; timings are diagnostics, not sustained comparative benchmarks",
   "cases": [
     {
+      "run": "run-1795966161623506381",
+      "fixture": {
+        "run": "run-1795966161623506381",
+        "rows": 1,
+        "payload_bytes": 1024,
+        "batch_size": 1,
+        "seed": 20261128,
+        "schema": "slatedb-kv-v1-half-compressible"
+      },
+      "source_provenance": {
+        "available": false,
+        "unavailable": "Missing image-source.sha256",
+        "scope": "Native source CLI output from this case's preflight verifier, sealed before writer/reader actors. This records the preflight image, not an inferred identity for every actor or later verification. No fallback to mutable build output or historical aggregate artifacts."
+      },
+      "storage_contract": {
+        "conditional_create_winners": 20,
+        "conditional_update_winners": 20,
+        "independent_processes": 2,
+        "passed": true,
+        "rounds": 20,
+        "scope": "Two separate native S3 clients/processes; no claim of exhaustive linearizability or physical durability",
+        "stale_updates_rejected": 20
+      },
+      "final_cgroup_counters": {}
+    },
+    {
+      "run": "run-1795966168734555384",
+      "fixture": {
+        "run": "run-1795966168734555384",
+        "rows": 10000,
+        "payload_bytes": 1024,
+        "batch_size": 128,
+        "seed": 20261128,
+        "schema": "slatedb-kv-v1-half-compressible"
+      },
+      "source_provenance": {
+        "available": true,
+        "manifest": "9c5780f542aaf57e768880d6673532e0d02847271419ded8a0bd3c9fecfc08e6  Cargo.toml\n344d5637d168879f6c036a6b559ca6cf1e0044db19099dfd0d24d212bbf4a9c7  Cargo.lock\n338f5d5545374b738b2d0523cc9aeaae5506d0eff0f880f79d083de301b956dc  Dockerfile\nc97ecfda4d205190b973232dcfdb0c29748521c2534dd866bcc782f30b086738  .dockerignore\n72f70f36bd6f646ca562e6c3f9221abda66ac24e2b728e5fe54968af25fff39e  src/contract.rs\n5df8d848151bf530451714c6507e6df4ccfa04fa4618c20713bcb9dcbee62592  src/corpus.rs\n8dda4f5248cca3e2b51dbbdc9db354aacb19c6fa4b8e7b86966f081c89fa4961  src/engine.rs\ne875bb8606b0d97c079987de46a5821c918937f9c61f87115ab2d107dfda0b8f  src/main.rs\n40848a51cd33c5d72396123429b8b8e8460c6eb7dd83d72e3a6d37f84fcffcef  src/scenario.rs\ndb8b1935a92ecf6884423c9fb670df6703cbd464a6da9f2939fa92e126b2c1e5  src/storage.rs\n9a89df2f6264b2ae71946840a3fa07b3471ad40b276b5fef2832e2ddc1abc127  src/witness.rs\n",
+        "scope": "Native source CLI output from this case's preflight verifier, sealed before writer/reader actors. This records the preflight image, not an inferred identity for every actor or later verification. No fallback to mutable build output or historical aggregate artifacts.",
+        "source_container": {
+          "container_id": "5aef13a4028446aa2723a5c8916e34e8b024b5193db985c1e09847feda3cc3bf",
+          "image_id": "sha256:e88e590c98dad38817327ab933a236458f61334656a03e81a37115d2eb2c639d"
+        }
+      },
+      "case-status": {
+        "a_acknowledged": 10000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 10000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 1382399,
+            "mean": 108907.55600000001,
+            "min": 3374,
+            "p50": 8003,
+            "p95": 359423,
+            "p99": 470527,
+            "p999": 728063,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 1.230268001,
+          "logical_ack_value_bytes": 10240000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 26015,
+            "mean": 4062.303000000001,
+            "min": 3084,
+            "p50": 3709,
+            "p95": 5503,
+            "p99": 9919,
+            "p999": 19471,
+            "unit": "ns"
+          },
+          "stored_keys": 10000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "done-a": {
+        "acknowledged_keys": 10000,
+        "durable_batch_latency": {
+          "count": 79,
+          "max": 25599,
+          "mean": 20222.936708860758,
+          "min": 13888,
+          "p50": 20319,
+          "p95": 22111,
+          "p99": 25599,
+          "p999": 25599,
+          "unit": "us"
+        },
+        "duration_s": 1.7090620429999999
+      },
+      "object-stats": {
+        "object_bytes": 11018549,
+        "objects": 95,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "final_cgroup_counters": {
+        "cgroup-live-reader-1795966171669001052": {
+          "cpu.stat": "usage_usec 62238\nuser_usec 36080\nsystem_usec 26158\nnice_usec 0\nnr_periods 19\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "17727488\n"
+        },
+        "cgroup-verify-1795966173635984803": {
+          "cpu.stat": "usage_usec 492721\nuser_usec 308085\nsystem_usec 184636\nnice_usec 0\nnr_periods 13\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "15110144\n"
+        },
+        "cgroup-verify-1795966177075131305": {
+          "cpu.stat": "usage_usec 488117\nuser_usec 298801\nsystem_usec 189316\nnice_usec 0\nnr_periods 13\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "12660736\n"
+        },
+        "cgroup-verify-1795966179007801958": {
+          "cpu.stat": "usage_usec 491180\nuser_usec 295837\nsystem_usec 195342\nnice_usec 0\nnr_periods 13\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "12877824\n"
+        },
+        "cgroup-verify-1795966180686257251": {
+          "cpu.stat": "usage_usec 472996\nuser_usec 306932\nsystem_usec 166064\nnice_usec 0\nnr_periods 12\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "12935168\n"
+        },
+        "cgroup-writer-a-1795966171360474594": {
+          "cpu.stat": "usage_usec 180980\nuser_usec 147873\nsystem_usec 33106\nnice_usec 0\nnr_periods 20\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "30220288\n"
+        }
+      },
+      "whole_backend_allocated_bytes": {
+        "min": 253952,
+        "max": 11337728,
+        "last": 11337728
+      },
+      "live_reader": {
+        "samples": 18,
+        "visible": 16,
+        "temporarily_missing": 2
+      }
+    },
+    {
       "run": "run-1795917990763953135",
       "fixture": {
         "run": "run-1795917990763953135",
@@ -10,6 +163,11 @@
         "batch_size": 1,
         "seed": 20261128,
         "schema": "slatedb-kv-v1-half-compressible"
+      },
+      "source_provenance": {
+        "available": false,
+        "unavailable": "Missing image-source.sha256",
+        "scope": "Native source CLI output from this case's preflight verifier, sealed before writer/reader actors. This records the preflight image, not an inferred identity for every actor or later verification. No fallback to mutable build output or historical aggregate artifacts."
       },
       "case-status": {
         "passed": false,
@@ -26,6 +184,11 @@
         "batch_size": 1,
         "seed": 20261128,
         "schema": "slatedb-kv-v1-half-compressible"
+      },
+      "source_provenance": {
+        "available": false,
+        "unavailable": "Missing image-source.sha256",
+        "scope": "Native source CLI output from this case's preflight verifier, sealed before writer/reader actors. This records the preflight image, not an inferred identity for every actor or later verification. No fallback to mutable build output or historical aggregate artifacts."
       },
       "storage_contract": {
         "conditional_create_winners": 20,
@@ -48,6 +211,11 @@
         "seed": 20261128,
         "schema": "slatedb-kv-v1-half-compressible"
       },
+      "source_provenance": {
+        "available": false,
+        "unavailable": "Missing image-source.sha256",
+        "scope": "Native source CLI output from this case's preflight verifier, sealed before writer/reader actors. This records the preflight image, not an inferred identity for every actor or later verification. No fallback to mutable build output or historical aggregate artifacts."
+      },
       "storage_contract": {
         "conditional_create_winners": 20,
         "conditional_update_winners": 20,
@@ -68,6 +236,11 @@
         "batch_size": 128,
         "seed": 20261128,
         "schema": "slatedb-kv-v1-half-compressible"
+      },
+      "source_provenance": {
+        "available": false,
+        "unavailable": "Missing image-source.sha256",
+        "scope": "Native source CLI output from this case's preflight verifier, sealed before writer/reader actors. This records the preflight image, not an inferred identity for every actor or later verification. No fallback to mutable build output or historical aggregate artifacts."
       },
       "case-status": {
         "a_acknowledged": 10000,
@@ -149,6 +322,11 @@
         "batch_size": 128,
         "seed": 20261128,
         "schema": "slatedb-kv-v1-half-compressible"
+      },
+      "source_provenance": {
+        "available": false,
+        "unavailable": "Missing image-source.sha256",
+        "scope": "Native source CLI output from this case's preflight verifier, sealed before writer/reader actors. This records the preflight image, not an inferred identity for every actor or later verification. No fallback to mutable build output or historical aggregate artifacts."
       },
       "case-status": {
         "a_acknowledged": 3200,
@@ -236,6 +414,11 @@
         "batch_size": 128,
         "seed": 20261128,
         "schema": "slatedb-kv-v1-half-compressible"
+      },
+      "source_provenance": {
+        "available": false,
+        "unavailable": "Missing image-source.sha256",
+        "scope": "Native source CLI output from this case's preflight verifier, sealed before writer/reader actors. This records the preflight image, not an inferred identity for every actor or later verification. No fallback to mutable build output or historical aggregate artifacts."
       },
       "case-status": {
         "a_acknowledged": 3200,
@@ -1090,8 +1273,224 @@
         "CPU utilization is interval-average percent of one core; short spikes may be missed.",
         "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
       ]
+    },
+    {
+      "raw": "resources-1795966160193408000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795966160193408000,
+        "fixture": null,
+        "command": [
+          "make",
+          "up-case",
+          "PYTHON=python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only local SlateDB labs: this Compose control overlaps independent kind functional cleanup/readback; no other benchmarks or builds. Timings are diagnostics, not an uncontended capacity comparison."
+      },
+      "sampled_aggregate_memory_peak_bytes": 314707968,
+      "actors": [
+        {
+          "name": "/slatedb-writer-fencing-object-store-1",
+          "samples": 14,
+          "peak_memory_bytes": 301330432,
+          "configuration": {
+            "image_id": "sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "image_reference": "chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 2000000000,
+            "started_at": "2026-11-29T15:29:16.903574754Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 1.634708,
+            "network_rx_bytes": 13726639,
+            "network_tx_bytes": 12574067,
+            "disk_read_bytes": 2285568,
+            "disk_write_bytes": 13180928
+          },
+          "cpu_utilization_pct_one_core_min": 0.7221924869188319,
+          "cpu_utilization_pct_one_core_max": 68.81010079264003,
+          "observed_s": 13.290761947631836,
+          "sampled_mean_memory_bytes": 139168329.14285713,
+          "cpu_utilization_pct_one_core_average": 12.299580764752726
+        },
+        {
+          "name": "/slatedb-writer-fencing-verifier-run-3b4a141c1a86",
+          "samples": 6,
+          "peak_memory_bytes": 1900544,
+          "configuration": {
+            "image_id": "sha256:e88e590c98dad38817327ab933a236458f61334656a03e81a37115d2eb2c639d",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T15:29:21.847111881Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.0,
+            "network_rx_bytes": 676,
+            "network_tx_bytes": 126
+          },
+          "cpu_utilization_pct_one_core_min": 0.0,
+          "cpu_utilization_pct_one_core_max": 0.0,
+          "observed_s": 5.123006105422974,
+          "sampled_mean_memory_bytes": 1900544.0,
+          "cpu_utilization_pct_one_core_average": 0.0
+        },
+        {
+          "name": "/slatedb-writer-fencing-run-1795966168734555384-writer-a",
+          "samples": 2,
+          "peak_memory_bytes": 11751424,
+          "configuration": {
+            "image_id": "sha256:e88e590c98dad38817327ab933a236458f61334656a03e81a37115d2eb2c639d",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T15:29:29.324923593Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.079165,
+            "network_rx_bytes": 26579,
+            "network_tx_bytes": 3236534
+          },
+          "cpu_utilization_pct_one_core_min": 7.751912253870037,
+          "cpu_utilization_pct_one_core_max": 7.751912253870037,
+          "observed_s": 1.0212318897247314,
+          "sampled_mean_memory_bytes": 7522304.0,
+          "cpu_utilization_pct_one_core_average": 7.751912253870037
+        },
+        {
+          "name": "/slatedb-writer-fencing-run-1795966168734555384-live-reader",
+          "samples": 2,
+          "peak_memory_bytes": 15986688,
+          "configuration": {
+            "image_id": "sha256:e88e590c98dad38817327ab933a236458f61334656a03e81a37115d2eb2c639d",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 500000000,
+            "started_at": "2026-11-29T15:29:29.731215926Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.017266000000000004,
+            "network_rx_bytes": 1978225,
+            "network_tx_bytes": 81359
+          },
+          "cpu_utilization_pct_one_core_min": 1.6924381465989684,
+          "cpu_utilization_pct_one_core_max": 1.6924381465989684,
+          "observed_s": 1.0201849937438965,
+          "sampled_mean_memory_bytes": 15222784.0,
+          "cpu_utilization_pct_one_core_average": 1.6924381465989684
+        },
+        {
+          "name": "/slatedb-writer-fencing-verifier-run-630c342aa263",
+          "samples": 2,
+          "peak_memory_bytes": 13377536,
+          "configuration": {
+            "image_id": "sha256:e88e590c98dad38817327ab933a236458f61334656a03e81a37115d2eb2c639d",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T15:29:32.321508178Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.377901,
+            "network_rx_bytes": 6633367,
+            "network_tx_bytes": 2111338
+          },
+          "cpu_utilization_pct_one_core_min": 37.23279370517619,
+          "cpu_utilization_pct_one_core_max": 37.23279370517619,
+          "observed_s": 1.0149681568145752,
+          "sampled_mean_memory_bytes": 12591104.0,
+          "cpu_utilization_pct_one_core_average": 37.23279370517619
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795966175394285000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795966175394285000,
+        "fixture": null,
+        "command": [
+          "make",
+          "test-case",
+          "PYTHON=python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only local SlateDB labs: Compose control and independent kind cleanup/readback may overlap. Timings are diagnostics; no comparative benchmark claim."
+      },
+      "sampled_aggregate_memory_peak_bytes": 361852928,
+      "actors": [
+        {
+          "name": "/slatedb-writer-fencing-object-store-1",
+          "samples": 2,
+          "peak_memory_bytes": 351330304,
+          "configuration": {
+            "image_id": "sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "image_reference": "chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 2000000000,
+            "started_at": "2026-11-29T15:29:16.903574754Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.4212799999999999,
+            "network_rx_bytes": 1172091,
+            "network_tx_bytes": 3697671,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 12288
+          },
+          "cpu_utilization_pct_one_core_min": 41.321162777623684,
+          "cpu_utilization_pct_one_core_max": 41.321162777623684,
+          "observed_s": 1.0195260047912598,
+          "sampled_mean_memory_bytes": 338006016.0,
+          "cpu_utilization_pct_one_core_average": 41.321162777623684
+        },
+        {
+          "name": "/slatedb-writer-fencing-verifier-run-4b8b650200ca",
+          "samples": 1,
+          "peak_memory_bytes": 10522624,
+          "configuration": {
+            "image_id": "sha256:8e2ef2fcf1259ec236977d00f505982f0117cd5a8ceb18ee45b2d8271d1e891f",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T15:29:35.763447304Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 10522624.0,
+          "counter_deltas": {}
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
     }
   ],
+  "application_capture_scope": "Every cgroup filename is retained independently, including timestamped verification invocations and historical fixed-name files. The historical workload did not capture native full-verifier CPU/memory at all; missing historical captures are unavailable, not reconstructed or relabeled as latest.",
   "native_backend_version": "version 30GB 4.55 a98c9e271 linux arm64",
   "filesystem_environment": "Linux fe67ea1af375 6.12.76-linuxkit #1 SMP Thu Jun 11 15:44:51 UTC 2026 aarch64 Linux\n65536\n9223372036854775807\nFilesystem           1024-blocks    Used Available Capacity Mounted on\n/dev/vda1             81987024  67563376  10213016  87% /data\n297512\t/data\n",
   "effective_filer_rules": {
@@ -1116,7 +1515,16 @@
       }
     ]
   },
-  "image_source_sha256": "9c5780f542aaf57e768880d6673532e0d02847271419ded8a0bd3c9fecfc08e6  Cargo.toml\n344d5637d168879f6c036a6b559ca6cf1e0044db19099dfd0d24d212bbf4a9c7  Cargo.lock\n72f70f36bd6f646ca562e6c3f9221abda66ac24e2b728e5fe54968af25fff39e  src/contract.rs\n5df8d848151bf530451714c6507e6df4ccfa04fa4618c20713bcb9dcbee62592  src/corpus.rs\n14ac1c341a5680af880fa688520699be5bebca89d121c1bd57c2b5b50a4cfeac  src/engine.rs\n4e45ad438213c99e812573f028934f4cc6d00bf607d74af56affd7a516f1a814  src/main.rs\n40848a51cd33c5d72396123429b8b8e8460c6eb7dd83d72e3a6d37f84fcffcef  src/scenario.rs\ndb8b1935a92ecf6884423c9fb670df6703cbd464a6da9f2939fa92e126b2c1e5  src/storage.rs\n9a89df2f6264b2ae71946840a3fa07b3471ad40b276b5fef2832e2ddc1abc127  src/witness.rs\n",
+  "historical_source_artifact": {
+    "available": true,
+    "manifest": "9c5780f542aaf57e768880d6673532e0d02847271419ded8a0bd3c9fecfc08e6  Cargo.toml\n344d5637d168879f6c036a6b559ca6cf1e0044db19099dfd0d24d212bbf4a9c7  Cargo.lock\n72f70f36bd6f646ca562e6c3f9221abda66ac24e2b728e5fe54968af25fff39e  src/contract.rs\n5df8d848151bf530451714c6507e6df4ccfa04fa4618c20713bcb9dcbee62592  src/corpus.rs\n14ac1c341a5680af880fa688520699be5bebca89d121c1bd57c2b5b50a4cfeac  src/engine.rs\n4e45ad438213c99e812573f028934f4cc6d00bf607d74af56affd7a516f1a814  src/main.rs\n40848a51cd33c5d72396123429b8b8e8460c6eb7dd83d72e3a6d37f84fcffcef  src/scenario.rs\ndb8b1935a92ecf6884423c9fb670df6703cbd464a6da9f2939fa92e126b2c1e5  src/storage.rs\n9a89df2f6264b2ae71946840a3fa07b3471ad40b276b5fef2832e2ddc1abc127  src/witness.rs\n",
+    "scope": "Copied byte-for-byte from the previously published aggregate report, checked against its original build manifest. Preserved documentary artifact only: no per-case image binding was recorded for historical cases, and none is inferred retroactively."
+  },
+  "latest_build_check_source": {
+    "available": true,
+    "manifest": "9c5780f542aaf57e768880d6673532e0d02847271419ded8a0bd3c9fecfc08e6  Cargo.toml\n344d5637d168879f6c036a6b559ca6cf1e0044db19099dfd0d24d212bbf4a9c7  Cargo.lock\n338f5d5545374b738b2d0523cc9aeaae5506d0eff0f880f79d083de301b956dc  Dockerfile\nc97ecfda4d205190b973232dcfdb0c29748521c2534dd866bcc782f30b086738  .dockerignore\n72f70f36bd6f646ca562e6c3f9221abda66ac24e2b728e5fe54968af25fff39e  src/contract.rs\n5df8d848151bf530451714c6507e6df4ccfa04fa4618c20713bcb9dcbee62592  src/corpus.rs\n8dda4f5248cca3e2b51dbbdc9db354aacb19c6fa4b8e7b86966f081c89fa4961  src/engine.rs\ne875bb8606b0d97c079987de46a5821c918937f9c61f87115ab2d107dfda0b8f  src/main.rs\n40848a51cd33c5d72396123429b8b8e8460c6eb7dd83d72e3a6d37f84fcffcef  src/scenario.rs\ndb8b1935a92ecf6884423c9fb670df6703cbd464a6da9f2939fa92e126b2c1e5  src/storage.rs\n9a89df2f6264b2ae71946840a3fa07b3471ad40b276b5fef2832e2ddc1abc127  src/witness.rs\n",
+    "scope": "Mutable output of the most recent make check; may differ from the currently tagged image. This build artifact is not attributed to retained trials. Use each case's sealed source capture when available."
+  },
   "storage_accounting": "LZ4 enabled. Object bytes include WAL, SST, manifests, checkpoints and pending GC. Allocated bytes cover the entire backend and every retained case. Neither is an isolated codec compression ratio.",
   "unrun": [
     "replicated object-store HA",
