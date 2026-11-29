@@ -59,6 +59,12 @@ def backend_image():
 
 
 def load_image(image, nodes):
+    if image == IMAGE:
+        base_name = "docker.io/library/slatedb-kubernetes-workload"
+    elif image.startswith("chrislusf/seaweedfs:"):
+        base_name = "docker.io/chrislusf/seaweedfs"
+    else:
+        raise ValueError("Only this example's backend/workload images may be imported")
     arch = run(
         ["docker", "version", "--format", "{{.Server.Arch}}"], capture_output=True
     ).stdout.strip()
@@ -81,6 +87,8 @@ def load_image(image, nodes):
                 "--platform",
                 "linux/" + arch,
                 "--digests",
+                "--base-name",
+                base_name,
                 "-",
             ],
             stdin=exported.stdout,
@@ -244,10 +252,11 @@ def verify_all():
         raise RuntimeError("No acknowledged case to verify")
 
 
-def source_digest():
+def source_digest(cases=None):
+    cases = RESULTS / "cases" if cases is None else cases
     result = hashlib.sha256()
-    for path in sorted((RESULTS / "cases").glob("*/*")):
+    for path in sorted(cases.glob("*/*")):
         if path.name in ("fixture.json", "a.jsonl", "b.jsonl", "case-status.json"):
-            result.update(str(path.relative_to(RESULTS)).encode())
+            result.update(str(Path("cases") / path.relative_to(cases)).encode())
             result.update(path.read_bytes())
     return result.hexdigest()

@@ -1,6 +1,7 @@
 """Bounded benchmark and recovery scenarios, using native durable witnesses."""
 
 import json
+import hashlib
 import os
 import subprocess
 import sys
@@ -35,8 +36,28 @@ def wait_file(path, actor=None, seconds=180):
         time.sleep(0.2)
 
 
+def backend_counter_epoch():
+    state = json.loads(
+        kube("get", "pod", "object-store-0", "-o", "json", capture_output=True).stdout
+    )
+    containers = [
+        container
+        for container in state["status"]["containerStatuses"]
+        if container["name"] == "object-store"
+    ]
+    if len(containers) != 1:
+        raise RuntimeError("Expected one native object-store container status")
+    container = containers[0]
+    return {
+        "pod_uid": state["metadata"]["uid"],
+        "container_id": container["containerID"],
+        "started_at": container["state"]["running"]["startedAt"],
+        "restart_count": container["restartCount"],
+    }
+
+
 def snapshot():
-    values = {}
+    values = {"counter_epoch": backend_counter_epoch()}
     for name in ["cpu.stat", "memory.current", "memory.peak", "io.stat"]:
         values[name] = kube(
             "exec",
@@ -50,6 +71,7 @@ def snapshot():
         "exec", "object-store-0", "--", "du", "-sk", "/data", capture_output=True
     ).stdout
     values["at_ns"] = time.time_ns()
+    values["counter_epoch_after_capture"] = backend_counter_epoch()
     return values
 
 
@@ -68,6 +90,26 @@ def actor_exit(name, directory, role):
     with (directory / f"{role}-exit.json").open("x") as file:
         json.dump(result, file)
     kube("delete", "pod", name, "--wait=true", capture_output=True)
+
+
+def workload_source_identity():
+    """Compare actual cached workload images on both workers before input/timing."""
+    expected = None
+    for node in (WORKER, SECOND):
+        name = "source-" + str(time.time_ns())
+        pod(name, ["source"], node)
+        manifest = finish(name)
+        if not manifest.strip():
+            raise RuntimeError(
+                "Workload image returned an empty embedded source manifest"
+            )
+        canonical = manifest.rstrip("\n") + "\n"
+        observed = hashlib.sha256(canonical.encode()).hexdigest()
+        if expected is not None and observed != expected:
+            raise RuntimeError("Workload source manifests differ between owned workers")
+        expected = observed
+        kube("delete", "pod", name, "--wait=true", capture_output=True)
+    return expected
 
 
 def trial(rows, batch, kind="healthy"):
@@ -92,6 +134,7 @@ def trial(rows, batch, kind="healthy"):
         raise RuntimeError(
             "Insufficient shared-VM disk reserve; no source input started"
         )
+    workload_source = workload_source_identity()
     name = workload("init", str(rows), "1024", str(batch))
     directory = RESULTS / "cases" / name
     environment = {
@@ -104,6 +147,7 @@ def trial(rows, batch, kind="healthy"):
             ).stdout
         ),
         "contract": json.loads((ROOT / "config/backend-contract.json").read_text()),
+        "workload_source_manifest_sha256": workload_source,
         "backend": json.loads(
             kube(
                 "get", "pod", "object-store-0", "-o", "json", capture_output=True
@@ -119,6 +163,7 @@ def trial(rows, batch, kind="healthy"):
                 "environment_header": name,
                 "rows": rows,
                 "batch": batch,
+                "workload_source_manifest_sha256": workload_source,
                 "at_ns": environment["at_ns"],
             }
         ),
@@ -181,6 +226,7 @@ def trial(rows, batch, kind="healthy"):
                 "kind": kind,
                 "rows": rows,
                 "batch": batch,
+                "workload_source_manifest_sha256": workload_source,
                 "before": before,
                 "after": snapshot(),
                 "objects": stats,

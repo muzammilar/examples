@@ -12,8 +12,9 @@ replicas: an opened writer fences its predecessor; readers refresh asynchronousl
 | [Kubernetes applications](kubernetes-application/) | Focused batch benchmarks, whole-writer-worker pause/takeover, native fencing and retained-PVC replacement | Dedicated three-node kind cluster, Rust Pods and one local S3 backend |
 
 Pinned native library: latest stable **0.18.1**, rechecked for this deployment
-batch. Kubernetes's corrected 100,000-key bulk matrix measured **5,590 keys/s
-median (5,475–5,619)** in 128-key durable batches. A paused-writer handoff preserved
+batch. The reviewed Kubernetes rerun measured **5,467 keys/s
+median (5,338–5,551)** in 128-key durable batches across three 100,000-key trials.
+The historical 5,590 keys/s result remains separately reported. A paused-writer handoff preserved
 **103,456/103,456 ACK keys**, and backend Pod replacement preserved every completed
 case. Source/backend sizing failures remain recorded. These local diagnostics
 do not establish an overall performance winner. Replicated object storage,

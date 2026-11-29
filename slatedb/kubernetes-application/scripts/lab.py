@@ -2,7 +2,6 @@
 
 import json
 import sys
-import time
 from pods import (
     ROOT,
     RESULTS,
@@ -21,7 +20,6 @@ from pods import (
     verify_all,
     load_image,
     backend_image,
-    source_digest,
 )
 
 
@@ -152,63 +150,24 @@ def up():
 
 def main():
     action = sys.argv[1]
+    from teardown import require_active_lifecycle
+
+    require_active_lifecycle(action)
     if action == "kind-up":
         kind_up()
     elif action == "up":
         up()
-    elif action in ("test", "down"):
+    elif action == "test":
         owner()
         verify_all()
-        if action == "down":
-            proof = source_digest()
-            kube("delete", "namespace", "slatedb-lab", "--wait=true", "--timeout=180s")
-            (RESULTS / "verified-down").write_text(proof)
+    elif action == "down":
+        from teardown import down
+
+        down()
     elif action == "kind-down":
-        owner()
-        if not (RESULTS / "verified-down").exists():
-            raise RuntimeError("Run verified down before deleting kind")
-        if (RESULTS / "verified-down").read_text() != source_digest():
-            raise RuntimeError("Source witnesses changed after verification")
-        mounts = {
-            m["Name"]
-            for node in json.loads((RESULTS / "cluster-owner.json").read_text())
-            for m in json.loads(
-                run(["docker", "inspect", node], capture_output=True).stdout
-            )[0]["Mounts"]
-            if m["Type"] == "volume"
-        }
-        run(
-            [
-                "kind",
-                "delete",
-                "cluster",
-                "--name",
-                CLUSTER,
-                "--kubeconfig",
-                str(KUBECONFIG),
-            ]
-        )
-        remaining = set(
-            run(
-                ["docker", "volume", "ls", "--format", "{{.Name}}"], capture_output=True
-            ).stdout.splitlines()
-        )
-        if mounts & remaining:
-            raise RuntimeError("Owned node volumes remain")
-        KUBECONFIG.unlink(missing_ok=True)
-        retired = RESULTS / "retired" / str(time.time_ns())
-        retired.mkdir(parents=True)
-        for name in ("cases", "cluster-owner.json", "control-case", "verified-down"):
-            (RESULTS / name).rename(retired / name)
-        save(
-            "cleanup-" + retired.name + ".json",
-            {
-                "passed": True,
-                "cluster": CLUSTER,
-                "node_volumes_removed": sorted(mounts),
-                "private_kubeconfig_removed": True,
-            },
-        )
+        from teardown import destroy
+
+        destroy()
     elif action in ("benchmark", "failover", "backend-restart"):
         from scenarios import execute
 

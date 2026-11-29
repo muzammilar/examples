@@ -9,6 +9,9 @@ export ROWS ?= 100000
 export BATCH_SIZE ?= 128
 export RUN
 .NOTPARALLEL:
+.PHONY: check
+check:
+	$(PYTHON) -m unittest discover -s tests -p 'test_*.py'
 .PHONY: kind-up up test benchmark failover backend-restart down kind-down status test-production reconcile-pre-input report
 kind-up up test benchmark failover backend-restart down kind-down status reconcile-pre-input:
 	$(PYTHON) scripts/lab.py $@
