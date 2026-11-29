@@ -2,9 +2,11 @@
 
 ## Quick start
 
-Prerequisites: Docker Compose v2, Python 3.13 on PATH, about 14 GiB of available
+Prerequisites: Docker Compose v2, the repository’s pinned Rust/Cargo toolchain
+(`EXAMPLES_LOAD_DOTENV=0 nix develop`), `curl`, about 14 GiB of available
 container memory and disk headroom for native images, Rust builds and data.
-The workload builds/runs in Docker; no host Rust or JVM toolchain is needed.
+The workload builds/runs in Docker; the host Rust toolchain builds only its
+example-owned controller. No host JVM toolchain is needed.
 
 1. `make docker-up` — start the owned OM/SCM/DataNode/S3 topology.
 2. `make up` — build Rust, provision RATIS/THREE and verify a healthy control.
@@ -17,6 +19,145 @@ Retained `docker-up`, repeated `up`, fresh `test` and verified teardown ran.
 Teardown initially failed after all volumes were removed because an old image
 was already absent. Corrected resumable cleanup passed; the original error is
 retained. This does not mean every fault target passes.
+
+## Native controller migration
+
+The Make targets now build the self-contained Rust controller. Three independent
+reviews and 54 offline checks passed. Native startup, the control workload,
+OM failover, DataNode repair and retained setup passed. The aggregate
+`test-production` **failed** its final native replica check. Verified teardown,
+repeated cleanup and offline report replay passed. The original evaluation tables
+later in this README remain historical measurements.
+The existing Rust S3 workload and its locked dependencies are unchanged.
+
+The first native `docker-up` attempt failed before resource or data creation:
+the anonymous Docker config hid Docker Desktop's installed Compose plugin, so
+`docker compose --env-file` was rejected. A controlled version probe found
+Compose v5.1.4 using Desktop's bundled plugin directory. The controller now
+exposes only fixed Desktop/system plugin installation paths in its lab-owned
+config, without auth entries, credential helpers or user plugin directories,
+and checks Compose before recording bootstrap intent or creating resources.
+Linux's standard system plugin paths remain available. The original failure
+captures are preserved. The retry refused the first attempt's incomplete intent;
+manual reconciliation found no owned containers, volumes or networks and preserved
+that intent before retrying. The next attempt exposed an unquoted interpolation
+in the Compose volume list. Quoting the complete scalar fixed parsing; a new
+`compose config --quiet` gate now rejects invalid configuration before recording
+intent. Its failed intent was likewise preserved after empty native inventory
+checks. Corrected startup passed. The following `make up` refused an unchanged
+init container because Docker returned its eleven mounts in a different order.
+The captured IDs and mount fields agree. Normalizing both mount lists fixed the
+comparison without changing the ownership receipt; changed fields and duplicate
+destinations still fail. The retained-state retry passed with **34 objects,
+39,845,888 acknowledged bytes, zero missing bodies and zero mismatches**. All
+failed invocations remain failed.
+
+| Native recovery case | ACK objects | ACK bytes | ACKs during outage | Ambiguous writes | Full-body verification |
+|---|---:|---:|---:|---:|---|
+| Healthy, including multipart | 34 | 39,845,888 | n/a | 0 | Passed |
+| OM leader crash | 147 | 38,535,168 | 132 | 0 | Passed |
+| DataNode crash and repair | 275 | 72,089,600 | 141 | 2 | Passed; both ambiguous bodies also present and exact |
+
+The OM replacement leader was observed after **9.277 s**. Three healthy closed
+copies on a replacement holder were observed **66.185 s** after the DataNode
+crash, before restarting that node. These include polling overhead. Intentional
+first-write gates are excluded from claims about failover downtime; successful
+latency histograms exclude the two approximately 10-second ambiguous PUTs.
+
+Final native replica verification checked **458 keys** and failed **184**:
+34 healthy, 147 OM-case and 3 DataNode-case keys. Across 462 blocks it reported
+188 missing-container replica references, each with two other passing replicas.
+All 456 acknowledged bodies and both visible ambiguous bodies remained readable.
+The failed native check resembles the original missing-container/location symptom;
+these records do not establish its cause or physical data loss. Logical readback
+and protected-container repair do not override that failed qualification.
+One separate post-recovery check failed the same 184 keys. The original
+aggregate result remains failed.
+
+The [native migration report](reports/RUST_CONTROLLER_VALIDATION.json) records
+every case, both failed replica checks, source identities, resource reductions
+and independently checked cleanup. Native diagnostics below are paced recovery
+observations, not an isolated capacity comparison:
+
+| Case | Successful PUT p50 / p99 (ms) | Sampled aggregate memory peak (MiB) | Highest actor mean CPU (% of one core) | Last allocated data bytes |
+|---|---:|---:|---:|---:|
+| Healthy | 35.679 / 1,224.703 | 4,202.8 | 37.63 | 2,172,854,272 |
+| OM failover | 24.447 / 61.759 | 4,366.4 | 20.90 | 2,290,728,960 |
+| DataNode recovery | 20.815 / 124.543 | 4,951.0 | 50.38 | 2,849,525,760 |
+
+Memory and directory observations are serial samples, not simultaneous native
+high-water marks; directory bytes include metadata and logs. CPU values describe
+observed actor intervals, not the whole stack. The report retains per-device disk
+read/write bytes and operations, interface traffic, counter gaps and limits.
+Source gzip-6 samples are **695 / 262,207 bytes** for two **262,144-byte** bodies;
+these measure input compressibility, not Ozone's storage compression or CPU cost.
+Host controller resources and physical disk latency/queue depth remain unmeasured.
+
+Each checkout gets a deterministic `ozone-s3-recovery-<checkout-hash>` Compose
+namespace. Native data journals live in `results/native-state/cases/`, bound to a
+separate expected-case inventory, per-case source seals and immutable workload
+image IDs. `results/native-retired/<generation>/` preserves completed generations;
+the original `results/retired/` and `reports/QUALIFICATION.json` are unchanged.
+
+`make check` performs offline formatting, regression tests and strict Clippy.
+`make historical-replay` independently reduces the retained five cases, ten
+resource captures, replica checks, rolling restart and final I/O counters. Counts,
+verdicts, hashes and source identities match exactly; floating-only comparisons
+allow at most four ULP for JSON decimal round trips. Replay is not a new run or
+historical process-epoch qualification. Explicit replay fails when its ignored raw
+corpus is unavailable. `make report` writes only ignored
+`results/native-report.json`. Any historical raw footprint requires complete
+strict replay. Without old raw files, a validated native generation references
+the tracked historical report by path and SHA and marks its raw evidence
+unavailable/not replayed. Native evidence and per-device epoch-qualified
+diagnostics remain separate from the original measurements.
+
+`make cli` runs a managed, bounded native OM-role query. It no longer opens an
+unmanaged interactive shell. For another native Ozone query, use argv directly:
+
+```sh
+.build/controller-target/debug/ozone-recovery-controller cli -- admin scm roles --service-id scmservice --json
+```
+
+Interrupted processes retain their task receipts and captured streams under
+`results/native-tasks/`. The controller never blindly replays an ambiguous mutation
+or adopts a task by its name. Inspect the recorded local endpoint, immutable ID,
+actual task and journals first. `make finish-tasks` captures/removes only tasks with
+sealed immutable IDs which have already stopped; failed original exits remain
+failed. A launch receipt without an ID needs explicit manual inspection and
+reconciliation. A failed case containing ACKs blocks destructive cleanup until its
+original witnesses and effects have been explicitly reconciled.
+
+The diagnostic controller actions `recover-direct-memory` and
+`reconfigure-before-input` retain the old correction capabilities, restricted to
+zero-ACK precondition cases and exact persistent-volume identities. They retain
+original failed statuses and independently read any published ambiguous bodies;
+they do not automatically replay obsolete sizing changes. An interrupted
+bootstrap or configuration correction fails closed with its intent retained.
+Inspect before manually reconciling it; automatic adoption is not supported.
+
+Fault injection seals its immutable target and local endpoint before sending the
+kill request. Even an ambiguous kill or controller interruption runs bounded
+restoration against that exact container ID; successful restoration never changes
+the original failed outcome. Native command groups are fenced before reaping their
+reserved leader, including on capture errors. This does not claim containment of
+programs that deliberately escape into another process session.
+
+Repeated cleanup revalidates the archived expected-case inventory and original
+source proof. Historical report publication also replays the retained corpus
+before replacing the native report, so missing historical cases cannot disappear
+silently from a later publication.
+
+The native resource sampler brackets counters with container identity and native
+`StartedAt` epochs, and excludes changing/decreasing or nonpositive-time intervals.
+New disk-I/O reductions retain device major/minor identities and require matching
+field/device sets; unavailable fields or changed sets create gaps. Stacked devices
+are never summed into an alleged physical total. Historical arithmetic is preserved
+only for replay.
+Samples and serial disk observations remain diagnostics. Host controller CPU and
+memory, isolated compression CPU cost, physical device latency/queue depth and
+independent-host failures remain unmeasured; this migration adds no sustained
+comparison or performance winner.
 
 ## Architecture and files
 
@@ -33,7 +174,8 @@ back from the effective bucket, not inferred from YAML.
 | `compose.yaml`, `deploy/ozone.env` | Owned network/volumes, limits and lab timers |
 | `config/backend-contract.json` | Operations, retry/deadline rules, fault expectations and omissions |
 | `object-workload/` | Rust source, locked dependencies and multi-stage Dockerfile |
-| `scripts/` | Thin Make dispatcher plus focused lifecycle, topology, evidence, scenario, diagnostic and teardown modules |
+| `deployment-controller/` | Native Rust lifecycle, task ownership, source/history checks, topology, recovery, resource sampling and offline tests |
+| `scripts/`, `tests/` | Original Python implementation and tests, retained during native migration validation; observer aliases retain their original repository targets |
 | `tests/` | Reject dead/stale copies and failed native JSON verdicts |
 | `docs/` | Failed configurations and source-backed verifier investigation |
 | `reports/QUALIFICATION.json` | Numeric outcomes, resource samples and evidence identifiers |

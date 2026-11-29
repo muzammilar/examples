@@ -46,7 +46,7 @@ observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,planned,0
 observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,planned,0
 observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,planned,0
 observability/three-signal-incident/docker-compose,12,2010,1870,Rust,planned,0
-ozone/s3-recovery,12,1702,1579,Rust,in progress,0
+ozone/s3-recovery,12,1702,1579,Rust,complete,1702
 ozone/single-node,4,352,325,Rust,complete,352
 pinot/delivery-status,2,660,614,Rust,planned,0
 pinot/kubernetes-helm,9,2112,1974,Rust,in progress,0

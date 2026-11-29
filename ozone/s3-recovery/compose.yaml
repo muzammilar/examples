@@ -12,7 +12,7 @@ x-ozone: &ozone
     driver: json-file
     options: {max-size: 16m, max-file: '2'}
 x-workload: &workload
-  image: ozone-object-workload:local
+  image: ${OZONE_LAB_WORKLOAD_IMAGE:-ozone-object-workload:local}
   pull_policy: never
   profiles: [tools]
   user: '${LAB_UID:?use Make}:0'
@@ -32,7 +32,7 @@ x-workload: &workload
     ALL_PROXY: ''
     NO_PROXY: '*'
     RUST_BACKTRACE: '1'
-  volumes: [./results:/journal]
+  volumes: ['${OZONE_LAB_JOURNAL:-./results}:/journal']
   logging: *logging
 services:
   init-storage:

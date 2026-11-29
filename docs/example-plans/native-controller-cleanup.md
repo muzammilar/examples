@@ -64,8 +64,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Current progress: validated removed source totals **8,468 original Python lines:
-2,965 to Rust and 5,503 to C++**. The ledger's `migrated_original_python_lines`
+Current progress: validated removed source totals **10,170 original Python lines:
+4,667 to Rust and 5,503 to C++**. The ledger's `migrated_original_python_lines`
 records partial owners separately from their immutable baseline totals. Existing
 native application code does not count. SlateDB's native workflow passed, but
 **113 original helper lines** remain active targets for Pinot and are not credited.
@@ -79,6 +79,7 @@ this migration's approved source-line allocation.
 
 | Source owner | Destination | Original Python lines | Validation/status |
 |---|---|---:|---|
+| Ozone S3 recovery | Rust | 1,702 | Complete controller migration: three independent reviews, 54 offline checks, historical replay, control/OM/DataNode recovery, retained setup and verified repeated cleanup. 456 ACK bodies plus two visible ambiguous bodies reconciled; both native replica checks fail 184/458 keys and aggregate production qualification remains failed. |
 | Ozone minimal | Rust | 352 | Independent review, 25 offline controls, live lifecycle/retained setup, repeated cleanup |
 | Pinot minimal | Rust | 270 | Independent review, 16 offline controls, live lifecycle/retained setup, verified cleanup |
 | SlateDB minimal | C++ | 239 | Independent review, strict compiler/format/CTest checks, live lifecycle/retained setup and repeated cleanup; native Rust application unchanged |
