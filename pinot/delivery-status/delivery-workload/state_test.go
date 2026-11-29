@@ -34,15 +34,15 @@ func TestPartialAcknowledgementIsNotAccepted(t *testing.T) {
 	}
 }
 func TestWrongBodyCannotPassAsIngestionLag(t *testing.T) {
-	want := Event{OrderID: 7, Version: 3, Body: "good"}
+	f := Fixture{Rows: 10, TimeMS: 1000}
+	want := events(f, 7)[1]
 	got := want
 	got.Body = "bad"
-	if _, err := inspect(map[int64]Event{7: got}, map[int64]Event{7: want}, false); err == nil {
+	if _, err := inspect(f, map[int64]Event{7: got}, map[int64]Event{7: want}, false); err == nil {
 		t.Fatal("wrong body accepted")
 	}
-	got = want
-	got.Version = 2
-	if lag, err := inspect(map[int64]Event{7: got}, map[int64]Event{7: want}, false); err != nil || lag != 1 {
+	got = events(f, 7)[2]
+	if lag, err := inspect(f, map[int64]Event{7: got}, map[int64]Event{7: want}, false); err != nil || lag != 1 {
 		t.Fatalf("permitted lag misclassified: %v %d", err, lag)
 	}
 }

@@ -15,7 +15,9 @@ import (
 	"time"
 )
 
-var httpClient = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil, MaxIdleConns: 8, MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second}}
+var httpClient = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{Proxy: nil, MaxIdleConns: 8, MaxIdleConnsPerHost: 4, IdleConnTimeout: 30 * time.Second}, CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+	return fmt.Errorf("redirects are outside the fixed local endpoint contract")
+}}
 
 func request(method, url string, body []byte) ([]byte, error) {
 	// Endpoints are fixed, local Compose service names; no public fallbacks.
@@ -53,6 +55,16 @@ type QueryResult struct {
 	TimeUsedMS          int64             `json:"timeUsedMs"`
 }
 
+func (r QueryResult) complete() error {
+	if len(r.Exceptions) > 0 {
+		return fmt.Errorf("native exceptions: %.500s", r.Exceptions)
+	}
+	if r.NumServersQueried < 1 || r.NumServersResponded != r.NumServersQueried {
+		return fmt.Errorf("incomplete native response: %d/%d servers responded", r.NumServersResponded, r.NumServersQueried)
+	}
+	return nil
+}
+
 func query(f Fixture) (map[int64]Event, QueryResult, error) { return queryWhere(f, "") }
 func queryWhere(f Fixture, where string) (map[int64]Event, QueryResult, error) {
 	var result QueryResult
@@ -64,8 +76,8 @@ func queryWhere(f Fixture, where string) (map[int64]Event, QueryResult, error) {
 	if err = json.Unmarshal(data, &result); err != nil {
 		return nil, result, err
 	}
-	if len(result.Exceptions) > 0 {
-		return nil, result, fmt.Errorf("native exceptions: %.500s", result.Exceptions)
+	if err := result.complete(); err != nil {
+		return nil, result, err
 	}
 	out := make(map[int64]Event, len(result.ResultTable.Rows))
 	for _, row := range result.ResultTable.Rows {
@@ -87,8 +99,30 @@ func queryWhere(f Fixture, where string) (map[int64]Event, QueryResult, error) {
 	result.ResultTable.Rows = nil
 	return out, result, nil
 }
-func inspect(actual, expected map[int64]Event, final bool) (int, error) {
+func inspect(f Fixture, actual, expected map[int64]Event, final bool) (int, error) {
 	lag := 0
+	for id, got := range actual {
+		if id < 0 || id >= int64(f.Rows) || got.Version < 1 || got.Version > 3 {
+			return lag, fmt.Errorf("row outside source domain: order %d version %d", id, got.Version)
+		}
+		// Versions share immutable fields. Source ACKs supply the witnessed body;
+		// an as-yet unacknowledged in-flight key uses its deterministic fixture.
+		want, exists := expected[id]
+		if !exists {
+			want = events(f, id)[0]
+		}
+		want.Version = got.Version
+		want.TimeMS = f.TimeMS + int64(got.Version)
+		want.Status = "created"
+		if got.Version == 2 {
+			want.Status = "shipping"
+		} else if got.Version == 3 {
+			want.Status = "delivered"
+		}
+		if got != want {
+			return lag, fmt.Errorf("wrong body at order %d version %d", id, got.Version)
+		}
+	}
 	for id, want := range expected {
 		got, exists := actual[id]
 		if !exists || got.Version < want.Version {
@@ -139,7 +173,7 @@ func verify(f Fixture) error {
 		actual, native, err := query(f)
 		timings = append(timings, time.Since(begin).Nanoseconds())
 		if err == nil {
-			lag, wrong := inspect(actual, expected, true)
+			lag, wrong := inspect(f, actual, expected, true)
 			if wrong != nil {
 				return wrong
 			}
@@ -176,7 +210,7 @@ func watch(f Fixture) error {
 			row["result"] = "fail"
 			row["error"] = queryErr.Error()
 		} else {
-			lag, wrong := inspect(actual, expected, false)
+			lag, wrong := inspect(f, actual, expected, false)
 			if wrong != nil {
 				return wrong
 			}
@@ -225,7 +259,7 @@ func benchmark(f Fixture) error {
 			if err != nil {
 				return err
 			}
-			lag, err := inspect(actual, expected, true)
+			lag, err := inspect(f, actual, expected, true)
 			if err != nil {
 				return err
 			}

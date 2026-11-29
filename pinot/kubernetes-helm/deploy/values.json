@@ -1,0 +1,143 @@
+{
+  "cluster": {
+    "name": "PinotLab"
+  },
+  "image": {
+    "repository": "docker.io/apachepinot/pinot",
+    "tag": "1.6.0",
+    "pullPolicy": "Never"
+  },
+  "controller": {
+    "replicaCount": 1,
+    "jvmOpts": "-Xms128m -Xmx512m -XX:MaxDirectMemorySize=256m -XX:ActiveProcessorCount=2",
+    "nodeSelector": {
+      "kubernetes.io/hostname": "pinot-helm-worker"
+    },
+    "resources": {
+      "requests": {
+        "cpu": "100m",
+        "memory": "256Mi"
+      },
+      "limits": {
+        "cpu": "1",
+        "memory": "1536Mi"
+      }
+    },
+    "external": {
+      "enabled": false
+    },
+    "persistence": {
+      "enabled": true,
+      "size": "2Gi"
+    },
+    "probes": {
+      "readinessEnabled": true,
+      "livenessEnabled": false
+    }
+  },
+  "broker": {
+    "replicaCount": 1,
+    "jvmOpts": "-Xms128m -Xmx512m -XX:MaxDirectMemorySize=256m -XX:ActiveProcessorCount=2",
+    "nodeSelector": {
+      "kubernetes.io/hostname": "pinot-helm-worker"
+    },
+    "resources": {
+      "requests": {
+        "cpu": "100m",
+        "memory": "256Mi"
+      },
+      "limits": {
+        "cpu": "1",
+        "memory": "1536Mi"
+      }
+    },
+    "external": {
+      "enabled": false
+    },
+    "probes": {
+      "readinessEnabled": true,
+      "livenessEnabled": false
+    }
+  },
+  "server": {
+    "replicaCount": 3,
+    "jvmOpts": "-Xms128m -Xmx512m -XX:MaxDirectMemorySize=256m -XX:ActiveProcessorCount=2",
+    "resources": {
+      "requests": {
+        "cpu": "100m",
+        "memory": "256Mi"
+      },
+      "limits": {
+        "cpu": "1",
+        "memory": "1536Mi"
+      }
+    },
+    "persistence": {
+      "enabled": true,
+      "size": "2Gi"
+    },
+    "extra": {
+      "configs": "pinot.server.instance.max.segment.preload.threads=2\npinot.set.instance.id.to.hostname=true\n"
+    },
+    "affinity": {
+      "podAntiAffinity": {
+        "requiredDuringSchedulingIgnoredDuringExecution": [
+          {
+            "labelSelector": {
+              "matchExpressions": [
+                {
+                  "key": "component",
+                  "operator": "In",
+                  "values": [
+                    "server"
+                  ]
+                }
+              ]
+            },
+            "topologyKey": "kubernetes.io/hostname"
+          }
+        ]
+      }
+    },
+    "probes": {
+      "readinessEnabled": true,
+      "livenessEnabled": false
+    }
+  },
+  "minion": {
+    "replicaCount": 0
+  },
+  "minionStateless": {
+    "replicaCount": 0
+  },
+  "zookeeper": {
+    "enabled": true,
+    "replicaCount": 1,
+    "nodeSelector": {
+      "kubernetes.io/hostname": "pinot-helm-worker"
+    },
+    "heapSize": 128,
+    "resources": {
+      "requests": {
+        "cpu": "100m",
+        "memory": "128Mi"
+      },
+      "limits": {
+        "cpu": "500m",
+        "memory": "256Mi"
+      }
+    },
+    "image": {
+      "repository": "docker.io/library/zookeeper",
+      "tag": "3.9.7",
+      "pullPolicy": "Never"
+    },
+    "persistence": {
+      "enabled": true,
+      "size": "1Gi"
+    },
+    "adminServer": {
+      "enabled": false
+    }
+  }
+}

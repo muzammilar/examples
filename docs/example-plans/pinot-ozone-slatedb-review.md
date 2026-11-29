@@ -1,0 +1,68 @@
+# Independent review: Pinot, Ozone and SlateDB
+
+Scope: each system's minimal, replicated Compose and Kubernetes example, including
+the tracked workload source reused by those examples. Three independent review
+agents inspected application/oracle code, lifecycle/fault code and measurement/
+reporting code. They then cross-reviewed the fixes; the parent reviewed patches
+and runs the live labs. README statements and prior exit codes were not accepted
+as sufficient evidence.
+
+This is an **in-progress review record**. Source fixes and offline regressions do
+not qualify unfinished live Kubernetes deployments. The accepted performance
+depth remains **level 3**; code review is not permission to add a deeper benchmark.
+
+## Confirmed defects
+
+| Area | Defect and impact | Correction / evidence |
+|---|---|---|
+| Pinot producer, Compose/Kubernetes | `ProduceSync` returns callback-ordered results. Pairing `result[i]` with input `batch[i]` could journal the wrong event as acknowledged when partitions had mixed outcomes. | Map `result.Record` identity to its actual event; reordered mixed-success regression. Pinned SDK tests passed in Docker. Prior all-success corpora still contained every event; this does not retroactively show data loss. |
+| Pinot live oracle | A lower version was treated as lag without validating its body; impossible newer versions could be counted as successful live reads. Transient corruption could disappear before final reconciliation. | Validate observed key/version domain and all known-version fields before classifying staleness. Reproduced corrupt stale and impossible-newer rows; regressions now pass. Final exact readback remains a separate gate. |
+| Pinot native response accounting | HTTP 200 with no exceptions could count as a successful read despite missing server responses. | Require positive queried-server count and equality with responding servers. Preserved histories contain **0 incomplete responses among 90 reported successful reads**; those old counts remain supported. |
+| Pinot HTTP isolation | The initial URL allowlist did not prevent the HTTP client's default redirect following from reaching another endpoint. | Reject redirects; regression uses a fake transport and proves no second request is sent. No external endpoint was contacted by that test. |
+| Pinot Kubernetes Pod rendering | Producer environment overrides were accidentally nested under a command override. Ordinary producer Pods dropped batch/pause settings, so planned batch-1 measurements would actually use batch 128 and 10 ms pacing. | Render extra environment independently of command overrides; inspect the rendered Pod in an offline regression. Caught before the Kubernetes matrix ran. |
+| Pinot Kubernetes outage test | Small row overrides could finish all input before injection; the minimum hold clock started before pause completed. A case could pass without source writes during the actual outage. | Require more than the initial batch, confirm native paused state, start the hold clock afterward, and count complete ACK records strictly inside the outage. The live 100,000-entity case passed, with **399,488 events ACKed while paused**. |
+| Ozone Kubernetes outage test | A good aggregate ACK ratio could hide zero source progress while the member was absent. | Require timestamped ACK progress after actual Pod deletion and before requesting its return. Offline tests exclude pre-fault, post-return and partial-tail records. Live Kubernetes execution remains pending. |
+| Minimal SlateDB/Ozone completion | Exact readback of a nonempty partial ACK set was not proof that the requested 100/10-item corpus finished. Cleanup reports used fixed full-corpus counts. | Require native writer completion and exact full expected count before qualification/cleanup. Offline truncated/ambiguous-corpus regressions pass. Original saved writers did complete **100** and **10** items respectively; the historical successful runs are not reclassified as partial. |
+| Minimal Pinot/SlateDB ownership | Without a receipt, setup rejected existing containers but could adopt project-labeled retained volumes and later delete them. | Check containers, volumes and networks before setup. Real isolated sentinel-volume tests proved rejection before setup and preserved the marker; the tests then removed only their own newly created volumes. |
+| Minimal Pinot/SlateDB controllers | Separate Make processes were not serialized, allowing setup/teardown or case-receipt races. | Add an example-owned controller lock. A stale lock requires diagnosis, not silent removal. |
+| SlateDB verifier resource coverage | Full verification did not instantiate the native final-resource guard; short-lived verifier CPU/memory could escape sampling. | Add per-invocation native capture with timestamped filenames and retain both historical and new capture forms. These are container-lifetime counters, including when several verifications share one process. Rust rebuild/live revalidation remains pending. |
+| Kubernetes resource epochs | Pod UID alone does not identify a container's counter lifetime. Restarts during/between snapshots can yield plausible positive but invalid CPU/I/O differences. | Bracket snapshots with container ID/start-time/restart-count checks; refuse differences across changed/missing epochs. Historical unbracketed counters stay preserved and explicitly unverified. |
+| SlateDB Kubernetes / Ozone Compose reports | Curators selected current/latest archived cases while aggregating all historical trial/resource files. A second lifecycle could omit old failures or break reporting. | Index all active and retired cases, reject duplicate identities/paths, and test multiple lifecycle archives including failed cases. |
+| Kubernetes interrupted cleanup | Namespace/PVC deletion preceded the cleanup proof; interruptions could make both repeat verification and final deletion impossible. Further interruptions after kind deletion or during archival also wedged cleanup. | Persist durable source/ownership intents before mutation, resume exact surviving resources and partial archival, and test the crash boundaries. Live final lifecycle validation remains part of each deployment run. |
+| Kubernetes namespace replacement | Checking a namespace UID and then deleting by name can delete a replacement namespace. Helm uninstall introduced an additional unfenced interval. | Use native DELETE UID preconditions. Pinot's pinned chart is namespaced-only, so delete its verified namespace directly and let Kubernetes collect the release resources; do not run an unfenced uninstall. Replacement-at-delete regressions preserve foreign namespaces. |
+| Ozone Kubernetes replacement volumes/archive | Name-only volume receipts could delete a newly created same-name volume on retry; an unreserved archive path could adopt an unrelated directory. | Persist creation identities and check holders before non-force volume removal; reserve/mark the archive before deleting the cluster and reject replacement markers/directories. |
+| Kubernetes pending cleanup | New setup or workload operations could recreate state between namespace deletion and completed cluster cleanup. | Reject state-creating operations while deletion intents are pending; support a separately verified fresh lifecycle after completion. |
+| New Kubernetes capacity guards | Initial pre-import disk checks did not budget later retained trials. Large legal Ozone inputs could fill the shared Docker VM. | Check actual current free disk before each source fixture, budgeting replicated/transient bytes and an 8 GiB reserve. This is not a declared disk-full chaos experiment. |
+
+One review claim was corrected during cross-review: SlateDB did **not** already
+capture every verification and then lose later files to `AlreadyExists`; the
+verifier guard was absent. The real defect is missing capture, as recorded above.
+Reviewer claims require the same source-path verification as author claims.
+
+## Runtime startup findings
+
+The new Pinot Kubernetes deployment first encountered **pre-input harness
+failures**, not measured Kafka/Pinot data loss:
+
+- Importing digest-only OCI archives without `ctr images import --base-name`
+  created autogenerated image names. Kubernetes `Never` pulls then failed; merely
+  adding the expected alias also exposed stale CRI checkpoint-image references.
+  The importer now uses the documented native base-name option. The owned workers'
+  pre-input image metadata was repaired and containerd restarted; native PVCs were
+  retained. The failed logs remain ignored under that example's `results/`.
+- Kafka advertised its controller through a Service that withheld endpoints until
+  broker readiness. Broker readiness itself needed that controller connection.
+  Publishing the native endpoint before readiness broke the bootstrap cycle.
+
+The preserved minimal Pinot QuickStart route-discovery failure, Ozone native
+replica-verifier/restart failures and SlateDB backend-volume-slot failure remain
+in their original example documentation. These review fixes do not erase those
+outcomes or establish an unrun performance winner.
+
+## Review boundaries
+
+The reviewers read the nine examples' source, controllers, manifests, Dockerfiles,
+Make entry points, tests and relevant compact/raw evidence. They did not audit
+every upstream engine implementation, every raw operation or container image byte.
+Offline mock tests establish controller decisions; only executed live tests prove
+that this version of the lab actually injected a fault and recovered its data.

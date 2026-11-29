@@ -116,9 +116,17 @@ from any isolated compression-codec claim. Unavailable I/O counters are not zero
 
 No saturation sweeps, upgrade/partition matrix, long soak or broad tuning campaign
 belongs to this level-3 pass. A matched ClickHouse/StarRocks delivery workload is a
-future comparison; no performance winner is established. Single-node/Helm,
-permanent disk loss, retention pressure, backup/restore and metadata/Kafka HA are
-unrun follow-ups linked from the parent README.
+future comparison; no performance winner is established. Separate
+[minimal](../single-node/) and [Helm](../kubernetes-helm/) examples now ran;
+permanent disk loss, retention pressure, backup/restore and metadata/Kafka HA
+remain follow-ups linked from the parent README.
+
+The shared Go workload's review corrected callback-ordered Kafka ACK attribution,
+live row-domain/body validation, incomplete native responses and redirect isolation.
+Pinned SDK regressions and the Kubernetes workload exercised the corrected code.
+The Compose measurements above remain historical evidence for their recorded
+source; they are not a newly rerun Compose performance comparison. See the
+[three-reviewer findings](../../docs/example-plans/pinot-ozone-slatedb-review.md).
 
 [Tagged validation source](https://github.com/apache/pinot/blob/release-1.6.0/pinot-segment-local/src/main/java/org/apache/pinot/segment/local/utils/TableConfigUtils.java),
 [upsert guidance](https://docs.pinot.apache.org/build-with-pinot/ingestion/upsert-dedup/upsert),

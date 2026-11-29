@@ -1,0 +1,65 @@
+{
+  "system": "Apache Pinot 1.6.0",
+  "operations_in_scope": [
+    "Kafka append",
+    "versioned FULL upsert",
+    "SQL exact latest-row projection",
+    "whole owned server-worker pause and retained-storage recovery"
+  ],
+  "consistency": "asynchronous Kafka ingestion; convergence against highest acknowledged version, not immediate linearizability",
+  "atomicity": "one event per primary key; no multi-key transaction claim",
+  "idempotency": "franz-go native producer idempotence and identical-content duplicate versions; no end-to-end exactly-once claim",
+  "partitioning": "explicit order_id modulo 3, fixed 3 partitions; do not change partition count during this test",
+  "delete_ttl": "not exercised; configured 7-day retention is not TTL qualification",
+  "replication": {
+    "pinot_segment_copies": 3,
+    "kafka_copies": 1,
+    "zookeeper_members": 1,
+    "controller_instances": 1,
+    "broker_instances": 1
+  },
+  "reference_client": {
+    "franz_go": "1.22.3",
+    "brokers": [
+      "kafka:9092"
+    ],
+    "required_acks": "all ISR",
+    "linger_ms": 5,
+    "record_delivery_timeout_s": 20,
+    "produce_call_timeout_s": 25,
+    "max_buffered_records": 8192,
+    "batch_entities": "PRODUCER_BATCH_ROWS: default 128, explicit matrix 1 and 128 (four events/entity)",
+    "http_timeout_s": 10,
+    "native_sql_timeout_ms": 5000,
+    "final_convergence_timeout_s": 120,
+    "max_entities": 1000000,
+    "inter_batch_pause_ms": 0
+  },
+  "fault": {
+    "role": "one server-only owned worker",
+    "signal": "docker pause/unpause",
+    "minimum_hold_s": 45,
+    "expected": "temporary errors/ingestion lag allowed; exact final ACK set while down; native three-copy assignment restored after return"
+  },
+  "limits": {
+    "server_cpu_each": 1,
+    "server_memory_mib_each": 1536,
+    "server_heap_mib_each": 512,
+    "server_direct_memory_mib_each": 256,
+    "producer_cpu": 1,
+    "producer_memory_mib": 1024,
+    "reader_cpu": 1,
+    "reader_memory_mib": 1024
+  },
+  "unqualified": [
+    "Kafka loss",
+    "metadata/control HA",
+    "physical power loss",
+    "permanent disk loss",
+    "independent backup restore",
+    "multi-key atomicity",
+    "independent physical failure domains",
+    "continuous source writes during server rejoin",
+    "independent exact readback from each assigned replica"
+  ]
+}

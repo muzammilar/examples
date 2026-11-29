@@ -1,0 +1,29 @@
+{
+  "pinot": {
+    "version": "1.6.0",
+    "repository": "docker.io/apachepinot/pinot",
+    "index_sha256": "922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+    "platforms": {
+      "amd64": "sha256:170cffa6e520966913d4240679ca74c406035c15449c9afc37523f668220a8bf",
+      "arm64": "sha256:cefeacc0ce19cb3c4942578971ce7f9a6c797b799db83a52c143c52084178124"
+    }
+  },
+  "zookeeper": {
+    "version": "3.9.7",
+    "repository": "docker.io/library/zookeeper",
+    "index_sha256": "23f7fe549a6be53e39f9bf90cfa82542b4c7df8e8a19374ce4f3625cd11fa86b",
+    "platforms": {
+      "amd64": "sha256:328e6e63c5249a637f0b0763969e24e545e6fad273a294627280314b6f527bbd",
+      "arm64": "sha256:fd0239e280ea73ed96175aab6b1b76f80662f361ce630eac081f9aa38d4c4c16"
+    }
+  },
+  "kafka": {
+    "version": "4.3.2",
+    "repository": "docker.io/apache/kafka",
+    "index_sha256": "852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7",
+    "platforms": {
+      "amd64": "sha256:8f325fc00143fed78eabe00b033a86747078bb06edc21345d06651f77ae44f30",
+      "arm64": "sha256:46381c24a695b004d4f0a3a1ca7e5f5de20b3e406b95ab31c05d33327f21339e"
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "schemaName": "TABLE_NAME",
+  "primaryKeyColumns": ["order_id"],
+  "dimensionFieldSpecs": [
+    {"name":"order_id","dataType":"LONG"},
+    {"name":"customer_id","dataType":"INT"},
+    {"name":"version","dataType":"INT"},
+    {"name":"cents","dataType":"LONG"},
+    {"name":"status","dataType":"STRING"},
+    {"name":"body","dataType":"STRING"}
+  ],
+  "dateTimeFieldSpecs": [{"name":"time_ms","dataType":"LONG","format":"1:MILLISECONDS:EPOCH","granularity":"1:MILLISECONDS"}]
+}

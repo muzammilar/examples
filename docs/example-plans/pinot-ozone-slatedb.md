@@ -5,6 +5,11 @@ removed. Temporal is not part of this batch. Everything runs in local isolated
 Docker/Compose, later supported kind deployments with private contexts. No real
 AWS configuration, credentials, accounts or buckets; no MinIO.
 
+The [independent code-review record](pinot-ozone-slatedb-review.md) tracks confirmed
+application, oracle, lifecycle and measurement bugs, their fixes and validation
+limits. Review findings are separate from database-engine failures and from live
+qualification; no author or reviewer success claim substitutes for evidence.
+
 ## First pass: establish the three workload boundaries
 
 | System | Initial runnable project | Representative correctness/recovery question |
@@ -52,7 +57,9 @@ Deployment follow-up approved on 2026-11-28: add minimal examples without a
 performance campaign and benchmark separate Kubernetes deployments at **level 3**,
 using the latest stable system versions. SlateDB's two deployment examples now
 ran; Pinot's minimal one-server ingestion and Ozone's minimal ten-object
-single-copy deployment also passed. Pinot Helm and Ozone Kubernetes are in progress. Each kind example
+single-copy deployment also passed. Pinot Helm passed worker recovery, nine
+bounded trials, retained setup, fresh recreation and cleanup. Ozone Kubernetes
+and SlateDB's review-fix revalidation are in progress. Each kind example
 owns its context and lifecycle; no real AWS resources are allowed.
 
 - SlateDB: [writer-fencing README and measured report](../../slatedb/writer-fencing/)
