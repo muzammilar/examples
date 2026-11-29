@@ -38,6 +38,12 @@ the original 119/94 ACK outage counts were independently replayed, not rerun.
 The parent's final Pinot checks also exposed timestamp collisions between parallel
 test fixtures on macOS; an atomic sequence now separates same-clock-tick paths.
 The failed test log is preserved under ignored `.build/migration/`.
+Source preparation also had unsafe symlink paths: a redirected `.build` parent
+could delete tracked workload source, and Ozone's manifest output leaf could
+overwrite it. Isolated fake-source sentinels reproduced both failures; no real
+source was touched. Real/disjoint build-path checks and atomic manifest publication
+now protect Ozone; its 20 offline controls pass. SlateDB's corresponding C++ guards
+are under final review before its first native lifecycle.
 
 | Area | Defect and impact | Correction / evidence |
 |---|---|---|

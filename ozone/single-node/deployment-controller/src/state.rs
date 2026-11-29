@@ -101,9 +101,9 @@ pub fn write_once(path: &Path, body: &[u8]) -> Result<()> {
     result
 }
 
-pub fn replace_report(path: &Path, body: &[u8]) -> Result<()> {
-    let parent = path.parent().ok_or("Report path has no parent")?;
-    let temporary = parent.join(format!(".controller-report-{}", unique_name()?));
+pub fn replace_file(path: &Path, body: &[u8]) -> Result<()> {
+    let parent = path.parent().ok_or("Publication path has no parent")?;
+    let temporary = parent.join(format!(".controller-publication-{}", unique_name()?));
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -111,7 +111,7 @@ pub fn replace_report(path: &Path, body: &[u8]) -> Result<()> {
     file.write_all(body)?;
     file.sync_all()?;
     drop(file);
-    // A process crash leaves either the previous complete report or this entire
+    // A process crash leaves either the previous complete file or this entire
     // replacement. A leftover private temporary never qualifies as publication.
     fs::rename(&temporary, path)?;
     File::open(parent)?.sync_all()?;

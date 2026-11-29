@@ -41,6 +41,11 @@ canonical-path suffix, isolating concurrent checkouts. Cleanup is limited to the
 exact container IDs, four volume creation identities and network ID recorded by
 this example. The generated Docker context, Cargo caches/builds and raw results
 remain ignored; neither a sibling lifecycle nor a host Python interpreter is used.
+Materialization rejects a symlinked/non-directory `.build` parent and any overlap
+with tracked workload source before removing an old generated context. Atomic
+manifest replacement also unlinks a pre-existing output symlink without writing
+through it. Isolated sentinel regressions reproduce both former source-damage
+paths; **20 offline tests**, formatting and Clippy pass after these guards.
 
 `make check` runs offline Rust tests, formatting and strict Clippy checks. The
 regressions cover incomplete/ambiguous writers, incorrect readback summaries,

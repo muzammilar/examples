@@ -130,7 +130,7 @@ impl Intent {
     }
 
     pub fn finish(&self, results: &Path, report: &Path) -> Result<()> {
-        self.finish_with(results, report, state::replace_report)
+        self.finish_with(results, report, state::replace_file)
     }
 
     fn finish_with(

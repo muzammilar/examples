@@ -82,6 +82,10 @@ materialized files**. Ignore `.build/` and verify this with `git check-ignore` a
 the staged diff. Document the link and materialization in the example README.
 Each example owns its cluster, context, state, lifecycle and results.
 
+Before deleting a generated tree, verify its canonical destination stays within
+example-owned build space, is disjoint from tracked source, and has no symlinked
+parent. Checking only the final path component is insufficient.
+
 Keep the example root small: README, Makefile and clear subdirectories. Group
 controllers in `scripts/`, tests in `tests/`, deployment files in `deploy/`,
 curated results in `reports/`, and detailed notes in `docs/` by architecture or

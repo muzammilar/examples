@@ -64,7 +64,8 @@ results and the only usable recovery copy throughout cleanup.
 
 Current progress: Ozone level 3 is complete on the base commit. Its report
 normalization is committed. The minimal Ozone Rust controller passed independent
-review, 18 offline tests, its live lifecycle, retained setup and repeated cleanup;
+review, its live lifecycle, retained setup and repeated cleanup; source-safety
+follow-ups now pass 20 offline tests. Of the original baseline,
 its **352 original Python lines** are migrated. Pinot's minimal Rust controller
 also passed independent review, 16 offline tests and its checkout-isolated live
 lifecycle with retained setup and verified cleanup: **270 original Python lines**

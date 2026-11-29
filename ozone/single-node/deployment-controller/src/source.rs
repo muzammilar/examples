@@ -6,6 +6,7 @@ use std::{
 };
 
 pub fn materialize(root: &Path) -> Result<String> {
+    let root = root.canonicalize()?;
     let link = root.join("object-workload");
     if !fs::symlink_metadata(&link)?.file_type().is_symlink() {
         return Err("object-workload must remain the tracked source symlink".into());
@@ -19,16 +20,30 @@ pub fn materialize(root: &Path) -> Result<String> {
     if source != expected {
         return Err("Workload symlink points outside its repository source".into());
     }
-    let target = root.join(".build/object-workload");
-    if target.exists() {
-        if fs::symlink_metadata(&target)?.file_type().is_symlink() {
-            return Err("Refuse a symlink in the generated Docker context".into());
+    let build = root.join(".build");
+    match fs::symlink_metadata(&build) {
+        Ok(metadata) if !metadata.file_type().is_dir() => {
+            return Err("Generated build parent must be a real directory, not a symlink".into());
         }
-        fs::remove_dir_all(&target)?;
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&build)?,
+        Err(error) => return Err(error.into()),
+    }
+    let target = build.join("object-workload");
+    if target.starts_with(&source) || source.starts_with(&target) {
+        return Err("Generated Docker context overlaps the tracked workload source".into());
+    }
+    match fs::symlink_metadata(&target) {
+        Ok(metadata) if !metadata.file_type().is_dir() => {
+            return Err("Generated Docker context must be a real directory, not a symlink".into());
+        }
+        Ok(_) => fs::remove_dir_all(&target)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
     }
     copy_source(&source, &target)?;
     let manifest = image_manifest(&target)?;
-    fs::write(root.join(".build/source.sha256"), &manifest)?;
+    crate::state::replace_file(&root.join(".build/source.sha256"), manifest.as_bytes())?;
     Ok(manifest)
 }
 
@@ -154,10 +169,75 @@ mod tests {
         let expected = image_manifest(&source)?;
         assert_eq!(materialize(&root)?, expected);
         assert!(!root.join(".build/object-workload/target").exists());
+        // Replacing the generated manifest must unlink an existing leaf link,
+        // never truncate the tracked source it points at.
+        let manifest = root.join(".build/source.sha256");
+        fs::remove_file(&manifest)?;
+        std::os::unix::fs::symlink(source.join("Cargo.toml"), &manifest)?;
+        assert_eq!(materialize(&root)?, expected);
+        assert_eq!(fs::read(source.join("Cargo.toml"))?, b"Cargo.toml");
+        assert!(fs::symlink_metadata(&manifest)?.file_type().is_file());
         fs::remove_file(root.join("object-workload"))?;
         std::os::unix::fs::symlink(&temporary, root.join("object-workload"))?;
         assert!(materialize(&root).is_err());
         fs::remove_dir_all(temporary)?;
+        Ok(())
+    }
+
+    #[test]
+    fn symlinked_build_parent_cannot_delete_the_tracked_source() -> Result<()> {
+        let temporary = crate::state::test_directory("build-parent-sentinel")?;
+        let root = temporary.join("ozone/single-node");
+        let source = temporary.join("ozone/s3-recovery/object-workload");
+        fs::create_dir_all(&root)?;
+        fs::create_dir_all(source.join("src"))?;
+        fs::write(source.join("Cargo.toml"), "tracked source sentinel")?;
+        std::os::unix::fs::symlink(
+            "../s3-recovery/object-workload",
+            root.join("object-workload"),
+        )?;
+        std::os::unix::fs::symlink("../s3-recovery", root.join(".build"))?;
+        assert!(materialize(&root).is_err());
+        let sentinel = fs::read(source.join("Cargo.toml")).ok();
+        fs::remove_dir_all(temporary)?;
+        assert_eq!(
+            sentinel,
+            Some(b"tracked source sentinel".to_vec()),
+            "materialization deleted the fake tracked source through its build-parent symlink"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn generated_context_overlapping_source_is_rejected_before_deletion() -> Result<()> {
+        for shape in ["equal", "parent", "child"] {
+            let temporary = crate::state::test_directory("source-overlap-sentinel")?;
+            let root = temporary.join("ozone/single-node");
+            let source_link = temporary.join("ozone/s3-recovery/object-workload");
+            let target = root.join(".build/object-workload");
+            fs::create_dir_all(&target)?;
+            fs::create_dir_all(source_link.parent().ok_or("Fixture source parent")?)?;
+            fs::write(target.join("Cargo.toml"), "overlap sentinel")?;
+            let source = match shape {
+                "parent" => root.join(".build"),
+                "child" => target.join("nested-source"),
+                _ => target.clone(),
+            };
+            fs::create_dir_all(&source)?;
+            std::os::unix::fs::symlink(&source, &source_link)?;
+            std::os::unix::fs::symlink(
+                "../s3-recovery/object-workload",
+                root.join("object-workload"),
+            )?;
+            assert!(materialize(&root).is_err());
+            let sentinel = fs::read(target.join("Cargo.toml")).ok();
+            fs::remove_dir_all(temporary)?;
+            assert_eq!(
+                sentinel,
+                Some(b"overlap sentinel".to_vec()),
+                "overlapping source was deleted before rejection"
+            );
+        }
         Ok(())
     }
 }
