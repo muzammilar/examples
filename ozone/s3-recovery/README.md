@@ -140,6 +140,11 @@ as a codec ratio. Matched SeaweedFS/Garage/Ceph trials remain unrun; no winner.
   fail rather than silently restart metadata to obtain a pass.
 - `make report`: offline reduction of retained raw evidence to curated JSON.
 
+The report curator indexes active cases and every retired lifecycle, including
+failed cases, and rejects duplicate case identities or paths. Its archive
+regression test covers multiple retired lifecycles. Re-reduction after this fix
+left all previously published result values unchanged; it is not a new live run.
+
 Preserved findings:
 
 1. [128 MiB container versus 256 MiB block](docs/failed-small-container/): PUT

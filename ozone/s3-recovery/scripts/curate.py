@@ -16,6 +16,22 @@ def load(path):
     return json.loads(path.read_text())
 
 
+def case_directories(results):
+    cases = {}
+    resolved = set()
+    roots = [results / "cases", *sorted((results / "retired").glob("*/cases"))]
+    for root in roots:
+        for directory in sorted(root.glob("*")):
+            if not (directory / "fixture.json").is_file():
+                continue
+            path = directory.resolve()
+            if directory.name in cases or path in resolved:
+                raise ValueError(f"Duplicate case identity/path: {directory}")
+            cases[directory.name] = directory
+            resolved.add(path)
+    return cases
+
+
 def rows(path):
     return (
         [json.loads(line) for line in path.read_text().splitlines()]
@@ -149,9 +165,7 @@ def io_counters(text):
 
 
 def main():
-    cases = RESULTS / "cases"
-    if not cases.exists():
-        cases = sorted((RESULTS / "retired").glob("*/cases"))[-1]
+    cases = case_directories(RESULTS)
     resources = []
     for path in sorted(RESULTS.glob("resources-*.jsonl")):
         header = json.loads(path.open().readline())
@@ -194,7 +208,7 @@ def main():
         ).hexdigest(),
         "built_source_sha256": (ROOT / ".build/image-source.sha256").read_text(),
         "scope": "Single local Docker VM; paced closed-loop correctness/recovery diagnostics, not a repeated capacity comparison or physical power-loss proof",
-        "cases": [case_report(path) for path in sorted(cases.iterdir())],
+        "cases": [case_report(path) for _, path in sorted(cases.items())],
         "native_replica_checks": [
             load(path) for path in sorted(RESULTS.glob("replica-summary-*.json"))
         ],
