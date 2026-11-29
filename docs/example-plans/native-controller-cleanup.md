@@ -39,6 +39,8 @@ Python comparison workloads and binding-specific failed reproducers, including
 1. Read the complete example and its callers, reports and raw evidence. Identify
    dead code, false-success paths, broken recovery and duplicated result dumps.
    Separate cleanup from a behavioral change and preserve historical failures.
+   Audit incoming tracked symlinks/imports before deleting source. Keep active
+   canonical targets until their dependents migrate; do not credit retained code.
 2. Port a coherent responsibility using Cargo or CMake, standard libraries and
    small maintained dependencies. Preserve independent correctness checks,
    deadlines, ambiguity handling, ownership guards and resumable cleanup.
@@ -62,9 +64,11 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Current progress: Ozone level 3 and report normalization are committed. Completed
-migrations total **6,125 original Python lines: 622 to Rust and 5,503 to C++**;
-existing native application code does not count.
+Current progress: validated removed source totals **8,468 original Python lines:
+2,965 to Rust and 5,503 to C++**. The ledger's `migrated_original_python_lines`
+records partial owners separately from their immutable baseline totals. Existing
+native application code does not count. SlateDB's native workflow passed, but
+**113 original helper lines** remain active targets for Pinot and are not credited.
 
 After the CedarDB family, the next controller ports are SlateDB Kubernetes
 (2,456 original Python lines to Rust), Ozone S3 recovery (1,702 to Rust), and
@@ -79,6 +83,7 @@ this migration's approved source-line allocation.
 | Pinot minimal | Rust | 270 | Independent review, 16 offline controls, live lifecycle/retained setup, verified cleanup |
 | SlateDB minimal | C++ | 239 | Independent review, strict compiler/format/CTest checks, live lifecycle/retained setup and repeated cleanup; native Rust application unchanged |
 | CedarDB recovery and both projects | C++ | 5,264 | Complete: three independent reviews, strict LLVM 22 and ASan/UBSan, historical numeric replay, two fresh 10,000-row lifecycles, six append recovery cases, healthy/crash mutations and short four-cell reporting diagnostic; Go application unchanged |
+| SlateDB Kubernetes | Rust | 2,456 | Native lifecycle/recovery validated; 2,343 lines removed. 88 offline tests, three independent reviews, 115,736 exact ACK keys, native fencing and PVC/PV-bound restart, retained setup and repeated cleanup. Remaining 113 helper lines serve Pinot until its port completes. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,

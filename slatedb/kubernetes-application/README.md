@@ -2,16 +2,15 @@
 
 ## Quick start
 
-Executed on **2026-11-28 Pacific / 2026-11-29 UTC** at performance **level 3**.
-All five lifecycle commands, exact readback, the corrected benchmark matrix,
-writer fencing and retained-PVC backend replacement ran. Owned kind nodes,
-anonymous node volumes and the private kubeconfig were verified removed.
-
 1. `make kind-up` — build local Rust and create `kind-slatedb-application`.
 2. `make up` — install the local backend/PVC and verify the 10,000-key control.
 3. `make test` — independently read every completed source case.
 4. `make down` — verify and remove the example namespace/PVCs.
 5. `make kind-down` — delete only its receipted kind cluster and private kubeconfig.
+
+Requires a local Unix Docker endpoint, kind, Rust 1.98+ and Cargo. From the
+repository root, `EXAMPLES_LOAD_DOTENV=0 nix develop` supplies pinned tools without
+loading the repository dotenv file. Matching kubectl is installed only in `.build/`.
 
 SlateDB **0.18.1**, SeaweedFS **4.55**, Kubernetes **1.37.0**, digest-pinned native
 images. SlateDB is embedded: Rust application Pods use native single-writer
@@ -28,10 +27,12 @@ CPU/memory/disk and cannot demonstrate independent-host or zone durability.
 
 Make exports its own `results/kubeconfig`. Every kubectl call explicitly selects
 `kind-slatedb-application`; the user's current/default context is untouched.
-`kv-workload` links tracked source; `scripts/prepare.py` materializes regular files
+`kv-workload` links tracked source; the Rust controller materializes regular files
 under ignored `.build/` before building. No sibling generated artifacts are used.
-`deploy/` owns Kubernetes resources; `scripts/` separates Pods/lifecycle, scenarios
-and sampling; `config/` records the native contract; `reports/` holds curated results.
+`deploy/` owns Kubernetes resources; `deployment-controller/` owns lifecycle,
+Pod tasks, sampling and report reduction. `config/` records the contract and
+`reports/` holds curated measurements. Two original `scripts/` helpers remain
+only as tracked targets for Pinot; Slate Make does not invoke Python.
 
 Level **3** approved: a bounded same-input 1-key versus 128-key batch comparison
 (1,000 keys each, three trials), plus three 100,000-key bulk trials. Report native
@@ -48,11 +49,64 @@ Independent targets: `make benchmark`, `make failover` (pause the actual writer
 worker, open a successor and prove native fencing on resumption),
 `make backend-restart` (quiescent Pod replacement with retained PVC), and serial
 `make test-production`. Incomplete/failed source cases block qualification.
-Never reset storage or reload the source to hide errors. The aggregate
-`test-production` target was not rerun as one pipeline; its individual test,
-fencing and backend-restart cases ran separately. See measured outcomes below.
+Never reset storage or reload the source to hide errors. The historical Python
+revalidation ran individual cases rather than the aggregate; the native aggregate
+attempt and its corrected restart are recorded separately below.
 
-## Review revalidation (2026-11-29)
+## Native controller validation (2026-11-29)
+
+The application and controller use Rust. `make check` passed formatting, strict
+Clippy and **88 offline tests**. Three independent agents reviewed the controller,
+with targeted re-reviews after corrections. Historical replay preserves all
+**26 original trials / six matrix groups**; float reductions allow the documented
+1e-12 relative/absolute rounding bound, while counts, verdicts, identities, source
+hashes and array order remain exact. No old report was overwritten.
+
+[Native migration measurements](reports/RUST_CONTROLLER_VALIDATION.json) record:
+
+| Check | Verified ACK keys | Outcome |
+|---|---:|---|
+| Control | 10,000 | Complete body readback |
+| One diagnostic, batch 128 | 1,000 | Passed; excluded from performance matrices |
+| Writer fencing | 4,736 original + 100,000 successor | Native `Closed(Fenced)`; exact readback |
+| Retained backend restart/setup | 115,736 total | Zero missing ACKs; same PVC/PV identities |
+
+The fenced operation returned in **229 µs**; that is its failed-operation latency,
+not complete handoff time. Native writer/reader CPU and memory, backend device
+read/write bytes and I/O, object bytes and storage overhead are in the JSON.
+Object bytes include WAL/SST/manifests/checkpoints/GC; they are not a codec-only
+compression ratio. First/repeated point reads follow a full scan. These checks
+establish no new performance winner, and the nine-cell benchmark was not rerun.
+
+Two controller failures remain documented. Initial image import used `/tmp`:
+`docker cp` returned zero while `ctr` could not see the archive. A separate probe
+confirmed tmpfs and a visible **280,170,496-byte** `/var/lib` transfer, consistent
+with [Docker's copy corner cases](https://docs.docker.com/reference/cli/docker/container/cp/#corner-cases).
+Imports now use unique private staging, immutable node IDs and size/SHA checks;
+the normal `kind-up` retry passed before any application input.
+
+The first `test-production` invocation passed fencing, then rejected a normal
+change in the admission-generated service-account volume name. Independent
+readback after that real Pod replacement verified every key. The corrected guard
+compares the `/data` mount, PVC UID and bound PV name/UID; canonical
+`backend-restart` passed on preserved data. The failed aggregate is not relabelled
+as passed. Retained `up`, final readback, `down`, `kind-down`, repeated cleanup and
+independent native resource-absence checks passed. Both unrelated kind control
+planes remained untouched; the private kubeconfig was removed.
+
+The controller materializes the tracked workload link into ignored `.build/` and
+owns durable bootstrap, task, fault and teardown receipts. It never replays an
+ambiguous mutation to hide a failure. `make report` writes the full replay snapshot
+under ignored `results/native-report.json`; the tracked migration report references
+historical results instead of duplicating their environment dumps.
+
+Ten original Python files (**2,343 lines**) were removed after hash verification.
+Their sources remain at Git baseline `36a9e1c`. The unchanged `measure.py` and
+`tools.py` (**113 lines**) remain active targets of Pinot's existing aliases until
+that port passes; they are not credited as migrated. No Python shim is used by
+this example. Keep the remaining tests below scoped to their recorded versions.
+
+## Historical Python-controller revalidation (2026-11-29)
 
 The rebuilt Rust workload passed formatting, release tests and Clippy. All
 **30 controller/report regressions** passed. The 10,000-key control and native
@@ -97,7 +151,8 @@ without reseeding. Final readback, namespace/PVC deletion, removal of all three
 owned kind nodes/volumes and the private kubeconfig passed. Repeated
 `make kind-down` passed. Histories remain in ignored `results/retired/`; the
 curated report includes both lifecycle archives and their cleanup receipts.
-`make check` runs the 30 offline controller/report regressions without a cluster.
+At that historical revision, `make check` ran 30 offline controller/report
+regressions without a cluster. The current Rust checks run 88 tests.
 
 ## Historical results (2026-11-28)
 

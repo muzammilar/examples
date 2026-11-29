@@ -1,0 +1,783 @@
+{
+  "backend_restart": {
+    "corrected_retained_restart": {
+      "new_uid": "4fd0f781-9492-4ae0-9810-3f10e6910fa0",
+      "old_uid": "a2de4bd6-93a9-4827-a92e-24aa1a4ff836",
+      "scope": "Quiescent retained-PVC/PV identity and /data mount restart with complete exact readback, not live backend outage availability",
+      "storage_after": {
+        "data_mount": {
+          "mountPath": "/data",
+          "name": "data"
+        },
+        "data_volume": {
+          "name": "data",
+          "persistentVolumeClaim": {
+            "claimName": "data-object-store-0"
+          }
+        },
+        "pv_name": "pvc-40c3f4d9-6b33-45ff-ba6f-c06933a1c174",
+        "pv_uid": "0cfb74aa-d655-42aa-84b6-139b2cb319b8",
+        "pvc_name": "data-object-store-0",
+        "pvc_namespace": "slatedb-lab",
+        "pvc_uid": "40c3f4d9-6b33-45ff-ba6f-c06933a1c174"
+      },
+      "storage_before": {
+        "data_mount": {
+          "mountPath": "/data",
+          "name": "data"
+        },
+        "data_volume": {
+          "name": "data",
+          "persistentVolumeClaim": {
+            "claimName": "data-object-store-0"
+          }
+        },
+        "pv_name": "pvc-40c3f4d9-6b33-45ff-ba6f-c06933a1c174",
+        "pv_uid": "0cfb74aa-d655-42aa-84b6-139b2cb319b8",
+        "pvc_name": "data-object-store-0",
+        "pvc_namespace": "slatedb-lab",
+        "pvc_uid": "40c3f4d9-6b33-45ff-ba6f-c06933a1c174"
+      }
+    },
+    "initial_false_alarm": {
+      "cause": "Only the admission-generated kube-api-access volume name changed; the full-volume comparison incorrectly rejected it. Separate readback verified 115,736 keys.",
+      "new_uid": "a2de4bd6-93a9-4827-a92e-24aa1a4ff836",
+      "old_uid": "a20bfdb8-4e5f-4c6e-8d70-f09b6359a4fd",
+      "raw_diff": ".build/migration/slate-backend-volume-guard-failure.json"
+    }
+  },
+  "cleanup": {
+    "down_passed": true,
+    "independent_native_resource_check": {
+      "archive": "1795990229445637000",
+      "cleanup_receipt": "slatedb/kubernetes-application/results/cleanup-1795990229445637000.json",
+      "foreign_control_planes_preserved": [
+        "grafana-incident-control-plane",
+        "signoz-incident-control-plane"
+      ],
+      "owned_node_ids_absent": [
+        "184d5b720cbf11408dbbe65895949f05d5d85a970102cab7b931e7d8049b7d60",
+        "f5d15b118b16f2634cfe7d56b9e2aa7a739f7768c6c69c255ade66966a259429",
+        "820c05264885897c2647d3201ee2bd1e0f0f41134ed478a44ec4805bc251b707"
+      ],
+      "owned_volume_names_absent": [
+        "0734d27d2209ef14326144baf77ce5eeffa7c462274a6c9f838ea58117021a8d",
+        "5dcd5b2cb0743701e17bd6a77ca7670c6284ef74697e3347bbc7290e3a58b145",
+        "bba1752d6d0e86449b3ad59aea163670982738caf9a6e21eae32744a78d9e9ed"
+      ],
+      "passed": true,
+      "private_kubeconfig_absent": true
+    },
+    "kind_down_passed": true,
+    "offline_report_after_teardown_passed": true,
+    "receipt": {
+      "archive": "1795990229445637000",
+      "cluster": "slatedb-application",
+      "node_volumes_removed": [
+        "0734d27d2209ef14326144baf77ce5eeffa7c462274a6c9f838ea58117021a8d",
+        "5dcd5b2cb0743701e17bd6a77ca7670c6284ef74697e3347bbc7290e3a58b145",
+        "bba1752d6d0e86449b3ad59aea163670982738caf9a6e21eae32744a78d9e9ed"
+      ],
+      "passed": true,
+      "private_kubeconfig_removed": true,
+      "source_proof": "861d5babb1e9c832caff8e1001ea9753226ecd106bc6252f76268a4e3e8e10b1"
+    },
+    "repeat_kind_down_passed": true
+  },
+  "code": {
+    "application": "Rust, unchanged",
+    "backend_restart_reviewed_freeze": "f402f693f9c1ea1af6637c6a202ed96fe2d3350147d12b6d8300f7cc07600cc6",
+    "controller": "Rust",
+    "independent_reviewers": 3,
+    "offline_tests": 88,
+    "original_python_files": 12,
+    "original_python_lines": 2456,
+    "remaining_source_dependency": "scripts/measure.py and tools.py are unchanged canonical targets used by Pinot aliases. Slate Make never invokes them. Remove after the dependent port passes.",
+    "removed_python_files": 10,
+    "removed_python_lines": 2343,
+    "retained_shared_python_lines": 113,
+    "review_scope": "Three initial independent reviews and targeted re-reviews of corrections. Later publication destination/test-availability changes do not alter workload or lifecycle logic."
+  },
+  "control": {
+    "acknowledged_keys": 10000,
+    "latest_full_readback": {
+      "acknowledged": 10000,
+      "ambiguous_present": 0,
+      "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+      "first_point_pass_ns": {
+        "count": 1000,
+        "max": 1971199,
+        "mean": 118616.08399999993,
+        "min": 3374,
+        "p50": 7919,
+        "p95": 392703,
+        "p99": 565759,
+        "p999": 1443839,
+        "unit": "ns"
+      },
+      "full_scan_and_point_verify_s": 1.258882834,
+      "logical_ack_value_bytes": 10240000,
+      "missing_ack_sample": [],
+      "passed": true,
+      "repeated_point_pass_ns": {
+        "count": 1000,
+        "max": 16591,
+        "mean": 3928.2989999999986,
+        "min": 3042,
+        "p50": 3625,
+        "p95": 5667,
+        "p99": 7875,
+        "p999": 14631,
+        "unit": "ns"
+      },
+      "stored_keys": 10000
+    },
+    "run": "run-1795988138709239763",
+    "source_file": "results/retired/1795990229445637000/cases/run-1795988138709239763/verify-1795990106896615090.json"
+  },
+  "controller_source_manifests": {
+    "45163ab781bcac236f521c179ead2ba38cc2405a0cef8c0a087590bea3b22e66": {
+      "Makefile": "250069a13e78a37ad50b86842cfffb2aa8ed5a62664b3fb090a167ed6e9400cc",
+      "config": {
+        "backend-contract.json": "e353c2314400cc294a01d1de46bcbefdeca64870d0b625d455df4c2f4341ce99"
+      },
+      "controller": {
+        "Cargo.lock": "45f990ec55c93f390f246b6bf198087dc6e3346749177ca68d7405ba1542d537",
+        "Cargo.toml": "de0b05e40e4a15499db6144fc019898bbe48f4883a286c35702d39c7a57689dc",
+        "build.rs": "943241028d4164183724934058c333d5b5c7d9aad515185126b1dcd3abb36805",
+        "src/evidence.rs": "9237fa03be90ecfc74a703eae1e0e5f9bfe918faeaaf9ec41bad52fa27645c09",
+        "src/lib.rs": "26463a3bb45969c62aad8fcd55e109fa58ebfab3519503e27a3dc9d9889ad342",
+        "src/lifecycle.rs": "ecf4e034cf1e4247437de6d452b0c1b9aa437318dacd63fca1daf2b0f5bee5d3",
+        "src/main.rs": "af1e578e1ab5ffd09636b351c72afa391307367c28e9d8e586eb942e9150653d",
+        "src/metrics.rs": "4c35a7f194e6e31f8ec656bb48871ccc933912b44f00e055fcd41b96d2ccf9e9",
+        "src/pods.rs": "c6082fe43784e7479eb643166990148695feb4a9fecdab9220c8814598ff3538",
+        "src/process.rs": "c2205861a02669190060a982b057c234146cd788095a54f98b2f774f81c8c009",
+        "src/report.rs": "c773d850fda25cbefed1c84ba24a8c87c349ef37c85b256eed1519df0dc92381",
+        "src/scenarios.rs": "4dc149d113acc4201b6c36477817218dbacc82405bc35b781c0922696d408a13",
+        "tests/controls.rs": "e9735f363cc5cfd09f4d51de919d1635eb29fe559eb68c8184f7a798d0dfbbfe",
+        "tests/support/native_fixture.rs": "d3835244b45c39c4859d77b534c250cc20e241b289cacebc8f213a71c0c3d96a"
+      },
+      "deploy": {
+        "backend.json": "b58381602c9f082db6ba3a46e1eee435e21ff2a5cd2f85cd5477cb2a49887304",
+        "filer.toml": "ae3c01bf7708f5d4a319fdb454f753be0f137fe7c31269f1c413cbccc860f5c7",
+        "s3.json": "d7ca4fc53bf0a4ff848a5076f9aa234f5b28165768c15288f844f1123cb920ba"
+      },
+      "workload": {
+        ".dockerignore": "c97ecfda4d205190b973232dcfdb0c29748521c2534dd866bcc782f30b086738",
+        "Cargo.lock": "344d5637d168879f6c036a6b559ca6cf1e0044db19099dfd0d24d212bbf4a9c7",
+        "Cargo.toml": "9c5780f542aaf57e768880d6673532e0d02847271419ded8a0bd3c9fecfc08e6",
+        "Dockerfile": "338f5d5545374b738b2d0523cc9aeaae5506d0eff0f880f79d083de301b956dc",
+        "src": {
+          "contract.rs": "72f70f36bd6f646ca562e6c3f9221abda66ac24e2b728e5fe54968af25fff39e",
+          "corpus.rs": "5df8d848151bf530451714c6507e6df4ccfa04fa4618c20713bcb9dcbee62592",
+          "engine.rs": "8dda4f5248cca3e2b51dbbdc9db354aacb19c6fa4b8e7b86966f081c89fa4961",
+          "main.rs": "e875bb8606b0d97c079987de46a5821c918937f9c61f87115ab2d107dfda0b8f",
+          "scenario.rs": "40848a51cd33c5d72396123429b8b8e8460c6eb7dd83d72e3a6d37f84fcffcef",
+          "storage.rs": "db8b1935a92ecf6884423c9fb670df6703cbd464a6da9f2939fa92e126b2c1e5",
+          "witness.rs": "9a89df2f6264b2ae71946840a3fa07b3471ad40b276b5fef2832e2ddc1abc127"
+        }
+      }
+    }
+  },
+  "environment": {
+    "co_tenancy": "One shared Docker Desktop VM; foreign SigNoz/Grafana kind control planes remained. Builds paused for smoke; functional/recovery checks may overlap host Rust builds. No uncontended winner claimed.",
+    "docker": {
+      "Architecture": "aarch64",
+      "CgroupVersion": "2",
+      "KernelVersion": "6.12.76-linuxkit",
+      "MemTotal": 26216296448,
+      "NCPU": 11,
+      "ServerVersion": "29.5.3"
+    },
+    "host_cpus": 14,
+    "host_memory_bytes": 51539607552
+  },
+  "failed_attempts": [
+    {
+      "cause": "docker cp exit 0 into kind tmpfs /tmp, but ctr could not see archive. Plain CLI reproduced; /var/lib transfer verified 280,170,496 bytes. No application input started.",
+      "command": "make kind-up",
+      "passed": false,
+      "raw_log": ".build/migration/slate-native-kind-up.log",
+      "recovery": "Unique private /var/lib staging, immutable node ID, transferred size/SHA verification. Canonical kind-up retry passed.",
+      "upstream": "https://docs.docker.com/reference/cli/docker/container/cp/#corner-cases"
+    },
+    {
+      "cause": "Backend restart hit full-volume comparison after successful fencing.",
+      "command": "make test-production",
+      "passed": false,
+      "raw_log": ".build/migration/slate-native-production.log",
+      "recovery": "Corrected affected backend-restart, retained up and final reconciliation passed. Aggregate was not rerun and is not claimed as passed."
+    }
+  ],
+  "full_snapshot": {
+    "path": "results/native-report.json",
+    "regenerate": "make report; raw evidence stays ignored",
+    "sha256": "d4882ff7bdd1485bf1b209afe2904a707823d14e1d47373863c8f65a9ab987e0",
+    "tracked": false
+  },
+  "historical_report": {
+    "matrix_groups": 6,
+    "new_smoke_excluded_from_matrix": true,
+    "original_trials_replayed": 26,
+    "path": "reports/QUALIFICATION.json",
+    "sha256": "717ae188b5e69aa39cbd5586e830e9b63014d3268c4ba9051a7808ca634e935a"
+  },
+  "measurement_limits": [
+    "Workload Pod: 1 CPU/768 MiB; backend: 1 CPU/1 GiB. Native captures are container-lifetime counters and charged cache, not synchronized aggregate peaks.",
+    "Native LZ4 enabled. Object bytes include WAL/SST/manifests/checkpoints/GC: storage accounting, not isolated codec ratio or CPU.",
+    "Backend IO is device 254:0 VM/kernel accounting over wider case windows; physical latency/queue depth unavailable. Some actor io.stat captures are empty/unavailable; populated captures describe container lifetime, not per-operation costs.",
+    "First/repeated point passes follow full scans, not physical cold reads.",
+    "Fenced operation latency 229 us is not complete handoff or recovery time.",
+    "Quiescent retained-PVC restart does not qualify live object-store outage, independent restore, permanent disk loss, power loss or HA."
+  ],
+  "reconciliation": {
+    "exact_bodies_verified": true,
+    "missing_acknowledged_keys": 0,
+    "required_acknowledged_keys": 115736,
+    "scope": "10,000 control + 1,000 smoke + 4,736 original-writer and 100,000 successor keys. Complete fresh-reader scans after both backend replacements, retained up and before teardown."
+  },
+  "scope": "Rust controller migration correctness/recovery plus one isolated smoke diagnostic. Not a new performance comparison. Historical numerical results remain in QUALIFICATION.json.",
+  "trials": [
+    {
+      "application_cgroup_captures": {
+        "cgroup-live-reader-1795988258815527388.json": {
+          "cpu.stat": "usage_usec 54987\nuser_usec 20321\nsystem_usec 34666\nnice_usec 0\nnr_periods 29\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "6172672\n"
+        },
+        "cgroup-verify-1795988261429106625.json": {
+          "cpu.stat": "usage_usec 109042\nuser_usec 61632\nsystem_usec 47409\nnice_usec 0\nnr_periods 3\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "5971968\n"
+        },
+        "cgroup-verify-1795988685418273377.json": {
+          "cpu.stat": "usage_usec 110769\nuser_usec 66233\nsystem_usec 44536\nnice_usec 0\nnr_periods 2\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "5832704\n"
+        },
+        "cgroup-verify-1795988692246859463.json": {
+          "cpu.stat": "usage_usec 104433\nuser_usec 59831\nsystem_usec 44601\nnice_usec 0\nnr_periods 2\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "6086656\n"
+        },
+        "cgroup-verify-1795988752176071297.json": {
+          "cpu.stat": "usage_usec 114318\nuser_usec 66780\nsystem_usec 47538\nnice_usec 0\nnr_periods 3\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "5922816\n"
+        },
+        "cgroup-verify-1795988918810385013.json": {
+          "cpu.stat": "usage_usec 104035\nuser_usec 71524\nsystem_usec 32511\nnice_usec 0\nnr_periods 3\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "6152192\n"
+        },
+        "cgroup-verify-1795989425776487553.json": {
+          "cpu.stat": "usage_usec 108229\nuser_usec 63598\nsystem_usec 44630\nnice_usec 0\nnr_periods 2\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "5840896\n"
+        },
+        "cgroup-verify-1795989505907658507.json": {
+          "cpu.stat": "usage_usec 108201\nuser_usec 60264\nsystem_usec 47937\nnice_usec 0\nnr_periods 3\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "5656576\n"
+        },
+        "cgroup-verify-1795989573956141636.json": {
+          "cpu.stat": "usage_usec 106986\nuser_usec 66012\nsystem_usec 40973\nnice_usec 0\nnr_periods 3\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "5844992\n"
+        },
+        "cgroup-verify-1795990111397208509.json": {
+          "cpu.stat": "usage_usec 112455\nuser_usec 67691\nsystem_usec 44764\nnice_usec 0\nnr_periods 3\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "5619712\n"
+        },
+        "cgroup-writer-a-1795988256104073887.json": {
+          "cpu.stat": "usage_usec 42641\nuser_usec 26397\nsystem_usec 16244\nnice_usec 0\nnr_periods 7\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "6840320\n"
+        }
+      },
+      "backend_allocated_bytes": {
+        "after": 12537856,
+        "before": 11423744
+      },
+      "backend_deltas": {
+        "counter_epoch_verified": true,
+        "counters": {
+          "cpu.stat": {
+            "burst_usec": 0,
+            "nice_usec": 0,
+            "nr_bursts": 0,
+            "nr_periods": 83,
+            "nr_throttled": 0,
+            "system_usec": 60192,
+            "throttled_usec": 0,
+            "usage_usec": 347968,
+            "user_usec": 287777
+          },
+          "io.stat": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 0,
+              "rios": 0,
+              "wbytes": 1417216,
+              "wios": 87
+            }
+          }
+        },
+        "io_per_s": {
+          "254:0": {
+            "dbytes": 0.0,
+            "dios": 0.0,
+            "rbytes": 0.0,
+            "rios": 0.0,
+            "wbytes": 115343.17054384196,
+            "wios": 7.080682011291328
+          }
+        },
+        "observed_s": 12.286952
+      },
+      "batch": 128,
+      "controller_source_manifest_sha256": "45163ab781bcac236f521c179ead2ba38cc2405a0cef8c0a087590bea3b22e66",
+      "correctness": {
+        "a_acknowledged": 1000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 1000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 727039,
+            "mean": 110317.21199999998,
+            "min": 3208,
+            "p50": 8215,
+            "p95": 376575,
+            "p99": 468479,
+            "p999": 646655,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 0.249285375,
+          "logical_ack_value_bytes": 1024000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 23423,
+            "mean": 3483.2619999999993,
+            "min": 2874,
+            "p50": 3125,
+            "p95": 4459,
+            "p99": 7791,
+            "p999": 19135,
+            "unit": "ns"
+          },
+          "stored_keys": 1000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "diagnostic_only": true,
+      "evidence_sha256": {
+        "a.jsonl": "729e77492ee51d761484949428932f995cc8a6df6def852a894fa2690e9797b1",
+        "case-status.json": "9839fc6f2f19839e25a78b066ed2cc5fb0990ed81c61583be847bb97ed531e0b",
+        "controller-complete.json": "1d73407f8099c1e501cda9770fa08a713efd2f1d10ca71d85bde6842f059b227",
+        "fixture.json": "2813a2f08e51c9226d74a026038a14f672889480d56902648867811399991eae"
+      },
+      "kind": "healthy",
+      "object_bytes_per_acknowledged_value_byte": 1.0748662109375,
+      "objects": {
+        "object_bytes": 1100663,
+        "objects": 23,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "raw_case": "results/retired/1795990229445637000/cases/run-1795988251973290343",
+      "rows": 1000,
+      "run": "run-1795988251973290343",
+      "sampled_resources": {
+        "actors": [
+          {
+            "cpu_pct_one_core": {
+              "max": 4.6129549,
+              "mean": 4.378013836363636,
+              "min": 2.0286032,
+              "samples": 11
+            },
+            "memory_usage_bytes": {
+              "max": 387792896.0,
+              "mean": 386571543.27272725,
+              "min": 386449408.0,
+              "samples": 11
+            },
+            "name": "object-store-0",
+            "working_set_bytes": {
+              "max": 375304192.0,
+              "mean": 375095668.3636364,
+              "min": 375074816.0,
+              "samples": 11
+            }
+          },
+          {
+            "cpu_pct_one_core": {
+              "max": 1.2818075,
+              "mean": 1.25756665,
+              "min": 1.2333258,
+              "samples": 2
+            },
+            "memory_usage_bytes": {
+              "max": 5013504.0,
+              "mean": 4670805.333333333,
+              "min": 4489216.0,
+              "samples": 3
+            },
+            "name": "reader-run-1795988251973290343",
+            "working_set_bytes": {
+              "max": 4771840.0,
+              "mean": 4576597.333333333,
+              "min": 4468736.0,
+              "samples": 3
+            }
+          },
+          {
+            "memory_usage_bytes": {
+              "max": 4169728.0,
+              "mean": 4169728.0,
+              "min": 4169728.0,
+              "samples": 1
+            },
+            "name": "writer-run-1795988251973290343",
+            "working_set_bytes": {
+              "max": 4161536.0,
+              "mean": 4161536.0,
+              "min": 4161536.0,
+              "samples": 1
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "workload_source_manifest_sha256": "8c7bb571b4e9187e8f89fad17ed91112aadfea4b17cafa53c53a9dcd2a12f935",
+      "writer-a": {
+        "acknowledged_keys": 1000,
+        "durable_batch_latency": {
+          "count": 8,
+          "max": 24111,
+          "mean": 20934.0,
+          "min": 17952,
+          "p50": 20495,
+          "p95": 24111,
+          "p99": 24111,
+          "p999": 24111,
+          "unit": "us"
+        },
+        "duration_s": 0.178325042
+      }
+    },
+    {
+      "application_cgroup_captures": {
+        "cgroup-live-reader-1795988727873745966.json": {
+          "cpu.stat": "usage_usec 434857\nuser_usec 286420\nsystem_usec 148437\nnice_usec 0\nnr_periods 227\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "22736896\n"
+        },
+        "cgroup-verify-1795988741853479125.json": {
+          "cpu.stat": "usage_usec 4487429\nuser_usec 2889231\nsystem_usec 1598198\nnice_usec 0\nnr_periods 117\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "104927232\n"
+        },
+        "cgroup-verify-1795988766727266179.json": {
+          "cpu.stat": "usage_usec 4441577\nuser_usec 2871699\nsystem_usec 1569878\nnice_usec 0\nnr_periods 116\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "83468288\n"
+        },
+        "cgroup-verify-1795988933379386006.json": {
+          "cpu.stat": "usage_usec 4331444\nuser_usec 2788852\nsystem_usec 1542591\nnice_usec 0\nnr_periods 116\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "83173376\n"
+        },
+        "cgroup-verify-1795989440395256171.json": {
+          "cpu.stat": "usage_usec 4361191\nuser_usec 2807906\nsystem_usec 1553284\nnice_usec 0\nnr_periods 116\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "83415040\n"
+        },
+        "cgroup-verify-1795989520264308389.json": {
+          "cpu.stat": "usage_usec 4359883\nuser_usec 2779946\nsystem_usec 1579936\nnice_usec 0\nnr_periods 114\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "83484672\n"
+        },
+        "cgroup-verify-1795989588238767461.json": {
+          "cpu.stat": "usage_usec 4332367\nuser_usec 2787477\nsystem_usec 1544889\nnice_usec 0\nnr_periods 113\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "83505152\n"
+        },
+        "cgroup-verify-1795990125265582502.json": {
+          "cpu.stat": "usage_usec 4335234\nuser_usec 2835309\nsystem_usec 1499924\nnice_usec 0\nnr_periods 115\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "83271680\n"
+        },
+        "cgroup-writer-a-1795988706162571345.json": {
+          "cpu.stat": "usage_usec 80326\nuser_usec 49725\nsystem_usec 30600\nnice_usec 0\nnr_periods 10\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "10326016\n"
+        },
+        "cgroup-writer-b-1795988725251506340.json": {
+          "cpu.stat": "usage_usec 1980649\nuser_usec 1664201\nsystem_usec 316448\nnice_usec 0\nnr_periods 194\nnr_throttled 2\nthrottled_usec 39606\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "254:0 rbytes=0 wbytes=4096 rios=0 wios=1 dbytes=0 dios=0\n",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "220672000\n"
+        }
+      },
+      "backend_allocated_bytes": {
+        "after": 178900992,
+        "before": 12582912
+      },
+      "backend_deltas": {
+        "counter_epoch_verified": true,
+        "counters": {
+          "cpu.stat": {
+            "burst_usec": 0,
+            "nice_usec": 0,
+            "nr_bursts": 0,
+            "nr_periods": 394,
+            "nr_throttled": 0,
+            "system_usec": 1816075,
+            "throttled_usec": 0,
+            "usage_usec": 11746377,
+            "user_usec": 9930303
+          },
+          "io.stat": {
+            "254:0": {
+              "dbytes": 0,
+              "dios": 0,
+              "rbytes": 12288,
+              "rios": 3,
+              "wbytes": 177451008,
+              "wios": 3894
+            }
+          }
+        },
+        "io_per_s": {
+          "254:0": {
+            "dbytes": 0.0,
+            "dios": 0.0,
+            "rbytes": 283.54779673693434,
+            "rios": 0.06922553631272811,
+            "wbytes": 4094713.732678069,
+            "wios": 89.85474613392108
+          }
+        },
+        "observed_s": 43.336609
+      },
+      "batch": 128,
+      "controller_source_manifest_sha256": "45163ab781bcac236f521c179ead2ba38cc2405a0cef8c0a087590bea3b22e66",
+      "correctness": {
+        "a_acknowledged": 4736,
+        "b_acknowledged": 100000,
+        "kind": "fencing",
+        "passed": true,
+        "readback": {
+          "acknowledged": 104736,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 1103871,
+            "mean": 110833.17000000006,
+            "min": 4124,
+            "p50": 9215,
+            "p95": 352511,
+            "p99": 442879,
+            "p999": 867327,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 11.521852005,
+          "logical_ack_value_bytes": 107249664,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 37151,
+            "mean": 4976.1820000000025,
+            "min": 3708,
+            "p50": 4459,
+            "p95": 7751,
+            "p99": 11711,
+            "p999": 30591,
+            "unit": "ns"
+          },
+          "stored_keys": 104736
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "diagnostic_only": false,
+      "evidence_sha256": {
+        "a.jsonl": "87e6568dbd7b26982f909d2ca2406e34750b87f89a0c4e79e94f320406c58e7a",
+        "b.jsonl": "69e75d0580136eab728bf3fba2fa9d3af241c232b44a09773a490ba10aa71fe9",
+        "case-status.json": "d22f7c450b12c42a00d9189d870605fc0617f023845ded4a7c6437c421f349b8",
+        "controller-complete.json": "289a75d6764473a7695e70688899de032aa5c9ed63b11a22fc09fa247ddc2df2",
+        "fault-intent.json": "8f53fbabd73af2487120d54ee481851e0b8d612b76f31c088d18286ffcf1e4df",
+        "fault-restored.json": "12c4c8caf9225265cb057f4cca73025b4bc0c09d8c33fc013d2a8b3c1be4b419",
+        "fenced-a.json": "3f48530890f576dbc20aefb3b01967e02be75bf5514d938a9bff785edd9756b4",
+        "fixture.json": "857a21e6e29c703e2ae05512202307facd2a47c14ac64919d9f30cc19b7cde43"
+      },
+      "kind": "fencing",
+      "native_fencing": {
+        "elapsed_us": 229,
+        "error": "Closed error: detected newer DB client",
+        "native_kind": "Closed(Fenced)"
+      },
+      "object_bytes_per_acknowledged_value_byte": 1.5433670076579447,
+      "objects": {
+        "object_bytes": 165525593,
+        "objects": 900,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "raw_case": "results/retired/1795990229445637000/cases/run-1795988700723288134",
+      "rows": 100000,
+      "run": "run-1795988700723288134",
+      "sampled_resources": {
+        "actors": [
+          {
+            "cpu_pct_one_core": {
+              "max": 29.551691,
+              "mean": 15.597193378947368,
+              "min": 7.638428,
+              "samples": 38
+            },
+            "memory_usage_bytes": {
+              "max": 631418880.0,
+              "mean": 536361498.94736844,
+              "min": 383471616.0,
+              "samples": 38
+            },
+            "name": "object-store-0",
+            "working_set_bytes": {
+              "max": 490217472.0,
+              "mean": 443484052.2105263,
+              "min": 370937856.0,
+              "samples": 38
+            }
+          },
+          {
+            "cpu_pct_one_core": {
+              "max": 2.0964977,
+              "mean": 1.9291049789473684,
+              "min": 1.4698469,
+              "samples": 19
+            },
+            "memory_usage_bytes": {
+              "max": 20434944.0,
+              "mean": 18613657.6,
+              "min": 11988992.0,
+              "samples": 20
+            },
+            "name": "reader-run-1795988700723288134",
+            "working_set_bytes": {
+              "max": 20127744.0,
+              "mean": 18281676.8,
+              "min": 11145216.0,
+              "samples": 20
+            }
+          },
+          {
+            "memory_usage_bytes": {
+              "max": 9461760.0,
+              "mean": 9461760.0,
+              "min": 9461760.0,
+              "samples": 1
+            },
+            "name": "writer-run-1795988700723288134",
+            "working_set_bytes": {
+              "max": 9248768.0,
+              "mean": 9248768.0,
+              "min": 9248768.0,
+              "samples": 1
+            }
+          },
+          {
+            "cpu_pct_one_core": {
+              "max": 10.2755915,
+              "mean": 8.975058356249999,
+              "min": 6.0931996,
+              "samples": 16
+            },
+            "memory_usage_bytes": {
+              "max": 150523904.0,
+              "mean": 100372239.05882353,
+              "min": 15986688.0,
+              "samples": 17
+            },
+            "name": "successor-run-1795988700723288134",
+            "working_set_bytes": {
+              "max": 150360064.0,
+              "mean": 100256105.41176471,
+              "min": 15941632.0,
+              "samples": 17
+            }
+          },
+          {
+            "cpu_pct_one_core": {
+              "max": 37.7572744,
+              "mean": 37.47868776666667,
+              "min": 37.0036889,
+              "samples": 9
+            },
+            "memory_usage_bytes": {
+              "max": 102617088.0,
+              "mean": 98372812.8,
+              "min": 94130176.0,
+              "samples": 10
+            },
+            "name": "tool-1795988729682842000",
+            "working_set_bytes": {
+              "max": 79351808.0,
+              "mean": 75107532.8,
+              "min": 70864896.0,
+              "samples": 10
+            }
+          }
+        ],
+        "sampling_errors": 0,
+        "scope": "Per-container kubelet interval estimates; short-lived actors can be missed, so native pre-exit cgroup counters are also included. Not synchronized aggregate peaks."
+      },
+      "workload_source_manifest_sha256": "8c7bb571b4e9187e8f89fad17ed91112aadfea4b17cafa53c53a9dcd2a12f935",
+      "writer-b": {
+        "acknowledged_keys": 100000,
+        "durable_batch_latency": {
+          "count": 782,
+          "max": 225023,
+          "mean": 21210.214833759583,
+          "min": 6840,
+          "p50": 20607,
+          "p95": 27039,
+          "p99": 34623,
+          "p999": 225023,
+          "unit": "us"
+        },
+        "duration_s": 17.785090882
+      }
+    }
+  ]
+}
