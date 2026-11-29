@@ -28,6 +28,7 @@
             llvmPackages.clang-tools
             boost
             nlohmann_json
+            zlib
             pkg-config
 
             # Kubernetes (kind clusters, operators, Helm charts)
