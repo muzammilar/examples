@@ -856,6 +856,13 @@ it or adding a different implementation language. Read-only research and design
 may continue while the choice is pending. Editing documentation does not require
 a language choice.
 
+**Vary languages between examples.** Different examples of the same system may
+use different languages. Where maintained libraries and the workload fit, plan
+a rotation such as **Rust → C++ → Go → Python, then repeat** across distinct
+examples. Respect approved choices and language-allocation targets for active
+work; confirm new choices with the user as above. Record each example's application
+and controller languages in its README, and keep comparable workloads equivalent.
+
 **Do not delete this language-quality requirement.** Use the selected language's
 idioms, standard library, maintained ecosystem and native build/test tools. Choose
 Rust, C++, Go or Python according to the preference and task fit documented below;

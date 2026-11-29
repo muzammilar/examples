@@ -66,6 +66,13 @@ Current progress: Ozone level 3 and report normalization are committed. Complete
 migrations total **861 original Python lines: 622 to Rust and 239 to C++**;
 existing native application code does not count.
 
+After the CedarDB family, the next controller ports are SlateDB Kubernetes
+(2,456 original Python lines to Rust), Ozone S3 recovery (1,702 to Rust), and
+Pinot Kubernetes (2,112 to Rust). Preserve their existing application languages;
+these are cleanup and migration tasks, not new performance campaigns. Language
+variety across subsequent examples follows the repository guide while respecting
+this migration's approved source-line allocation.
+
 | Source owner | Destination | Original Python lines | Validation/status |
 |---|---|---:|---|
 | Ozone minimal | Rust | 352 | Independent review, 25 offline controls, live lifecycle/retained setup, repeated cleanup |
