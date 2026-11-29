@@ -21,7 +21,7 @@ depth remains **level 3**; code review is not permission to add a deeper benchma
 | Pinot HTTP isolation | The initial URL allowlist did not prevent the HTTP client's default redirect following from reaching another endpoint. | Reject redirects; regression uses a fake transport and proves no second request is sent. No external endpoint was contacted by that test. |
 | Pinot Kubernetes Pod rendering | Producer environment overrides were accidentally nested under a command override. Ordinary producer Pods dropped batch/pause settings, so planned batch-1 measurements would actually use batch 128 and 10 ms pacing. | Render extra environment independently of command overrides; inspect the rendered Pod in an offline regression. Caught before the Kubernetes matrix ran. |
 | Pinot Kubernetes outage test | Small row overrides could finish all input before injection; the minimum hold clock started before pause completed. A case could pass without source writes during the actual outage. | Require more than the initial batch, confirm native paused state, start the hold clock afterward, and count complete ACK records strictly inside the outage. The live 100,000-entity case passed, with **399,488 events ACKed while paused**. |
-| Ozone Kubernetes outage test | A good aggregate ACK ratio could hide zero source progress while the member was absent. | Require timestamped ACK progress after actual Pod deletion and before requesting its return. Offline tests exclude pre-fault, post-return and partial-tail records. Live Kubernetes execution remains pending. |
+| Ozone Kubernetes outage test | A good aggregate ACK ratio could hide zero source progress while the member was absent. | Require timestamped ACK progress after actual Pod deletion and before requesting its return. Offline tests exclude pre-fault, post-return and partial-tail records. DataNode live test passed with 107 ACKs during 57.33 s absence; OM availability failed and remains failed. |
 | Minimal SlateDB/Ozone completion | Exact readback of a nonempty partial ACK set was not proof that the requested 100/10-item corpus finished. Cleanup reports used fixed full-corpus counts. | Require native writer completion and exact full expected count before qualification/cleanup. Offline truncated/ambiguous-corpus regressions pass. Original saved writers did complete **100** and **10** items respectively; the historical successful runs are not reclassified as partial. |
 | Minimal Pinot/SlateDB ownership | Without a receipt, setup rejected existing containers but could adopt project-labeled retained volumes and later delete them. | Check containers, volumes and networks before setup. Real isolated sentinel-volume tests proved rejection before setup and preserved the marker; the tests then removed only their own newly created volumes. |
 | Minimal Pinot/SlateDB controllers | Separate Make processes were not serialized, allowing setup/teardown or case-receipt races. | Add an example-owned controller lock. A stale lock requires diagnosis, not silent removal. |
@@ -33,6 +33,8 @@ depth remains **level 3**; code review is not permission to add a deeper benchma
 | Ozone Kubernetes replacement volumes/archive | Name-only volume receipts could delete a newly created same-name volume on retry; an unreserved archive path could adopt an unrelated directory. | Persist creation identities and check holders before non-force volume removal; reserve/mark the archive before deleting the cluster and reject replacement markers/directories. |
 | Kubernetes pending cleanup | New setup or workload operations could recreate state between namespace deletion and completed cluster cleanup. | Reject state-creating operations while deletion intents are pending; support a separately verified fresh lifecycle after completion. |
 | New Kubernetes capacity guards | Initial pre-import disk checks did not budget later retained trials. Large legal Ozone inputs could fill the shared Docker VM. | Check actual current free disk before each source fixture, budgeting replicated/transient bytes and an 8 GiB reserve. This is not a declared disk-full chaos experiment. |
+| Ozone recovery after a failed case | Strict qualification correctly blocked failed cases, but also made post-recovery verification and verified cleanup unreachable. | Add explicit operational recovery, requiring stopped actors, complete source accounting and exact ACK/present-ambiguous-body readback. Seal matching before/after source proofs without changing failed verdicts. Native recovery and cleanup passed; benchmark refusal was executed and preserved. |
+| Ozone archive source proof | Adding completion files to live source hashing without the archive hash would make completed-case cleanup fail even though empty offline fixtures passed. | Share one evidence-file predicate; regression includes writer/multipart completion through archival. Live namespace/cluster/volume cleanup and repeat cleanup passed. |
 
 One review claim was corrected during cross-review: SlateDB did **not** already
 capture every verification and then lose later files to `AlreadyExists`; the
@@ -58,6 +60,14 @@ The preserved minimal Pinot QuickStart route-discovery failure, Ozone native
 replica-verifier/restart failures and SlateDB backend-volume-slot failure remain
 in their original example documentation. These review fixes do not erase those
 outcomes or establish an unrun performance winner.
+
+Ozone Kubernetes's OM outage elected a new leader but failed gateway read
+availability. All 251 ACK bodies recovered, with two of five ambiguous objects
+present and correct. Its independent DataNode case repaired three matching
+copies and passed readback of 254 ACKs plus two present ambiguous writes. The
+failed OM verdict remains in the curated report and blocks the benchmark matrix.
+Cleanup archived all cases and removed the four owned kind nodes/volumes and
+private kubeconfig; repeat cleanup passed.
 
 ## Review boundaries
 

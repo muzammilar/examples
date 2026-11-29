@@ -167,7 +167,9 @@ requires verification; pending receipts allow partial teardown to resume.
 
 ## Remaining coverage and sources
 
-Single-node/Kubernetes, SCM/gateway loss, empty-disk replacement, quorum loss,
+[Minimal single-copy](../single-node/) and [Kubernetes](../kubernetes-statefulset/)
+deployments have separate results, including a failed Kubernetes OM availability
+case. SCM/gateway loss, empty-disk replacement, quorum loss,
 partitions, scaling/drain, upgrades, independent backup/restore, retention,
 erasure coding, multipart during faults and matched S3 competitors are later
 work. No power-loss durability, production security, independent failure domains

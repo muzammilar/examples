@@ -1,0 +1,26 @@
+{
+  "apiVersion": "v1", "kind": "Pod",
+  "metadata": {"name": {{json .Name}}, "namespace": "ozone-lab", "labels": {"app": "object-workload"}},
+  "spec": {
+    "nodeSelector": {"kubernetes.io/hostname": "ozone-statefulset-worker"},
+    "restartPolicy": "Never", "terminationGracePeriodSeconds": 20,
+    "automountServiceAccountToken": false,
+    "securityContext": {"runAsUser": {{.UID}}, "runAsGroup": 0},
+    "containers": [{
+      "name": "workload", "image": "ozone-kubernetes-workload:local", "imagePullPolicy": "Never",
+      "args": {{json .Args}},
+      "resources": {"requests": {"cpu": "100m", "memory": "128Mi"}, "limits": {"cpu": "1", "memory": "512Mi"}},
+      "securityContext": {"readOnlyRootFilesystem": true, "allowPrivilegeEscalation": false, "capabilities": {"drop": ["ALL"]}},
+      "env": [
+        {"name": "S3_ENDPOINT", "value": "http://object-store:8333"},
+        {"name": "AWS_EC2_METADATA_DISABLED", "value": "true"},
+        {"name": "AWS_CONFIG_FILE", "value": "/dev/null"},
+        {"name": "AWS_SHARED_CREDENTIALS_FILE", "value": "/dev/null"},
+        {"name": "HTTP_PROXY", "value": ""}, {"name": "HTTPS_PROXY", "value": ""},
+        {"name": "ALL_PROXY", "value": ""}, {"name": "NO_PROXY", "value": "*"}
+      ],
+      "volumeMounts": [{"name": "journal", "mountPath": "/journal"}]
+    }],
+    "volumes": [{"name": "journal", "hostPath": {"path": "/journal", "type": "Directory"}}]
+  }
+}

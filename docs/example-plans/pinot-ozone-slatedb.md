@@ -59,7 +59,9 @@ using the latest stable system versions. SlateDB's two deployment examples now
 ran; Pinot's minimal one-server ingestion and Ozone's minimal ten-object
 single-copy deployment also passed. Pinot Helm passed worker recovery, nine
 bounded trials, retained setup, fresh recreation and cleanup. Ozone Kubernetes
-and SlateDB's review-fix revalidation are in progress. Each kind example
+passed its healthy control, DataNode repair and verified cleanup; OM outage failed
+S3 availability, with exact post-recovery ACK readback passing and benchmarks
+blocked. SlateDB's review-fix revalidation is in progress. Each kind example
 owns its context and lifecycle; no real AWS resources are allowed.
 
 - SlateDB: [writer-fencing README and measured report](../../slatedb/writer-fencing/)

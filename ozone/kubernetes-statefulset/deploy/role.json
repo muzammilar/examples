@@ -1,0 +1,36 @@
+{
+  "apiVersion": "apps/v1", "kind": "StatefulSet",
+  "metadata": {"name": {{json .Name}}, "namespace": "ozone-lab"},
+  "spec": {
+    "serviceName": {{json .Name}}, "replicas": 1,
+    "selector": {"matchLabels": {"app": "ozone", "role": {{json .Name}}}},
+    "template": {
+      "metadata": {"labels": {"app": "ozone", "role": {{json .Name}}}},
+      "spec": {
+        "nodeSelector": {"kubernetes.io/hostname": {{json .Worker}}},
+        "automountServiceAccountToken": false,
+        "terminationGracePeriodSeconds": 30,
+        "securityContext": {"fsGroup": 1000},
+        "initContainers": [{
+          "name": "prepare-storage", "image": {{json .Image}}, "imagePullPolicy": "Never",
+          "command": ["sh", "-ec", "mkdir -p /data/metadata /data/logs; chown 1000:1000 /data /data/metadata /data/logs"],
+          "securityContext": {"runAsUser": 0},
+          "resources": {"requests": {"cpu": "10m", "memory": "32Mi"}, "limits": {"cpu": "250m", "memory": "256Mi"}},
+          "volumeMounts": [{"name": "data", "mountPath": "/data"}]
+        }],
+        "containers": [{
+          "name": "ozone", "image": {{json .Image}}, "imagePullPolicy": "Never",
+          "args": ["ozone", {{json .Command}}],
+          "envFrom": [{"configMapRef": {"name": "ozone-config"}}],
+          "env": {{json .Environment}},
+          "securityContext": {"runAsUser": 1000, "runAsGroup": 1000, "allowPrivilegeEscalation": false, "capabilities": {"drop": ["ALL"]}},
+          "resources": {"requests": {"cpu": "100m", "memory": "256Mi"}, "limits": {"cpu": "1", "memory": {{json .Memory}}}},
+          "startupProbe": {"tcpSocket": {"port": {{.Port}}}, "periodSeconds": 2, "failureThreshold": 120},
+          "readinessProbe": {"tcpSocket": {"port": {{.Port}}}, "periodSeconds": 2, "failureThreshold": 3},
+          "volumeMounts": [{"name": "data", "mountPath": "/data"}]
+        }]
+      }
+    },
+    "volumeClaimTemplates": [{"metadata": {"name": "data"}, "spec": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "2Gi"}}}}]
+  }
+}
