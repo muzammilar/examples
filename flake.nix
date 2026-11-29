@@ -1,5 +1,5 @@
 {
-  description = "Examples dev shell (Go, kind, kubectl, helm, valkey-cli)";
+  description = "Examples dev shell (Rust, C++, Go and local cluster tools)";
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs?ref=nixos-unstable";
@@ -18,6 +18,16 @@
             go
             golangci-lint
             gotools
+
+            # Native example controllers and tests
+            cargo
+            rustc
+            rustfmt
+            clippy
+            cmake
+            boost
+            nlohmann_json
+            pkg-config
 
             # Kubernetes (kind clusters, operators, Helm charts)
             kind
@@ -43,8 +53,8 @@
             # go install puts binaries in $HOME/go/bin
             export PATH="$PATH:$HOME/go/bin"
 
-            # Load local overrides
-            if [ -f .env ]; then
+            # Loading personal environment files is an explicit user choice.
+            if [ "''${EXAMPLES_LOAD_DOTENV:-0}" = 1 ] && [ -f .env ]; then
               set -a; . ./.env; set +a
             fi
           '';
