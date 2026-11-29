@@ -7,9 +7,23 @@ reporting code. They then cross-reviewed the fixes; the parent reviewed patches
 and runs the live labs. README statements and prior exit codes were not accepted
 as sufficient evidence.
 
-This is an **in-progress review record**. Source fixes and offline regressions do
-not qualify unfinished live Kubernetes deployments. The accepted performance
+The reviewed fixes have the executed validation recorded below. Passing source
+checks do not override Ozone's failed live availability result. The accepted performance
 depth remains **level 3**; code review is not permission to add a deeper benchmark.
+
+## Revalidation by example
+
+| Example | Evidence after review fixes |
+|---|---|
+| Pinot minimal | Full lifecycle, separate retained setup and exact three-row readback passed; orphan-volume marker preserved. |
+| Pinot Compose delivery status | Shared Go SDK/unit regressions passed; original 90 successful reads checked for incomplete native responses (zero). Full Compose performance campaign not repeated; shared workload exercised live in Kubernetes. |
+| Pinot Kubernetes Helm | Worker outage, nine bounded trials, retained setup, fresh recreation and both cleanups passed. |
+| Ozone minimal | Completion regressions, full lifecycle, retained setup and exact ten-object readback passed. |
+| Ozone Compose S3 recovery | Archive-index regressions and offline reduction passed; all published numeric values unchanged. Historical failed native-verifier/restart findings remain. |
+| Ozone Kubernetes StatefulSets | Healthy control and DataNode repair passed; OM availability failed. All 523 ACK bodies recovered; failed qualification still blocks benchmarks. Verified cleanup and repeat cleanup passed. |
+| SlateDB minimal | Rust fmt/release test/Clippy/build, full lifecycle, retained setup and exact 100-key readback passed; six independent verifier resource captures retained. |
+| SlateDB Compose fencing | Five provenance/capture regressions, build/hash check and new 10,000-key healthy control/lifecycle passed. Historical handoff performance campaign not repeated; native shared-workload fencing reran in Kubernetes. |
+| SlateDB Kubernetes applications | All 30 controller/report regressions, control, native fencing, retained-PVC replacement, nine bounded trials, retained setup, verified cleanup and repeat cleanup passed. Bulk median 5,467 keys/s; full current readback covered 419,456 ACK keys. |
 
 ## Confirmed defects
 
@@ -25,7 +39,7 @@ depth remains **level 3**; code review is not permission to add a deeper benchma
 | Minimal SlateDB/Ozone completion | Exact readback of a nonempty partial ACK set was not proof that the requested 100/10-item corpus finished. Cleanup reports used fixed full-corpus counts. | Require native writer completion and exact full expected count before qualification/cleanup. Offline truncated/ambiguous-corpus regressions pass. Original saved writers did complete **100** and **10** items respectively; the historical successful runs are not reclassified as partial. |
 | Minimal Pinot/SlateDB ownership | Without a receipt, setup rejected existing containers but could adopt project-labeled retained volumes and later delete them. | Check containers, volumes and networks before setup. Real isolated sentinel-volume tests proved rejection before setup and preserved the marker; the tests then removed only their own newly created volumes. |
 | Minimal Pinot/SlateDB controllers | Separate Make processes were not serialized, allowing setup/teardown or case-receipt races. | Add an example-owned controller lock. A stale lock requires diagnosis, not silent removal. |
-| SlateDB verifier resource coverage | Full verification did not instantiate the native final-resource guard; short-lived verifier CPU/memory could escape sampling. | Add per-invocation native capture with timestamped filenames and retain both historical and new capture forms. These are container-lifetime counters, including when several verifications share one process. Rust rebuild/live revalidation remains pending. |
+| SlateDB verifier resource coverage | Full verification did not instantiate the native final-resource guard; short-lived verifier CPU/memory could escape sampling. | Add per-invocation native capture with timestamped filenames and retain both historical and new capture forms. Rust build/Clippy/tests and live minimal, Compose and Kubernetes readback passed; native verifier captures were checked. These are container-lifetime counters, including when several verifications share one process. |
 | Kubernetes resource epochs | Pod UID alone does not identify a container's counter lifetime. Restarts during/between snapshots can yield plausible positive but invalid CPU/I/O differences. | Bracket snapshots with container ID/start-time/restart-count checks; refuse differences across changed/missing epochs. Historical unbracketed counters stay preserved and explicitly unverified. |
 | SlateDB Kubernetes / Ozone Compose reports | Curators selected current/latest archived cases while aggregating all historical trial/resource files. A second lifecycle could omit old failures or break reporting. | Index all active and retired cases, reject duplicate identities/paths, and test multiple lifecycle archives including failed cases. |
 | Kubernetes interrupted cleanup | Namespace/PVC deletion preceded the cleanup proof; interruptions could make both repeat verification and final deletion impossible. Further interruptions after kind deletion or during archival also wedged cleanup. | Persist durable source/ownership intents before mutation, resume exact surviving resources and partial archival, and test the crash boundaries. Live final lifecycle validation remains part of each deployment run. |
@@ -35,6 +49,9 @@ depth remains **level 3**; code review is not permission to add a deeper benchma
 | New Kubernetes capacity guards | Initial pre-import disk checks did not budget later retained trials. Large legal Ozone inputs could fill the shared Docker VM. | Check actual current free disk before each source fixture, budgeting replicated/transient bytes and an 8 GiB reserve. This is not a declared disk-full chaos experiment. |
 | Ozone recovery after a failed case | Strict qualification correctly blocked failed cases, but also made post-recovery verification and verified cleanup unreachable. | Add explicit operational recovery, requiring stopped actors, complete source accounting and exact ACK/present-ambiguous-body readback. Seal matching before/after source proofs without changing failed verdicts. Native recovery and cleanup passed; benchmark refusal was executed and preserved. |
 | Ozone archive source proof | Adding completion files to live source hashing without the archive hash would make completed-case cleanup fail even though empty offline fixtures passed. | Share one evidence-file predicate; regression includes writer/multipart completion through archival. Live namespace/cluster/volume cleanup and repeat cleanup passed. |
+| SlateDB archive ownership | A reserved archive name alone could accept an unrelated directory created there before cleanup resumed. | Exclusively reserve and mark the archive before destruction; validate the complete ownership marker on retries. Collision/interruption regressions, live cleanup and repeated cleanup passed. |
+| SlateDB I/O accounting | Summing major:minor device counters could double-count stacked devices; treating missing fields as zero could fabricate a positive delta. | Keep devices separate and require unchanged device/field sets. Missing/empty data is unavailable. Offline stacked-device and changed-counter regressions pass. |
+| SlateDB source provenance | A mutable latest build manifest could be attributed to older retained trials, and repeated matrices could pool different revisions. | Preserve the original aggregate manifest as a documentary artifact, label current build output separately, seal new case preflight artifacts and compare both Kubernetes workers before input/timing. Missing historical per-case identity remains unavailable; matrices separate known source hashes and unknown historical lifecycles. |
 
 One review claim was corrected during cross-review: SlateDB did **not** already
 capture every verification and then lose later files to `AlreadyExists`; the

@@ -61,7 +61,9 @@ single-copy deployment also passed. Pinot Helm passed worker recovery, nine
 bounded trials, retained setup, fresh recreation and cleanup. Ozone Kubernetes
 passed its healthy control, DataNode repair and verified cleanup; OM outage failed
 S3 availability, with exact post-recovery ACK readback passing and benchmarks
-blocked. SlateDB's review-fix revalidation is in progress. Each kind example
+blocked. SlateDB's review-fix revalidation passed the minimal lifecycle, fresh
+Kubernetes control/fencing/backend replacement, nine bounded trials, retained
+setup and cleanup, plus a new Compose control/provenance lifecycle. Each kind example
 owns its context and lifecycle; no real AWS resources are allowed.
 
 - SlateDB: [writer-fencing README and measured report](../../slatedb/writer-fencing/)
@@ -73,7 +75,8 @@ owns its context and lifecycle; no real AWS resources are allowed.
   100,000-delivery / 400,000-event server-loss case, live/fresh exact reconciliation,
   restored three-copy placement and focused customer-filter queries. The missing
   Kafka 4 plugin and transient query failures remain documented. Five-command
-  cleanup passed; Kubernetes and broader deployment shapes remain unrun.
+  cleanup passed; the separate Helm deployment above subsequently ran. Broader
+  deployment/lifecycle cases remain follow-ups.
 - Ozone: [S3 recovery](../../ozone/s3-recovery/) passed the healthy multipart
   control, actual OM leader loss, DataNode loss/repair/rejoin and exact ACK
   readback. Final native three-replica checks passed on 419 keys; 416 were ACKed

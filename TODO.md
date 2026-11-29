@@ -572,7 +572,7 @@ Plan and source links: [`observability/README.md`](observability/README.md), inc
 
 ## Rust embedded database backlog
 
-- [x] SlateDB: [Compose writer fencing](slatedb/writer-fencing/), [minimal 100-key example](slatedb/single-node/) and [Kubernetes applications](slatedb/kubernetes-application/) ran. Kubernetes's corrected bulk matrix measured 5,590 keys/s median; native fencing preserved 103,456 ACK keys. Retained-PVC backend replacement passed. Live backend loss/restore, replicated object storage and deeper maintenance remain follow-ups. [Embedded-storage designs](docs/example-plans/storage-and-lakehouse.md#embedded-engines-and-memory-grids)
+- [x] SlateDB: [Compose writer fencing](slatedb/writer-fencing/), [minimal 100-key example](slatedb/single-node/) and [Kubernetes applications](slatedb/kubernetes-application/) ran. Kubernetes's reviewed rerun measured 5,467 keys/s bulk median (three 100,000-key trials); the historical 5,590 result stays separate. Native fencing preserved 103,456 ACK keys. Retained-PVC replacement, nine bounded trials, retained setup and cleanup passed; full current readback verified 419,456 ACK keys. Review fixes include verifier resources, source provenance, counter epochs and resumable cleanup. Live backend loss/restore, replicated object storage and deeper maintenance remain follow-ups. [Embedded-storage designs](docs/example-plans/storage-and-lakehouse.md#embedded-engines-and-memory-grids)
 
 - [x] [Initial candidate research](rust/EMBEDDED_DATABASE_SURVEY.md): Fjall 3.1.13,
   redb 5.0.0 and Turso 0.8.4 documentation and selected source paths reviewed;
