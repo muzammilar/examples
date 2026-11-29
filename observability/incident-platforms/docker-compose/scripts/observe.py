@@ -92,7 +92,10 @@ def main():
                     ),
                     "command": command,
                     "environment": environment,
-                    "cotenancy": "Only this isolated incident-platform lab; profiles run serially; previous lab stopped with data retained.",
+                    "cotenancy": os.environ.get(
+                        "EXPERIMENT_COTENANCY",
+                        "Only this isolated incident-platform lab; profiles run serially; previous lab stopped with data retained.",
+                    ),
                 }
             )
             + "\n"

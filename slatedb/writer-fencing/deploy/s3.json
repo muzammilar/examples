@@ -1,0 +1,1 @@
+{"identities":[{"name":"slatedb-lab","credentials":[{"accessKey":"slatedb-lab","secretKey":"local-slate-secret-only"}],"actions":["Admin","Read","List","Tagging","Write"]}]}

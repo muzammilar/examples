@@ -1,0 +1,1130 @@
+{
+  "scope": "Level 3 local correctness and writer takeover; timings are diagnostics, not sustained comparative benchmarks",
+  "cases": [
+    {
+      "run": "run-1795917990763953135",
+      "fixture": {
+        "run": "run-1795917990763953135",
+        "rows": 1,
+        "payload_bytes": 1024,
+        "batch_size": 1,
+        "seed": 20261128,
+        "schema": "slatedb-kv-v1-half-compressible"
+      },
+      "case-status": {
+        "passed": false,
+        "reason": "Controller or actor failed; preserve state and logs"
+      },
+      "final_cgroup_counters": {}
+    },
+    {
+      "run": "run-1795918059766428292",
+      "fixture": {
+        "run": "run-1795918059766428292",
+        "rows": 1,
+        "payload_bytes": 1024,
+        "batch_size": 1,
+        "seed": 20261128,
+        "schema": "slatedb-kv-v1-half-compressible"
+      },
+      "storage_contract": {
+        "conditional_create_winners": 20,
+        "conditional_update_winners": 20,
+        "independent_processes": 2,
+        "passed": true,
+        "rounds": 20,
+        "scope": "Two separate native S3 clients/processes; no claim of exhaustive linearizability or physical durability",
+        "stale_updates_rejected": 20
+      },
+      "final_cgroup_counters": {}
+    },
+    {
+      "run": "run-1795918216346130920",
+      "fixture": {
+        "run": "run-1795918216346130920",
+        "rows": 1,
+        "payload_bytes": 1024,
+        "batch_size": 1,
+        "seed": 20261128,
+        "schema": "slatedb-kv-v1-half-compressible"
+      },
+      "storage_contract": {
+        "conditional_create_winners": 20,
+        "conditional_update_winners": 20,
+        "independent_processes": 2,
+        "passed": true,
+        "rounds": 20,
+        "scope": "Two separate native S3 clients/processes; no claim of exhaustive linearizability or physical durability",
+        "stale_updates_rejected": 20
+      },
+      "final_cgroup_counters": {}
+    },
+    {
+      "run": "run-1795918217344779295",
+      "fixture": {
+        "run": "run-1795918217344779295",
+        "rows": 10000,
+        "payload_bytes": 1024,
+        "batch_size": 128,
+        "seed": 20261128,
+        "schema": "slatedb-kv-v1-half-compressible"
+      },
+      "case-status": {
+        "a_acknowledged": 10000,
+        "b_acknowledged": 0,
+        "kind": "healthy",
+        "passed": true,
+        "readback": {
+          "acknowledged": 10000,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 975871,
+            "mean": 93254.65400000007,
+            "min": 3500,
+            "p50": 6667,
+            "p95": 281087,
+            "p99": 345343,
+            "p999": 748543,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 1.090294709,
+          "logical_ack_value_bytes": 10240000,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 10007,
+            "mean": 3592.903999999999,
+            "min": 3000,
+            "p50": 3501,
+            "p95": 4503,
+            "p99": 5503,
+            "p999": 8711,
+            "unit": "ns"
+          },
+          "stored_keys": 10000
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "done-a": {
+        "acknowledged_keys": 10000,
+        "durable_batch_latency": {
+          "count": 79,
+          "max": 25983,
+          "mean": 20856.98734177216,
+          "min": 7552,
+          "p50": 20511,
+          "p95": 25087,
+          "p99": 25983,
+          "p999": 25983,
+          "unit": "us"
+        },
+        "duration_s": 1.7906126260000002
+      },
+      "object-stats": {
+        "object_bytes": 11018464,
+        "objects": 95,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "final_cgroup_counters": {},
+      "whole_backend_allocated_bytes": {
+        "min": 376832,
+        "max": 11460608,
+        "last": 11460608
+      },
+      "live_reader": {
+        "samples": 20,
+        "visible": 17,
+        "temporarily_missing": 3
+      }
+    },
+    {
+      "run": "run-1795918234824392804",
+      "fixture": {
+        "run": "run-1795918234824392804",
+        "rows": 100000,
+        "payload_bytes": 1024,
+        "batch_size": 128,
+        "seed": 20261128,
+        "schema": "slatedb-kv-v1-half-compressible"
+      },
+      "case-status": {
+        "a_acknowledged": 3200,
+        "b_acknowledged": 100000,
+        "kind": "fencing",
+        "passed": true,
+        "readback": {
+          "acknowledged": 103200,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 824319,
+            "mean": 97340.914,
+            "min": 4164,
+            "p50": 8959,
+            "p95": 300543,
+            "p99": 368127,
+            "p999": 780799,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 9.695019963,
+          "logical_ack_value_bytes": 105676800,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 18431,
+            "mean": 4398.179,
+            "min": 3750,
+            "p50": 4211,
+            "p95": 5583,
+            "p99": 6627,
+            "p999": 11959,
+            "unit": "ns"
+          },
+          "stored_keys": 103200
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "done-b": {
+        "acknowledged_keys": 100000,
+        "durable_batch_latency": {
+          "count": 782,
+          "max": 228607,
+          "mean": 22271.202046035807,
+          "min": 8536,
+          "p50": 21615,
+          "p95": 25135,
+          "p99": 30943,
+          "p999": 228607,
+          "unit": "us"
+        },
+        "duration_s": 18.707957467
+      },
+      "fenced-a": {
+        "elapsed_us": 17,
+        "error": "Closed error: detected newer DB client",
+        "native_kind": "Closed(Fenced)"
+      },
+      "object-stats": {
+        "object_bytes": 145796525,
+        "objects": 875,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "final_cgroup_counters": {},
+      "whole_backend_allocated_bytes": {
+        "min": 11464704,
+        "max": 158068736,
+        "last": 158068736
+      },
+      "live_reader": {
+        "samples": 190,
+        "visible": 106,
+        "temporarily_missing": 84,
+        "first_successor_visibility_after_open_ms": 194.658542
+      }
+    },
+    {
+      "run": "run-1795918319348080259",
+      "fixture": {
+        "run": "run-1795918319348080259",
+        "rows": 100000,
+        "payload_bytes": 1024,
+        "batch_size": 128,
+        "seed": 20261128,
+        "schema": "slatedb-kv-v1-half-compressible"
+      },
+      "case-status": {
+        "a_acknowledged": 3200,
+        "b_acknowledged": 100000,
+        "kind": "fencing",
+        "passed": true,
+        "readback": {
+          "acknowledged": 103200,
+          "ambiguous_present": 0,
+          "cache_scope": "Fresh reader, after its full scan; first/repeated point accesses, not physical cold storage",
+          "first_point_pass_ns": {
+            "count": 1000,
+            "max": 788991,
+            "mean": 94719.95199999999,
+            "min": 4580,
+            "p50": 8799,
+            "p95": 281087,
+            "p99": 354815,
+            "p999": 593919,
+            "unit": "ns"
+          },
+          "full_scan_and_point_verify_s": 9.698177338,
+          "logical_ack_value_bytes": 105676800,
+          "missing_ack_sample": [],
+          "passed": true,
+          "repeated_point_pass_ns": {
+            "count": 1000,
+            "max": 40767,
+            "mean": 4714.910999999996,
+            "min": 3874,
+            "p50": 4503,
+            "p95": 6375,
+            "p99": 9215,
+            "p999": 21471,
+            "unit": "ns"
+          },
+          "stored_keys": 103200
+        },
+        "scope": "Native durable-handle ACKs and body hashes, retained local S3; no physical power-loss or backend HA qualification"
+      },
+      "done-b": {
+        "acknowledged_keys": 100000,
+        "durable_batch_latency": {
+          "count": 782,
+          "max": 91967,
+          "mean": 21733.57033248081,
+          "min": 9216,
+          "p50": 21647,
+          "p95": 25023,
+          "p99": 30047,
+          "p999": 91967,
+          "unit": "us"
+        },
+        "duration_s": 18.281179841
+      },
+      "fenced-a": {
+        "elapsed_us": 1167,
+        "error": "Closed error: detected newer DB client",
+        "native_kind": "Closed(Fenced)"
+      },
+      "object-stats": {
+        "object_bytes": 145790839,
+        "objects": 874,
+        "scope": "All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."
+      },
+      "final_cgroup_counters": {
+        "cgroup-live-reader": {
+          "cpu.stat": "usage_usec 448140\nuser_usec 307963\nsystem_usec 140176\nnice_usec 0\nnr_periods 193\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "34807808\n"
+        },
+        "cgroup-writer-a": {
+          "cpu.stat": "usage_usec 57601\nuser_usec 41143\nsystem_usec 16457\nnice_usec 0\nnr_periods 9\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "8531968\n"
+        },
+        "cgroup-writer-b": {
+          "cpu.stat": "usage_usec 1929307\nuser_usec 1702760\nsystem_usec 226547\nnice_usec 0\nnr_periods 186\nnr_throttled 1\nthrottled_usec 28615\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "183693312\n"
+        }
+      },
+      "whole_backend_allocated_bytes": {
+        "min": 158109696,
+        "max": 304455680,
+        "last": 304455680
+      },
+      "live_reader": {
+        "samples": 186,
+        "visible": 105,
+        "temporarily_missing": 81,
+        "first_successor_visibility_after_open_ms": 187.510125
+      }
+    }
+  ],
+  "resource_observations": [
+    {
+      "raw": "resources-1795917990012840000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795917990012840000,
+        "fixture": null,
+        "command": [
+          "make",
+          "up-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local SlateDB/SeaweedFS lab; previous lab clusters stopped; one Docker VM, not independent hosts."
+      },
+      "sampled_aggregate_memory_peak_bytes": 99377152,
+      "actors": [
+        {
+          "name": "/slatedb-writer-fencing-object-store-1",
+          "samples": 2,
+          "peak_memory_bytes": 99377152,
+          "configuration": {
+            "image_id": "sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "image_reference": "chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 2000000000,
+            "started_at": "2026-11-29T02:05:50.78755688Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.15881,
+            "network_rx_bytes": 84,
+            "network_tx_bytes": 0,
+            "disk_read_bytes": 1712128,
+            "disk_write_bytes": 20480
+          },
+          "cpu_utilization_pct_one_core_min": 15.559799131348246,
+          "cpu_utilization_pct_one_core_max": 15.559799131348246,
+          "observed_s": 1.0206429958343506,
+          "sampled_mean_memory_bytes": 97447936.0,
+          "cpu_utilization_pct_one_core_average": 15.559799131348246
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795918032459989000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795918032459989000,
+        "fixture": null,
+        "command": [
+          "make",
+          "up-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local SlateDB/SeaweedFS lab; previous lab clusters stopped; one Docker VM, not independent hosts."
+      },
+      "sampled_aggregate_memory_peak_bytes": 102023168,
+      "actors": [
+        {
+          "name": "/slatedb-writer-fencing-object-store-1",
+          "samples": 1,
+          "peak_memory_bytes": 102023168,
+          "configuration": {
+            "image_id": "sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "image_reference": "chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 2000000000,
+            "started_at": "2026-11-29T02:05:50.78755688Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 102023168.0,
+          "counter_deltas": {}
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795918058740958000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795918058740958000,
+        "fixture": null,
+        "command": [
+          "make",
+          "up-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local SlateDB/SeaweedFS lab; previous lab clusters stopped; one Docker VM, not independent hosts."
+      },
+      "sampled_aggregate_memory_peak_bytes": 118218752,
+      "actors": [
+        {
+          "name": "/slatedb-writer-fencing-object-store-1",
+          "samples": 3,
+          "peak_memory_bytes": 118218752,
+          "configuration": {
+            "image_id": "sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "image_reference": "chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 2000000000,
+            "started_at": "2026-11-29T02:05:50.78755688Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.32545899999999994,
+            "network_rx_bytes": 95738,
+            "network_tx_bytes": 74006,
+            "disk_read_bytes": 1204224,
+            "disk_write_bytes": 847872
+          },
+          "cpu_utilization_pct_one_core_min": 8.547379859330821,
+          "cpu_utilization_pct_one_core_max": 22.70504709397722,
+          "observed_s": 2.0630249977111816,
+          "sampled_mean_memory_bytes": 109079210.66666667,
+          "cpu_utilization_pct_one_core_average": 15.775814658624093
+        },
+        {
+          "name": "/slatedb-writer-fencing-verifier-run-0bf90c0dacd1",
+          "samples": 1,
+          "peak_memory_bytes": 0,
+          "configuration": {
+            "image_id": "sha256:74d9cebc7da9119b8b0577f3cdb7259749dc20536a7ebfec847d6a4f36e473ff",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:07:39.721406708Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 0.0,
+          "counter_deltas": {}
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795918215194623000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795918215194623000,
+        "fixture": null,
+        "command": [
+          "make",
+          "up-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local SlateDB/SeaweedFS lab; previous lab clusters stopped; one Docker VM, not independent hosts."
+      },
+      "sampled_aggregate_memory_peak_bytes": 379092992,
+      "actors": [
+        {
+          "name": "/slatedb-writer-fencing-object-store-1",
+          "samples": 7,
+          "peak_memory_bytes": 366694400,
+          "configuration": {
+            "image_id": "sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "image_reference": "chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 2000000000,
+            "started_at": "2026-11-29T02:05:50.78755688Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 1.057381,
+            "network_rx_bytes": 12754539,
+            "network_tx_bytes": 9838943,
+            "disk_read_bytes": 1368064,
+            "disk_write_bytes": 13172736
+          },
+          "cpu_utilization_pct_one_core_min": 6.044189097878557,
+          "cpu_utilization_pct_one_core_max": 39.46116583062778,
+          "observed_s": 6.1018149852752686,
+          "sampled_mean_memory_bytes": 195644854.85714287,
+          "cpu_utilization_pct_one_core_average": 17.328958720505987
+        },
+        {
+          "name": "/slatedb-writer-fencing-run-1795918217344779295-live-reader",
+          "samples": 2,
+          "peak_memory_bytes": 16928768,
+          "configuration": {
+            "image_id": "sha256:2ee4f0c2a793283c564c6e3adaa9683f8322b57743de50f2097bb6f9110e4290",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 500000000,
+            "started_at": "2026-11-29T02:10:17.929083671Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.02442,
+            "network_rx_bytes": 3134186,
+            "network_tx_bytes": 98209
+          },
+          "cpu_utilization_pct_one_core_min": 2.3936247769667762,
+          "cpu_utilization_pct_one_core_max": 2.3936247769667762,
+          "observed_s": 1.0202100276947021,
+          "sampled_mean_memory_bytes": 13158400.0,
+          "cpu_utilization_pct_one_core_average": 2.3936247769667762
+        },
+        {
+          "name": "/slatedb-writer-fencing-run-1795918217344779295-writer-a",
+          "samples": 2,
+          "peak_memory_bytes": 29167616,
+          "configuration": {
+            "image_id": "sha256:2ee4f0c2a793283c564c6e3adaa9683f8322b57743de50f2097bb6f9110e4290",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:10:17.55738392Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.108641,
+            "network_rx_bytes": 29617,
+            "network_tx_bytes": 7491536
+          },
+          "cpu_utilization_pct_one_core_min": 10.656563602704217,
+          "cpu_utilization_pct_one_core_max": 10.656563602704217,
+          "observed_s": 1.019474983215332,
+          "sampled_mean_memory_bytes": 18796544.0,
+          "cpu_utilization_pct_one_core_average": 10.656563602704217
+        },
+        {
+          "name": "/slatedb-writer-fencing-verifier-run-7c4ad00ebae1",
+          "samples": 1,
+          "peak_memory_bytes": 12398592,
+          "configuration": {
+            "image_id": "sha256:2ee4f0c2a793283c564c6e3adaa9683f8322b57743de50f2097bb6f9110e4290",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:10:20.654624589Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 12398592.0,
+          "counter_deltas": {}
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795918232998764000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795918232998764000,
+        "fixture": null,
+        "command": [
+          "make",
+          "failover-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local SlateDB/SeaweedFS lab; previous lab clusters stopped; one Docker VM, not independent hosts."
+      },
+      "sampled_aggregate_memory_peak_bytes": 952983552,
+      "actors": [
+        {
+          "name": "/slatedb-writer-fencing-object-store-1",
+          "samples": 33,
+          "peak_memory_bytes": 770375680,
+          "configuration": {
+            "image_id": "sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "image_reference": "chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 2000000000,
+            "started_at": "2026-11-29T02:05:50.78755688Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 10.410888,
+            "network_rx_bytes": 174682491,
+            "network_tx_bytes": 172607144,
+            "disk_read_bytes": 73728,
+            "disk_write_bytes": 157458432
+          },
+          "cpu_utilization_pct_one_core_min": 5.952481512541969,
+          "cpu_utilization_pct_one_core_max": 66.28869259235982,
+          "observed_s": 32.602988958358765,
+          "sampled_mean_memory_bytes": 592548957.0909091,
+          "cpu_utilization_pct_one_core_average": 31.93231152302327
+        },
+        {
+          "name": "/slatedb-writer-fencing-verifier-run-45a3903c3775",
+          "samples": 1,
+          "peak_memory_bytes": 10702848,
+          "configuration": {
+            "image_id": "sha256:cd109ad0788765c99a679a41e99c2086cfcf91080c9915b6ee026ded167c4a05",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:10:33.22391597Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 10702848.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/slatedb-writer-fencing-run-1795918234824392804-writer-b",
+          "samples": 19,
+          "peak_memory_bytes": 174735360,
+          "configuration": {
+            "image_id": "sha256:cd109ad0788765c99a679a41e99c2086cfcf91080c9915b6ee026ded167c4a05",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:10:35.808870262Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 1.8693089999999999,
+            "network_rx_bytes": 32273131,
+            "network_tx_bytes": 143052931
+          },
+          "cpu_utilization_pct_one_core_min": 7.847756846444127,
+          "cpu_utilization_pct_one_core_max": 21.877202857891007,
+          "observed_s": 18.377581119537354,
+          "sampled_mean_memory_bytes": 99547243.78947368,
+          "cpu_utilization_pct_one_core_average": 10.171681397247228
+        },
+        {
+          "name": "/slatedb-writer-fencing-run-1795918234824392804-live-reader",
+          "samples": 19,
+          "peak_memory_bytes": 31416320,
+          "configuration": {
+            "image_id": "sha256:cd109ad0788765c99a679a41e99c2086cfcf91080c9915b6ee026ded167c4a05",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 500000000,
+            "started_at": "2026-11-29T02:10:35.414322262Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.425551,
+            "network_rx_bytes": 52832629,
+            "network_tx_bytes": 1646813
+          },
+          "cpu_utilization_pct_one_core_min": 1.730164179721517,
+          "cpu_utilization_pct_one_core_max": 2.6387770377815585,
+          "observed_s": 18.37643003463745,
+          "sampled_mean_memory_bytes": 23400879.157894738,
+          "cpu_utilization_pct_one_core_average": 2.315743586746095
+        },
+        {
+          "name": "/slatedb-writer-fencing-run-1795918234824392804-writer-a",
+          "samples": 1,
+          "peak_memory_bytes": 7692288,
+          "configuration": {
+            "image_id": "sha256:cd109ad0788765c99a679a41e99c2086cfcf91080c9915b6ee026ded167c4a05",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:10:35.05466147Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 7692288.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/slatedb-writer-fencing-verifier-run-9facb6bc2d37",
+          "samples": 10,
+          "peak_memory_bytes": 103530496,
+          "configuration": {
+            "image_id": "sha256:cd109ad0788765c99a679a41e99c2086cfcf91080c9915b6ee026ded167c4a05",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:10:55.774853924Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 3.5310650000000003,
+            "network_rx_bytes": 70732544,
+            "network_tx_bytes": 22247942
+          },
+          "cpu_utilization_pct_one_core_min": 38.19414582656899,
+          "cpu_utilization_pct_one_core_max": 39.669383338457614,
+          "observed_s": 9.132963180541992,
+          "sampled_mean_memory_bytes": 98002944.0,
+          "cpu_utilization_pct_one_core_average": 38.662862536476915
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795918307676853000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795918307676853000,
+        "fixture": null,
+        "command": [
+          "make",
+          "failover-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local SlateDB/SeaweedFS lab; previous lab clusters stopped; one Docker VM, not independent hosts."
+      },
+      "sampled_aggregate_memory_peak_bytes": 1134227456,
+      "actors": [
+        {
+          "name": "/slatedb-writer-fencing-object-store-1",
+          "samples": 42,
+          "peak_memory_bytes": 937259008,
+          "configuration": {
+            "image_id": "sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "image_reference": "chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 2000000000,
+            "started_at": "2026-11-29T02:05:50.78755688Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 16.46681,
+            "network_rx_bytes": 198230541,
+            "network_tx_bytes": 245602573,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 157270016
+          },
+          "cpu_utilization_pct_one_core_min": 4.840971925038692,
+          "cpu_utilization_pct_one_core_max": 66.64060587437875,
+          "observed_s": 41.77480101585388,
+          "sampled_mean_memory_bytes": 745683139.0476191,
+          "cpu_utilization_pct_one_core_average": 39.41804532773408
+        },
+        {
+          "name": "/slatedb-writer-fencing-verifier-run-bf9a8b3324fb",
+          "samples": 11,
+          "peak_memory_bytes": 106393600,
+          "configuration": {
+            "image_id": "sha256:a454db21e5ad570d86a910131e0630981b4b564773ffc63f00cf24b912894b7e",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:11:48.003173754Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 3.971129,
+            "network_rx_bytes": 78326992,
+            "network_tx_bytes": 24571074
+          },
+          "cpu_utilization_pct_one_core_min": 37.74236733686495,
+          "cpu_utilization_pct_one_core_max": 41.842461314199404,
+          "observed_s": 10.16670298576355,
+          "sampled_mean_memory_bytes": 74737105.45454545,
+          "cpu_utilization_pct_one_core_average": 39.060145708601674
+        },
+        {
+          "name": "/slatedb-writer-fencing-run-1795918319348080259-writer-a",
+          "samples": 1,
+          "peak_memory_bytes": 5840896,
+          "configuration": {
+            "image_id": "sha256:a454db21e5ad570d86a910131e0630981b4b564773ffc63f00cf24b912894b7e",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:11:59.572696009Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 5840896.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/slatedb-writer-fencing-run-1795918319348080259-writer-b",
+          "samples": 18,
+          "peak_memory_bytes": 177319936,
+          "configuration": {
+            "image_id": "sha256:a454db21e5ad570d86a910131e0630981b4b564773ffc63f00cf24b912894b7e",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:12:00.338351301Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 1.779594,
+            "network_rx_bytes": 32251826,
+            "network_tx_bytes": 137395839
+          },
+          "cpu_utilization_pct_one_core_min": 8.087829404148563,
+          "cpu_utilization_pct_one_core_max": 23.190731433972697,
+          "observed_s": 17.35555410385132,
+          "sampled_mean_memory_bytes": 101331854.22222222,
+          "cpu_utilization_pct_one_core_average": 10.253743495317707
+        },
+        {
+          "name": "/slatedb-writer-fencing-run-1795918319348080259-live-reader",
+          "samples": 19,
+          "peak_memory_bytes": 33710080,
+          "configuration": {
+            "image_id": "sha256:a454db21e5ad570d86a910131e0630981b4b564773ffc63f00cf24b912894b7e",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 500000000,
+            "started_at": "2026-11-29T02:11:59.936406593Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.39868600000000004,
+            "network_rx_bytes": 51504894,
+            "network_tx_bytes": 1584714
+          },
+          "cpu_utilization_pct_one_core_min": 2.0169588987354783,
+          "cpu_utilization_pct_one_core_max": 3.040691610498757,
+          "counter_resets": 3,
+          "observed_s": -63931515120.91598,
+          "sampled_mean_memory_bytes": 20763486.315789472
+        },
+        {
+          "name": "/slatedb-writer-fencing-verifier-run-6064b8649f39",
+          "samples": 10,
+          "peak_memory_bytes": 102064128,
+          "configuration": {
+            "image_id": "sha256:a454db21e5ad570d86a910131e0630981b4b564773ffc63f00cf24b912894b7e",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:12:19.92529563Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 3.5114280000000004,
+            "network_rx_bytes": 70834649,
+            "network_tx_bytes": 22286905
+          },
+          "cpu_utilization_pct_one_core_min": 38.00230092125457,
+          "cpu_utilization_pct_one_core_max": 38.74892722551583,
+          "observed_s": 9.143121004104614,
+          "sampled_mean_memory_bytes": 97500774.4,
+          "cpu_utilization_pct_one_core_average": 38.40513538455433
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795918371483074000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795918371483074000,
+        "fixture": null,
+        "command": [
+          "make",
+          "test-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local SlateDB/SeaweedFS lab; previous lab clusters stopped; one Docker VM, not independent hosts."
+      },
+      "sampled_aggregate_memory_peak_bytes": 907251712,
+      "actors": [
+        {
+          "name": "/slatedb-writer-fencing-object-store-1",
+          "samples": 21,
+          "peak_memory_bytes": 807133184,
+          "configuration": {
+            "image_id": "sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "image_reference": "chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 2000000000,
+            "started_at": "2026-11-29T02:05:50.78755688Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 12.924796999999998,
+            "network_rx_bytes": 48716975,
+            "network_tx_bytes": 155317760,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 245760
+          },
+          "cpu_utilization_pct_one_core_min": 47.110677957147175,
+          "cpu_utilization_pct_one_core_max": 65.90263423319988,
+          "observed_s": 20.306463956832886,
+          "sampled_mean_memory_bytes": 798310009.9047619,
+          "cpu_utilization_pct_one_core_average": 63.64868362840177
+        },
+        {
+          "name": "/slatedb-writer-fencing-verifier-run-5f937e1d7d50",
+          "samples": 20,
+          "peak_memory_bytes": 107520000,
+          "configuration": {
+            "image_id": "sha256:99347348bfd41960e0f8d9f77a16491afd6ea73ff778e2839bb77dc28cfd5d7c",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:12:51.746855381Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 7.506271,
+            "network_rx_bytes": 150252532,
+            "network_tx_bytes": 47109578
+          },
+          "cpu_utilization_pct_one_core_min": 37.85827282709508,
+          "cpu_utilization_pct_one_core_max": 45.291322138141915,
+          "observed_s": 19.289985179901123,
+          "sampled_mean_memory_bytes": 89508454.4,
+          "cpu_utilization_pct_one_core_average": 38.91278780152218
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795918393440128000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795918393440128000,
+        "fixture": null,
+        "command": [
+          "make",
+          "up-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local SlateDB/SeaweedFS lab; previous lab clusters stopped; one Docker VM, not independent hosts."
+      },
+      "sampled_aggregate_memory_peak_bytes": 908353536,
+      "actors": [
+        {
+          "name": "/slatedb-writer-fencing-object-store-1",
+          "samples": 22,
+          "peak_memory_bytes": 800964608,
+          "configuration": {
+            "image_id": "sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "image_reference": "chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 2000000000,
+            "started_at": "2026-11-29T02:05:50.78755688Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 13.533773000000004,
+            "network_rx_bytes": 49392400,
+            "network_tx_bytes": 157452610,
+            "disk_read_bytes": 1458176,
+            "disk_write_bytes": 69632
+          },
+          "cpu_utilization_pct_one_core_min": 34.42691286058574,
+          "cpu_utilization_pct_one_core_max": 73.10829395874693,
+          "observed_s": 21.328053951263428,
+          "sampled_mean_memory_bytes": 800426170.1818181,
+          "cpu_utilization_pct_one_core_average": 63.455264277396914
+        },
+        {
+          "name": "/slatedb-writer-fencing-verifier-run-4ec4a30bdd9c",
+          "samples": 21,
+          "peak_memory_bytes": 107601920,
+          "configuration": {
+            "image_id": "sha256:fe88808cab245158f188271c95d35ede89ee6c1639333ae4ede8cbf2f95a275d",
+            "image_reference": "slatedb-fencing-workload:local",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:13:14.215378544Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 7.924128999999999,
+            "network_rx_bytes": 156249728,
+            "network_tx_bytes": 49016307
+          },
+          "cpu_utilization_pct_one_core_min": 37.89494267323847,
+          "cpu_utilization_pct_one_core_max": 44.93878098454367,
+          "observed_s": 20.313651084899902,
+          "sampled_mean_memory_bytes": 88927670.85714285,
+          "cpu_utilization_pct_one_core_average": 39.008886028816256
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    }
+  ],
+  "native_backend_version": "version 30GB 4.55 a98c9e271 linux arm64",
+  "filesystem_environment": "Linux fe67ea1af375 6.12.76-linuxkit #1 SMP Thu Jun 11 15:44:51 UTC 2026 aarch64 Linux\n65536\n9223372036854775807\nFilesystem           1024-blocks    Used Available Capacity Mounted on\n/dev/vda1             81987024  67563376  10213016  87% /data\n297512\t/data\n",
+  "effective_filer_rules": {
+    "version": 2,
+    "locations": [
+      {
+        "locationPrefix": "/buckets/slatedb-lab",
+        "collection": "",
+        "replication": "000",
+        "ttl": "",
+        "diskType": "",
+        "fsync": true,
+        "volumeGrowthCount": 1,
+        "readOnly": false,
+        "dataCenter": "",
+        "rack": "",
+        "dataNode": "",
+        "maxFileNameLength": 0,
+        "disableChunkDeletion": false,
+        "wormGracePeriodSeconds": "0",
+        "wormRetentionTimeSeconds": "0"
+      }
+    ]
+  },
+  "image_source_sha256": "9c5780f542aaf57e768880d6673532e0d02847271419ded8a0bd3c9fecfc08e6  Cargo.toml\n344d5637d168879f6c036a6b559ca6cf1e0044db19099dfd0d24d212bbf4a9c7  Cargo.lock\n72f70f36bd6f646ca562e6c3f9221abda66ac24e2b728e5fe54968af25fff39e  src/contract.rs\n5df8d848151bf530451714c6507e6df4ccfa04fa4618c20713bcb9dcbee62592  src/corpus.rs\n14ac1c341a5680af880fa688520699be5bebca89d121c1bd57c2b5b50a4cfeac  src/engine.rs\n4e45ad438213c99e812573f028934f4cc6d00bf607d74af56affd7a516f1a814  src/main.rs\n40848a51cd33c5d72396123429b8b8e8460c6eb7dd83d72e3a6d37f84fcffcef  src/scenario.rs\ndb8b1935a92ecf6884423c9fb670df6703cbd464a6da9f2939fa92e126b2c1e5  src/storage.rs\n9a89df2f6264b2ae71946840a3fa07b3471ad40b276b5fef2832e2ddc1abc127  src/witness.rs\n",
+  "storage_accounting": "LZ4 enabled. Object bytes include WAL, SST, manifests, checkpoints and pending GC. Allocated bytes cover the entire backend and every retained case. Neither is an isolated codec compression ratio.",
+  "unrun": [
+    "replicated object-store HA",
+    "physical power loss",
+    "independent restore",
+    "Kubernetes",
+    "sustained object-store outage",
+    "interrupted compaction/GC",
+    "fair competitor benchmark"
+  ]
+}

@@ -1,0 +1,17 @@
+[package]
+name = "slatedb-fencing-workload"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.91"
+
+[dependencies]
+anyhow = "1"
+bytes = "1"
+futures = "0.3"
+hdrhistogram = "7"
+object_store = { version = "=0.14.2", features = ["aws"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+slatedb = { version = "=0.18.1", default-features = false, features = ["aws", "moka", "lz4"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal"] }

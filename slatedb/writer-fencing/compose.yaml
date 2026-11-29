@@ -1,0 +1,58 @@
+name: slatedb-writer-fencing
+x-workload: &workload
+  image: slatedb-fencing-workload:local
+  pull_policy: never
+  profiles: [tools]
+  user: '${LAB_UID:?use Make}:0'
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  cpus: 1
+  mem_limit: 768m
+  environment:
+    S3_ENDPOINT: http://object-store:8333
+    AWS_EC2_METADATA_DISABLED: 'true'
+    AWS_CONFIG_FILE: /dev/null
+    AWS_SHARED_CREDENTIALS_FILE: /dev/null
+    RUST_BACKTRACE: '1'
+  volumes: [./results:/journal]
+  networks: [lab]
+  logging:
+    driver: json-file
+    options: {max-size: 16m, max-file: '2'}
+services:
+  object-store:
+    image: chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9
+    pull_policy: never
+    command: [server, '-ip=object-store', '-ip.bind=0.0.0.0', '-dir=/data', '-master.dir=/data', '-master.volumeSizeLimitMB=32', '-master.telemetry=false', '-volume.max=16', '-filer', '-s3', '-s3.config=/etc/seaweedfs/s3.json']
+    cpus: 2
+    mem_limit: 1g
+    environment: {GOMEMLIMIT: 768MiB}
+    volumes:
+      - objects:/data
+      - ./deploy/filer.toml:/etc/seaweedfs/filer.toml:ro
+      - ./deploy/s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:9333/cluster/status']
+      interval: 2s
+      timeout: 2s
+      retries: 45
+    networks: [lab]
+    logging:
+      driver: json-file
+      options: {max-size: 16m, max-file: '2'}
+  verifier:
+    <<: *workload
+    build: ./kv-workload
+  writer-a:
+    <<: *workload
+  writer-b:
+    <<: *workload
+  live-reader:
+    <<: *workload
+    cpus: 0.5
+    mem_limit: 512m
+networks:
+  lab: {internal: true}
+volumes:
+  objects: {}
