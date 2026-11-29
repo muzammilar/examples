@@ -46,6 +46,14 @@ the controller additionally checks native membership and the bucket contract.
 | `results/` | Ignored external fsynced source witnesses, native observations, logs and retired cases |
 | `reports/` | Curated qualification, failed outcomes and recovery measurements |
 
+`QUALIFICATION.json` uses schema 2: each run has one canonical case record and
+`trials` indexes completed trial IDs. Repeated environments and full native
+configurations are stored once with explicit references. Original raw evidence
+paths, byte counts and SHA-256 hashes remain recorded. The cleanup preserved all
+12 cases and 11 trials, including the original failed OM run and every published
+measurement. Timestamped native replica observations prove only the sampled
+container's replica state, not whole-dataset durability or independent restore.
+
 The controller hard-links/copies the tracked Rust source into this example's own
 build context. No sibling lifecycle, generated state or host Rust installation is
 required. The source's exact endpoint allowlist is `http://object-store:8333`;

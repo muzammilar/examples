@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strconv"
 	"strings"
@@ -338,6 +341,195 @@ func qualification(cases []qualificationCase) map[string]any {
 	return map[string]any{"qualified": qualified, "latest_executed_profile": latest, "latest_executed_run": latestRun, "unknown_identity_cases": unknown, "profiles": summaries, "historical_failed_cases": failed, "historical_incomplete_cases": incomplete, "scope": "Qualification applies to the latest executed source/configuration profile and requires healthy control, OM and datanode fault gates, and at least three 128-object trials each at 1024 and 262144 bytes. Unknown historical identities are not reconstructed; historical failures remain visible and unchanged."}
 }
 
+func evidenceReference(path string) (map[string]any, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	hash := sha256.New()
+	size, err := io.Copy(hash, file)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"path": filepath.ToSlash(path), "sha256": fmt.Sprintf("%x", hash.Sum(nil)), "bytes": size}, nil
+}
+
+// compactQualification removes duplicated presentation, not measurements. Raw
+// evidence remains separately hash-addressed; identities are never reconstructed.
+func compactQualification(output map[string]any, directories map[string]string) error {
+	// Decode once to use the same JSON representation for raw messages and structs.
+	body, err := json.Marshal(output)
+	if err != nil {
+		return err
+	}
+	var document map[string]any
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	if err := decoder.Decode(&document); err != nil {
+		return err
+	}
+	cases := document["all_case_statuses"].(map[string]any)
+	environments, configurations := map[string]any{}, map[string]any{}
+	for run, value := range cases {
+		c := value.(map[string]any)
+		environment := c["environment"].(map[string]any)
+		if environment["unavailable"] == nil {
+			header, err := evidenceReference("results/environment-" + run + ".json")
+			if err != nil {
+				return err
+			}
+			observation := map[string]any{"raw_evidence": header}
+			for _, key := range []string{"at_ns", "objects", "payload_bytes", "tunables_in_order_aio_filemax_kernel_df", "configuration_sha256", "workload_source_manifest_sha256"} {
+				if value, ok := environment[key]; ok {
+					observation[key] = value
+					delete(environment, key)
+				}
+			}
+			if config, ok := environment["execution_configuration"]; ok {
+				key, _ := observation["configuration_sha256"].(string)
+				if key == "" {
+					return fmt.Errorf("configuration without captured identity for %s", run)
+				}
+				if previous, found := configurations[key]; found && !reflect.DeepEqual(previous, config) {
+					return fmt.Errorf("configuration identity collision for %s", run)
+				}
+				configurations[key] = config
+				delete(environment, "execution_configuration")
+			}
+			if nodes, ok := environment["nodes"].(map[string]any); ok {
+				var normalized []any
+				items, _ := nodes["items"].([]any)
+				for _, item := range items {
+					node := item.(map[string]any)
+					metadata, _ := node["metadata"].(map[string]any)
+					status, _ := node["status"].(map[string]any)
+					normalized = append(normalized, map[string]any{"name": metadata["name"], "labels": metadata["labels"], "spec": node["spec"], "capacity": status["capacity"], "allocatable": status["allocatable"], "node_info": status["nodeInfo"], "addresses": status["addresses"]})
+				}
+				environment["nodes"] = normalized
+			}
+			encoded, err := json.Marshal(environment)
+			if err != nil {
+				return err
+			}
+			key := fmt.Sprintf("%x", sha256.Sum256(encoded))
+			environments[key] = environment
+			observation["environment_ref"] = key
+			if observation["configuration_sha256"] == nil || observation["workload_source_manifest_sha256"] == nil {
+				observation["identity_unavailable"] = "Historical execution source/configuration not captured; not reconstructed"
+			}
+			c["environment"] = observation
+		}
+		files, err := filepath.Glob(filepath.Join(directories[run], "*"))
+		if err != nil {
+			return err
+		}
+		references := map[string]any{}
+		for _, path := range files {
+			info, err := os.Lstat(path)
+			if err != nil {
+				return err
+			}
+			if !info.Mode().IsRegular() {
+				continue
+			}
+			ref, err := evidenceReference(path)
+			if err != nil {
+				return err
+			}
+			references[filepath.Base(path)] = ref
+		}
+		for _, path := range []string{"results/trial-" + run + ".json", "results/resources-" + run + ".jsonl"} {
+			ref, err := evidenceReference(path)
+			if os.IsNotExist(err) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			references[filepath.Base(path)] = ref
+		}
+		c["raw_evidence"] = references
+		for _, name := range []string{"fault-restoration.json", "replacement-om.json"} {
+			if _, exists := references[name]; !exists {
+				continue
+			}
+			var summary any
+			if err := readJSON(filepath.Join(directories[run], name), &summary); err != nil {
+				return err
+			}
+			c[name] = summary
+		}
+	}
+	trialIDs := []string{}
+	trialValues, _ := document["trials"].([]any)
+	for _, value := range trialValues {
+		trial := value.(map[string]any)
+		run := trial["run"].(string)
+		c := cases[run].(map[string]any)
+		trialIDs = append(trialIDs, run)
+		// These observations are already present verbatim in the canonical case.
+		for trialKey, caseKey := range map[string]string{"fixture": "fixture.json", "writer-done": "writer-done.json", "outage-progress": "outage-progress.json", "application_native_cgroups": "application_native_cgroups", "sampled_resources": "sampled_resources", "kind": "kind", "objects": "objects", "payload_bytes": "payload_bytes"} {
+			if value, exists := trial[trialKey]; exists {
+				if previous, present := c[caseKey]; present && !reflect.DeepEqual(value, previous) {
+					return fmt.Errorf("trial/case observation differs: %s/%s", run, trialKey)
+				}
+				c[caseKey] = value
+				delete(trial, trialKey)
+			}
+		}
+		delete(trial, "run")
+		if reflect.DeepEqual(trial["final_verification"], c["latest_readback"]) {
+			delete(trial, "final_verification")
+			trial["final_verification_ref"] = "latest_readback"
+		}
+		c["trial"] = trial
+	}
+	document["trials"] = trialIDs
+	document["environments"] = environments
+	document["configurations"] = configurations
+	nativeEvidence := map[string]any{}
+	for _, pattern := range []string{"results/replicas-*.json", "results/om-roles-*.json", "results/effective-bucket-*.json"} {
+		paths, err := filepath.Glob(pattern)
+		if err != nil {
+			return err
+		}
+		for _, path := range paths {
+			ref, err := evidenceReference(path)
+			if err != nil {
+				return err
+			}
+			var observed any
+			if err := readJSON(path, &observed); err != nil {
+				return err
+			}
+			entry := map[string]any{"raw_evidence": ref}
+			if strings.HasPrefix(filepath.Base(path), "replicas-") {
+				record, ok := observed.(map[string]any)
+				if !ok {
+					return fmt.Errorf("invalid native replica evidence %s", path)
+				}
+				entry["valid"] = record["valid"]
+				entry["proof"] = record["proof"]
+			} else {
+				entry["observed"] = observed
+			}
+			nativeEvidence[filepath.Base(path)] = entry
+		}
+	}
+	document["native_identity_observations"] = nativeEvidence
+	document["native_identity_scope"] = "Timestamped native CLI observations; replica proof applies only to its sampled container, not every object or an independent restore. Raw source hashes preserve full replica bodies; no case association is inferred from timestamps."
+	document["schema_version"] = 2
+	document["schema_notes"] = "One canonical record per run in all_case_statuses; trials indexes completed trial run IDs. Trial observations reuse case fields and final_verification_ref names latest_readback. Environment observations reference deduplicated hardware/client/topology plus original header SHA256. Full native container/config data is stored once per captured configuration identity. Raw evidence references preserve complete ignored source files; absent historical identity is never inferred."
+	for key := range output {
+		delete(output, key)
+	}
+	for key, value := range document {
+		output[key] = value
+	}
+	return nil
+}
+
 func report() error {
 	cases, err := caseDirectories()
 	if err != nil {
@@ -541,6 +733,9 @@ func report() error {
 		"Kubelet CPU/memory are interval samples and network values are native lifetime-counter ranges; raw samples remain in ignored results/resources-*.jsonl.",
 		"One local VM, no independent disks/AZs, no power-loss or independent restore proof. Fresh-process reads do not establish physical cold storage.",
 	}}
+	if err := compactQualification(output, cases); err != nil {
+		return err
+	}
 	body, err := json.MarshalIndent(output, "", "  ")
 	if err != nil {
 		return err
