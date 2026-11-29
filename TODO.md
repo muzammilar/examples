@@ -181,7 +181,7 @@ not remove the longer-term requirements above.
 
 ## Already covered
 
-Use the [root inventory](README.md#systems), [analytical examples](README.md#analytical-database-follow-ups), [Rust embedded results](rust/embedded-databases/), and [recent coverage audit](PRODUCTION_TEST_AUDIT.md) to check deployment and test status. The top-level [PostgreSQL](postgres/) and [MySQL](mysql/) directories include replicated and sharded deployments. Tigris has a research directory only.
+Use the [root inventory](README.md#systems), [CedarDB](cedardb/) and [Rayforce/DuckDB](rayforce/duckdb-comparison/), [Rust embedded results](rust/embedded-databases/), and [recent coverage audit](PRODUCTION_TEST_AUDIT.md) to check deployment and test status. The top-level [PostgreSQL](postgres/) and [MySQL](mysql/) directories include replicated and sharded deployments. Tigris has a research directory only.
 
 ## Top priority
 
