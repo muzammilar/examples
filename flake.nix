@@ -25,7 +25,8 @@
             rustfmt
             clippy
             cmake
-            llvmPackages.clang-tools
+            llvmPackages_22.clang
+            llvmPackages_22.clang-tools
             boost
             nlohmann_json
             zlib
@@ -49,6 +50,9 @@
             # LSPs
             gopls
           ];
+
+          CC = "${pkgs.llvmPackages_22.clang}/bin/clang";
+          CXX = "${pkgs.llvmPackages_22.clang}/bin/clang++";
 
           # Docker is not provided: use Docker Desktop, or Docker Engine on Linux.
           shellHook = ''
