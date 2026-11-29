@@ -112,132 +112,159 @@ def verify():
     print("Verified every field of all three input rows")
 
 
-action = sys.argv[1]
-if action == "docker-up":
-    if (RESULTS / "owner").exists():
+def main():
+    action = sys.argv[1]
+    if action == "docker-up":
+        if (RESULTS / "owner").exists():
+            owner()
+        else:
+            for resource in ("container", "volume", "network"):
+                args = [
+                    "docker",
+                    resource,
+                    "ls",
+                    "--filter",
+                    f"label=com.docker.compose.project={PROJECT}",
+                    "--quiet",
+                ]
+                if resource == "container":
+                    args.append("--all")
+                if run(args, capture_output=True).stdout.strip():
+                    raise RuntimeError(
+                        f"Unreceipted example {resource}; inspect retained state"
+                    )
+        run(["docker", "pull", IMAGE])
+        run(
+            [
+                "docker",
+                "pull",
+                "zookeeper:3.9.7@sha256:23f7fe549a6be53e39f9bf90cfa82542b4c7df8e8a19374ce4f3625cd11fa86b",
+            ]
+        )
+        roles = ("zookeeper", "controller", "broker", "server")
+        compose("create", *roles)
+        (RESULTS / "owner").write_text(
+            json.dumps(
+                {
+                    role: compose(
+                        "ps", "--all", "--quiet", role, capture_output=True
+                    ).stdout.strip()
+                    for role in roles
+                },
+                indent=2,
+            )
+        )
+        compose("up", "--detach", *roles)
+        end = time.monotonic() + 180
+        while True:
+            try:
+                http("controller:9000/health")
+                http("broker:8099/health")
+                inventory = http("controller:9000/instances")
+                if (
+                    sum(name.startswith("Server_") for name in inventory["instances"])
+                    != 1
+                ):
+                    raise RuntimeError("Waiting for exactly one Pinot server")
+                break
+            except (subprocess.CalledProcessError, json.JSONDecodeError, RuntimeError):
+                if time.monotonic() > end:
+                    raise TimeoutError(
+                        "Native services did not become ready; preserve logs"
+                    )
+                time.sleep(2)
+    elif action == "up":
         owner()
-    elif compose("ps", "--all", "--quiet", capture_output=True).stdout.strip():
-        raise RuntimeError("Unreceipted example containers")
-    run(["docker", "pull", IMAGE])
-    run(
-        [
-            "docker",
-            "pull",
-            "zookeeper:3.9.7@sha256:23f7fe549a6be53e39f9bf90cfa82542b4c7df8e8a19374ce4f3625cd11fa86b",
-        ]
-    )
-    roles = ("zookeeper", "controller", "broker", "server")
-    compose("create", *roles)
-    (RESULTS / "owner").write_text(
-        json.dumps(
-            {
-                role: compose(
-                    "ps", "--all", "--quiet", role, capture_output=True
-                ).stdout.strip()
-                for role in roles
-            },
-            indent=2,
+        if "orders" not in http("controller:9000/tables").get("tables", []):
+            compose(
+                "run",
+                "--rm",
+                "--no-deps",
+                "admin",
+                "AddTable",
+                "-schemaFile",
+                "/input/schema.json",
+                "-tableConfigFile",
+                "/input/table.json",
+                "-controllerHost",
+                "controller",
+                "-controllerPort",
+                "9000",
+                "-exec",
+            )
+            compose(
+                "run",
+                "--rm",
+                "--no-deps",
+                "admin",
+                "LaunchDataIngestionJob",
+                "-jobSpecFile",
+                "/input/job.yaml",
+            )
+        verify()
+    elif action == "test":
+        verify()
+    elif action == "down":
+        verify()
+        http("controller:9000/tables/orders?type=OFFLINE", method="DELETE")
+        (RESULTS / "verified-down").write_text(
+            hashlib.sha256((ROOT / "deploy/orders.csv").read_bytes()).hexdigest()
         )
-    )
-    compose("up", "--detach", *roles)
-    end = time.monotonic() + 180
-    while True:
-        try:
-            http("controller:9000/health")
-            http("broker:8099/health")
-            inventory = http("controller:9000/instances")
-            if sum(name.startswith("Server_") for name in inventory["instances"]) != 1:
-                raise RuntimeError("Waiting for exactly one Pinot server")
-            break
-        except (subprocess.CalledProcessError, json.JSONDecodeError, RuntimeError):
-            if time.monotonic() > end:
-                raise TimeoutError(
-                    "Native services did not become ready; preserve logs"
-                )
-            time.sleep(2)
-elif action == "up":
-    owner()
-    if "orders" not in http("controller:9000/tables").get("tables", []):
-        compose(
-            "run",
-            "--rm",
-            "--no-deps",
-            "admin",
-            "AddTable",
-            "-schemaFile",
-            "/input/schema.json",
-            "-tableConfigFile",
-            "/input/table.json",
-            "-controllerHost",
-            "controller",
-            "-controllerPort",
-            "9000",
-            "-exec",
+    elif action == "docker-down":
+        if not (RESULTS / "verified-down").exists():
+            raise RuntimeError("Run verified down before deleting infrastructure")
+        if (RESULTS / "verified-down").read_text() != hashlib.sha256(
+            (ROOT / "deploy/orders.csv").read_bytes()
+        ).hexdigest():
+            raise RuntimeError("Source changed after final verification")
+        if compose("ps", "--all", "--quiet", capture_output=True).stdout.strip():
+            owner()
+        # Include the one-shot admin profile: its generated-segment volume belongs
+        # to this example even after the admin container has exited. Repeatable after
+        # an interrupted teardown, once the immutable source proof is established.
+        compose("--profile", "tools", "down", "--volumes", "--remove-orphans")
+        for resource in ("container", "volume", "network"):
+            args = [
+                "docker",
+                resource,
+                "ls",
+                "--filter",
+                f"label=com.docker.compose.project={PROJECT}",
+                "--quiet",
+            ]
+            if resource == "container":
+                args.append("--all")
+            if run(args, capture_output=True).stdout.strip():
+                raise RuntimeError(f"Owned {resource} remains after teardown")
+        (ROOT / "reports/SMOKE.json").write_text(
+            json.dumps(
+                {
+                    "pinot": "1.6.0",
+                    "rows": 3,
+                    "columns": 3,
+                    "exact_fields": True,
+                    "benchmarked": False,
+                    "shape": "one Pinot server, controller, broker and ZooKeeper; no replication/HA",
+                },
+                indent=2,
+            )
+            + "\n"
         )
-        compose(
-            "run",
-            "--rm",
-            "--no-deps",
-            "admin",
-            "LaunchDataIngestionJob",
-            "-jobSpecFile",
-            "/input/job.yaml",
-        )
-    verify()
-elif action == "test":
-    verify()
-elif action == "down":
-    verify()
-    http("controller:9000/tables/orders?type=OFFLINE", method="DELETE")
-    (RESULTS / "verified-down").write_text(
-        hashlib.sha256((ROOT / "deploy/orders.csv").read_bytes()).hexdigest()
-    )
-elif action == "docker-down":
-    if not (RESULTS / "verified-down").exists():
-        raise RuntimeError("Run verified down before deleting infrastructure")
-    if (RESULTS / "verified-down").read_text() != hashlib.sha256(
-        (ROOT / "deploy/orders.csv").read_bytes()
-    ).hexdigest():
-        raise RuntimeError("Source changed after final verification")
-    if compose("ps", "--all", "--quiet", capture_output=True).stdout.strip():
+        retired = RESULTS / "retired" / str(time.time_ns())
+        retired.mkdir(parents=True)
+        for name in ("owner", "verified-down", "verified.json"):
+            (RESULTS / name).rename(retired / name)
+    elif action == "status":
         owner()
-    # Include the one-shot admin profile: its generated-segment volume belongs
-    # to this example even after the admin container has exited. Repeatable after
-    # an interrupted teardown, once the immutable source proof is established.
-    compose("--profile", "tools", "down", "--volumes", "--remove-orphans")
-    for resource in ("container", "volume", "network"):
-        args = [
-            "docker",
-            resource,
-            "ls",
-            "--filter",
-            f"label=com.docker.compose.project={PROJECT}",
-            "--quiet",
-        ]
-        if resource == "container":
-            args.append("--all")
-        if run(args, capture_output=True).stdout.strip():
-            raise RuntimeError(f"Owned {resource} remains after teardown")
-    (ROOT / "reports/SMOKE.json").write_text(
-        json.dumps(
-            {
-                "pinot": "1.6.0",
-                "rows": 3,
-                "columns": 3,
-                "exact_fields": True,
-                "benchmarked": False,
-                "shape": "one Pinot server, controller, broker and ZooKeeper; no replication/HA",
-            },
-            indent=2,
-        )
-        + "\n"
-    )
-    retired = RESULTS / "retired" / str(time.time_ns())
-    retired.mkdir(parents=True)
-    for name in ("owner", "verified-down", "verified.json"):
-        (RESULTS / name).rename(retired / name)
-elif action == "status":
-    owner()
-    compose("ps")
-else:
-    raise ValueError(action)
+        compose("ps")
+    else:
+        raise ValueError(action)
+
+
+if __name__ == "__main__":
+    lock = RESULTS / "controller-lock"
+    lock.mkdir()
+    try:
+        main()
+    finally:
+        lock.rmdir()

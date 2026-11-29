@@ -16,11 +16,15 @@ including after a separate retained-state `make up`. All five lifecycle commands
 ran; corrected resumable cleanup verified that no owned resources remained.
 [Smoke result](reports/SMOKE.json). No performance benchmark is intended here.
 
+The review follow-up reran the lifecycle and retained-state setup with a serial
+controller lock. Setup also rejects unreceipted containers, volumes and networks;
+an orphan-volume test confirmed rejection without changing its sentinel data.
+
 This is one **Pinot data server**, not one process: Pinot also needs its control
 and query services. Each runs in its own small container; replication is **one**.
 There is no Kafka dependency, cluster HA or power-loss qualification. The
 [delivery-status cluster](../delivery-status/) demonstrates streaming upserts;
-Kubernetes deployment and measurements are a separate follow-up.
+The [Kubernetes example](../kubernetes-helm/) has separate measured results.
 
 `compose.yaml` owns the services and one-shot native admin tool. `deploy/` holds
 the CSV, schema, table and local batch-ingestion job; `scripts/` drives the native
