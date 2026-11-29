@@ -71,3 +71,13 @@ existing native application code does not count.
 | Ozone minimal | Rust | 352 | Independent review, 25 offline controls, live lifecycle/retained setup, repeated cleanup |
 | Pinot minimal | Rust | 270 | Independent review, 16 offline controls, live lifecycle/retained setup, verified cleanup |
 | SlateDB minimal | C++ | 239 | Independent review, strict compiler/format/CTest checks, live lifecycle/retained setup and repeated cleanup; native Rust application unchanged |
+| CedarDB recovery and both projects | C++ | 5,264 | In progress; common controller and two project modules port together; Go application unchanged |
+
+The CedarDB survey found coupled controller/report imports, a broken fresh mutable
+cohort contract path, late local-Docker enforcement, shared checkout namespaces,
+unbound cleanup, counter-reset inference without restart identities and historical
+source-layout inconsistencies. Fixes must preserve original reports and replay
+available CSV witnesses without relabeling old source identities. The roughly
+5.6 GB of retained mutable CSVs remain evidence, not cleanup candidates. Native
+revalidation will use the existing 10,000-row functional fixture and bounded
+recovery/diagnostic paths; no new sustained comparison is authorized by this port.
