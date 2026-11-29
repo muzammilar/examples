@@ -53,5 +53,10 @@ remain explicit; no whole-system winner follows from mismatched operations.
   each), native predecessor fencing and 103,200/103,200 exact acknowledged-body
   readbacks per handoff. The final run includes native end-of-process CPU/memory
   counters. The five-command lifecycle and retained-state reapply passed.
-- Pinot and Ozone: tagged source/deployment research completed; native labs and
-  measurements remain pending. Planning is not execution evidence.
+- Pinot: [delivery-status](../../pinot/delivery-status/) passed the healthy control,
+  100,000-delivery / 400,000-event server-loss case, live/fresh exact reconciliation,
+  restored three-copy placement and focused customer-filter queries. The missing
+  Kafka 4 plugin and transient query failures remain documented. Five-command
+  cleanup passed; Kubernetes and broader deployment shapes remain unrun.
+- Ozone: tagged source/deployment research completed; its native lab and measured
+  results remain pending. Planning is not execution evidence.

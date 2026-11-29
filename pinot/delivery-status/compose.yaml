@@ -1,0 +1,112 @@
+name: pinot-delivery-status
+x-pinot: &pinot
+  image: apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915
+  pull_policy: never
+  environment:
+    JAVA_OPTS: -Xms256m -Xmx512m -XX:MaxDirectMemorySize=256m -Dpinot.admin.system.exit=false
+  cpus: 1
+  mem_limit: 1536m
+  networks: [lab]
+  logging: &logging
+    driver: json-file
+    options: {max-size: 16m, max-file: '2'}
+x-server: &server
+  <<: *pinot
+  depends_on: {zookeeper: {condition: service_healthy}, controller: {condition: service_started}}
+x-workload: &workload
+  image: pinot-delivery-workload:local
+  pull_policy: never
+  profiles: [tools]
+  user: '${LAB_UID:?use Make}:0'
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  cpus: 1
+  mem_limit: 512m
+  networks: [lab]
+  volumes: [./results:/journal, ./deploy:/config:ro]
+  logging: *logging
+services:
+  zookeeper:
+    image: zookeeper:3.9.7@sha256:23f7fe549a6be53e39f9bf90cfa82542b4c7df8e8a19374ce4f3625cd11fa86b
+    pull_policy: never
+    environment: {ZOO_STANDALONE_ENABLED: 'true', ZOO_ADMINSERVER_ENABLED: 'false', JVMFLAGS: '-Xms64m -Xmx128m', ZOO_4LW_COMMANDS_WHITELIST: ruok}
+    cpus: 0.5
+    mem_limit: 256m
+    volumes: [zk-data:/data, zk-log:/datalog]
+    healthcheck:
+      test: [CMD-SHELL, 'echo ruok | nc -w 2 127.0.0.1 2181 | grep imok']
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    networks: [lab]
+    logging: *logging
+  kafka:
+    image: apache/kafka:4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7
+    pull_policy: never
+    cpus: 1
+    mem_limit: 768m
+    environment:
+      CLUSTER_ID: PV6cf7BlQ5y3pIKlNZLbdQ
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms128m -Xmx384m
+    volumes: [kafka-data:/var/lib/kafka/data, kafka-secrets:/etc/kafka/secrets, kafka-config:/mnt/shared/config]
+    healthcheck:
+      test: [CMD, /opt/kafka/bin/kafka-topics.sh, --bootstrap-server, 'kafka:9092', --list]
+      interval: 5s
+      timeout: 8s
+      retries: 30
+    networks: [lab]
+    logging: *logging
+  controller:
+    <<: *pinot
+    command: [StartController, -zkAddress, 'zookeeper:2181', -controllerHost, controller, -dataDir, /var/pinot/controller]
+    depends_on: {zookeeper: {condition: service_healthy}}
+    volumes: [controller-data:/var/pinot/controller]
+  broker:
+    <<: *pinot
+    command: [StartBroker, -zkAddress, 'zookeeper:2181', -brokerHost, broker]
+    depends_on: {zookeeper: {condition: service_healthy}, controller: {condition: service_started}}
+    mem_limit: 1g
+  server1:
+    <<: *server
+    command: [StartServer, -zkAddress, 'zookeeper:2181', -serverHost, server1, -dataDir, /var/pinot/data, -segmentDir, /var/pinot/segments, -configOverride, pinot.server.instance.max.segment.preload.threads=2]
+    volumes: [server1-data:/var/pinot, ./deploy:/config:ro]
+  server2:
+    <<: *server
+    command: [StartServer, -zkAddress, 'zookeeper:2181', -serverHost, server2, -dataDir, /var/pinot/data, -segmentDir, /var/pinot/segments, -configOverride, pinot.server.instance.max.segment.preload.threads=2]
+    volumes: [server2-data:/var/pinot, ./deploy:/config:ro]
+  server3:
+    <<: *server
+    command: [StartServer, -zkAddress, 'zookeeper:2181', -serverHost, server3, -dataDir, /var/pinot/data, -segmentDir, /var/pinot/segments, -configOverride, pinot.server.instance.max.segment.preload.threads=2]
+    volumes: [server3-data:/var/pinot, ./deploy:/config:ro]
+  verifier:
+    <<: *workload
+    build: {context: delivery-workload}
+  producer:
+    <<: *workload
+  live-reader:
+    <<: *workload
+networks:
+  lab: {internal: true}
+volumes:
+  zk-data: {}
+  zk-log: {}
+  kafka-data: {}
+  kafka-secrets: {}
+  kafka-config: {}
+  controller-data: {}
+  server1-data: {}
+  server2-data: {}
+  server3-data: {}

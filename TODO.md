@@ -337,7 +337,7 @@ Extend the [existing MySQL labs](mysql/) with the same order corpus. The [MySQL 
 
 - [ ] [StarRocks shared-data follow-up](docs/example-plans/relational-and-analytical.md#real-time-olap): replace a compute node and refill its cache from local object storage. The [shared-nothing single-node, Compose, operator and mutable-orders comparison](starrocks/) already ran.
 - [ ] `doris-docker-compose-cluster`: mutable orders/inventory joins, replicated tablets versus storage/compute separation, compute isolation and disk rebuild; compare StarRocks / ClickHouse on identical data.
-- [ ] `pinot-docker-compose-cluster`: Kafka delivery-status upserts with duplicate/out-of-order events, segment recovery and server loss. Use a **separate append-only table** for star-tree aggregates. Pinot rejects star-tree indexing on an upsert table. [Upsert limitations](https://docs.pinot.apache.org/build-with-pinot/ingestion/upsert-dedup/upsert)
+- [x] Pinot initial Compose workload: [delivery-status](pinot/delivery-status/) verified 400,000 acknowledged duplicate/out-of-order events, 100,000 exact latest rows through a 46-second server outage and restored three-copy placement. Single-node/Helm and deeper lifecycle coverage remain follow-ups. Use a **separate append-only table** for star-tree aggregates. Pinot rejects star-tree indexing on an upsert table. [Upsert limitations](https://docs.pinot.apache.org/build-with-pinot/ingestion/upsert-dedup/upsert)
 - [ ] `druid-docker-compose-cluster`: segments, ingestion specs.
 - [ ] `databend-single-node`: Rust cloud warehouse on object storage.
 - [ ] `firebolt-core-single-node`: free self-hosted Firebolt engine; compare with ClickHouse and StarRocks.

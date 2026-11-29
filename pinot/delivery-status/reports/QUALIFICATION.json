@@ -1,0 +1,2293 @@
+{
+  "scope": "Level 3 local server failure and exact latest-state recovery. Diagnostic timings, no sustained cross-system winner.",
+  "cases": [
+    {
+      "run": "1795919072090872052",
+      "fixture": {
+        "run": "1795919072090872052",
+        "rows": 10000,
+        "table": "deliveries_1795919072090872052",
+        "topic": "deliveries-1795919072090872052",
+        "time_ms": 1795919072090
+      },
+      "case-status": {
+        "passed": false,
+        "kind": "healthy",
+        "error": "Command '['docker', 'compose', '--project-name', 'pinot-delivery-status', '--project-directory', '/Users/muzammil/github.com/muzammilar/examples/pinot/delivery-status', '--file', '/Users/muzammil/github.com/muzammilar/examples/pinot/delivery-status/compose.yaml', 'run', '--rm', '--no-deps', 'verifier', 'setup', '1795919072090872052']' returned non-zero exit status 1."
+      },
+      "verifications": [],
+      "final_cgroup_counters": {}
+    },
+    {
+      "run": "1795919108691650347",
+      "fixture": {
+        "run": "1795919108691650347",
+        "rows": 10000,
+        "table": "deliveries_1795919108691650347",
+        "topic": "deliveries-1795919108691650347",
+        "time_ms": 1795919108691
+      },
+      "case-status": {
+        "passed": false,
+        "kind": "healthy",
+        "error": "Command '['docker', 'compose', '--project-name', 'pinot-delivery-status', '--project-directory', '/Users/muzammil/github.com/muzammilar/examples/pinot/delivery-status', '--file', '/Users/muzammil/github.com/muzammilar/examples/pinot/delivery-status/compose.yaml', 'run', '--rm', '--no-deps', 'verifier', 'setup', '1795919108691650347']' returned non-zero exit status 1."
+      },
+      "verifications": [],
+      "final_cgroup_counters": {}
+    },
+    {
+      "run": "1795919190546041552",
+      "fixture": {
+        "run": "1795919190546041552",
+        "rows": 10000,
+        "table": "deliveries_1795919190546041552",
+        "topic": "deliveries-1795919190546041552",
+        "time_ms": 1795919190546
+      },
+      "case-status": {
+        "passed": true,
+        "kind": "healthy",
+        "rows": 10000
+      },
+      "producer-done": {
+        "acknowledged_events": 40000,
+        "duration_s_including_gate": 2.595983668,
+        "entities": 10000,
+        "native_batch_latency_ns": {
+          "count": 79,
+          "max": 311872959,
+          "min": 871292,
+          "p50": 1543250,
+          "p95": 3714334,
+          "p99": 4246916,
+          "p999": 4246916
+        }
+      },
+      "verifications": [
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 3.288942625,
+          "entities": 10000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 10000,
+            "timeUsedMs": 24
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 4,
+            "max": 108341958,
+            "min": 52641333,
+            "p50": 56715708,
+            "p95": 61279209,
+            "p99": 61279209,
+            "p999": 61279209
+          },
+          "stored": 10000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.050362417,
+          "entities": 10000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 10000,
+            "timeUsedMs": 20
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 48779417,
+            "min": 48779417,
+            "p50": 48779417,
+            "p95": 48779417,
+            "p99": 48779417,
+            "p999": 48779417
+          },
+          "stored": 10000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.093800626,
+          "entities": 10000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 10000,
+            "timeUsedMs": 72
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 92907459,
+            "min": 92907459,
+            "p50": 92907459,
+            "p95": 92907459,
+            "p99": 92907459,
+            "p999": 92907459
+          },
+          "stored": 10000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.039302375,
+          "entities": 10000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 10000,
+            "timeUsedMs": 11
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 37447000,
+            "min": 37447000,
+            "p50": 37447000,
+            "p95": 37447000,
+            "p99": 37447000,
+            "p999": 37447000
+          },
+          "stored": 10000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.038957459,
+          "entities": 10000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 10000,
+            "timeUsedMs": 15
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 37729708,
+            "min": 37729708,
+            "p50": 37729708,
+            "p95": 37729708,
+            "p99": 37729708,
+            "p999": 37729708
+          },
+          "stored": 10000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.034966292,
+          "entities": 10000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 10000,
+            "timeUsedMs": 8
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 33954083,
+            "min": 33954083,
+            "p50": 33954083,
+            "p95": 33954083,
+            "p99": 33954083,
+            "p999": 33954083
+          },
+          "stored": 10000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.032536041,
+          "entities": 10000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 10000,
+            "timeUsedMs": 8
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 31255500,
+            "min": 31255500,
+            "p50": 31255500,
+            "p95": 31255500,
+            "p99": 31255500,
+            "p999": 31255500
+          },
+          "stored": 10000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.040293584,
+          "entities": 10000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 10000,
+            "timeUsedMs": 7
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 38552833,
+            "min": 38552833,
+            "p50": 38552833,
+            "p95": 38552833,
+            "p99": 38552833,
+            "p999": 38552833
+          },
+          "stored": 10000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.045142417,
+          "entities": 10000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 10000,
+            "timeUsedMs": 14
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 43842375,
+            "min": 43842375,
+            "p50": 43842375,
+            "p95": 43842375,
+            "p99": 43842375,
+            "p999": 43842375
+          },
+          "stored": 10000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.031838291,
+          "entities": 10000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 10000,
+            "timeUsedMs": 7
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 30421334,
+            "min": 30421334,
+            "p50": 30421334,
+            "p95": 30421334,
+            "p99": 30421334,
+            "p999": 30421334
+          },
+          "stored": 10000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.036138375,
+          "entities": 10000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 10000,
+            "timeUsedMs": 10
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 34774083,
+            "min": 34774083,
+            "p50": 34774083,
+            "p95": 34774083,
+            "p99": 34774083,
+            "p999": 34774083
+          },
+          "stored": 10000
+        }
+      ],
+      "source_event_compressibility": {
+        "method": "gzip level 6, streaming actual ACKed event JSONL; reference corpus metric, not Pinot codec",
+        "raw_bytes": 15195976,
+        "compressed_bytes": 607498,
+        "raw_over_compressed": 25.014034614105725
+      },
+      "acknowledged_events": 40000,
+      "acknowledged_entities": 10000,
+      "ack_batch_latency_nearest_rank": {
+        "count": 79,
+        "min": 871292,
+        "max": 311872959,
+        "unit": "ns",
+        "definition": "nearest rank",
+        "p50": 1543250,
+        "p95": 3861292,
+        "p99": 311872959,
+        "p999": 311872959
+      },
+      "logical_latest_json_bytes": 3796494,
+      "final_cgroup_counters": {
+        "cgroup-verify-1795919273425902381": {
+          "cpu.stat": "usage_usec 116761\nuser_usec 92604\nsystem_usec 24157\nnice_usec 0\nnr_periods 2\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "73834496\n"
+        },
+        "cgroup-verify-1795919440294305459": {
+          "cpu.stat": "usage_usec 106906\nuser_usec 87375\nsystem_usec 19531\nnice_usec 0\nnr_periods 2\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "75894784\n"
+        },
+        "cgroup-verify-1795919508862492213": {
+          "cpu.stat": "usage_usec 111535\nuser_usec 99026\nsystem_usec 12508\nnice_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "78172160\n"
+        },
+        "cgroup-verify-1795919514425356382": {
+          "cpu.stat": "usage_usec 106462\nuser_usec 98502\nsystem_usec 7959\nnice_usec 0\nnr_periods 2\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "78286848\n"
+        },
+        "cgroup-verify-1795919518189127550": {
+          "cpu.stat": "usage_usec 131431\nuser_usec 97008\nsystem_usec 34422\nnice_usec 0\nnr_periods 2\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "73801728\n"
+        },
+        "cgroup-verify-1795919682591848043": {
+          "cpu.stat": "usage_usec 116373\nuser_usec 97155\nsystem_usec 19217\nnice_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "57544704\n"
+        },
+        "cgroup-verify-1795919712617162460": {
+          "cpu.stat": "usage_usec 120297\nuser_usec 103560\nsystem_usec 16737\nnice_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "57110528\n"
+        },
+        "cgroup-verify-1795919716378767545": {
+          "cpu.stat": "usage_usec 117987\nuser_usec 101132\nsystem_usec 16855\nnice_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "57872384\n"
+        },
+        "cgroup-verify-1795919740295769542": {
+          "cpu.stat": "usage_usec 117458\nuser_usec 100216\nsystem_usec 17241\nnice_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "58626048\n"
+        },
+        "cgroup-verify-1795919742919534085": {
+          "cpu.stat": "usage_usec 119067\nuser_usec 101904\nsystem_usec 17162\nnice_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "59318272\n"
+        }
+      },
+      "allocated_bytes_by_role_all_retained_tables": {
+        "server1": {
+          "min": 12288,
+          "max": 4255744,
+          "last": 1597440
+        },
+        "server2": {
+          "min": 12288,
+          "max": 14663680,
+          "last": 1585152
+        },
+        "server3": {
+          "min": 20480,
+          "max": 6746112,
+          "last": 1585152
+        },
+        "controller": {
+          "min": 20480,
+          "max": 458752,
+          "last": 458752
+        },
+        "kafka": {
+          "min": 192512,
+          "max": 2170880,
+          "last": 2170880
+        }
+      },
+      "live_reader": {
+        "queries": 10,
+        "ok": 10,
+        "fail": 0,
+        "max_lagging_entities": 7501,
+        "query_latency_ns": {
+          "count": 10,
+          "min": 32580458,
+          "max": 331807334,
+          "unit": "ns",
+          "definition": "nearest rank",
+          "p50": 77338208,
+          "p95": 331807334,
+          "p99": 331807334,
+          "p999": 331807334
+        },
+        "error_examples": []
+      }
+    },
+    {
+      "run": "1795919274183171132",
+      "fixture": {
+        "run": "1795919274183171132",
+        "rows": 100000,
+        "table": "deliveries_1795919274183171132",
+        "topic": "deliveries-1795919274183171132",
+        "time_ms": 1795919274183
+      },
+      "case-status": {
+        "passed": true,
+        "kind": "server-loss",
+        "rows": 100000
+      },
+      "producer-done": {
+        "acknowledged_events": 400000,
+        "duration_s_including_gate": 14.66705709,
+        "entities": 100000,
+        "native_batch_latency_ns": {
+          "count": 782,
+          "max": 72764917,
+          "min": 435708,
+          "p50": 1083834,
+          "p95": 5723958,
+          "p99": 57657166,
+          "p999": 68928917
+        }
+      },
+      "fault-state": {
+        "Status": "exited",
+        "Running": false,
+        "Paused": false,
+        "Restarting": false,
+        "OOMKilled": false,
+        "Dead": false,
+        "Pid": 0,
+        "ExitCode": 137,
+        "Error": "",
+        "StartedAt": "2026-11-29T02:23:48.853410046Z",
+        "FinishedAt": "2026-11-29T02:27:58.846025092Z"
+      },
+      "restarted-server-state": {
+        "Status": "running",
+        "Running": true,
+        "Paused": false,
+        "Restarting": false,
+        "OOMKilled": false,
+        "Dead": false,
+        "Pid": 79677,
+        "ExitCode": 0,
+        "Error": "",
+        "StartedAt": "2026-11-29T02:28:45.161269461Z",
+        "FinishedAt": "2026-11-29T02:27:58.846025092Z"
+      },
+      "initial-redundancy": {
+        "segments": 3,
+        "copies_per_segment": 3,
+        "native_externalview": "externalview-1795919278272293967.json"
+      },
+      "final-redundancy": {
+        "segments": 123,
+        "copies_per_segment": 3,
+        "native_externalview": "externalview-1795919352825193960.json"
+      },
+      "verified-during-outage": {
+        "passed": true,
+        "at_ns": 1795919293899279000
+      },
+      "verifications": [
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.343577626,
+          "entities": 100000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 100000,
+            "timeUsedMs": 95
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 317970000,
+            "min": 317970000,
+            "p50": 317970000,
+            "p95": 317970000,
+            "p99": 317970000,
+            "p999": 317970000
+          },
+          "stored": 100000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.373440459,
+          "entities": 100000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 100000,
+            "timeUsedMs": 89
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 340962458,
+            "min": 340962458,
+            "p50": 340962458,
+            "p95": 340962458,
+            "p99": 340962458,
+            "p999": 340962458
+          },
+          "stored": 100000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.392077125,
+          "entities": 100000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 100000,
+            "timeUsedMs": 159
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 362698459,
+            "min": 362698459,
+            "p50": 362698459,
+            "p95": 362698459,
+            "p99": 362698459,
+            "p999": 362698459
+          },
+          "stored": 100000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.343188459,
+          "entities": 100000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 100000,
+            "timeUsedMs": 86
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 305153875,
+            "min": 305153875,
+            "p50": 305153875,
+            "p95": 305153875,
+            "p99": 305153875,
+            "p999": 305153875
+          },
+          "stored": 100000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.389543875,
+          "entities": 100000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 100000,
+            "timeUsedMs": 149
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 363166625,
+            "min": 363166625,
+            "p50": 363166625,
+            "p95": 363166625,
+            "p99": 363166625,
+            "p999": 363166625
+          },
+          "stored": 100000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.348839125,
+          "entities": 100000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 100000,
+            "timeUsedMs": 107
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 323393750,
+            "min": 323393750,
+            "p50": 323393750,
+            "p95": 323393750,
+            "p99": 323393750,
+            "p999": 323393750
+          },
+          "stored": 100000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.351264917,
+          "entities": 100000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 100000,
+            "timeUsedMs": 117
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 326153000,
+            "min": 326153000,
+            "p50": 326153000,
+            "p95": 326153000,
+            "p99": 326153000,
+            "p999": 326153000
+          },
+          "stored": 100000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.321047958,
+          "entities": 100000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 100000,
+            "timeUsedMs": 80
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 295425084,
+            "min": 295425084,
+            "p50": 295425084,
+            "p95": 295425084,
+            "p99": 295425084,
+            "p999": 295425084
+          },
+          "stored": 100000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.304138625,
+          "entities": 100000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 100000,
+            "timeUsedMs": 77
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 271390250,
+            "min": 271390250,
+            "p50": 271390250,
+            "p95": 271390250,
+            "p99": 271390250,
+            "p999": 271390250
+          },
+          "stored": 100000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.473048709,
+          "entities": 100000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 100000,
+            "timeUsedMs": 238
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 447491375,
+            "min": 447491375,
+            "p50": 447491375,
+            "p95": 447491375,
+            "p99": 447491375,
+            "p999": 447491375
+          },
+          "stored": 100000
+        },
+        {
+          "cache_scope": "Fresh process, existing backend caches; physical cold not established",
+          "elapsed_s": 0.314307333,
+          "entities": 100000,
+          "mismatch": 0,
+          "missing": 0,
+          "native": {
+            "resultTable": {
+              "rows": null
+            },
+            "exceptions": [],
+            "numServersQueried": 1,
+            "numServersResponded": 1,
+            "numDocsScanned": 100000,
+            "timeUsedMs": 85
+          },
+          "passed": true,
+          "query_latency_ns": {
+            "count": 1,
+            "max": 285427583,
+            "min": 285427583,
+            "p50": 285427583,
+            "p95": 285427583,
+            "p99": 285427583,
+            "p999": 285427583
+          },
+          "stored": 100000
+        }
+      ],
+      "filtered_queries_latest": {
+        "cache_scope": "First/repeated customer filter parameters on an already queried backend; no physical cold read or sustained throughput claim",
+        "passed": true,
+        "passes": [
+          {
+            "latency_ns": {
+              "count": 20,
+              "max": 5458834,
+              "min": 3526958,
+              "p50": 4136334,
+              "p95": 5388250,
+              "p99": 5458834,
+              "p999": 5458834
+            },
+            "pass": 0,
+            "queries": 20
+          },
+          {
+            "latency_ns": {
+              "count": 20,
+              "max": 5137166,
+              "min": 3421417,
+              "p50": 4023333,
+              "p95": 4918917,
+              "p99": 5137166,
+              "p999": 5137166
+            },
+            "pass": 1,
+            "queries": 20
+          }
+        ]
+      },
+      "source_event_compressibility": {
+        "method": "gzip level 6, streaming actual ACKed event JSONL; reference corpus metric, not Pinot codec",
+        "raw_bytes": 152749444,
+        "compressed_bytes": 6097254,
+        "raw_over_compressed": 25.052170042448616
+      },
+      "acknowledged_events": 400000,
+      "acknowledged_entities": 100000,
+      "ack_batch_latency_nearest_rank": {
+        "count": 782,
+        "min": 435708,
+        "max": 72764917,
+        "unit": "ns",
+        "definition": "nearest rank",
+        "p50": 1083834,
+        "p95": 6081334,
+        "p99": 58348333,
+        "p999": 72764917
+      },
+      "logical_latest_json_bytes": 38162361,
+      "final_cgroup_counters": {
+        "cgroup-benchmark-1795919443030680543": {
+          "cpu.stat": "usage_usec 717856\nuser_usec 642399\nsystem_usec 75456\nnice_usec 0\nnr_periods 10\nnr_throttled 5\nthrottled_usec 16157\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 431\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "536870912\n"
+        },
+        "cgroup-benchmark-1795919511515040547": {
+          "cpu.stat": "usage_usec 735459\nuser_usec 637264\nsystem_usec 98194\nnice_usec 0\nnr_periods 9\nnr_throttled 5\nthrottled_usec 32556\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 474\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "536870912\n"
+        },
+        "cgroup-benchmark-1795919685256856128": {
+          "cpu.stat": "usage_usec 752280\nuser_usec 683705\nsystem_usec 68575\nnice_usec 0\nnr_periods 10\nnr_throttled 7\nthrottled_usec 41789\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "393064448\n"
+        },
+        "cgroup-produce-1795919292114223001": {
+          "cpu.stat": "usage_usec 1732383\nuser_usec 1298446\nsystem_usec 433936\nnice_usec 0\nnr_periods 140\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "38383616\n"
+        },
+        "cgroup-setup-1795919277125843883": {
+          "cpu.stat": "usage_usec 10808\nuser_usec 7565\nsystem_usec 3242\nnice_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "7045120\n"
+        },
+        "cgroup-topology-1795919278281359342": {
+          "cpu.stat": "usage_usec 11406\nuser_usec 4073\nsystem_usec 7332\nnice_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "7340032\n"
+        },
+        "cgroup-topology-1795919325437536711": {
+          "cpu.stat": "usage_usec 10518\nuser_usec 5843\nsystem_usec 4674\nnice_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "7372800\n"
+        },
+        "cgroup-topology-1795919327705325587": {
+          "cpu.stat": "usage_usec 14599\nuser_usec 7861\nsystem_usec 6738\nnice_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "7913472\n"
+        },
+        "cgroup-topology-1795919329974437046": {
+          "cpu.stat": "usage_usec 12113\nuser_usec 5047\nsystem_usec 7066\nnice_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "7159808\n"
+        },
+        "cgroup-topology-1795919332253769048": {
+          "cpu.stat": "usage_usec 12265\nuser_usec 5575\nsystem_usec 6690\nnice_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "7286784\n"
+        },
+        "cgroup-topology-1795919334530074799": {
+          "cpu.stat": "usage_usec 11095\nuser_usec 5547\nsystem_usec 5547\nnice_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "7073792\n"
+        },
+        "cgroup-topology-1795919336805612133": {
+          "cpu.stat": "usage_usec 13198\nuser_usec 4061\nsystem_usec 9137\nnice_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "7671808\n"
+        },
+        "cgroup-topology-1795919339079457259": {
+          "cpu.stat": "usage_usec 11839\nuser_usec 5919\nsystem_usec 5919\nnice_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "7180288\n"
+        },
+        "cgroup-topology-1795919341363322719": {
+          "cpu.stat": "usage_usec 12938\nuser_usec 7057\nsystem_usec 5881\nnice_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "4829184\n"
+        },
+        "cgroup-topology-1795919343648677553": {
+          "cpu.stat": "usage_usec 12173\nuser_usec 6639\nsystem_usec 5533\nnice_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "6905856\n"
+        },
+        "cgroup-topology-1795919345930164262": {
+          "cpu.stat": "usage_usec 11961\nuser_usec 4983\nsystem_usec 6977\nnice_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "6742016\n"
+        },
+        "cgroup-topology-1795919348237084055": {
+          "cpu.stat": "usage_usec 15155\nuser_usec 4330\nsystem_usec 10825\nnice_usec 0\nnr_periods 1\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "7049216\n"
+        },
+        "cgroup-topology-1795919350558417834": {
+          "cpu.stat": "usage_usec 11150\nuser_usec 5068\nsystem_usec 6082\nnice_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "7933952\n"
+        },
+        "cgroup-topology-1795919352831296543": {
+          "cpu.stat": "usage_usec 11957\nuser_usec 5435\nsystem_usec 6522\nnice_usec 0\nnr_periods 0\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "7094272\n"
+        },
+        "cgroup-verify-1795919293797704044": {
+          "cpu.stat": "usage_usec 1127179\nuser_usec 963427\nsystem_usec 163752\nnice_usec 0\nnr_periods 13\nnr_throttled 4\nthrottled_usec 15052\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 651\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "537042944\n"
+        },
+        "cgroup-verify-1795919354358640252": {
+          "cpu.stat": "usage_usec 1085661\nuser_usec 950081\nsystem_usec 135580\nnice_usec 0\nnr_periods 12\nnr_throttled 6\nthrottled_usec 45964\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "519163904\n"
+        },
+        "cgroup-verify-1795919441689423918": {
+          "cpu.stat": "usage_usec 910917\nuser_usec 824886\nsystem_usec 86031\nnice_usec 0\nnr_periods 11\nnr_throttled 7\nthrottled_usec 34788\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 677\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "536907776\n"
+        },
+        "cgroup-verify-1795919510176627630": {
+          "cpu.stat": "usage_usec 911921\nuser_usec 811710\nsystem_usec 100211\nnice_usec 0\nnr_periods 11\nnr_throttled 5\nthrottled_usec 26724\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 643\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "536932352\n"
+        },
+        "cgroup-verify-1795919515797915549": {
+          "cpu.stat": "usage_usec 919858\nuser_usec 809274\nsystem_usec 110584\nnice_usec 0\nnr_periods 11\nnr_throttled 5\nthrottled_usec 35078\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 805\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "536924160\n"
+        },
+        "cgroup-verify-1795919519537132051": {
+          "cpu.stat": "usage_usec 929096\nuser_usec 845457\nsystem_usec 83638\nnice_usec 0\nnr_periods 10\nnr_throttled 7\nthrottled_usec 45603\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 703\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "536924160\n"
+        },
+        "cgroup-verify-1795919683948157544": {
+          "cpu.stat": "usage_usec 920649\nuser_usec 859340\nsystem_usec 61308\nnice_usec 0\nnr_periods 11\nnr_throttled 6\nthrottled_usec 33931\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "486187008\n"
+        },
+        "cgroup-verify-1795919713911541919": {
+          "cpu.stat": "usage_usec 921772\nuser_usec 851725\nsystem_usec 70046\nnice_usec 0\nnr_periods 10\nnr_throttled 6\nthrottled_usec 40773\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "510582784\n"
+        },
+        "cgroup-verify-1795919717662943087": {
+          "cpu.stat": "usage_usec 900342\nuser_usec 829907\nsystem_usec 70434\nnice_usec 0\nnr_periods 10\nnr_throttled 7\nthrottled_usec 63464\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "503451648\n"
+        },
+        "cgroup-verify-1795919741757226459": {
+          "cpu.stat": "usage_usec 919745\nuser_usec 840792\nsystem_usec 78952\nnice_usec 0\nnr_periods 11\nnr_throttled 4\nthrottled_usec 13888\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "534577152\n"
+        },
+        "cgroup-verify-1795919744239721919": {
+          "cpu.stat": "usage_usec 947678\nuser_usec 860138\nsystem_usec 87540\nnice_usec 0\nnr_periods 10\nnr_throttled 6\nthrottled_usec 52064\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "511229952\n"
+        },
+        "cgroup-watch-1795919354789279961": {
+          "cpu.stat": "usage_usec 18158719\nuser_usec 17067676\nsystem_usec 1091042\nnice_usec 0\nnr_periods 397\nnr_throttled 70\nthrottled_usec 478522\nnr_bursts 0\nburst_usec 0\n",
+          "io.stat": "",
+          "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\n",
+          "memory.peak": "455946240\n"
+        }
+      },
+      "allocated_bytes_by_role_all_retained_tables": {
+        "server1": {
+          "min": 1613824,
+          "max": 16539648,
+          "last": 16539648
+        },
+        "server2": {
+          "min": 1601536,
+          "max": 19230720,
+          "last": 16994304
+        },
+        "server3": {
+          "min": 1601536,
+          "max": 18427904,
+          "last": 16994304
+        },
+        "controller": {
+          "min": 606208,
+          "max": 6701056,
+          "last": 6701056
+        },
+        "kafka": {
+          "min": 2252800,
+          "max": 22188032,
+          "last": 22188032
+        }
+      },
+      "live_reader": {
+        "queries": 94,
+        "ok": 80,
+        "fail": 14,
+        "max_lagging_entities": 3812,
+        "query_latency_ns": {
+          "count": 94,
+          "min": 3259750,
+          "max": 551899208,
+          "unit": "ns",
+          "definition": "nearest rank",
+          "p50": 335750542,
+          "p95": 445897250,
+          "p99": 551899208,
+          "p999": 551899208
+        },
+        "error_examples": [
+          "native exceptions: [{\"message\":\"server1: Temporary failure in name resolution\",\"errorCode\":425} {\"message\":\"1 servers [server1_R] not responded\",\"errorCode\":427}]",
+          "native exceptions: [{\"message\":\"server1\",\"errorCode\":425} {\"message\":\"1 servers [server1_R] not responded\",\"errorCode\":427}]"
+        ]
+      },
+      "effective_config": {
+        "REALTIME": {
+          "tableName": "deliveries_1795919274183171132_REALTIME",
+          "tableType": "REALTIME",
+          "segmentsConfig": {
+            "replication": "3",
+            "retentionTimeUnit": "DAYS",
+            "retentionTimeValue": "7",
+            "replicasPerPartition": "3",
+            "minimizeDataMovement": false,
+            "timeColumnName": "time_ms"
+          },
+          "tenants": {
+            "broker": "DefaultTenant",
+            "server": "DefaultTenant"
+          },
+          "tableIndexConfig": {
+            "compressionStatsEnabled": false,
+            "nullHandlingEnabled": false,
+            "noDictionaryColumns": [
+              "body"
+            ],
+            "invertedIndexColumns": [
+              "customer_id",
+              "status"
+            ],
+            "aggregateMetrics": false,
+            "segmentPartitionConfig": {
+              "columnPartitionMap": {
+                "order_id": {
+                  "functionName": "Modulo",
+                  "numPartitions": 3
+                }
+              }
+            },
+            "enableDefaultStarTree": false,
+            "rangeIndexVersion": 2,
+            "autoGeneratedInvertedIndex": false,
+            "createInvertedIndexDuringSegmentGeneration": false,
+            "enableDynamicStarTreeCreation": false,
+            "columnMajorSegmentBuilderEnabled": true,
+            "skipSegmentPreprocess": false,
+            "optimizeNoDictStatsCollection": false,
+            "optimizeDictionary": false,
+            "optimizeDictionaryForMetrics": false,
+            "optimizeDictionaryType": false,
+            "noDictionarySizeRatioThreshold": 0.85
+          },
+          "metadata": {},
+          "routing": {
+            "instanceSelectorType": "strictReplicaGroup"
+          },
+          "instanceAssignmentConfigMap": {
+            "CONSUMING": {
+              "tagPoolConfig": {
+                "tag": "DefaultTenant_REALTIME",
+                "poolBased": false,
+                "numPools": 0
+              },
+              "replicaGroupPartitionConfig": {
+                "replicaGroupBased": true,
+                "numInstances": 0,
+                "numReplicaGroups": 3,
+                "numInstancesPerReplicaGroup": 1,
+                "numPartitions": 3,
+                "numInstancesPerPartition": 1,
+                "minimizeDataMovement": false
+              },
+              "partitionSelector": "INSTANCE_REPLICA_GROUP_PARTITION_SELECTOR",
+              "minimizeDataMovement": false
+            }
+          },
+          "upsertConfig": {
+            "mode": "FULL",
+            "snapshot": "ENABLE",
+            "comparisonColumns": [
+              "version"
+            ],
+            "dropOutOfOrderRecord": false,
+            "enableDeletedKeysCompactionConsistency": false,
+            "metadataTTL": 0.0,
+            "preload": "ENABLE",
+            "deletedKeysTTL": 0.0,
+            "consistencyMode": "SYNC",
+            "newSegmentTrackingTimeMs": 10000,
+            "hashFunction": "NONE",
+            "enableCommitTimeCompaction": false,
+            "defaultPartialUpsertStrategy": "OVERWRITE",
+            "upsertViewRefreshIntervalMs": 3000,
+            "enableSnapshot": false,
+            "enablePreload": false,
+            "allowPartialUpsertConsumptionDuringCommit": false
+          },
+          "ingestionConfig": {
+            "segmentTimeValueCheck": true,
+            "streamIngestionConfig": {
+              "streamConfigMaps": [
+                {
+                  "streamType": "kafka",
+                  "stream.kafka.topic.name": "deliveries-1795919274183171132",
+                  "stream.kafka.broker.list": "kafka:9092",
+                  "stream.kafka.consumer.type": "lowlevel",
+                  "stream.kafka.consumer.factory.class.name": "org.apache.pinot.plugin.stream.kafka30.KafkaConsumerFactory",
+                  "stream.kafka.decoder.class.name": "org.apache.pinot.plugin.stream.kafka.KafkaJSONMessageDecoder",
+                  "stream.kafka.consumer.prop.auto.offset.reset": "smallest",
+                  "realtime.segment.flush.threshold.rows": "10000",
+                  "realtime.segment.flush.threshold.time": "1h"
+                }
+              ],
+              "disasterRecoveryMode": "DEFAULT",
+              "pauselessConsumptionEnabled": false,
+              "columnMajorSegmentBuilderEnabled": true,
+              "trackFilteredMessageOffsets": false,
+              "enforceConsumptionInOrder": false,
+              "useIdealStateToCalculatePreviousSegment": false,
+              "dropRecordOnPartitionMismatch": false,
+              "oomProtection": "DEFAULT"
+            },
+            "continueOnError": false,
+            "retryOnSegmentBuildPrecheckFailure": false,
+            "rowTimeValueCheck": false,
+            "ingestionExceptionLogRateLimitPerMin": 5,
+            "maxConsecutiveRecordFetchFailuresAllowed": 0
+          },
+          "isDimTable": false,
+          "isMaterializedView": false
+        }
+      }
+    }
+  ],
+  "resource_observations": [
+    {
+      "raw": "resources-1795919711755819000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795919711755819000,
+        "fixture": null,
+        "command": [
+          "make",
+          "up-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Pinot delivery lab; prior labs stopped; shared Docker VM, not independent hosts."
+      },
+      "sampled_aggregate_memory_peak_bytes": 5258264576,
+      "actors": [
+        {
+          "name": "/pinot-delivery-status-server1-1",
+          "samples": 3,
+          "peak_memory_bytes": 695521280,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:28:45.161269461Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.01094799999999907,
+            "network_rx_bytes": 3840,
+            "network_tx_bytes": 4800,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 4096
+          },
+          "cpu_utilization_pct_one_core_min": 0.5134013742867197,
+          "cpu_utilization_pct_one_core_max": 0.5399876588795223,
+          "observed_s": 2.0782229900360107,
+          "sampled_mean_memory_bytes": 695521280.0,
+          "cpu_utilization_pct_one_core_average": 0.5267962125570252
+        },
+        {
+          "name": "/pinot-delivery-status-server2-1",
+          "samples": 3,
+          "peak_memory_bytes": 937005056,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.852012213Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.015807000000002347,
+            "network_rx_bytes": 5770,
+            "network_tx_bytes": 1707678,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 12288
+          },
+          "cpu_utilization_pct_one_core_min": 0.34840561982990503,
+          "cpu_utilization_pct_one_core_max": 1.1684105312344142,
+          "observed_s": 2.0762181282043457,
+          "sampled_mean_memory_bytes": 936999594.6666666,
+          "cpu_utilization_pct_one_core_average": 0.7613361903199117
+        },
+        {
+          "name": "/pinot-delivery-status-broker-1",
+          "samples": 3,
+          "peak_memory_bytes": 891842560,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.849737629Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.07504899999999992,
+            "network_rx_bytes": 18857282,
+            "network_tx_bytes": 34661231,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 4096
+          },
+          "cpu_utilization_pct_one_core_min": 1.3386170277245535,
+          "cpu_utilization_pct_one_core_max": 5.925966412309996,
+          "observed_s": 2.0751829147338867,
+          "sampled_mean_memory_bytes": 891834368.0,
+          "cpu_utilization_pct_one_core_average": 3.6165004765193873
+        },
+        {
+          "name": "/pinot-delivery-status-server3-1",
+          "samples": 3,
+          "peak_memory_bytes": 890265600,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.853404421Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.08154799999999796,
+            "network_rx_bytes": 20761,
+            "network_tx_bytes": 17023386,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_min": 0.5072569160892305,
+          "cpu_utilization_pct_one_core_max": 7.405263375485189,
+          "observed_s": 2.073746919631958,
+          "sampled_mean_memory_bytes": 890265600.0,
+          "cpu_utilization_pct_one_core_average": 3.9323988490587287
+        },
+        {
+          "name": "/pinot-delivery-status-controller-1",
+          "samples": 3,
+          "peak_memory_bytes": 618131456,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.262951629Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.004784000000000788,
+            "network_rx_bytes": 168,
+            "network_tx_bytes": 0,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_min": 0.17348500368718456,
+          "cpu_utilization_pct_one_core_max": 0.28755997864067256,
+          "observed_s": 2.0720489025115967,
+          "sampled_mean_memory_bytes": 618131456.0,
+          "cpu_utilization_pct_one_core_average": 0.2308825816901304
+        },
+        {
+          "name": "/pinot-delivery-status-zookeeper-1",
+          "samples": 3,
+          "peak_memory_bytes": 193134592,
+          "configuration": {
+            "image_id": "sha256:23f7fe549a6be53e39f9bf90cfa82542b4c7df8e8a19374ce4f3625cd11fa86b",
+            "image_reference": "zookeeper:3.9.7@sha256:23f7fe549a6be53e39f9bf90cfa82542b4c7df8e8a19374ce4f3625cd11fa86b",
+            "memory_limit_bytes": 268435456,
+            "nano_cpus": 500000000,
+            "started_at": "2026-11-29T02:23:44.674087586Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.008877000000000024,
+            "network_rx_bytes": 312,
+            "network_tx_bytes": 86,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 36864
+          },
+          "cpu_utilization_pct_one_core_min": 0.0715911333772183,
+          "cpu_utilization_pct_one_core_max": 0.7817505602392829,
+          "observed_s": 2.0707099437713623,
+          "sampled_mean_memory_bytes": 193126400.0,
+          "cpu_utilization_pct_one_core_average": 0.42869355153780914
+        },
+        {
+          "name": "/pinot-delivery-status-kafka-1",
+          "samples": 3,
+          "peak_memory_bytes": 627118080,
+          "configuration": {
+            "image_id": "sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7",
+            "image_reference": "apache/kafka:4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:44.675676169Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.8743350000000021,
+            "network_rx_bytes": 14422,
+            "network_tx_bytes": 11628,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 90112
+          },
+          "cpu_utilization_pct_one_core_min": 1.6363879617207178,
+          "cpu_utilization_pct_one_core_max": 82.48790267144933,
+          "observed_s": 2.0686960220336914,
+          "sampled_mean_memory_bytes": 577090901.3333334,
+          "cpu_utilization_pct_one_core_average": 42.26503027450412
+        },
+        {
+          "name": "/pinot-delivery-status-verifier-run-e628eea3f570",
+          "samples": 1,
+          "peak_memory_bytes": 503767040,
+          "configuration": {
+            "image_id": "sha256:a4d5d97cb11c2eaa43db1cad7f025e47cca72cceada17d0280decff7abe89e49",
+            "image_reference": "pinot-delivery-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:35:12.863180585Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 503767040.0,
+          "counter_deltas": {}
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795919272570628000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795919272570628000,
+        "fixture": null,
+        "command": [
+          "make",
+          "failover-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Pinot delivery lab; prior labs stopped; shared Docker VM, not independent hosts."
+      },
+      "sampled_aggregate_memory_peak_bytes": 5536698368,
+      "actors": [
+        {
+          "name": "/pinot-delivery-status-server1-1",
+          "samples": 37,
+          "peak_memory_bytes": 546066432,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.853410046Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 29.949419000000002,
+            "network_rx_bytes": 7907573,
+            "network_tx_bytes": 1088262,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 15675392
+          },
+          "cpu_utilization_pct_one_core_min": 0.4616646755409628,
+          "cpu_utilization_pct_one_core_max": 105.30025312455952,
+          "counter_resets": 4,
+          "observed_s": 82.70707416534424,
+          "sampled_mean_memory_bytes": 411668369.2972973,
+          "cpu_utilization_pct_one_core_average": 36.21143572329313
+        },
+        {
+          "name": "/pinot-delivery-status-server2-1",
+          "samples": 81,
+          "peak_memory_bytes": 936099840,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.852012213Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 17.240406,
+            "network_rx_bytes": 30818994,
+            "network_tx_bytes": 629766291,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 154058752
+          },
+          "cpu_utilization_pct_one_core_min": 0.4387360315243646,
+          "cpu_utilization_pct_one_core_max": 101.90029335759282,
+          "observed_s": 82.7067539691925,
+          "sampled_mean_memory_bytes": 866784142.2222222,
+          "cpu_utilization_pct_one_core_average": 20.845221427045598
+        },
+        {
+          "name": "/pinot-delivery-status-broker-1",
+          "samples": 81,
+          "peak_memory_bytes": 886968320,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.849737629Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 8.184368999999997,
+            "network_rx_bytes": 1253787775,
+            "network_tx_bytes": 2289723950,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 2789376
+          },
+          "cpu_utilization_pct_one_core_min": 0.24900466929418819,
+          "cpu_utilization_pct_one_core_max": 29.548554577439944,
+          "observed_s": 82.70577192306519,
+          "sampled_mean_memory_bytes": 780356114.962963,
+          "cpu_utilization_pct_one_core_average": 9.895765204408328
+        },
+        {
+          "name": "/pinot-delivery-status-server3-1",
+          "samples": 81,
+          "peak_memory_bytes": 888905728,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.853404421Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 17.303829,
+            "network_rx_bytes": 30646499,
+            "network_tx_bytes": 622826884,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 153931776
+          },
+          "cpu_utilization_pct_one_core_min": 0.4276483507547341,
+          "cpu_utilization_pct_one_core_max": 98.84920103619994,
+          "observed_s": 82.70441508293152,
+          "sampled_mean_memory_bytes": 825062640.1975309,
+          "cpu_utilization_pct_one_core_average": 20.922497284635476
+        },
+        {
+          "name": "/pinot-delivery-status-controller-1",
+          "samples": 81,
+          "peak_memory_bytes": 617832448,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.262951629Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 13.932085,
+            "network_rx_bytes": 58222140,
+            "network_tx_bytes": 19063636,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 25034752
+          },
+          "cpu_utilization_pct_one_core_min": 0.16529098985993496,
+          "cpu_utilization_pct_one_core_max": 102.95646164182457,
+          "observed_s": 82.70322012901306,
+          "sampled_mean_memory_bytes": 602549058.3703704,
+          "cpu_utilization_pct_one_core_average": 16.84587973511384
+        },
+        {
+          "name": "/pinot-delivery-status-zookeeper-1",
+          "samples": 81,
+          "peak_memory_bytes": 193380352,
+          "configuration": {
+            "image_id": "sha256:23f7fe549a6be53e39f9bf90cfa82542b4c7df8e8a19374ce4f3625cd11fa86b",
+            "image_reference": "zookeeper:3.9.7@sha256:23f7fe549a6be53e39f9bf90cfa82542b4c7df8e8a19374ce4f3625cd11fa86b",
+            "memory_limit_bytes": 268435456,
+            "nano_cpus": 500000000,
+            "started_at": "2026-11-29T02:23:44.674087586Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 6.57245,
+            "network_rx_bytes": 22033905,
+            "network_tx_bytes": 71006843,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 22716416
+          },
+          "cpu_utilization_pct_one_core_min": 0.04077657745827027,
+          "cpu_utilization_pct_one_core_max": 43.826016452076814,
+          "observed_s": 82.70180797576904,
+          "sampled_mean_memory_bytes": 181921261.03703704,
+          "cpu_utilization_pct_one_core_average": 7.947166042519499
+        },
+        {
+          "name": "/pinot-delivery-status-kafka-1",
+          "samples": 81,
+          "peak_memory_bytes": 659451904,
+          "configuration": {
+            "image_id": "sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7",
+            "image_reference": "apache/kafka:4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:44.675676169Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 21.199487000000005,
+            "network_rx_bytes": 22077904,
+            "network_tx_bytes": 51693401,
+            "disk_read_bytes": 57344,
+            "disk_write_bytes": 22003712
+          },
+          "cpu_utilization_pct_one_core_min": 1.1885522282451713,
+          "cpu_utilization_pct_one_core_max": 100.30132198624511,
+          "observed_s": 82.70055484771729,
+          "sampled_mean_memory_bytes": 531032089.2839506,
+          "cpu_utilization_pct_one_core_average": 25.63403237020139
+        },
+        {
+          "name": "/pinot-delivery-status-1795919274183171132-producer",
+          "samples": 15,
+          "peak_memory_bytes": 28114944,
+          "configuration": {
+            "image_id": "sha256:454e2271acf17cdbd053f864a749f9d2cbfd61c715f452b7851e6750dcd4387f",
+            "image_reference": "pinot-delivery-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:27:57.39726955Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 1.57867,
+            "network_rx_bytes": 213931,
+            "network_tx_bytes": 18502939
+          },
+          "cpu_utilization_pct_one_core_min": 0.29218185608236,
+          "cpu_utilization_pct_one_core_max": 14.74592966751035,
+          "counter_resets": 3,
+          "observed_s": -63931516077.76666,
+          "sampled_mean_memory_bytes": 15830766.933333334
+        },
+        {
+          "name": "/pinot-delivery-status-1795919274183171132-live-reader",
+          "samples": 74,
+          "peak_memory_bytes": 429596672,
+          "configuration": {
+            "image_id": "sha256:454e2271acf17cdbd053f864a749f9d2cbfd61c715f452b7851e6750dcd4387f",
+            "image_reference": "pinot-delivery-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:27:57.805597884Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 18.123388000000002,
+            "network_rx_bytes": 2221525076,
+            "network_tx_bytes": 8346430
+          },
+          "cpu_utilization_pct_one_core_min": 0.08142568034549597,
+          "cpu_utilization_pct_one_core_max": 38.06398638156559,
+          "observed_s": 75.4703779220581,
+          "sampled_mean_memory_bytes": 358233613.8378378,
+          "cpu_utilization_pct_one_core_average": 24.013909164092034
+        },
+        {
+          "name": "/pinot-delivery-status-verifier-run-6cf4f2247fb1",
+          "samples": 1,
+          "peak_memory_bytes": 473493504,
+          "configuration": {
+            "image_id": "sha256:454e2271acf17cdbd053f864a749f9d2cbfd61c715f452b7851e6750dcd4387f",
+            "image_reference": "pinot-delivery-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:28:12.499097501Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 473493504.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/pinot-delivery-status-verifier-run-61318a60c5af",
+          "samples": 1,
+          "peak_memory_bytes": 0,
+          "configuration": {
+            "image_id": "sha256:454e2271acf17cdbd053f864a749f9d2cbfd61c715f452b7851e6750dcd4387f",
+            "image_reference": "pinot-delivery-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:28:54.459418299Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 0.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/pinot-delivery-status-verifier-run-5963694b6b52",
+          "samples": 1,
+          "peak_memory_bytes": 0,
+          "configuration": {
+            "image_id": "sha256:454e2271acf17cdbd053f864a749f9d2cbfd61c715f452b7851e6750dcd4387f",
+            "image_reference": "pinot-delivery-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:29:05.861658179Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 0.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/pinot-delivery-status-verifier-run-2d204b356454",
+          "samples": 2,
+          "peak_memory_bytes": 474652672,
+          "configuration": {
+            "image_id": "sha256:454e2271acf17cdbd053f864a749f9d2cbfd61c715f452b7851e6750dcd4387f",
+            "image_reference": "pinot-delivery-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:29:13.092609835Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.9399190000000001,
+            "network_rx_bytes": 31504874,
+            "network_tx_bytes": 108514
+          },
+          "cpu_utilization_pct_one_core_min": 90.59067616659762,
+          "cpu_utilization_pct_one_core_max": 90.59067616659762,
+          "observed_s": 1.0375449657440186,
+          "sampled_mean_memory_bytes": 262723584.0,
+          "cpu_utilization_pct_one_core_average": 90.59067616659762
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795919681745139000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795919681745139000,
+        "fixture": null,
+        "command": [
+          "make",
+          "benchmark-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Pinot delivery lab; prior labs stopped; shared Docker VM, not independent hosts."
+      },
+      "sampled_aggregate_memory_peak_bytes": 5235609600,
+      "actors": [
+        {
+          "name": "/pinot-delivery-status-server1-1",
+          "samples": 4,
+          "peak_memory_bytes": 695930880,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:28:45.161269461Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.017375999999998726,
+            "network_rx_bytes": 6305,
+            "network_tx_bytes": 7878,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 12288
+          },
+          "cpu_utilization_pct_one_core_min": 0.47878007535527406,
+          "cpu_utilization_pct_one_core_max": 0.7149403581703274,
+          "observed_s": 3.1057159900665283,
+          "sampled_mean_memory_bytes": 695337984.0,
+          "cpu_utilization_pct_one_core_average": 0.5594845135735194
+        },
+        {
+          "name": "/pinot-delivery-status-server2-1",
+          "samples": 4,
+          "peak_memory_bytes": 936968192,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.852012213Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.019784000000001356,
+            "network_rx_bytes": 8374,
+            "network_tx_bytes": 1709788,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 4096
+          },
+          "cpu_utilization_pct_one_core_min": 0.3672956326493713,
+          "cpu_utilization_pct_one_core_max": 1.0645273702026292,
+          "observed_s": 3.1039199829101562,
+          "sampled_mean_memory_bytes": 936968192.0,
+          "cpu_utilization_pct_one_core_average": 0.637387565044521
+        },
+        {
+          "name": "/pinot-delivery-status-broker-1",
+          "samples": 4,
+          "peak_memory_bytes": 888590336,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.849737629Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.09392400000000123,
+            "network_rx_bytes": 18859742,
+            "network_tx_bytes": 34664797,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 20480
+          },
+          "cpu_utilization_pct_one_core_min": 0.31683600459309413,
+          "cpu_utilization_pct_one_core_max": 6.995951168783311,
+          "observed_s": 3.102909803390503,
+          "sampled_mean_memory_bytes": 888580096.0,
+          "cpu_utilization_pct_one_core_average": 3.026965202062009
+        },
+        {
+          "name": "/pinot-delivery-status-server3-1",
+          "samples": 4,
+          "peak_memory_bytes": 890200064,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.853404421Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.1271289999999965,
+            "network_rx_bytes": 22111,
+            "network_tx_bytes": 17025298,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 12288
+          },
+          "cpu_utilization_pct_one_core_min": 0.4346313504065943,
+          "cpu_utilization_pct_one_core_max": 11.392804567238155,
+          "observed_s": 3.1011950969696045,
+          "sampled_mean_memory_bytes": 890200064.0,
+          "cpu_utilization_pct_one_core_average": 4.099355120360637
+        },
+        {
+          "name": "/pinot-delivery-status-controller-1",
+          "samples": 4,
+          "peak_memory_bytes": 618156032,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.262951629Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.0073610000000030595,
+            "network_rx_bytes": 252,
+            "network_tx_bytes": 0,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_min": 0.191298744765189,
+          "cpu_utilization_pct_one_core_max": 0.270243738601669,
+          "observed_s": 3.0998401641845703,
+          "sampled_mean_memory_bytes": 618156032.0,
+          "cpu_utilization_pct_one_core_average": 0.23746385652562865
+        },
+        {
+          "name": "/pinot-delivery-status-zookeeper-1",
+          "samples": 4,
+          "peak_memory_bytes": 193073152,
+          "configuration": {
+            "image_id": "sha256:23f7fe549a6be53e39f9bf90cfa82542b4c7df8e8a19374ce4f3625cd11fa86b",
+            "image_reference": "zookeeper:3.9.7@sha256:23f7fe549a6be53e39f9bf90cfa82542b4c7df8e8a19374ce4f3625cd11fa86b",
+            "memory_limit_bytes": 268435456,
+            "nano_cpus": 500000000,
+            "started_at": "2026-11-29T02:23:44.674087586Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.009095999999999549,
+            "network_rx_bytes": 540,
+            "network_tx_bytes": 172,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 40960
+          },
+          "cpu_utilization_pct_one_core_min": 0.057795178664141085,
+          "cpu_utilization_pct_one_core_max": 0.7495155169296599,
+          "observed_s": 3.097867965698242,
+          "sampled_mean_memory_bytes": 193069056.0,
+          "cpu_utilization_pct_one_core_average": 0.29362129376451207
+        },
+        {
+          "name": "/pinot-delivery-status-kafka-1",
+          "samples": 4,
+          "peak_memory_bytes": 528510976,
+          "configuration": {
+            "image_id": "sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7",
+            "image_reference": "apache/kafka:4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:44.675676169Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.04245800000001054,
+            "network_rx_bytes": 21640,
+            "network_tx_bytes": 17136,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 73728
+          },
+          "cpu_utilization_pct_one_core_min": 1.2114986060541253,
+          "cpu_utilization_pct_one_core_max": 1.4880450896442035,
+          "observed_s": 3.09578013420105,
+          "sampled_mean_memory_bytes": 528376832.0,
+          "cpu_utilization_pct_one_core_average": 1.37147982606872
+        },
+        {
+          "name": "/pinot-delivery-status-verifier-run-25750c08e5ad",
+          "samples": 1,
+          "peak_memory_bytes": 485158912,
+          "configuration": {
+            "image_id": "sha256:d94b54a27142ab713b0f5880556f77144371ab40b441ae28e493f7accd066f52",
+            "image_reference": "pinot-delivery-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:34:42.851874251Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 485158912.0,
+          "counter_deltas": {}
+        },
+        {
+          "name": "/pinot-delivery-status-verifier-run-eb27e82b6253",
+          "samples": 1,
+          "peak_memory_bytes": 292200448,
+          "configuration": {
+            "image_id": "sha256:d94b54a27142ab713b0f5880556f77144371ab40b441ae28e493f7accd066f52",
+            "image_reference": "pinot-delivery-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:34:44.301344585Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 292200448.0,
+          "counter_deltas": {}
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    },
+    {
+      "raw": "resources-1795919715531751000.jsonl",
+      "environment": {
+        "type": "environment",
+        "run_id": 1795919715531751000,
+        "fixture": null,
+        "command": [
+          "make",
+          "test-case",
+          "PYTHON=/Users/muzammil/.local/bin/python3.13"
+        ],
+        "environment": {
+          "NCPU": 11,
+          "MemTotal": 26216296448,
+          "KernelVersion": "6.12.76-linuxkit",
+          "OperatingSystem": "Docker Desktop",
+          "Driver": "overlayfs",
+          "ServerVersion": "29.5.3",
+          "docker_api": "1.54"
+        },
+        "cotenancy": "Only this local Pinot delivery lab; prior labs stopped; shared Docker VM, not independent hosts."
+      },
+      "sampled_aggregate_memory_peak_bytes": 5259440128,
+      "actors": [
+        {
+          "name": "/pinot-delivery-status-server1-1",
+          "samples": 3,
+          "peak_memory_bytes": 695681024,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:28:45.161269461Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.14590399999999448,
+            "network_rx_bytes": 5530,
+            "network_tx_bytes": 1707256,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 28672
+          },
+          "cpu_utilization_pct_one_core_min": 0.41489458517175526,
+          "cpu_utilization_pct_one_core_max": 13.538948442145902,
+          "observed_s": 2.0841779708862305,
+          "sampled_mean_memory_bytes": 695629141.3333334,
+          "cpu_utilization_pct_one_core_average": 7.000553793299784
+        },
+        {
+          "name": "/pinot-delivery-status-server2-1",
+          "samples": 3,
+          "peak_memory_bytes": 937005056,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.852012213Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.07483999999999469,
+            "network_rx_bytes": 20233,
+            "network_tx_bytes": 17023534,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 4096
+          },
+          "cpu_utilization_pct_one_core_min": 0.618305498235839,
+          "cpu_utilization_pct_one_core_max": 6.594781518124011,
+          "observed_s": 2.082111120223999,
+          "sampled_mean_memory_bytes": 937005056.0,
+          "cpu_utilization_pct_one_core_average": 3.594428715790308
+        },
+        {
+          "name": "/pinot-delivery-status-broker-1",
+          "samples": 3,
+          "peak_memory_bytes": 891867136,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1073741824,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.849737629Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.07973299999999739,
+            "network_rx_bytes": 18862938,
+            "network_tx_bytes": 34664058,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 4096
+          },
+          "cpu_utilization_pct_one_core_min": 1.180854557326641,
+          "cpu_utilization_pct_one_core_max": 6.504230087129722,
+          "observed_s": 2.0802459716796875,
+          "sampled_mean_memory_bytes": 891849386.6666666,
+          "cpu_utilization_pct_one_core_average": 3.83286404999584
+        },
+        {
+          "name": "/pinot-delivery-status-server3-1",
+          "samples": 3,
+          "peak_memory_bytes": 890265600,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.853404421Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.009377000000000635,
+            "network_rx_bytes": 3906,
+            "network_tx_bytes": 4734,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 4096
+          },
+          "cpu_utilization_pct_one_core_min": 0.34752480580785705,
+          "cpu_utilization_pct_one_core_max": 0.5541702338824911,
+          "observed_s": 2.0784640312194824,
+          "sampled_mean_memory_bytes": 890265600.0,
+          "cpu_utilization_pct_one_core_average": 0.45115045818228255
+        },
+        {
+          "name": "/pinot-delivery-status-controller-1",
+          "samples": 3,
+          "peak_memory_bytes": 618131456,
+          "configuration": {
+            "image_id": "sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "image_reference": "apachepinot/pinot:1.6.0@sha256:922d95a946546b377e9e7a8c208e138bdc91c904d2d6397a89a64a6593c03915",
+            "memory_limit_bytes": 1610612736,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:48.262951629Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.00446099999999916,
+            "network_rx_bytes": 408,
+            "network_tx_bytes": 240,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 0
+          },
+          "cpu_utilization_pct_one_core_min": 0.17505039650834026,
+          "cpu_utilization_pct_one_core_max": 0.2543306818526866,
+          "observed_s": 2.0770440101623535,
+          "sampled_mean_memory_bytes": 618131456.0,
+          "cpu_utilization_pct_one_core_average": 0.21477638307964708
+        },
+        {
+          "name": "/pinot-delivery-status-zookeeper-1",
+          "samples": 3,
+          "peak_memory_bytes": 193167360,
+          "configuration": {
+            "image_id": "sha256:23f7fe549a6be53e39f9bf90cfa82542b4c7df8e8a19374ce4f3625cd11fa86b",
+            "image_reference": "zookeeper:3.9.7@sha256:23f7fe549a6be53e39f9bf90cfa82542b4c7df8e8a19374ce4f3625cd11fa86b",
+            "memory_limit_bytes": 268435456,
+            "nano_cpus": 500000000,
+            "started_at": "2026-11-29T02:23:44.674087586Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.0011449999999992855,
+            "network_rx_bytes": 168,
+            "network_tx_bytes": 0,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 24576
+          },
+          "cpu_utilization_pct_one_core_min": 0.05019154794611504,
+          "cpu_utilization_pct_one_core_max": 0.06012477064214715,
+          "observed_s": 2.075536012649536,
+          "sampled_mean_memory_bytes": 193161898.66666666,
+          "cpu_utilization_pct_one_core_average": 0.055166472324304786
+        },
+        {
+          "name": "/pinot-delivery-status-kafka-1",
+          "samples": 3,
+          "peak_memory_bytes": 530345984,
+          "configuration": {
+            "image_id": "sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7",
+            "image_reference": "apache/kafka:4.3.2@sha256:852a0d49fc4e656b022e7f23785411802c9a088c78a7c5e39f33969de9c227a7",
+            "memory_limit_bytes": 805306368,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:23:44.675676169Z"
+          },
+          "counter_deltas": {
+            "cpu_core_s": 0.041620999999992137,
+            "network_rx_bytes": 13776,
+            "network_tx_bytes": 11016,
+            "disk_read_bytes": 0,
+            "disk_write_bytes": 61440
+          },
+          "cpu_utilization_pct_one_core_min": 1.8895462765954523,
+          "cpu_utilization_pct_one_core_max": 2.1318110847421634,
+          "observed_s": 2.070034980773926,
+          "sampled_mean_memory_bytes": 529741141.3333333,
+          "cpu_utilization_pct_one_core_average": 2.010642350808548
+        },
+        {
+          "name": "/pinot-delivery-status-verifier-run-f3a26b4970f0",
+          "samples": 1,
+          "peak_memory_bytes": 502984704,
+          "configuration": {
+            "image_id": "sha256:fb38424bd792234976943e420845553c5d02fc0b2a233d848285cb6ef37928f7",
+            "image_reference": "pinot-delivery-workload:local",
+            "memory_limit_bytes": 536870912,
+            "nano_cpus": 1000000000,
+            "started_at": "2026-11-29T02:35:16.636179587Z"
+          },
+          "observed_s": 0.0,
+          "sampled_mean_memory_bytes": 502984704.0,
+          "counter_deltas": {}
+        }
+      ],
+      "limits": [
+        "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
+        "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
+        "CPU utilization is interval-average percent of one core; short spikes may be missed.",
+        "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."
+      ]
+    }
+  ],
+  "image_source_sha256": "ba57937f23c3c8079bd3232a184a6d2d3914c3a67711d8b0e624bb1479113de6  main.go\nee62d0bf7a735d210b8a909ce1743ec3a4a4ba8f510fbf0b7f5a9ec7665a7755  produce.go\n06b6902a935e81f9b3271002b41a5507499cd154e7ede491dafdb895739be54b  query.go\nb5350d13ca1aa5a586f40f828d13bac7c59bbe1659c147fee4f41ec2f432af61  state.go\neec6e9e227cdfdd4b0dcb69fdeddc3122e1623e684a7504684d07fe8aa540217  state_test.go\n39bbdc75c1a53a74a70caadb8cd35c290396672b7f13578ed19a4f709d84b790  go.mod\n649136e48874c567ba452b8764fe401e3d969c780735246545646350bc8a61e3  go.sum\n",
+  "filesystem_environment": "Linux e02b374350c4 6.12.76-linuxkit #1 SMP Thu Jun 11 15:44:51 UTC 2026 aarch64 aarch64 aarch64 GNU/Linux\n65536\n9223372036854775807\nFilesystem     1024-blocks     Used Available Capacity Mounted on\n/dev/vda1         81987024 71848220   5928172      93% /var/pinot\n",
+  "representative_native_segment_metadata": "FILE=/var/pinot/data/deliveries_1795919190546041552_REALTIME/deliveries_1795919190546041552__1__1__20261129T0226Z/v3/metadata.properties\nsegment.padding.character = \\u0000\nsegment.name = deliveries_1795919190546041552__1__1__20261129T0226Z\nsegment.table.name = deliveries_1795919190546041552\nsegment.dimension.column.names = body,cents,customer_id,order_id,status,version\nsegment.datetime.column.names = time_ms\nsegment.time.column.name = time_ms\nsegment.total.docs = 3333\nsegment.start.time = 1795919190547\nsegment.end.time = 1795919190549\nsegment.time.unit = MILLISECONDS\ncolumn.body.columnType = DIMENSION\ncolumn.body.dataType = STRING\ncolumn.body.isSingleValues = true\ncolumn.body.defaultNullValue = null\ncolumn.body.totalDocs = 3333\ncolumn.body.cardinality = -2147483648\ncolumn.body.hasDictionary = false\ncolumn.body.forwardIndexEncoding = RAW\ncolumn.body.isSorted = false\ncolumn.body.lengthOfShortestElement = 256\ncolumn.body.lengthOfLongestElement = 270\ncolumn.body.isAscii = true\ncolumn.body.lengthOfEachEntry = 0\ncolumn.body.bitsPerElement = 31\ncolumn.body.maxNumberOfMultiValues = -1\ncolumn.body.totalNumberOfEntries = 3333\ncolumn.body.minValue = 0052fd99648fd88b9dc7ce5d8d5f7ee32352dd74f0afae0167dbf615d565d5810052fd99648fd88b9dc7ce5d8d5f7ee32352dd74f0afae0167dbf615d565d5810052fd99648fd88b9dc7ce5d8d5f7ee32352dd74f0afae0167dbf615d565d5810052fd99648fd88b9dc7ce5d8d5f7ee32352dd74f0afae0167dbf615d565d581\ncolumn.body.maxValue = fee260b56ebc9e88fa2b737828198a987382245dc412636a7ce46a4e5ef7642bfee260b56ebc9e88fa2b737828198a987382245dc412636a7ce46a4e5ef7642bfee260b56ebc9e88fa2b737828198a987382245dc412636a7ce46a4e5ef7642bfee260b56ebc9e88fa2b737828198a987382245dc412636a7ce46a4e5ef7642b\ncolumn.cents.columnType = DIMENSION\ncolumn.cents.dataType = LONG\ncolumn.cents.isSingleValues = true\ncolumn.cents.defaultNullValue = -9223372036854775808\ncolumn.cents.totalDocs = 3333\ncolumn.cents.cardinality = 834\ncolumn.cents.hasDictionary = true\ncolumn.cents.forwardIndexEncoding = DICTIONARY\ncolumn.cents.isSorted = true\ncolumn.cents.lengthOfEachEntry = 0\ncolumn.cents.bitsPerElement = 10\ncolumn.cents.maxNumberOfMultiValues = -1\ncolumn.cents.totalNumberOfEntries = 3333\ncolumn.cents.minValue = 18500\ncolumn.cents.maxValue = 35993\ncolumn.customer_id.columnType = DIMENSION\ncolumn.customer_id.dataType = INT\ncolumn.customer_id.isSingleValues = true\ncolumn.customer_id.defaultNullValue = -2147483648\ncolumn.customer_id.totalDocs = 3333\ncolumn.customer_id.cardinality = 834\ncolumn.customer_id.hasDictionary = true\ncolumn.customer_id.forwardIndexEncoding = DICTIONARY\ncolumn.customer_id.isSorted = true\ncolumn.customer_id.lengthOfEachEntry = 0\ncolumn.customer_id.bitsPerElement = 10\ncolumn.customer_id.maxNumberOfMultiValues = -1\ncolumn.customer_id.totalNumberOfEntries = 3333\ncolumn.customer_id.minValue = 2500\ncolumn.customer_id.maxValue = 4999\ncolumn.order_id.columnType = DIMENSION\ncolumn.order_id.dataType = LONG\ncolumn.order_id.isSingleValues = true\ncolumn.order_id.defaultNullValue = -9223372036854775808\ncolumn.order_id.totalDocs = 3333\ncolumn.order_id.cardinality = 834\ncolumn.order_id.hasDictionary = true\ncolumn.order_id.forwardIndexEncoding = DICTIONARY\ncolumn.order_id.isSorted = true\ncolumn.order_id.lengthOfEachEntry = 0\ncolumn.order_id.bitsPerElement = 10\ncolumn.order_id.maxNumberOfMultiValues = -1\ncolumn.order_id.totalNumberOfEntries = 3333\ncolumn.order_id.minValue = 2500\ncolumn.order_id.maxValue = 4999\ncolumn.order_id.partitionFunction = Modulo\ncolumn.order_id.numPartitions = 3\ncolumn.order_id.partitionValues = 1\ncolumn.status.columnType = DIMENSION\ncolumn.status.dataType = STRING\ncolumn.status.isSingleValues = true\ncolumn.status.defaultNullValue = null\ncolumn.status.totalDocs = 3333\ncolumn.status.cardinality = 3\ncolumn.status.hasDictionary = true\ncolumn.status.forwardIndexEncoding = DICTIONARY\ncolumn.status.isSorted = false\ncolumn.status.lengthOfShortestElement = 7\ncolumn.status.lengthOfLongestElement = 9\ncolumn.status.isAscii = true\ncolumn.status.lengthOfEachEntry = 9\ncolumn.status.bitsPerElement = 2\ncolumn.status.maxNumberOfMultiValues = -1\ncolumn.status.totalNumberOfEntries = 3333\ncolumn.status.minValue = created\ncolumn.status.maxValue = shipping\ncolumn.time_ms.columnType = DATE_TIME\ncolumn.time_ms.dataType = LONG\ncolumn.time_ms.isSingleValues = true\ncolumn.time_ms.defaultNullValue = 1795919196820\ncolumn.time_ms.datetimeFormat = 1:MILLISECONDS:EPOCH\ncolumn.time_ms.datetimeGranularity = 1:MILLISECONDS\ncolumn.time_ms.totalDocs = 3333\ncolumn.time_ms.cardinality = 3\ncolumn.time_ms.hasDictionary = true\ncolumn.time_ms.forwardIndexEncoding = DICTIONARY\ncolumn.time_ms.isSorted = false\ncolumn.time_ms.lengthOfEachEntry = 0\ncolumn.time_ms.bitsPerElement = 2\ncolumn.time_ms.maxNumberOfMultiValues = -1\ncolumn.time_ms.totalNumberOfEntries = 3333\ncolumn.time_ms.minValue = 1795919190547\ncolumn.time_ms.maxValue = 1795919190549\ncolumn.version.columnType = DIMENSION\ncolumn.version.dataType = INT\ncolumn.version.isSingleValues = true\ncolumn.version.defaultNullValue = -2147483648\ncolumn.version.totalDocs = 3333\ncolumn.version.cardinality = 3\ncolumn.version.hasDictionary = true\ncolumn.version.forwardIndexEncoding = DICTIONARY\ncolumn.version.isSorted = false\ncolumn.version.lengthOfEachEntry = 0\ncolumn.version.bitsPerElement = 2\ncolumn.version.maxNumberOfMultiValues = -1\ncolumn.version.totalNumberOfEntries = 3333\ncolumn.version.minValue = 1\ncolumn.version.maxValue = 3\nsegment.realtime.startOffset = 3333\nsegment.realtime.endOffset = 6666\nsegment.index.version = v3\n",
+  "accounting_limits": [
+    "Directory bytes include older versions, completed/consuming segments, indexes and all retained tables. Server copies, controller archives and Kafka logs are separate roles, not a codec ratio.",
+    "The original producer summaries used a floor percentile; ACK journal timings above are independently recalculated with nearest rank. Raw summaries remain preserved.",
+    "First/repeated filters use an already queried backend, not physical cold storage. Short diagnostics do not establish a performance winner.",
+    "IOPS/device latency absent from Docker counters is unavailable, not zero."
+  ],
+  "unrun": [
+    "Kubernetes/Helm",
+    "minimal single node",
+    "Kafka or metadata quorum loss",
+    "permanent disk replacement",
+    "independent backup restore",
+    "scale/rebalance/upgrades",
+    "retention pressure",
+    "matched competitor benchmark"
+  ]
+}
