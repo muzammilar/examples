@@ -5,6 +5,14 @@ Candidate databases and systems to add as examples. Branch names follow the exis
 
 ## Current priority batch
 
+**Accepted next batch (2026-11-28): Pinot, local Apache Ozone S3 and SlateDB,
+performance level 3.** See the [bounded plan](docs/example-plans/pinot-ozone-slatedb.md).
+MongoDB change streams remain on the backlog for later; Temporal is not selected.
+Begin with each system's representative Compose workload and failure boundary,
+then return for supported single-node/Kubernetes coverage. No real AWS resources.
+
+Previous priority batch:
+
 Flink, Doris and Spark/Hadoop deployment examples, followed by local cross-system pipelines and storage work on Garage, SeaweedFS, CephFS and HDFS. See the [implementation sequence](docs/example-plans/flink-doris-spark-storage.md). MinIO is excluded from this batch. Earlier candidates remain available after this priority.
 
 Cross-system CDC, HDFS batch, Iceberg snapshot recovery and [historical Spark
@@ -33,7 +41,7 @@ Start with the [handoff guide](docs/example-plans/README.md), then choose one un
 
 **Suggested first assignments** (independent, in addition to the accepted [GreptimeDB versus Victoria comparison](observability/README.md#greptimedb-vs-victoria-planned-comparison)):
 
-1. **MongoDB change streams** — one local replica set, one election, one persisted resume token. Deliver the recovered change stream and reconcile it against majority-acknowledged source operations.
+1. **MongoDB change streams (deferred by user; retain for later)** — one local replica set, one election, one persisted resume token. Deliver the recovered change stream and reconcile it against majority-acknowledged source operations.
 2. **Temporal payment retry** — one worker crash between a local payment commit and activity completion. Deliver a history showing workflow attempts and the charge count for every order. Reuse this fixture later for Restate and Inngest.
 3. **Pinot delivery tracking** — start with just the upsert table. Show which status wins for each delivery after a duplicate, a late update and server recovery. Give star-tree aggregation its own append-only table.
 4. **Apache Ozone S3** — reuse the object corpus and distinguish a metadata election from loss of a DataNode. Deliver full-body readback and native replica-placement evidence for both phases.
@@ -564,7 +572,7 @@ Plan and source links: [`observability/README.md`](observability/README.md), inc
 
 ## Rust embedded database backlog
 
-- [ ] SlateDB: hand ownership of one local object-store prefix between two Rust writers while independent readers refresh. Verify fencing and reconcile durable acknowledgements. [Embedded-storage designs](docs/example-plans/storage-and-lakehouse.md#embedded-engines-and-memory-grids)
+- [x] SlateDB initial Compose workload: [durable writer fencing](slatedb/writer-fencing/) passed the healthy control and paused-writer handoff; 103,200 acknowledged bodies survived each handoff. Kubernetes, backend loss/restore and deeper maintenance cases remain follow-ups. [Embedded-storage designs](docs/example-plans/storage-and-lakehouse.md#embedded-engines-and-memory-grids)
 
 - [x] [Initial candidate research](rust/EMBEDDED_DATABASE_SURVEY.md): Fjall 3.1.13,
   redb 5.0.0 and Turso 0.8.4 documentation and selected source paths reviewed;
