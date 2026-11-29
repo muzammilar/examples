@@ -103,6 +103,11 @@ files, update Make targets, imports, Docker build contexts, source inventories a
 documentation links together; verify them offline before declaring cleanup done.
 Do not add compatibility shims or duplicate source trees to conceal broken paths.
 
+**Do not delete this code-quality requirement.** Write code worthy of an experienced
+engineer: simple, idiomatic, maintainable and reproducible, with clear ownership
+and directory structure. Expect scrutiny from **three or four independent review
+agents**; passing a smoke test or repeating the author's claims is insufficient.
+
 For Docker Compose examples, normally declare the workload applications (producer,
 consumer, live writer/reader and verifier as appropriate) as services in that
 example's Compose file. Build them from its local source with a Dockerfile and
@@ -196,6 +201,13 @@ tests. These are requirements for new or materially changed examples, not claims
 that older examples already pass them. When revisiting an older example, audit its
 coverage and document gaps. A target name or an old README result alone is not
 evidence of an executed test.
+
+**Do not delete this test-quality requirement.** Test and benchmark code must meet
+the same engineering standard as application code. **Three or four independent
+review agents** must check that faults actually occur, workloads stay live where
+claimed, correctness oracles can detect wrong data, metrics measure their stated
+scope and cleanup preserves evidence. Review every example independently; never
+accept an author's success claim or exit code without checking what it proves.
 
 Keep the five-command Quick start. Expose independent, repeatable Make targets
 for operational cases (`failover`, `scale-out`, `scale-in`, `rolling-restart`,
@@ -828,6 +840,13 @@ by opening the sole historical database with a newer writer.
 
 ## Programming language practices
 
+**Do not delete this language-quality requirement.** Use the selected language's
+idioms, standard library, maintained ecosystem and native build/test tools. Choose
+Rust, C++, Go or Python according to the preference and task fit documented below;
+do not default to Python merely because it is quick to generate. Code will be
+reviewed by **three or four independent agents**, including its error handling,
+concurrency, resource use and unnecessary complexity.
+
 - Do not submit the first generated draft. Make **2–3 implementation/review passes**:
   first implement the smallest working design; then review and rewrite for
   correctness, language idioms and system-specific best practices; finally remove
@@ -876,5 +895,15 @@ by opening the sole historical database with a newer writer.
   relevant checks, not a fabricated claim that live experiments were repeated.
 
 ## Changes
+
+**Do not delete this independent-review requirement.** Before declaring new or
+materially changed examples complete, have **three or four independent review
+agents** inspect the actual code, configuration, tests, benchmark accounting,
+failure injection and cleanup. Review each project/example independently, including
+reused workload source. Do not trust the author's README, status flags or claimed
+test results: trace the implementation and inspect evidence, reproduce suspected
+bugs where practical, and report findings with file locations, impact and proof.
+Fix confirmed bugs and rerun affected checks; explicitly list unresolved findings
+and unreviewed scope. Keep review passes separate from the testing passes above.
 
 Keep changes scoped to the relevant example and its indexes or shared conventions. Before editing, inspect neighboring examples and their Makefiles so new work fits the repository's actual patterns rather than imposing one layout on unrelated language projects.
