@@ -8,7 +8,7 @@ individual Spark, Hadoop and Doris deployment examples remain separate.
 ## Quick start
 
 Requires Docker Compose, Python 3.11+, approximately 11 CPUs / 24 GiB for Docker
-and sufficient local disk for the pinned images. No host language toolchain,
+and sufficient local disk for the pinned images. The lifecycle needs no host language toolchain,
 cloud account, host mounts or published ports are required.
 
 1. `make docker-up` — build images and prepare this example's private infrastructure.
@@ -30,6 +30,7 @@ existing fixture verifies and reuses its input/output; it never resets data.
 | Publication manifest validation and fresh Arrow oracle | `scripts/publication.py`, `scripts/verify_parquet.py` |
 | Independent full-row SQL oracle and stable load labels | `serving-oracle/` (Go and maintained MySQL driver) |
 | Lifecycle, role faults and resource observations | `scripts/`, `Makefile` |
+| Offline phase resource accounting and failed-run admission | `phase-evidence/`, `scripts/phase_evidence.py` |
 | Curated executed evidence | `reports/`; raw evidence remains ignored in `results/` |
 
 Orders are one-based IDs, with deterministic customer, amount, region, revision
@@ -177,3 +178,49 @@ not inferred from the modulo-three file paths.
 - [Hadoop 3.5 FileOutputCommitter](https://github.com/apache/hadoop/blob/rel/release-3.5.0/hadoop-mapreduce-project/hadoop-mapreduce-client/hadoop-mapreduce-client-core/src/main/java/org/apache/hadoop/mapreduce/lib/output/FileOutputCommitter.java)
 - [Doris HDFS TVF and empty-path behavior](https://doris.apache.org/docs/4.x/sql-manual/sql-functions/table-valued-functions/hdfs/)
 - [Doris INSERT labels and atomicity](https://doris.apache.org/docs/4.x/sql-manual/sql-statements/data-modification/DML/INSERT/)
+
+## Offline phase evidence
+
+`make report` builds the local C++20 `phase-evidence/` tool with one job and
+publishes the current candidate as `.build/qualification.json`, printing its path.
+It reads retained files without calling Docker, HDFS, Spark, Doris or cloud APIs.
+The historical `reports/QUALIFICATION.json` remains unchanged. Publication refuses
+linked output/ancestry, syncs a private staged file, replaces only the generated
+candidate, and syncs its directory and parent. The existing five lifecycle
+commands have no new host compiler prerequisite.
+
+This optional host workflow requires CMake 3.25+, nlohmann-json 3.12+ and the
+repository's pinned compiler shell. Use `make check-phase-evidence` for the offline
+unit checks; set `PYTHON=/path/to/python3` if the shell does not provide Python.
+The existing `make check` still includes its original Docker validation afterward.
+
+C++ owns native cgroup parsing, same-incarnation deltas, new/restarted/stopped
+role accounting, actor-log counters and role compaction. Missing I/O remains
+unavailable; an explicitly empty `io.stat` remains zero. Actor `memory.peak` is
+the maximum individual actor per role, not simultaneous aggregate memory. A
+counter decrease contributes no positive delta. New within-phase actors use
+their full counters; a restarted or older unobserved incarnation is excluded.
+The pre-stop fallback keeps its explicit unavailable shutdown tail.
+
+The adapter retains Python display summation/rounding and `statistics.mean` on
+the native typed components. This preserves version-specific float summation and
+exact float-rational mean rounding. Native input dictionaries and actor logs keep
+their original encounter order; log decoding retains UTF-8 replacement semantics.
+Curation still selects the newest phase for the same destroyed fixture. The
+native phase gate permits a failed DataNode case only with a passing observation
+that names that exact failed run; it never changes its original failed verdict.
+
+The source-bound adapter checks the compiled source and binary before and after
+each reduction, with regular-file identity checks around phase inputs. Native
+paths must already be canonical, unlinked and inside this example's results.
+Native JSON files, request bodies and log/sample records are bounded to 8 MiB;
+native counters and their sums fit unsigned 64-bit integers, and container timestamps fit signed
+64-bit nanoseconds. Actor/resource records are read with a bounded buffer.
+This port adds no live fault, latency or performance qualification.
+
+Offline replay matched all 12 usable retained summaries and actor compactions
+in exact values and JSON types, while retaining the earlier startup rejection
+for missing phase timing. The nine-phase full publisher still records two failed
+phases, including the failed 180-second DataNode deadline and its separate later
+repair. Current source inventory explicitly adds the native source; original
+source snapshots and the historical publication remain preserved.

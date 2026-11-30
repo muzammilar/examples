@@ -2,9 +2,13 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
+import stat
+import tempfile
 import lab
 from resource_report import summarize
+from phase_evidence import check
 
 REQUIRED = (
     "docker-up",
@@ -19,46 +23,82 @@ REQUIRED = (
 
 
 def validate_phase(mode, path, status, latest):
-    if mode == "datanode-failure" and not status["passed"]:
-        repair, repair_status = latest.get("observe-repair", (None, {}))
-        if (
-            not repair_status.get("passed")
-            or json.loads((repair / "automatic-repair.json").read_text())["failed_case"]
-            != path.name
-        ):
-            raise ValueError("Failed DataNode case requires recovery of that exact run")
-    elif not status["passed"]:
-        raise ValueError("Newest required phase failed: " + path.name)
+    repair, repair_status = latest.get("observe-repair", (None, {}))
+    failed_case = None
+    if (
+        mode == "datanode-failure"
+        and not status["passed"]
+        and repair_status.get("passed")
+    ):
+        failed_case = json.loads((repair / "automatic-repair.json").read_text())[
+            "failed_case"
+        ]
+    check(
+        "validate-phase",
+        request={
+            "phase": mode,
+            "case": path.name,
+            "status": status,
+            "repair": repair_status,
+            "failed_case": failed_case,
+        },
+    )
 
 
 def compact_resources(raw):
-    """Keep role totals; per-actor counters remain in the ignored raw logs."""
-    groups = {}
-    for actor in raw.pop("actor_lifetime_counters"):
-        name = actor["log"]
-        role = (
-            "parquet-verifier"
-            if "parquet-verifier" in name
-            else ("orders" if "orders" in name or name == "driver.log" else "oracle")
-        )
-        group = groups.setdefault(
-            role, {"actors": 0, "counters": {}, "missing_metrics": []}
-        )
-        group["actors"] += 1
-        for key in ("cpu_us", "memory.peak", "rbytes", "wbytes", "rios", "wios"):
-            if key not in actor["counters"]:
-                group["missing_metrics"].append({"log": name, "metric": key})
-                continue
-            value = actor["counters"][key]
-            if key == "memory.peak":
-                group["counters"][key] = max(group["counters"].get(key, 0), value)
-            else:
-                group["counters"][key] = group["counters"].get(key, 0) + value
-    raw["actor_role_totals"] = groups
-    raw["actor_peak_scope"] = (
-        "Maximum individual actor memory.peak per role, not simultaneous aggregate memory"
-    )
+    compacted = check("compact", request=raw)
+    raw.clear()
+    raw.update(compacted)
     return raw
+
+
+def publish(result):
+    """Publish a generated candidate; the historical report is immutable here."""
+    root = lab.ROOT.absolute()
+    directory = root / ".build"
+    if root.resolve() != root or any(
+        p.is_symlink() for p in (directory, *directory.parents)
+    ):
+        raise ValueError("Refuse linked or noncanonical report ancestry")
+    directory.mkdir(exist_ok=True)
+    output = directory / "qualification.json"
+    if output.is_symlink() or (
+        output.exists() and not stat.S_ISREG(output.lstat().st_mode)
+    ):
+        raise ValueError("Expected unlinked regular generated report")
+    text = json.dumps(result, indent=2, allow_nan=False) + "\n"
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            prefix=".qualification-",
+            dir=directory,
+            delete=False,
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, output)
+        temporary = None
+        for path in (directory, root):
+            descriptor = os.open(path, os.O_RDONLY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+    except BaseException as error:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError as cleanup_error:
+                if hasattr(error, "add_note"):
+                    error.add_note(
+                        "Could not remove report staging file: " + str(cleanup_error)
+                    )
+        raise
+    return output
 
 
 def main():
@@ -194,6 +234,7 @@ def main():
     source = {}
     for directory in (
         "scripts",
+        "phase-evidence",
         "orders-workload",
         "serving-oracle",
         "docker",
@@ -243,8 +284,7 @@ def main():
             "No physical cold-cache or capacity/comparative winner claim.",
         ],
     )
-    lab.save(lab.ROOT / "reports/QUALIFICATION.json", result)
-    print(lab.ROOT / "reports/QUALIFICATION.json")
+    print(publish(result))
 
 
 if __name__ == "__main__":

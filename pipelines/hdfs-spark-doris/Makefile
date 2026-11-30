@@ -22,3 +22,19 @@ status:
 .PHONY: report
 report:
 	$(PYTHON) scripts/curate.py
+
+# Offline host decisions only; engine/oracle containers keep their existing tools.
+CMAKE ?= cmake
+.PHONY: guard-phase-evidence build-phase-evidence check-phase-evidence
+report check: build-phase-evidence
+guard-phase-evidence:
+	@test ! -L scripts && test ! -L phase-evidence && test ! -L .build && test ! -L .build/phase-evidence || { echo 'Refuse linked phase evidence ancestry' >&2; exit 1; }
+	@for source in scripts/curate.py scripts/resource_report.py scripts/phase_evidence.py; do test -f "$$source" && test ! -L "$$source" || { echo 'Expected local phase controller' >&2; exit 1; }; done
+	@for directory in phase-evidence .build/phase-evidence; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo 'Refuse linked phase evidence files' >&2; exit 1; }; \
+	done
+build-phase-evidence: guard-phase-evidence
+	$(CMAKE) -S phase-evidence -B .build/phase-evidence -DCMAKE_BUILD_TYPE=Release
+	$(CMAKE) --build .build/phase-evidence --parallel 1
+check-phase-evidence: build-phase-evidence
+	$(PYTHON) -m unittest discover -s tests
