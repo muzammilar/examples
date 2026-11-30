@@ -357,3 +357,52 @@ missing timestamps, memory and block I/O. Counters are grouped by container and
 start time. A role change, a decreasing counter within an epoch or a repeated
 sample timestamp rejects the report. Each experiment pins the reporter identity
 before collection. The original reports retain their recorded results.
+
+## Retained-history evidence gate
+
+The project-local C++20 `retained-history/` tool adjudicates the setup-only failure,
+interrupted-history receipt and PostgreSQL probe-history gates. SQL queries, Kafka
+offset reads, live probe actors, receipt publication and lifecycle locking remain
+in their Python controllers. `make check-retained-history` builds the tool and runs
+its offline controls; it requires CMake 3.25+, nlohmann JSON 3.12+, OpenSSL 3, zlib
+and Python 3.11+. Normal `check-controls`, `down`, `docker-down` and `verify-history`
+build it before the gate. Direct script callers must build it first.
+
+Setup adoption requires an unchanged failed original, matching owner, no started
+order journals and current zero offsets for all six partitions of both topics.
+An interrupted receipt keeps the original failed verdict, hashes the original
+failure/experiment and both verification files, and binds each proof to its own
+case, topic and source/enriched offset policy. Both paths must retain the same ACK
+count and exact observed ACK count with zero loss/corruption. Strict diagnostic
+flags and the receipt's embedded proof must agree with the hashed report. Passing
+this gate permits existing lifecycle reconciliation; it never upgrades a failed
+experiment to a passing operational case.
+
+SQL reduction reads all retained writer/reader journals for the selected owner.
+It preserves acknowledged writes, explicit ambiguous outcomes and applied/absent
+ambiguities separately, rejects missing/corrupt ACKs and unwitnessed database
+operations, and summarizes only the selected case's phase timings. A pending
+intent may have an unknown outcome. Duplicate intents/outcomes, wrong numeric
+types, corrupt/truncated gzip members and malformed receipt paths fail closed.
+All parsed receipt and compressed-journal bytes are SHA-bound and rechecked before
+return. Limits are 4 MiB of captured facts, 32 MiB per evidence file, 1 MiB per
+journal record, 2 million SQL records and 10,000 retained cases; larger histories
+require separate qualification rather than silent truncation.
+
+The four explicit native production/build inputs carry one compiled source SHA in
+both translation units. The adapter checks source and binary identity across each
+validation, and normal experiments pin the helper binary through final SQL
+reconciliation. New experiment inventories record the actual `scripts/*.py`
+paths plus native source/binary identities. Existing archived metadata, including
+older empty controller-source rosters, stays unchanged: replay verifies its sealed
+data/failure receipts and does not qualify those missing historical source facts.
+
+Offline migration evidence replayed the archived RF1 setup failure and the
+interrupted broker receipt, preserving both failed verdicts and all nine pinned
+receipt/failure/verification hashes. Twelve retained SQL journal pairs reproduced
+all 116 saved phase-summary groups. The operation-table snapshots for these replay
+checks were explicitly simulated ACK-complete references; the database snapshots
+were not saved. Independent fixtures exercise both applied and absent ambiguous
+writes, missing/wrong ACKs and different/missing/changed receipts. No Docker, live
+SQL/Kafka query, new recovery trial or benchmark ran for this migration. Existing
+curated results remain unchanged.

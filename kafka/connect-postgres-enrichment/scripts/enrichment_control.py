@@ -15,6 +15,7 @@ import enrichment_lab as lab
 import enrichment_metrics as metrics
 import enrichment_probes as probes
 import order_report
+import retained_history
 
 
 def partitions(text):
@@ -126,85 +127,36 @@ def check_negative():
 
 
 def setup_only_failure(root, *, seal=False):
-    receipt_path = root / "setup-only-reconciliation.json"
-    if not seal and not receipt_path.exists():
+    retained_history.require_reporter()
+    receipt = root / "setup-only-reconciliation.json"
+    if not seal and not receipt.exists() and not receipt.is_symlink():
         return False
-    metadata = json.loads((root / "experiment.json").read_text())
-    if metadata["owner"]["owner"] != lab.owner()["owner"]:
-        raise RuntimeError("setup failure belongs to a different lab")
-    for side in ("source", "enriched"):
-        if any(
-            (root / side / name).exists()
-            for name in ("producer.jsonl.gz", "reader.jsonl.gz")
-        ):
-            raise RuntimeError(
-                "cannot seal a setup failure after workload journals started"
-            )
-    offsets = {}
-    for topic in (metadata["input"], metadata["output"]):
-        text = lab.cli("kafka-get-offsets.sh", "--topic", topic, "--time", "-1")
-        rows = {
-            int(p): int(n)
-            for _, p, n in (line.rsplit(":", 2) for line in text.splitlines())
-        }
-        if set(rows) != set(range(6)) or any(rows.values()):
-            raise RuntimeError("failed setup has Kafka data; full diagnosis required")
-        offsets[topic] = rows
-    digest = hashlib.sha256((root / "failure.json").read_bytes()).hexdigest()
+    facts = {"owner": lab.owner()["owner"], "seal": seal}
+    inputs = retained_history.check("setup-inputs", root, **facts)
+    if not inputs["eligible"]:
+        return False
+    offsets = {
+        topic: lab.cli("kafka-get-offsets.sh", "--topic", topic, "--time", "-1")
+        for topic in (inputs["input"], inputs["output"])
+    }
+    checked = retained_history.check("setup", root, offsets=offsets, **facts)
     if seal:
         report = probes.reconcile(root, json.loads((root / "phases.json").read_text()))
+        if retained_history.check("setup", root, offsets=offsets, **facts) != checked:
+            raise RuntimeError("setup evidence changed before sealing")
         lab.save(
-            receipt_path,
+            root / "setup-only-reconciliation.json",
             {
-                "original_status": "failed",
-                "owner": lab.owner()["owner"],
-                "failure_sha256": digest,
-                "zero_end_offsets": offsets,
+                **checked["fields"],
                 "postgres_reconciliation": report,
             },
         )
-    else:
-        receipt = json.loads(receipt_path.read_text())
-        if (
-            receipt["failure_sha256"] != digest
-            or receipt["owner"] != lab.owner()["owner"]
-        ):
-            raise RuntimeError("sealed setup failure changed")
     return True
 
 
 def reconciled_failure(root):
-    """A separate read-only receipt releases the gate, never the failed verdict."""
-    path = root / "post-interruption-reconciliation.json"
-    if not path.exists():
-        return False
-    receipt = json.loads(path.read_text())
-    for name in ("failure.json", "experiment.json"):
-        if (
-            hashlib.sha256((root / name).read_bytes()).hexdigest()
-            != receipt["sha256"][name]
-        ):
-            raise RuntimeError("original interrupted case changed")
-    for side in ("source", "enriched"):
-        proof = receipt["proofs"][side]
-        report = lab.STATE / proof["path"] / "verification.json"
-        if not report.resolve().is_relative_to(
-            (root / side / "verifications").resolve()
-        ):
-            raise RuntimeError("verification is outside the interrupted case")
-        if hashlib.sha256(report.read_bytes()).hexdigest() != proof["sha256"]:
-            raise RuntimeError("post-interruption verification changed")
-        result = json.loads(report.read_text())
-        if (
-            not result["strict_verification"]
-            or result["acknowledged_loss"]
-            or result["corruption"]
-            or result["observed_acknowledged"] != result["acknowledged"]
-            or result["run_id"] != root.name
-            or result["mirrored_offset_policy"] != (side == "enriched")
-        ):
-            raise RuntimeError("invalid post-interruption verification")
-    return True
+    """Release only the read-only receipt gate; retain the original failed verdict."""
+    return retained_history.check("interrupted", root)
 
 
 class Experiment:
@@ -219,6 +171,7 @@ class Experiment:
         }:
             raise ValueError("unknown experiment")
         _, self.reporter_sha = order_report.require_reporter()
+        _, self.retained_sha = retained_history.require_reporter()
         self.id = uuid.uuid4().hex
         self.root = lab.STATE / "cases" / self.id
         self.root.mkdir(parents=True)
@@ -529,10 +482,14 @@ class Experiment:
                 "output": self.output,
                 "source_revision": lab.call(["git", "rev-parse", "HEAD"]).strip(),
                 "controller_sources_sha256": {
-                    p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                    for p in lab.ROOT.glob("*.py")
+                    str(p.relative_to(lab.ROOT)): hashlib.sha256(
+                        p.read_bytes()
+                    ).hexdigest()
+                    for p in sorted((lab.ROOT / "scripts").glob("*.py"))
                 },
                 "order_history_reporter_sha256": self.reporter_sha,
+                "retained_history_reporter_sha256": self.retained_sha,
+                "retained_history_source_sha256": retained_history.source_hashes(),
                 "order_history_source_sha256": order_report.source_hashes(),
                 "environment": json.loads(
                     lab.call(
@@ -700,7 +657,9 @@ class Experiment:
                 for e in order_report.events(self.root / side / "reader.jsonl.gz")
                 if e["stage"] == "message" and not e["duplicate"]
             )
-        sql_report = probes.reconcile(self.root, self.phases)
+        sql_report = probes.reconcile(
+            self.root, self.phases, expected_sha=self.retained_sha
+        )
         check_negative()
         final_native = native()
         if not final_native:

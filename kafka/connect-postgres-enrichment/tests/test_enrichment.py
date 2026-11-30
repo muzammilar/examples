@@ -147,22 +147,42 @@ class ResourceTests(unittest.TestCase):
     def test_io_reset_cannot_publish_a_negative_sampled_rate(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "stats.gz"
-            for counters in ([100, 50], [100, 150, 125, 175], [100, 150, None, 125, 175]):
+            for counters in (
+                [100, 50],
+                [100, 150, 125, 175],
+                [100, 150, None, 125, 175],
+            ):
                 with self.subTest(counters=counters):
                     with gzip.open(path, "wt") as stream:
                         for index, value in enumerate(counters):
                             timestamp = index * 2 + 1
-                            stream.write(json.dumps({
-                                "id": "member", "start": "same", "initial": False,
-                                "role": "processor", "time": timestamp,
-                                "stats": {
-                                    "cpu_stats": {"cpu_usage": {"total_usage": timestamp}},
-                                    "blkio_stats": {"io_service_bytes_recursive": [
-                                        {"op": "Read", "value": value}
-                                    ] if value is not None else None},
-                                },
-                            }) + "\n")
-                    with self.assertRaisesRegex(RuntimeError, "block I/O counter regressed"):
+                            stream.write(
+                                json.dumps(
+                                    {
+                                        "id": "member",
+                                        "start": "same",
+                                        "initial": False,
+                                        "role": "processor",
+                                        "time": timestamp,
+                                        "stats": {
+                                            "cpu_stats": {
+                                                "cpu_usage": {"total_usage": timestamp}
+                                            },
+                                            "blkio_stats": {
+                                                "io_service_bytes_recursive": (
+                                                    [{"op": "Read", "value": value}]
+                                                    if value is not None
+                                                    else None
+                                                )
+                                            },
+                                        },
+                                    }
+                                )
+                                + "\n"
+                            )
+                    with self.assertRaisesRegex(
+                        RuntimeError, "block I/O counter regressed"
+                    ):
                         metrics.summarize(path)
 
     def test_missing_times_and_block_counters_remain_unavailable(self):
@@ -170,18 +190,27 @@ class ResourceTests(unittest.TestCase):
             path = Path(temporary) / "stats.gz"
             rows = []
             for cpu, timestamp in [(1, 1), (2, None), (3, 3)]:
-                rows.append({
-                    "id": "member", "start": "same", "initial": True,
-                    "role": "processor", "time": timestamp,
-                    "stats": {"cpu_stats": {"cpu_usage": {"total_usage": cpu}}},
-                })
+                rows.append(
+                    {
+                        "id": "member",
+                        "start": "same",
+                        "initial": True,
+                        "role": "processor",
+                        "time": timestamp,
+                        "stats": {"cpu_stats": {"cpu_usage": {"total_usage": cpu}}},
+                    }
+                )
             with gzip.open(path, "wt") as stream:
                 stream.write("\n".join(map(json.dumps, rows)))
             row = metrics.summarize(path)["containers"]["member/same"]
             self.assertIsNone(row["cpu_utilization_percent_one_core_100"]["average"])
             self.assertIsNone(row["sampled_mean_charged_bytes"])
             self.assertTrue(all(value is None for value in row["block_io"].values()))
-            self.assertTrue(all(value is None for value in row["block_io_rates_per_second"].values()))
+            self.assertTrue(
+                all(
+                    value is None for value in row["block_io_rates_per_second"].values()
+                )
+            )
             rows[1]["time"] = 1
             with gzip.open(path, "wt") as stream:
                 stream.write("\n".join(map(json.dumps, rows)))
@@ -197,31 +226,52 @@ class ResourceTests(unittest.TestCase):
             path = Path(temporary) / "stats.gz"
             with gzip.open(path, "wt") as stream:
                 for role in ("broker", "processor"):
-                    stream.write(json.dumps({
-                        "id": "member", "start": "same", "initial": True,
-                        "role": role, "stats": {
-                            "cpu_stats": {"cpu_usage": {"total_usage": 1}},
-                        },
-                    }) + "\n")
+                    stream.write(
+                        json.dumps(
+                            {
+                                "id": "member",
+                                "start": "same",
+                                "initial": True,
+                                "role": role,
+                                "stats": {
+                                    "cpu_stats": {"cpu_usage": {"total_usage": 1}},
+                                },
+                            }
+                        )
+                        + "\n"
+                    )
             with self.assertRaisesRegex(RuntimeError, "resource role changed"):
                 metrics.summarize(path)
 
     def test_gzip_corruption_and_reporter_pin_fail_closed(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "stats.gz"
-            record = {"id": "member", "start": "same", "initial": True,
-                "role": "processor", "stats": {
+            record = {
+                "id": "member",
+                "start": "same",
+                "initial": True,
+                "role": "processor",
+                "stats": {
                     "cpu_stats": {"cpu_usage": {"total_usage": 1}},
-                }}
+                },
+            }
             valid = gzip.compress(json.dumps(record).encode())
             path.write_bytes(valid)
             self.assertEqual(metrics.summarize(path)["samples"], 1)
-            for corrupt in (valid[:-1], valid + b"trailing-garbage", gzip.compress(b"{bad")):
+            for corrupt in (
+                valid[:-1],
+                valid + b"trailing-garbage",
+                gzip.compress(b"{bad"),
+            ):
                 path.write_bytes(corrupt)
                 with self.assertRaises(RuntimeError):
                     metrics.summarize(path)
             with (
-                patch.object(metrics.order_report, "require_reporter", return_value=(Path("/unused"), "pinned")),
+                patch.object(
+                    metrics.order_report,
+                    "require_reporter",
+                    return_value=(Path("/unused"), "pinned"),
+                ),
                 patch.object(metrics.subprocess, "run") as execute,
             ):
                 with self.assertRaisesRegex(RuntimeError, "changed during"):
@@ -232,12 +282,13 @@ class ResourceTests(unittest.TestCase):
 class WitnessTests(unittest.TestCase):
     def test_interrupted_receipt_keeps_failure_and_rejects_changed_evidence(self):
         with tempfile.TemporaryDirectory() as temporary:
-            state = Path(temporary)
+            state = Path(temporary).resolve()
             root = state / "cases" / "case"
             root.mkdir(parents=True)
             for name in ("failure.json", "experiment.json"):
-                (root / name).write_text("{}")
+                (root / name).write_text(json.dumps({"passed": False} if name == "failure.json" else {"input": "orders", "output": "orders.enriched"}))
             receipt = {
+                "original_status": "failed",
                 "sha256": {
                     name: hashlib.sha256((root / name).read_bytes()).hexdigest()
                     for name in ("failure.json", "experiment.json")
@@ -252,6 +303,9 @@ class WitnessTests(unittest.TestCase):
                     json.dumps(
                         {
                             "strict_verification": True,
+                            "diagnostic_only": False,
+                            "diagnostic_order_errors": 0,
+                            "topic": "orders.enriched" if side == "enriched" else "orders",
                             "acknowledged_loss": 0,
                             "corruption": 0,
                             "observed_acknowledged": 2,
@@ -264,6 +318,7 @@ class WitnessTests(unittest.TestCase):
                 receipt["proofs"][side] = {
                     "path": str(output.relative_to(state)),
                     "sha256": hashlib.sha256(report.read_bytes()).hexdigest(),
+                    "result": json.loads(report.read_text()),
                 }
             (root / "post-interruption-reconciliation.json").write_text(
                 json.dumps(receipt)
@@ -277,7 +332,7 @@ class WitnessTests(unittest.TestCase):
 
     def test_sql_ambiguity_does_not_become_an_ack(self):
         with tempfile.TemporaryDirectory() as temporary:
-            state = Path(temporary)
+            state = Path(temporary).resolve()
             root = state / "cases" / "case"
             root.mkdir(parents=True)
             rows = [
@@ -306,7 +361,9 @@ class WitnessTests(unittest.TestCase):
 
     def test_empty_setup_seal_requires_unchanged_failure_and_zero_data(self):
         with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
+            state = Path(temporary).resolve()
+            root = state / "cases" / "setup-case"
+            root.mkdir(parents=True)
             (root / "source").mkdir()
             (root / "enriched").mkdir()
             (root / "experiment.json").write_text(
@@ -326,6 +383,7 @@ class WitnessTests(unittest.TestCase):
                 return "\n".join(f"{topic}:{n}:0" for n in range(6))
 
             with (
+                patch.object(lab, "STATE", state),
                 patch.object(lab, "owner", return_value={"owner": "owned"}),
                 patch.object(lab, "cli", side_effect=empty),
                 patch.object(probes, "reconcile", return_value={"loss": 0}),

@@ -29,12 +29,6 @@ class Journal:
         self.fd.close()
 
 
-def events(path):
-    with gzip.open(path, "rt") as stream:
-        for line in stream:
-            yield json.loads(line)
-
-
 class Probes:
     def __init__(self, root):
         self.root = root
@@ -123,55 +117,15 @@ class Probes:
         self.check()
 
 
-def reconcile(root, phases):
-    from order_report import Histogram
+def reconcile(root, phases, *, expected_sha=None):
+    import retained_history
 
+    retained_history.require_reporter()
     actual = json.loads(
         lab.sql(
             "SELECT coalesce(jsonb_object_agg(id,version),'{}'::jsonb) FROM probe_operations"
         )
     )
-    intents = set()
-    acknowledged = {}
-    ambiguous = set()
-    histograms = {}
-    for case in sorted((lab.STATE / "cases").iterdir()):
-        for kind in ("writer", "reader"):
-            path = case / ("postgres-" + kind + ".jsonl.gz")
-            if not path.exists():
-                continue
-            for event in events(path):
-                stage = event["stage"]
-                if kind == "writer":
-                    if stage == "intent":
-                        intents.add(event["id"])
-                    elif stage == "ack":
-                        acknowledged[event["id"]] = event["version"]
-                    elif stage == "ambiguous":
-                        ambiguous.add(event["id"])
-                if case == root and stage != "intent":
-                    phase = next(
-                        (
-                            p["phase"]
-                            for p in reversed(phases)
-                            if p["time"] <= event["time"]
-                        ),
-                        "setup",
-                    )
-                    histograms.setdefault(phase + ":" + stage, Histogram()).add(
-                        event["seconds"], event["time"]
-                    )
-    if any(actual.get(key) != value for key, value in acknowledged.items()):
-        raise RuntimeError("PostgreSQL lost/corrupted an acknowledged probe")
-    if not set(actual) <= intents:
-        raise RuntimeError("PostgreSQL has unwitnessed operations")
-    return {
-        "acknowledged": len(acknowledged),
-        "loss": 0,
-        "ambiguous_applied": len(ambiguous & actual.keys()),
-        "ambiguous_absent": len(ambiguous - actual.keys()),
-        "phases": {
-            key: h.summary((h.last - h.first) if h.last != h.first else 0)
-            for key, h in histograms.items()
-        },
-    }
+    return retained_history.check(
+        "sql", root, expected_sha=expected_sha, actual=actual, phases=phases
+    )
