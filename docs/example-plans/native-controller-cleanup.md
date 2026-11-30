@@ -64,8 +64,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **19,115 original Python lines**, with **10,978 to
-Rust** and **8,137 to C++**. The ledger keeps the provisional owner allocation.
+Validated removed source totals **19,205 original Python lines**, with **10,978 to
+Rust** and **8,227 to C++**. The ledger keeps the provisional owner allocation.
 Actual C++ totals include 471 CephFS lines and 123 SeaweedFS filesystem lines.
 Pinot's migration retired its two shared-source aliases and the final 113 SlateDB
 helper lines they referenced.
@@ -95,6 +95,7 @@ only after the relevant original Python files can be removed.
 | Iceberg native resources | C++ | 7,803 | The resource reducer retired another 107 Python lines. Its live adapter reproduced 125 retained windows and 7,531 samples, preserving CPU and I/O gaps and exact integral memory means. Python still samples raw counters. |
 | Iceberg compactor evidence | C++ | 2,109 | The normal history verifier retired 546 original Python lines. It reproduced all 72 attestations from the retained interrupted-compaction case, verified exact snapshot IDs above 2^53 and rejected rounded floating-point IDs. Verification and cleanup build the checker before touching lab state. No fresh compactor fault was run for this port. |
 | Iceberg cold-storage compound evidence | C++ | 4,863 | The checker retired 138 original Python lines and reproduced 333 artifact hashes and 17 process identities. It rejected changed parsed evidence, extra actors and invalid fences. The preserved original operational result remains failed. No fresh fault or teardown ran. |
+| Iceberg cold-storage pre-fault evidence | C++ | 4,863 | The sealed evidence checker retired another 90 Python lines. The normal offline target matched 181 artifact hashes and eight process fences while preserving the earlier `failed-but-archived` receipt. The live storage inspection, body verifier and archive publication remain Python. |
 | DuckDB/ClickHouse HTTP | C++ | 297 + 414 | The default HTTP mutation verifier retired 87 original Python lines, including 39 shared test lines. It matched both retained two-million-row invocations and all 40 acknowledgment intervals. The offline cases preserve the live controller's verdict format. A fresh Docker lifecycle with this verifier remains unrun. |
 | DuckDB/ZFS recovery | C++ | 4,260 | The default [C++ boot profile](../../duckdb/zfs-recovery/reports/NATIVE_VM_PACKAGED_RECOVERY.json) passed the two-guest recovery lifecycle and verified 1,038,000 rows. The [opt-in C++ archive controller](../../duckdb/zfs-recovery/guest-archive/runtime-bundle.md) uses the fenced unprivileged exporter. Its built image installed and verified the runtime in an isolated Linux control, cleaned two verified uploads and preserved one failed upload. The full opt-in two-guest lifecycle remains unrun. Zero lines retired. |
 | Garage and shared S3 workload | Rust | 2,710 + 1,800 | Partial. Rust retired 139 Python lines from context preparation and saved reporting. It reproduced all 22 Docker inputs and all report fields across four retained fixtures. The tools image passed 26 offline checks. The [disk replacement diagnostic](../../garage/s3-cluster/reports/RUST_DISK_REPLACEMENT.json) verified 556 new write ACKs and 2,211 required copies. An earlier API suite failed when LIST returned an acknowledged deleted key. Python supplies the default workload, independent reader, physical audit, fault controller and benchmarks. |
