@@ -1,0 +1,172 @@
+{
+  "base_image_digests_observed": {
+    "debian": "sha256:d5d3f9c23164ea16f31852f95bd5959aad1c5e854332fe00f7b3a20fcc9f635c",
+    "rust": "sha256:ff521445a372125ed4f76e1453a1f8098f2d05332d1601d30db1c1f62757e730"
+  },
+  "garage": "2.6.0",
+  "offline_regressions": {
+    "host_preflight": 7,
+    "rust": 39
+  },
+  "runs": [
+    {
+      "api_and_exact_readback": {
+        "ambiguous_mutations": 0,
+        "cleanup": {
+          "aborted_uploads": 0,
+          "bucket_deleted": true,
+          "deleted_objects": 146
+        },
+        "correctness": {
+          "bytes_verified": 37277696,
+          "cases": {
+            "abort": true,
+            "bad_md5_rejected": true,
+            "copy": true,
+            "delete": true,
+            "multipart_bytes": 33554432,
+            "multipart_parts": 4,
+            "overwrite_versions": 4,
+            "range_bytes": 100,
+            "read_after_write_checks": 12,
+            "unicode_key": true
+          },
+          "corrupt_objects": 0,
+          "extra_or_duplicate_keys": 0,
+          "missing_acknowledged_keys": 0,
+          "objects_verified": 146,
+          "stale_versions": 0
+        },
+        "expected_rejections": 1,
+        "input": {
+          "large_bytes": 1048576,
+          "large_objects": 1,
+          "small_bytes": 4096,
+          "small_objects": 140
+        },
+        "publication_acknowledgements": 159,
+        "scope": "healthy local S3 API/readback and evidence-preserving cleanup; no fault or performance qualification",
+        "seed": {
+          "bytes": 1622016,
+          "objects": 141,
+          "seconds": 2.172352584
+        },
+        "unchanged_witness_files": 6
+      },
+      "case": "results/rust-correctness-native-1",
+      "docker_image": {
+        "Architecture": "arm64",
+        "Id": "sha256:8811b3c413502bbc81ab4d375567d330d5a1050e0b577d801106b1f41e0f4813",
+        "Os": "linux",
+        "Size": 33579030
+      },
+      "initial_infrastructure_cleanup": {
+        "cause": "Python 3.9 lacked itertools.pairwise. Cleanup stopped before native deletion.",
+        "failure_log_sha256": "88e79733600d3d15c50fbea022f64d9ee2f28ed5aa71eac924308a911e039bc4",
+        "passed": false,
+        "recovery": "Same owned lab cleaned with Python 3.12.13 and private Docker configuration.",
+        "recovery_log_sha256": "9e1e524809c3f231d699fa735e89441dbd953947df349360e0aa9e1086d3b4ca"
+      },
+      "materialized_source_inventory_sha256": "f24227806526f8ee803105f4984fe723d583408c6485db2e3901a5341dab5076",
+      "teardown": {
+        "finished": true,
+        "fixture_id": null,
+        "project": "garage-s3-cluster",
+        "remaining": {
+          "build_tag": [],
+          "containers": [],
+          "networks": [],
+          "volumes": []
+        }
+      },
+      "witness_hashes": {
+        "cases-manifest.json": "0aa43e22da74b53dcf24b09d5ddb195297ba005dfacc017da52d057d0c15c356",
+        "correctness.json": "ee6beda85501edee0641d054cc690edd80f931bf958ad1a957cb4a72cd97d61d",
+        "manifest.json": "37c141e27049ac3f64a7d91e8c8863c2849266104e933c856dfae563e4de211b",
+        "publication-history/cases-10dd17d44d1b45408b415b55b3c721a4.jsonl": "d8bb2d14cc0779274317b71b191ec8ae132097b3470cd26322d831c8a850157f",
+        "publication-history/seed-ce57dd789b6b43f48b6b9ec3c4b5b9e8.jsonl": "92257bc92483f506798b827d1ab9ca1200f275f95f7e279d0bf758fa1316c361",
+        "seed.json": "54cfca2c200b56178a6cb9c091c3b0b7d5a9badb9df75c00f79b9f6dba023d2f"
+      }
+    },
+    {
+      "api_and_exact_readback": {
+        "ambiguous_mutations": 0,
+        "cleanup": {
+          "aborted_uploads": 0,
+          "bucket_deleted": true,
+          "deleted_objects": 146
+        },
+        "correctness": {
+          "bytes_verified": 37277696,
+          "cases": {
+            "abort": true,
+            "bad_md5_rejected": true,
+            "copy": true,
+            "delete": true,
+            "multipart_bytes": 33554432,
+            "multipart_parts": 4,
+            "overwrite_versions": 4,
+            "range_bytes": 100,
+            "read_after_write_checks": 12,
+            "unicode_key": true
+          },
+          "corrupt_objects": 0,
+          "extra_or_duplicate_keys": 0,
+          "missing_acknowledged_keys": 0,
+          "objects_verified": 146,
+          "stale_versions": 0
+        },
+        "expected_rejections": 1,
+        "input": {
+          "large_bytes": 1048576,
+          "large_objects": 1,
+          "small_bytes": 4096,
+          "small_objects": 140
+        },
+        "publication_acknowledgements": 159,
+        "scope": "healthy local S3 API/readback and evidence-preserving cleanup; no fault or performance qualification",
+        "seed": {
+          "bytes": 1622016,
+          "objects": 141,
+          "seconds": 2.191308793
+        },
+        "unchanged_witness_files": 6
+      },
+      "case": "results/rust-correctness-native-2",
+      "docker_image": {
+        "Architecture": "arm64",
+        "Id": "sha256:74d83e5a14fde9918847e10584351ad939b691ebf2f5515e6e5c6b31fa9d4834",
+        "Os": "linux",
+        "Size": 33579033
+      },
+      "full_make_target": "passed with Python 3.12.13",
+      "materialized_source_inventory_sha256": "f24227806526f8ee803105f4984fe723d583408c6485db2e3901a5341dab5076",
+      "teardown": {
+        "finished": true,
+        "fixture_id": null,
+        "project": "garage-s3-cluster",
+        "remaining": {
+          "build_tag": [],
+          "containers": [],
+          "networks": [],
+          "volumes": []
+        }
+      },
+      "witness_hashes": {
+        "cases-manifest.json": "3ee81be934520dbfab0b4a32109ec5f5cf94937ad2c52ef123c75c99d42a032d",
+        "correctness.json": "ee6beda85501edee0641d054cc690edd80f931bf958ad1a957cb4a72cd97d61d",
+        "manifest.json": "f110f3fcccf417b78ba7221526d6695726fd4e790bda2e0ebebde54dd20dd9c9",
+        "publication-history/cases-65d142fa1f2e47009e974f57bae08d3a.jsonl": "de5d02b396387f644487d97104b45e05be5e10b92b88d910ba54cd03977e41d8",
+        "publication-history/seed-ae1d4b98b6e9417999c22bab6f0db163.jsonl": "dc5f86f48cf19561cdfe411870216e16b28686eb0a361ffc0beb07e059668c81",
+        "seed.json": "09bc2e140b8467a8274f17444958d7cde3911082066a8d9f90c295b8302720e6"
+      }
+    }
+  ],
+  "scope": "Opt-in healthy API, exact body, retained witness and local cleanup checks.",
+  "topology": {
+    "replication_factor": 3,
+    "s3_gateway": "local HAProxy",
+    "storage_nodes": 9,
+    "zones": 3
+  }
+}

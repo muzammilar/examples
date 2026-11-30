@@ -86,3 +86,13 @@ recover-bootstrap:
 .PHONY: multipart-failure
 multipart-failure:
 	python3 scripts/multipart_control.py
+
+.PHONY: rust-prepare rust-correctness
+rust-prepare:
+	sh scripts/prepare_rust_workload.sh
+rust-correctness:
+	sh scripts/rust_correctness.sh
+
+.PHONY: rust-check-controls
+rust-check-controls:
+	python3 -m unittest discover -s tests -p 'test_rust_preflight.py'

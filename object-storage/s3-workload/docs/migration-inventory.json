@@ -1,0 +1,101 @@
+{
+  "frozen_base": "e5a0324",
+  "original_files": 13,
+  "original_lines": 1800,
+  "candidate_original_lines": 1163,
+  "retired_original_lines": 0,
+  "live_validation": "Opt-in Garage healthy API, full-body readback and cleanup passed. Default Python consumers and all original source lines remain active.",
+  "files": [
+    {
+      "path": "object-storage/benchmark.py",
+      "original_lines": 43,
+      "sha256": "13bdfa33121735b70bd232bd71c78ee16308939c38270ded0e0258506ce037f2",
+      "status": "deferred; Python active",
+      "candidate": null
+    },
+    {
+      "path": "object-storage/client/garage_audit.py",
+      "original_lines": 76,
+      "sha256": "4c8b97d0807bf036e863c38361232fae32992fe4374f4c1e9d8485dc829b9a99",
+      "status": "candidate; Python active",
+      "candidate": "src/physical.rs"
+    },
+    {
+      "path": "object-storage/client/proxy_audit.py",
+      "original_lines": 29,
+      "sha256": "4884fce21542317abfac4ac8ae22a629d1ed117290fc49e3b70c5494f7a25272",
+      "status": "candidate; Python active",
+      "candidate": "src/telemetry.rs"
+    },
+    {
+      "path": "object-storage/client/run_state.py",
+      "original_lines": 43,
+      "sha256": "c8f585a1b28d2480006184c50a0eaf758f62bf4183afb75bb46a9e1e4a5af926",
+      "status": "candidate; Python active",
+      "candidate": "src/evidence.rs"
+    },
+    {
+      "path": "object-storage/client/rustfs_admin.py",
+      "original_lines": 85,
+      "sha256": "6eb443f115e787859d22e79ff807b1a0c8907dbf69952a133fe597c7ba411328",
+      "status": "candidate; Python active",
+      "candidate": "src/rustfs_admin.rs"
+    },
+    {
+      "path": "object-storage/client/rustfs_audit.py",
+      "original_lines": 57,
+      "sha256": "326f19802b0cb377429f18b94c1dfbfca3a13a51dd229a0fcd9f0ab62f8df8fc",
+      "status": "candidate; Python active",
+      "candidate": "src/physical.rs"
+    },
+    {
+      "path": "object-storage/client/seaweed_audit.py",
+      "original_lines": 52,
+      "sha256": "c6d94232016b2a3acbdb97512ed9e65ee6615b1715a1b94122c7ea2ae7e763e6",
+      "status": "candidate; Python active",
+      "candidate": "src/telemetry.rs"
+    },
+    {
+      "path": "object-storage/client/seaweed_bytes.py",
+      "original_lines": 131,
+      "sha256": "c6b9eb707812a23615319f33b7b69ec510d52913bb0d11f15f61f81fd53e6574",
+      "status": "candidate; Python active",
+      "candidate": "src/seaweed_bytes.rs"
+    },
+    {
+      "path": "object-storage/client/test_workload.py",
+      "original_lines": 118,
+      "sha256": "22764dfbf2f4b8614dfb7863f72468d4cb01d0b9e3969d3af347a3750c511fe9",
+      "status": "candidate; Python active",
+      "candidate": "src/workload.rs, tests/evidence.rs"
+    },
+    {
+      "path": "object-storage/client/workload.py",
+      "original_lines": 572,
+      "sha256": "eeebf591472a9367ca8017f0deb0084147cce35ae92386eba9d875f1103ad805",
+      "status": "candidate; Python active",
+      "candidate": "src/workload.rs"
+    },
+    {
+      "path": "object-storage/fault.py",
+      "original_lines": 223,
+      "sha256": "67fffe4b4ba4314f8a6aa00a762dbce277a2645033ecc69c73ab60ff0763b66a",
+      "status": "not ported; Python active",
+      "candidate": null
+    },
+    {
+      "path": "object-storage/multipart-workload/main.py",
+      "original_lines": 293,
+      "sha256": "b573671e377e6f53663a54ea816d161c6d3ca1143b8ee7c146ee345e86247900",
+      "status": "not ported; Python active",
+      "candidate": null
+    },
+    {
+      "path": "object-storage/multipart-workload/test_protocol.py",
+      "original_lines": 78,
+      "sha256": "d347b5bdac0864b6ebafbef18f67dae91f5e84f58cb95f503437f612d76a41a4",
+      "status": "not ported; Python active",
+      "candidate": null
+    }
+  ]
+}

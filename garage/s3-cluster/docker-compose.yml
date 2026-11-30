@@ -107,6 +107,24 @@ services:
       BENCH_LARGE_REQUESTS: ${BENCH_LARGE_REQUESTS:-128}
     volumes:
       - ./${RESULTS_DIR:-results/recovery}:/results
+  rust-s3-workload:
+    image: garage-s3-cluster-rust-s3-workload:dev
+    build:
+      context: ./.build/rust-s3-workload
+      dockerfile: Dockerfile
+    profiles: [rust-correctness]
+    cpus: 2
+    mem_limit: 2g
+    environment:
+      S3_ENDPOINT: http://s3:9000
+      BUCKET: lab-objects
+      OBJECTS: "140"
+      LARGE_OBJECTS: "1"
+      CONCURRENCY: "4"
+      AWS_EC2_METADATA_DISABLED: "true"
+    volumes:
+      - ./${RUST_RESULTS_DIR:-results/rust-correctness}/evidence:/results
+    command: [correctness-smoke]
   multipart-workload:
     extends: tools
     profiles: [tools]

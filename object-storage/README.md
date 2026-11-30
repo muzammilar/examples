@@ -166,3 +166,10 @@ not a matched throughput winner; the serving roles and native storage mechanisms
 differ. Garage's first post-delete cleanup check failed before later empty
 readback and explicit retry. SeaweedFS cleanup passed. Physical abort reclamation
 and an internal metadata-commit crash remain unrun for both.
+
+## Rust workload migration
+
+The [Rust S3 workload](s3-workload/) passed the opt-in Garage correctness fixture.
+Its README covers the SDK operations, durable receipts and native audits. The
+standard Python workflows continue to serve the other labs and Garage's fault
+and benchmark targets.

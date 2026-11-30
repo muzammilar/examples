@@ -564,3 +564,47 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+## Opt-in Rust driver correctness
+
+`make rust-prepare` only materializes the tracked
+[`rust-s3-workload`](rust-s3-workload/) source link as regular files in this
+example's ignored `.build/rust-s3-workload/` context (hard links, copies if needed).
+It also prepares an auth-free Docker CLI config; no daemon or store is contacted.
+
+Before starting, put **Python 3.11+ on PATH** and require `config/generated` to
+be absent, including empty/partial directories from an interrupted setup. The
+wrapper checks the selected interpreter in isolated mode before any setup writes
+and refuses all existing generated configuration rather than following linked
+files. Preserve/diagnose an earlier fixture before using the normal lifecycle to
+clean it; do not delete partial configuration to conceal a failed run.
+`make rust-check-controls` exercises these preflights with fake local tools and
+sentinels; it never contacts Docker or S3.
+
+`make rust-correctness` owns one fresh, serial Garage lifecycle: build the opt-in
+Compose service, run the existing `docker-up`/bootstrap/configuration helpers,
+execute the full native API/readback suite, verify witnesses survive bucket
+cleanup, remove its own image, then use the existing `docker-down` checks. The
+fixture is **140 × 4 KiB plus one × 1 MiB**, with four seed workers. The API cases
+add puts, copies and multipart objects before full readback.
+
+The target refuses existing project resources, colliding global names, build
+tags, bootstrap state or case evidence. It uses an explicit Unix Docker socket,
+a clean environment, disabled Compose `.env` loading and static lab credentials.
+Override only `RUST_DOCKER_HOST=unix:///absolute/local/socket` if needed. Raw logs,
+source/image provenance, native journals and cleanup reports are retained under
+`results/rust-correctness/`; choose a fresh suffix with
+`RUST_RESULTS_DIR=results/rust-correctness-NAME`. Failure preserves the case and
+remaining lab resources for diagnosis. An interrupted owner lock requires
+inspection before manual recovery. Wait for the case to finish before preparing
+its context or using the Garage project again.
+
+The Docker build passed **39 Rust tests**, and seven host preflight controls also
+passed. Both local runs read back **146 objects / 37,277,696 bytes** exactly, with
+**159 acknowledged mutations**, one expected rejection and zero ambiguous
+mutations. Bucket cleanup verified its absence and preserved all six recorded
+witness files. The first infrastructure teardown failed on Python 3.9 and was
+recovered with Python 3.12. The second `make rust-correctness` passed end to end
+with the version guard. Both the failure and the successful rerun are in the
+[curated report](reports/RUST_S3_CORRECTNESS.json). The base-image digest pins
+resolve to the same local images used by those builds.
