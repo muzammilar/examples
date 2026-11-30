@@ -14,7 +14,7 @@ duckdb/zfs-recovery,13,4260,4006,C++,partial,371
 flink/docker-compose-cluster,4,212,193,Python,planned,0
 flink/kubernetes-operator,5,368,332,Python,planned,0
 flink/single-node,2,96,87,Python,planned,0
-garage/s3-cluster,23,2710,2498,Rust,partial,366
+garage/s3-cluster,23,2710,2498,Rust,partial,426
 greptimedb/docker-compose-cluster,8,766,716,Rust,partial,199
 greptimedb/kubernetes-operator,17,2588,2444,Rust,partial,491
 greptimedb/single-node,2,105,97,Rust,complete,105
@@ -25,10 +25,10 @@ iceberg/multi-system,16,7803,7318,C++,partial,963
 iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,partial,308
 iceberg/multi-system/projects/compactor-recovery,4,2109,2005,C++,partial,546
 iceberg/multi-system/projects/duckdb-clickhouse,1,414,373,C++,partial,39
-iceberg/multi-system/projects/duckdb-clickhouse/clickhouse-scanner,9,2776,2623,C++,planned,0
+iceberg/multi-system/projects/duckdb-clickhouse/clickhouse-scanner,9,2776,2623,C++,partial,99
 iceberg/multi-system/projects/duckdb-clickhouse/http,2,297,265,C++,partial,48
 iceberg/multi-system/projects/duckdb-iceberg,7,1966,1849,C++,partial,259
-iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,77
+iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,177
 iceberg/trino-minio,2,269,240,C++,planned,0
 juicefs/dependency-recovery,11,1716,1607,Rust,partial,565
 kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,388
@@ -74,7 +74,7 @@ rayforce/duckdb-comparison/projects/rayforce-aof,5,1182,1126,C++,planned,0
 rayforce/duckdb-comparison/projects/rayforce-journal,16,3663,3475,C++,partial,217
 rayforce/duckdb-comparison/projects/snapshots,3,516,493,C++,partial,136
 rust/embedded-databases,2,202,179,Python,planned,0
-rustfs/s3-cluster,16,2346,2155,Rust,partial,355
+rustfs/s3-cluster,16,2346,2155,Rust,partial,418
 seaweedfs/filesystem-cluster,14,1985,1847,Rust,partial,436
 seaweedfs/s3-cluster,16,2072,1908,Rust,partial,331
 slatedb/kubernetes-application,12,2456,2253,Rust,complete,2456
