@@ -262,6 +262,7 @@ class RestoreDecisions(unittest.TestCase):
         for changed in (
             {"qualified": True},
             {"snapshot": {"snapshot_id": 2**60}},
+            {"snapshot": {"snapshot_id": float(2**60 + 17)}},
             {"history_sha256": {}},
             {"integrity_passed": False},
         ):

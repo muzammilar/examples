@@ -14,6 +14,9 @@ std::string_view retirement_source_sha256();
 std::string_view cold_cleanup_source_sha256();
 std::string_view registry_source_sha256();
 std::string_view lifecycle_source_sha256();
+std::string_view readback_source_sha256();
+nlohmann::json check_cold_readback(const std::filesystem::path &path,
+                                   const nlohmann::json &request);
 nlohmann::json check_lifecycle(const std::filesystem::path &root,
                                const nlohmann::json &request);
 nlohmann::json check_fixture_registry(const std::filesystem::path &root,

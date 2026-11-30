@@ -54,7 +54,7 @@ proofs. The returned metadata, 333 artifact hashes, client records, latest opera
 bound and failure fingerprint match the saved Python reduction exactly. Source seals
 remain tied to the originally executed source, not the current checker source.
 
-The checker pins the eleven inventoried build and source files in `original-evidence/`.
+The checker pins the build inputs and production source in `original-evidence/`.
 Content-named build inputs and matching library/executable receipts reject stale or
 mixed objects. Parsed metadata, client/fault records and event-time bytes must match the same
 inventory before decoding. Native identity counters require integral types; special
@@ -157,3 +157,11 @@ including the cleanup plan for the failed checkpoint. All **3** previously
 refused readbacks still failed admission. The **221** pinned files retained
 their hashes, and the failed checkpoint still records exit 123 and `passed: false`.
 Planning uses the saved records and requires no current Docker inspection.
+
+The readback gate checks archive and manifest hashes against the selected
+checkpoint, then binds the baseline's acknowledged history and both complete
+body exports. Restored snapshot IDs and verdicts must match exactly. Offline
+replay matched three checkpoints, five baselines and seven restored proofs,
+including two diagnostic baselines whose qualification remains failed. All 159
+selected input hashes stayed unchanged. The checks used saved artifacts without
+starting a new restore.

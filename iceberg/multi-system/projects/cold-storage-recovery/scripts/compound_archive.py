@@ -66,6 +66,7 @@ NATIVE_INPUTS = (
     "cold_cleanup.cpp",
     "registry.cpp",
     "lifecycle.cpp",
+    "readback.cpp",
 )
 
 

@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import time
 import uuid
@@ -35,34 +34,18 @@ def owned_path(value):
     return cleanup.regular(path, cleanup.results_root())
 
 
+def check_readback(mode, path, **fields):
+    from compound_archive import run_evidence_checker
+
+    return run_evidence_checker(
+        ["--check-cold-readback", str(path)], request={"mode": mode, **fields}
+    )
+
+
 def checkpoint(path):
     path = owned_path(path)
-    result = cleanup.load(path / "result.json", path)
-    invocation = cleanup.load(path / "invocation.json", path)
-    restored = cleanup.load(path / "restore-volume.json", path)
-    archive = cleanup.load(path / "archive-proof.json", path)
-    identifier = cleanup.valid_uuid(path.name)
-    name = "iceberg-cold-" + uuid.UUID(identifier).hex
-    if (
-        result["passed"] is not True
-        or result["run_id"] != identifier
-        or invocation["run_id"] != identifier
-        or result["restore_volume"] != name
-        or invocation["restore_volume"] != name
-        or restored["Name"] != name
-        or restored.get("Labels", {}).get(cold.LABEL) != identifier
-        or name == invocation["source_volume"]["Name"]
-        or archive["sha256"] != cleanup.digest(path / "storage.tar.gz")
-        or archive["bytes"] != (path / "storage.tar.gz").stat().st_size
-        or archive["files_manifest_sha256"] != cleanup.digest(path / "files.sha256")
-        or archive["metadata_manifest_sha256"] != cleanup.digest(path / "metadata.txt")
-        or (path / "files.sha256").read_bytes()
-        != cleanup.regular(path / "restored-files.sha256", path).read_bytes()
-        or (path / "metadata.txt").read_bytes()
-        != cleanup.regular(path / "restored-metadata.txt", path).read_bytes()
-    ):
-        raise RuntimeError("checkpoint identity, archive or filesystem restore differs")
-    return path, invocation, restored
+    evidence = check_readback("checkpoint", path, label=cold.LABEL)
+    return path, evidence["invocation"], evidence["restored"]
 
 
 def fixture(case, verification, source_volume):
@@ -71,51 +54,22 @@ def fixture(case, verification, source_volume):
         p.resolve(): m for group in cleanup.cases_by_volume().values() for p, m in group
     }
     metadata = registered.get(case.resolve())
-    if metadata is None or cleanup.volume_key(metadata["volume"]) != cleanup.volume_key(
-        source_volume
-    ):
+    if metadata is None:
         raise RuntimeError("witness is not registered on the checkpoint source volume")
-    identifier = cleanup.valid_uuid(verification)
-    workload = case / ("recovery-" + case.name)
-    proof_path = workload / "verifications" / identifier / "verified.json"
-    proof = cleanup.load(proof_path, case)
-    config = cleanup.load(workload / "config.json", case)
-    if (
-        proof["run_id"] != case.name
-        or config["run_id"] != case.name
-        or proof["verification_id"] != identifier
-        or proof["config_sha256"] != cleanup.digest(workload / "config.json")
-        or proof["integrity_passed"] is not True
-        or type(proof["diagnostic"]) is not bool
-        or proof["qualified"] is not (not proof["diagnostic"])
-        or proof["passed"] != proof["qualified"]
-        or proof["exports"]["duckdb"]["proof"]
-        != proof["exports"]["clickhouse"]["proof"]
-    ):
-        raise RuntimeError(
-            "baseline must prove complete integrity with honest diagnostic status"
-        )
-    names = {p.name for p in workload.glob("*.jsonl")} | {
-        "config.json",
-        "seed-complete.json",
-    }
-    if proof["history_sha256"] != {
-        n: cleanup.digest(cleanup.regular(workload / n, case)) for n in names
-    }:
-        raise RuntimeError("external acknowledged history differs from baseline")
-    files = {
-        p.name: cleanup.digest(cleanup.regular(p, case))
-        for p in workload.iterdir()
-        if p.is_file()
-        and (p.suffix in (".json", ".jsonl") or p.name in ("STOP", "PHASE"))
-    }
-    for engine in ("duckdb", "clickhouse"):
-        export = proof["exports"][engine]
-        if export["csv_file"] != engine + "-rows.csv" or export[
-            "csv_sha256"
-        ] != cleanup.digest(proof_path.parent / export["csv_file"]):
-            raise RuntimeError("baseline complete-body export changed")
-    return case, workload, proof_path, proof, files
+    evidence = check_readback(
+        "baseline",
+        case,
+        verification=verification,
+        registered_volume=metadata["volume"],
+        source_volume=source_volume,
+    )
+    return (
+        case,
+        Path(evidence["workload"]),
+        Path(evidence["proof_path"]),
+        evidence["proof"],
+        evidence["files"],
+    )
 
 
 def validate_restore_volume(actual, expected):
@@ -254,24 +208,15 @@ def internal_network(value, project):
 
 
 def validate_proof(proof, baseline, run_id, verification, binary_sha):
-    if (
-        proof["run_id"] != run_id
-        or proof["verification_id"] != verification
-        or proof["config_sha256"] != baseline["config_sha256"]
-        or proof["history_sha256"] != baseline["history_sha256"]
-        or proof["integrity_passed"] is not True
-        or proof["qualified"] != baseline["qualified"]
-        or proof["diagnostic"] != baseline["diagnostic"]
-        or proof["passed"] != baseline["passed"]
-        or proof["snapshot"] != baseline["snapshot"]
-        or any(
-            proof["exports"][e]["proof"] != baseline["exports"][e]["proof"]
-            for e in ("duckdb", "clickhouse")
-        )
-    ):
-        raise RuntimeError("restored bodies, snapshot, witnesses or verdict differ")
-    if not re.fullmatch(r"[0-9a-f]{64}", binary_sha):
-        raise RuntimeError("missing built workload identity")
+    check_readback(
+        "restored-proof",
+        control.ROOT,
+        proof=proof,
+        baseline=baseline,
+        run_id=run_id,
+        verification=verification,
+        binary_sha=binary_sha,
+    )
 
 
 def storage_selection(parent, invocation, restored, image=None, transition=None):
