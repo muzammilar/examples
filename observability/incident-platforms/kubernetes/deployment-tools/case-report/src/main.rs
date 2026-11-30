@@ -1,4 +1,5 @@
 //! Render a saved incident case to stdout. Qualification artifacts remain immutable.
+mod bootstrap;
 mod evidence;
 mod phases;
 mod resources;
@@ -350,14 +351,28 @@ fn main() -> io::Result<()> {
         println!("{}", env!("REPORT_SOURCE_SHA256"));
         return io::stdout().flush();
     }
-    if args.as_slice() == ["--evidence"] {
+    if args.as_slice() == ["--evidence"]
+        || args.as_slice() == ["--clickstack-bootstrap"]
+        || args.as_slice() == ["--clickstack-bootstrap-replay"]
+    {
         let mut raw = Vec::new();
         io::stdin().take(LIMIT + 1).read_to_end(&mut raw)?;
         if raw.len() as u64 > LIMIT {
             return Err(invalid("Oversized evidence request"));
         }
-        let request = serde_json::from_slice(&raw).map_err(io::Error::other)?;
-        let value = evidence::evaluate(&env::current_dir()?, request)?;
+        let value = if args[0] == "--clickstack-bootstrap" {
+            bootstrap::run(
+                &env::current_dir()?,
+                &serde_json::from_slice(&raw).map_err(io::Error::other)?,
+            )?
+        } else if args[0] == "--clickstack-bootstrap-replay" {
+            bootstrap::replay(&serde_json::from_slice(&raw).map_err(io::Error::other)?)?
+        } else {
+            evidence::evaluate(
+                &env::current_dir()?,
+                serde_json::from_slice(&raw).map_err(io::Error::other)?,
+            )?
+        };
         let mut stdout = io::stdout().lock();
         serde_json::to_writer(&mut stdout, &value).map_err(io::Error::other)?;
         writeln!(stdout)?;

@@ -13,6 +13,7 @@ SOURCES = (
     "src/resources.rs",
     "src/evidence.rs",
     "src/phases.rs",
+    "src/bootstrap.rs",
 )
 
 

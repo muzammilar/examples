@@ -16,7 +16,8 @@ leaves diagnostic output and fails the case.
 
 Normal platform `up`, `down`, `test`, `full`, `failover` and `reconcile` already run
 `build-evidence`; `check` runs the native and Python controls without a cluster.
-The source digest includes every compiled module, including `src/phases.rs`.
+The source digest includes every compiled module, including
+`src/phases.rs` and the ClickStack-only `src/bootstrap.rs`.
 Publication requires one typed summary per signal and emitted and planned counts
 equal to the case fixture. Healthy cases reject ambiguous requests while failover
 cases preserve them for the independent ACK audit. The original verdict requires

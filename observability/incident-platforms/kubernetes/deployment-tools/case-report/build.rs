@@ -11,6 +11,7 @@ fn main() {
         "src/resources.rs",
         "src/evidence.rs",
         "src/phases.rs",
+        "src/bootstrap.rs",
     ] {
         println!("cargo:rerun-if-changed={name}");
         hashes.push_str(&format!(

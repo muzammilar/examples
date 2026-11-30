@@ -153,3 +153,39 @@ Upstream: [official Helm chart](https://github.com/ClickHouse/ClickStack-helm-ch
 The [fresh-cluster control](reports/711ea148f5ab4bc5a243e5ece2d5738a.json)
 records the corrected bootstrap. Native SQL readback independently checks stored
 values; this does not qualify every dashboard query or product feature.
+
+## Native bootstrap controller
+
+`make up` retains its existing ownership/context preflight, then runs the
+source-bound Rust bootstrap in `report-tool/src/bootstrap.rs`. Its small Python
+launcher rejects stale tooling and credential plugins before any native API
+request. Rust owns rollout/Pod selection, registration or retained login, metadata
+API checks, collector polling and denied/accepted empty ingress probes. It uses
+only fixed lab credentials and internal endpoints; these probes do not establish
+workload correctness or deployment HA.
+
+Each new attempt keeps the original nine response/status filenames plus private
+command stdout/stderr, compiled source/adapter and private kubeconfig
+hashes and an explicit failure receipt when bootstrap fails. Every command uses
+the explicit `kind-clickstack-incident` context and `incident-lab` namespace.
+The temporary bound kubeconfig copy is removed on success/failure, while the
+original private lab configuration remains intact. Discovery caches stay in the
+owned attempt via an explicit `--cache-dir`. Calls have process-group deadlines (190 seconds for rollout, 20 seconds otherwise)
+and 4 MiB command output limits. The embedded fetch reader cancels a response
+stream once its byte count exceeds 1 MiB, before decoding/accumulating that chunk;
+empty and split UTF-8 responses retain the native text semantics. An optional host
+Node mock-stream control exercises that exact script without network access.
+Collector readiness has a 90 second polling budget, with
+an in-flight call allowed to finish within its own bound. Signals fence an active
+command before the controller exits. Old attempt directories remain unchanged.
+
+Offline replay uses four genuine archived attempts: three completed registrations/
+logins reproduce all nine saved objects, and one incomplete attempt reproduces
+its six saved objects. Its missing collector response is simulated as unavailable
+for replay; that does not establish the original interruption's cause. Pod discovery
+and clock inputs are synthetic because those raw observations were not retained.
+The 40 selected raw/setup/report hashes remain unchanged. `make check` includes
+fake kubectl, missing/stale helper, foreign owner, credential-plugin, malformed
+response, partial bootstrap, deadline and changed-config controls. No fresh live
+bootstrap was run for this migration; the historical results above retain their
+original scope and source attribution.
