@@ -9,7 +9,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 # Bind the compiled checker to exact production inputs, independent of mtimes.
-set(DUCKLAB_SOURCE_FILES CMakeLists.txt history.cpp history.hpp journal.cpp journal.hpp main.cpp resource_summary.cpp)
+set(DUCKLAB_SOURCE_FILES CMakeLists.txt availability.cpp history.cpp history.hpp journal.cpp journal.hpp main.cpp resource_summary.cpp)
 set(DUCKLAB_SOURCE_INPUT "")
 foreach(name IN LISTS DUCKLAB_SOURCE_FILES)
   file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${name}" digest)
@@ -25,7 +25,11 @@ foreach(name IN LISTS DUCKLAB_SOURCE_FILES)
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/${name}" "${compiled_sources}/${name}" COPYONLY)
   endif()
 endforeach()
-add_library(history "${compiled_sources}/history.cpp" "${compiled_sources}/journal.cpp" "${compiled_sources}/resource_summary.cpp")
+add_library(history
+  "${compiled_sources}/availability.cpp"
+  "${compiled_sources}/history.cpp"
+  "${compiled_sources}/journal.cpp"
+  "${compiled_sources}/resource_summary.cpp")
 target_include_directories(history PUBLIC ${compiled_sources})
 target_link_libraries(history PUBLIC nlohmann_json::nlohmann_json PRIVATE Boost::headers)
 if(NOT APPLE)

@@ -77,7 +77,7 @@ retire-failed-suite: native-build
 
 test-production: test
 
-report-production:
+report-production: native-build
 	@test -n "$(LIVE_CASE)" || { echo 'Set LIVE_CASE=results/<run>/live/<case>'; exit 1; }
 	python3 scripts/production.py report "$(LIVE_CASE)"
 

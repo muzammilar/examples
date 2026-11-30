@@ -8,8 +8,10 @@ namespace ducklab {
 using json = nlohmann::json;
 namespace fs = std::filesystem;
 std::string_view history_source_sha256() noexcept;
+std::string_view availability_source_sha256() noexcept;
 std::string_view journal_source_sha256() noexcept;
 std::string_view resource_source_sha256() noexcept;
+json availability(const json &records);
 json resource_summary(const json &records);
 json load(const fs::path &path);
 std::string sha256_file(const fs::path &path);

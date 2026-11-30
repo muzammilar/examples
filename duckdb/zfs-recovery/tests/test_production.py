@@ -156,6 +156,60 @@ class BootProfileTests(unittest.TestCase):
             run.assert_called_once()
 
 
+class AvailabilityTests(unittest.TestCase):
+    def test_outage_window_uses_start_time_and_recovery_uses_completion(self):
+        with fixture_directory() as directory:
+            root = Path(directory)
+
+            def save(name, rows):
+                (root / name).write_text(
+                    "".join(json.dumps(row) + "\n" for row in rows)
+                )
+
+            def event(kind, start, end):
+                return dict(kind=kind, started_ns=start * 10**9, ended_ns=end * 10**9)
+
+            phases = [
+                {"name": "fault", "monotonic_ns": 2 * 10**9},
+                {"name": "native-recovery", "monotonic_ns": 4 * 10**9},
+            ]
+            records = [
+                event("ok", 4, 5),
+                event("ok", 1, 2),
+                event("ok", 3, 4),
+                event("ambiguous", 2, 3),
+                event("fail", 4, 5),
+                {"kind": "intent"},
+            ]
+            save("phases.jsonl", phases)
+            save("reader.jsonl", records)
+            save("writer-one.jsonl", records[:3])
+            save("writer-two.jsonl", records[3:])
+            result = production.availability(root)
+            for role in ("writer", "reader"):
+                self.assertEqual(
+                    result[role],
+                    {
+                        "first_success_after_vm_restart_seconds_since_fault": 2.0,
+                        "longest_observed_success_completion_gap_seconds": 2.0,
+                        "outage_attempts": 2,
+                        "outage_failed_or_ambiguous": 1,
+                    },
+                )
+
+            save("reader.jsonl", records[:3])
+            with self.assertRaisesRegex(
+                RuntimeError, "outage/recovery observations for reader"
+            ):
+                production.availability(root)
+            save("reader.jsonl", [*records, event("ok", 5, 4)])
+            with self.assertRaisesRegex(RuntimeError, "completion precedes invocation"):
+                production.availability(root)
+            save("phases.jsonl", [*phases, phases[0]])
+            with self.assertRaisesRegex(RuntimeError, "duplicate availability phase"):
+                production.availability(root)
+
+
 class ResourceTests(unittest.TestCase):
     def test_counter_rates_and_generation_reset_are_measured_separately(self):
         with fixture_directory() as directory:

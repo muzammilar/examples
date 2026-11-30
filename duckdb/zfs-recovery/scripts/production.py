@@ -26,6 +26,7 @@ CONTROLLER_SERVICES = ("controller", "live-controller", "archive-controller")
 ARCHIVE_IMAGE = "duckdb-zfs-archive-controller:dev"
 AUDIT_SOURCES = (
     "CMakeLists.txt",
+    "availability.cpp",
     "history.cpp",
     "history.hpp",
     "journal.cpp",
@@ -201,13 +202,17 @@ class Resources:
 
 def resource_summary(root, records=None):
     records = history.events(root / "resources.jsonl") if records is None else records
+    return reduce_audit("resource-summary", records)
+
+
+def reduce_audit(operation, records):
     binary = native_audit_binary()
     before = audit_identity(binary)
     receipt = run([str(binary), "source-sha256"], env={})
     if receipt != before[0] or audit_identity(binary) != before:
-        raise RuntimeError("native resource reducer differs from current source")
+        raise RuntimeError(f"native {operation} reducer differs from current source")
     output = subprocess.run(
-        [str(binary), "resource-summary"],
+        [str(binary), operation],
         cwd=ROOT,
         input=json.dumps(records, allow_nan=False, separators=(",", ":")),
         text=True,
@@ -216,9 +221,11 @@ def resource_summary(root, records=None):
         timeout=120,
     )
     if output.returncode:
-        raise RuntimeError(output.stderr.strip() or "native resource reduction failed")
+        raise RuntimeError(
+            output.stderr.strip() or f"native {operation} reduction failed"
+        )
     if audit_identity(binary) != before:
-        raise RuntimeError("native resource reducer changed during the operation")
+        raise RuntimeError(f"native {operation} reducer changed during the operation")
     return json.loads(output.stdout)
 
 
@@ -266,51 +273,18 @@ def source_hashes(*, include_guest_archive=False):
 
 
 def availability(root):
-    phases = {
-        p["name"]: p["monotonic_ns"] for p in history.events(root / "phases.jsonl")
-    }
-    result = {}
-    for role, pattern in (("writer", "writer-*.jsonl"), ("reader", "reader.jsonl")):
-        records = [
-            e
-            for path in root.glob(pattern)
-            for e in history.events(path)
-            if e["kind"] != "intent"
-        ]
-        successes = sorted(e["ended_ns"] for e in records if e["kind"] == "ok")
-        first = min(
-            (value for value in successes if value >= phases["native-recovery"]),
-            default=None,
-        )
-        during_fault = [
-            e
-            for e in records
-            if phases["fault"] <= e["started_ns"] < phases["native-recovery"]
-        ]
-        if (
-            first is None
-            or not during_fault
-            or not any(e["kind"] in ("fail", "ambiguous") for e in during_fault)
-        ):
-            raise RuntimeError("missing live outage/recovery observations for " + role)
-        result[role] = {
-            "first_success_after_vm_restart_seconds_since_fault": (
-                first - phases["fault"]
-            )
-            / 1e9,
-            "longest_observed_success_completion_gap_seconds": max(
-                (b - a for a, b in zip(successes, successes[1:])), default=0
-            )
-            / 1e9,
-            "outage_attempts": len(during_fault),
-            "outage_failed_or_ambiguous": sum(
-                e["kind"] in ("fail", "ambiguous") for e in during_fault
-            ),
-        }
-    result["scope"] = (
-        "Operation completion gaps include pacing, request duration and client reconnection; not exact server downtime or election time. First success is after guest restart, while native service recovery is observed. Actor monotonic clocks share the Docker VM kernel, not the host or guest kernel."
+    return reduce_audit(
+        "availability",
+        {
+            "phases": history.events(root / "phases.jsonl"),
+            "writer": [
+                row
+                for journal in sorted(root.glob("writer-*.jsonl"))
+                for row in history.events(journal)
+            ],
+            "reader": history.events(root / "reader.jsonl"),
+        },
     )
-    return result
 
 
 def crash():

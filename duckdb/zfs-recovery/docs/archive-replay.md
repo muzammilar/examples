@@ -30,7 +30,8 @@ here. All build output stays in this example's ignored `.build/recovery-audit/`.
 No guest binary is built or copied by this host integration.
 
 `native-replay` calls the real `production.py replay-archive` command. Make also
-builds the checker before `check-controls`, `crash-test`, `retire-failed-suite` and `docker-down`.
+builds the checker before `check-controls`, `crash-test`, `report-production`,
+`retire-failed-suite` and `docker-down`.
 Thus a clean checkout, or cleanup after removing `.build/`, needs the C++
 toolchain before deletion authorization can run. An unavailable/failed build
 blocks cleanup; there is no fallback to the former Python archive implementation.
@@ -45,8 +46,9 @@ as a missing/non-executable native binary. Mtimes are not a source-authenticity 
 exact `passed`/`scope`/`source_sha256` keys, a strict boolean true, the native
 offline-replay scope and empty stderr. CMake embeds a digest of the exact
 production C++/header/CMake bytes; before accepting success, Python recomputes
-and compares that digest. The ordered inputs are `CMakeLists.txt`, `history.cpp`,
-`history.hpp`, `journal.cpp`, `journal.hpp`, `main.cpp` and `resource_summary.cpp`.
+and compares that digest. The ordered inputs are `CMakeLists.txt`,
+`availability.cpp`, `history.cpp`, `history.hpp`, `journal.cpp`, `journal.hpp`,
+`main.cpp` and `resource_summary.cpp`.
 CMake hashes each file and then hashes the ordered file names and digests.
 Content-named build inputs and a receipt from each compiled source file prevent
 mixed objects when patched files retain older or equal timestamps.
@@ -100,3 +102,13 @@ output field for field across 12 retained streams and 23,372 samples on macOS,
 including CPU intervals, process resets, memory and virtual-disk measurements.
 CTest covers unavailable samples, resets, exact integer counters and malformed
 inputs. Live VM execution with this reducer remains unrun.
+
+## Client availability replay
+
+The crash controller and report publisher use the same C++ reducer for writer
+and reader availability. It counts failed and ambiguous attempts by their start
+time and measures the first successful completion at or after native recovery.
+The operation gap includes reconnects, pacing and request duration.
+Replay matched all eight retained windows and 30,901 records. Controls reject
+duplicate phase markers, completion before invocation and missing reader
+outage observations. This change was checked offline.
