@@ -335,7 +335,8 @@ def sources():
         ROOT / "projects/cold-storage-recovery/tests/test_cold_storage.py",
         ROOT / "projects/manifest-interop/scripts/manifest_control.py",
         *[ROOT / "projects/manifest-interop/probe-replay" / name for name in (
-            "CMakeLists.txt", "main.cpp", "replay.cpp", "replay.hpp"
+            "CMakeLists.txt", "main.cpp", "replay.cpp", "replay.hpp",
+            "evidence.cpp", "evidence.hpp", "fixture.cpp",
         )],
         ROOT / "projects/manifest-interop/tests/test_manifest_control.py",
         ROOT / "deploy/compose/docker-compose.duckdb2.yml",

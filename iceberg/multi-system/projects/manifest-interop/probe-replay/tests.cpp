@@ -234,6 +234,25 @@ void snapshot_identity() {
                               {"reproduced_native_abort", false}});
   if (!manifest::replay_case(root).at("passed").get<bool>())
     throw std::runtime_error("large integral snapshot failed");
+  const auto invocation = root / "invocation.json";
+  const auto original_invocation = json::parse(std::ifstream(invocation));
+  const auto metadata_dir = metadata.substr(0, metadata.rfind('/') + 1);
+  for (const auto suffix : {"subdir/v1.metadata.json", "test[1].metadata.json"}) {
+    auto invalid = original_invocation;
+    invalid["snapshot"]["metadata_location"] = metadata_dir + suffix;
+    save(invocation, invalid);
+    try {
+      manifest::replay_case(root);
+    } catch (const std::exception &error) {
+      if (std::string_view(error.what()).find("outside the exact owned table") !=
+          std::string_view::npos)
+        continue;
+      throw;
+    }
+    throw std::runtime_error("Accepted invalid metadata filename in replay");
+  }
+  save(invocation, original_invocation);
+
   const std::array<std::pair<fs::path, json::json_pointer>, 4> boundaries{
       {{root / "invocation.json", json::json_pointer("/snapshot/snapshot_id")},
        {root / ("recovery-" + run) / "manifest-probe-1/started.json",

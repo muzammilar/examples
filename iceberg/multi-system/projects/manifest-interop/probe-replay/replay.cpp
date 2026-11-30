@@ -1,8 +1,8 @@
 #include "replay.hpp"
+#include "evidence.hpp"
 
 #include <algorithm>
 #include <array>
-#include <fstream>
 #include <limits>
 #include <map>
 #include <nlohmann/json.hpp>
@@ -15,84 +15,12 @@ namespace manifest {
 std::string_view source_sha256() { return PROBE_SOURCE_SHA256; }
 namespace {
 
-namespace fs = std::filesystem;
-using nlohmann::json;
+using namespace evidence;
 constexpr std::string_view healthy = "healthy";
 constexpr std::string_view fault = "drop-data-manifest";
 constexpr std::string_view native_error = "Server returned nothing";
 constexpr std::int64_t rows_per_cycle = 10'000;
 constexpr std::int64_t cents_per_cycle = 50'005'000;
-
-void require(bool condition, std::string_view message) {
-  if (!condition)
-    throw std::runtime_error(std::string(message));
-}
-
-const std::string &string(const json &value, std::string_view key) {
-  return value.at(key).get_ref<const std::string &>();
-}
-
-std::int64_t integer(const json &value, std::string_view key) {
-  const auto &field = value.at(key);
-  require(field.is_number_integer() &&
-              (!field.is_number_unsigned() ||
-               field.get<std::uint64_t>() <=
-                   std::numeric_limits<std::int64_t>::max()),
-          "Non-integral or out-of-range field: " + std::string(key));
-  return field.get<std::int64_t>();
-}
-
-std::int64_t snapshot_id(const json &snapshot) {
-  const auto id = integer(snapshot, "snapshot_id");
-  require(id > 0, "Expected a positive integral snapshot ID");
-  return id;
-}
-
-bool flag(const json &value, std::string_view key) {
-  return value.at(key).get<bool>();
-}
-
-bool digits(std::string_view value, std::string_view allowed) {
-  return !value.empty() && value.find_first_not_of(allowed) == value.npos;
-}
-
-std::string uuid_key(std::string_view id) {
-  require(id.size() == 36, "Expected a canonical case/table UUID");
-  std::string key;
-  for (const auto length : {8, 4, 4, 4, 12}) {
-    const auto group = id.substr(0, length);
-    require(digits(group, "0123456789abcdef"), "Noncanonical case/table UUID");
-    key.append(group);
-    id.remove_prefix(length);
-    if (!id.empty()) {
-      require(id.front() == '-', "Noncanonical case/table UUID");
-      id.remove_prefix(1);
-    }
-  }
-  return key;
-}
-
-std::string read_file(const fs::path &path) {
-  require(fs::is_regular_file(fs::symlink_status(path)),
-          "Missing or non-regular evidence: " + path.string());
-  const auto size = fs::file_size(path);
-  require(size <= 1024 * 1024, "Evidence exceeds 1 MiB: " + path.string());
-  std::string data(size, '\0');
-  std::ifstream stream(path, std::ios::binary);
-  require(stream.read(data.data(), static_cast<std::streamsize>(data.size())) &&
-              stream.peek() == std::ifstream::traits_type::eof() &&
-              !stream.bad(),
-          "Could not read complete evidence: " + path.string());
-  return data;
-}
-
-json load(const fs::path &path) { return json::parse(read_file(path)); }
-
-fs::path real_directory(const fs::path &path) {
-  require(fs::is_directory(fs::symlink_status(path)),
-          "Missing or linked evidence directory: " + path.string());
-  return path;
-}
 
 struct CloseWitness {
   std::string_view prefix;
@@ -289,18 +217,9 @@ json replay_case(const fs::path &path) {
   const auto invocation = load(case_dir / "invocation.json");
   const auto archived = load(case_dir / "result.json");
   const auto &snapshot = invocation.at("snapshot");
-  const auto &table = string(snapshot, "table_uuid");
-  uuid_key(table);
-  const auto prefix =
-      "/warehouse/lab/recovery_" + uuid_key(run) + "-" + table + "/metadata/";
-  const auto metadata = std::string_view(string(snapshot, "metadata_location"));
-  const auto key_prefix = "s3:/" + prefix;
-  require(metadata.starts_with(key_prefix) &&
-              metadata.ends_with(".metadata.json") &&
-              metadata.substr(key_prefix.size()).find_first_of("/%\\?#\r\n") ==
-                  metadata.npos &&
-              snapshot_id(snapshot) > 0,
-          "Invocation snapshot is outside the exact owned table");
+  uuid_key(string(snapshot, "table_uuid"));
+  snapshot_id(snapshot);
+  const auto prefix = metadata_prefix(snapshot, "recovery_" + uuid_key(run));
   const auto engine = "v" + string(invocation, "engine");
   const auto rows = integer(invocation, "known_rows");
   const std::array modes{healthy, fault};

@@ -15,7 +15,7 @@ down:
 	$(MAKE) -C "$(LAB_DIR)" down
 docker-down:
 	$(MAKE) -C "$(LAB_DIR)" docker-down
-check-controls:
+check-controls: check-probe-replay
 	$(MAKE) -C "$(LAB_DIR)" recovery-unit-test
 
 PYTHON ?= python3
@@ -26,6 +26,8 @@ export CASE
 .PHONY: guard-probe-build build-probe-replay check-probe-replay replay-probe
 guard-probe-build:
 	@test ! -L .build && test ! -L "$(PROBE_BUILD)" || { echo 'Refuse a symlinked probe build path'; exit 1; }
+	@links=$$(find probe-replay -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Probe source contains a linked path'; exit 1; }
 	@if [ -d "$(PROBE_BUILD)" ]; then \
 	  links=$$(find "$(PROBE_BUILD)" -type l -print -quit) || exit 1; \
 	  test -z "$$links" || { echo 'Probe build contains a linked path'; exit 1; }; \

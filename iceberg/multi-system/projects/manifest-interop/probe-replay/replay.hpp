@@ -17,6 +17,7 @@ Outcome assess_probe(std::string_view mode, const nlohmann::json &state,
                      std::string_view metadata_prefix);
 
 nlohmann::json score_observation(const nlohmann::json &observation);
+nlohmann::json select_fixture(std::string_view request);
 nlohmann::json replay_case(const std::filesystem::path &path);
 
 } // namespace manifest

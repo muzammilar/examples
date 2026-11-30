@@ -25,13 +25,13 @@ are currently paused; these commands document the existing workflows.
 - `tests/`: offline tests, when present; run the parent lab's controller checks.
 - `docs/`: detailed procedures and limitations, when present.
 - `reports/`: compact tracked measurements, when present.
-- `probe-replay/`: active C++ lane assessor and read-only replay of completed manifest-I/O cases.
+- `probe-replay/`: C++ source fixture verifier, lane assessor and read-only replay.
 - Raw run histories remain in the parent's ignored `results/`, at their original paths.
 
 ## Offline manifest-I/O replay
 
-Run `make check-probe-replay` with a C++20 compiler, CMake 3.25 or newer and
-nlohmann JSON 3.12. Then set `CASE` to the saved manifest-I/O case directory
+Run `make check-probe-replay` with a C++20 compiler, CMake 3.25 or newer,
+nlohmann JSON 3.12 and OpenSSL 3 Crypto. Then set `CASE` to the saved manifest-I/O case directory
 containing `invocation.json` and run `make replay-probe CASE="$CASE"`.
 The replay reads the native result, request journal and matching process
 observation for each lane, recalculates the decisions, and checks them against
@@ -45,10 +45,19 @@ and checksum checks. DuckDB 1.5.5 aborted after the data-manifest connection was
 closed and failed the backend contract. DuckDB 2.0.1 returned the expected SQL
 error and passed the error-handling contract. Eight modified copies with
 inconsistent or missing evidence were rejected. These are saved-result checks.
-Live fault orchestration and source-case validation use the Python controller;
-its outcome decisions now use this same native assessor.
+The Python controller orchestrates live faults and uses the same native assessor.
 The [ClickHouse manifest-format failure](reports/CURRENT_INTEROP_RESULTS.json)
 was a separate experiment and remains documented below.
+
+The native source gate binds the selected snapshot and row count to the exact
+configuration and before-inspection or verification bytes. Both the source
+gate and replay require a flat metadata JSON filename under the exact table
+prefix. The controller checks fixture registration and requires the shared
+full verification for a completed-export source. Offline replay matched eight
+accepted selections and 13 rejections across four recovery cases. Both full
+DuckDB result pairs retained
+their original lane decisions and all 108 historical input hashes matched. No
+fresh fault or benchmark ran.
 
 The same executable can score one observation with `--assess` and a JSON
 document on stdin. Supply `mode`, `state`, `report` (or null), `journal`
@@ -63,22 +72,20 @@ lists retain the pure API's original semantics. Live and archived raw journals
 still require nonempty, newline-complete evidence before scoring.
 
 The parent `manifest-io` target builds the assessor before configuration or any
-Docker access. Direct controller invocation refuses a missing/stale binary before
-`local_docker`. Host CMake, a C++20 compiler and nlohmann JSON are therefore needed
-for this operation. Unrelated parent targets and the general Python controller
-suite do not require this binary. `make check-probe-replay` runs all original
-outcome tests against the real assessor, plus native and mocked bridge controls;
-the general suite keeps source/failure and mocked bridge tests active and skips
-only the explicit native outcome class.
+Docker access. Direct controller invocation checks source and binary identity
+before Docker preflight. `make check-probe-replay` runs the native source and
+outcome tests plus mocked bridge controls. The general parent suite runs the
+Python-only controls. This project's `make check-controls` runs both.
 
 The invocation retains the binary and compiled source identities. Each native
 probe's `assessment/` directory records its normalized input and hash, started
 identity, exact stdout/stderr and completion status; timeout failures retain
 partial streams. A reproduced DuckDB abort still returns a failed decision with
 exit zero from the scorer, is saved as a failed backend result, and makes the
-controller exit nonzero. Source/binary drift also prevents qualification. Both
-compiled units carry matching source receipts, with content-named build inputs
-to avoid coarse Make timestamp reuse. No archived verdict or raw file is rewritten.
+controller exit nonzero. Source/binary drift also prevents qualification. The
+executable and replay library compare their compiled source identities.
+Content-named build inputs avoid coarse Make timestamp reuse. No archived
+verdict or raw file is rewritten.
 
 ## Guides
 

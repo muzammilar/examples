@@ -12,6 +12,11 @@ import uuid
 
 import manifest_control as manifest
 
+requires_native = unittest.skipUnless(
+    os.environ.get("MANIFEST_NATIVE_TEST") == "1",
+    "Native assessor controls run through make check-probe-replay",
+)
+
 RUN = "5742e029-c49e-4e57-8832-ddc6495e1e8d"
 TABLE_UUID = "c530feb6-32f9-4738-89bc-df2e8683c852"
 PREFIX = f"/warehouse/lab/recovery_{uuid.UUID(RUN).hex}-{TABLE_UUID}/metadata/"
@@ -142,10 +147,7 @@ class AssessorBridge(unittest.TestCase):
             self.assertTrue((evidence / "failure.json").is_file())
 
 
-@unittest.skipUnless(
-    os.environ.get("MANIFEST_NATIVE_TEST") == "1",
-    "Native outcome controls run through make check-probe-replay",
-)
+@requires_native
 class Outcomes(unittest.TestCase):
     def assess(
         self,
@@ -313,6 +315,7 @@ class SourceFixture(unittest.TestCase):
     def write(self, path, value):
         path.write_text(json.dumps(value) + "\n")
 
+    @requires_native
     def test_exact_registered_inspection_preserves_int64_pin(self):
         selected = manifest.source_fixture(self.case, inspection=self.inspection)
         self.assertEqual(selected[3]["snapshot_id"], 9007199254740993)
@@ -325,12 +328,14 @@ class SourceFixture(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(RuntimeError):
                 manifest.source_fixture(path, inspection=self.inspection)
 
+    @requires_native
     def test_failed_or_cross_config_inspection_is_not_a_data_fixture(self):
         for changes in ({"passed": False}, {"config_sha256": "b" * 64}):
             self.write(self.directory / "inspection.json", self.proof | changes)
             with self.assertRaises(RuntimeError):
                 manifest.source_fixture(self.case, inspection=self.inspection)
 
+    @requires_native
     def test_default_failed_case_cannot_select_a_diagnostic_verification(self):
         self.write(
             self.case / "result.json",
@@ -340,6 +345,161 @@ class SourceFixture(unittest.TestCase):
             RuntimeError, "default source result must be successful"
         ):
             manifest.source_fixture(self.case)
+
+    @requires_native
+    def test_inspection_rejects_inexact_numeric_catalog_pin(self):
+        source = self.directory / "catalog.json"
+        raw = json.loads(source.read_text())
+        raw["load_table"]["metadata"]["current-snapshot-id"] = 9007199254740992.0
+        self.write(source, raw)
+        with self.assertRaisesRegex(RuntimeError, "Non-integral"):
+            manifest.source_fixture(self.case, inspection=self.inspection)
+
+    @requires_native
+    def test_inspection_rejects_metadata_names_the_probe_cannot_replay(self):
+        raw_path = self.directory / "catalog.json"
+        raw = json.loads(raw_path.read_text())
+        snapshot = self.proof["catalog"]
+        base = snapshot["metadata_location"].rsplit("/", 1)[0] + "/"
+        for location in (
+            base + "subdir/v1.metadata.json",
+            base + "test[1].metadata.json",
+            base + "test*.metadata.json",
+            base + "test{1}.metadata.json",
+            base + "v1.metadata.json?version=1",
+            "S3" + base[2:] + "v1.metadata.json",
+        ):
+            with self.subTest(location=location):
+                snapshot["metadata_location"] = location
+                raw["load_table"]["metadata-location"] = location
+                self.write(self.directory / "inspection.json", self.proof)
+                self.write(raw_path, raw)
+                with self.assertRaisesRegex(
+                    RuntimeError, "outside the exact owned table"
+                ):
+                    manifest.source_fixture(self.case, inspection=self.inspection)
+
+    def test_live_probe_rejects_float_snapshot_in_start_or_result(self):
+        snapshot = self.proof["catalog"] | {"snapshot_id": 2**53}
+        rounded = snapshot | {"snapshot_id": float(2**53)}
+        self.assertEqual(rounded, snapshot)  # Python value equality is insufficient.
+        engine = "v" + manifest.control.DUCKDB_VERSION
+        value = {"State": STATE | {"StartedAt": "start"}, "RestartCount": 0}
+        client = Mock(forced=False, aborted=False, initial=value)
+        report = {
+            "run_id": RUN,
+            "config_sha256": self.proof["config_sha256"],
+            "mode": "healthy",
+            "native_engine_version": engine,
+            "snapshot": snapshot,
+        }
+        for index, damaged in enumerate(("started", "result")):
+            with self.subTest(damaged=damaged):
+                directory = self.workload / f"manifest-probe-{index}"
+
+                def start(*_):
+                    directory.mkdir()
+                    self.write(
+                        directory / "native-version.json",
+                        {"native_engine_version": engine},
+                    )
+                    for name in ("started", "result"):
+                        saved = (
+                            report | {"snapshot": rounded}
+                            if name == damaged else report
+                        )
+                        self.write(directory / (name + ".json"), saved)
+                    return client
+
+                with (
+                    patch.object(manifest.control, "start_client", side_effect=start),
+                    patch.object(manifest.control, "wait_coverage"),
+                    patch.object(manifest.control, "release"),
+                    patch.object(manifest.control, "inspect_client", return_value=value),
+                    patch.object(
+                        manifest.control, "observe_client", return_value=(value, "", "")
+                    ),
+                    patch.object(manifest.control, "retain_end"),
+                    patch.object(manifest, "outcome") as outcome,
+                    self.assertRaisesRegex(
+                        RuntimeError, "native probe report identity differs"
+                    ),
+                ):
+                    manifest.run_probe(
+                        self.case, "healthy", {"verification_timeout_seconds": 1},
+                        snapshot, 10000, {}, Mock(), {}, {}, {}, {},
+                    )
+                outcome.assert_not_called()
+
+    @requires_native
+    def test_inspection_rejects_ambiguous_bytes_and_linked_parent(self):
+        path = self.directory / "inspection.json"
+        good = path.read_text()
+        for raw, message in (
+            (good.rstrip() + "\x00{}", "NUL byte"),
+            (
+                good.replace('"passed": true', '"passed": false, "passed": true'),
+                "Duplicate key",
+            ),
+        ):
+            with self.subTest(message=message):
+                path.write_text(raw)
+                with self.assertRaisesRegex(RuntimeError, message):
+                    manifest.source_fixture(self.case, inspection=self.inspection)
+        path.write_text(good)
+        moved = self.directory.with_name("detached")
+        self.directory.rename(moved)
+        self.directory.symlink_to(moved, target_is_directory=True)
+        with self.assertRaisesRegex(RuntimeError, "linked source fixture artifact"):
+            manifest.source_fixture(self.case, inspection=self.inspection)
+
+    @requires_native
+    def test_verified_source_still_requires_the_full_recovery_gate(self):
+        identifier = str(uuid.uuid4())
+        directory = self.workload / "verifications" / identifier
+        directory.mkdir(parents=True)
+        path = directory / "verified.json"
+        self.write(
+            path,
+            {
+                "run_id": RUN,
+                "passed": True,
+                "diagnostic": False,
+                "config_sha256": self.proof["config_sha256"],
+                "snapshot": self.proof["catalog"],
+                "exports": {"duckdb": {"proof": {"rows_verified": 10000}}},
+            },
+        )
+        reference = {
+            "verification_id": identifier,
+            "verification_sha256": manifest.cleanup.digest(path),
+        }
+        self.write(self.case / "result.json", {"passed": True} | reference)
+        with patch.object(manifest.cleanup, "check_verification") as canonical:
+            selection = manifest.source_fixture(self.case)
+            canonical.assert_called_once_with(
+                self.case, reference, self.metadata, {}, 0
+            )
+            self.assertEqual(selection[3:5], (self.proof["catalog"], 10000))
+        with patch.object(
+            manifest.cleanup,
+            "check_verification",
+            side_effect=RuntimeError("unqualified export"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "unqualified export"):
+                manifest.source_fixture(self.case, verification=identifier)
+        with patch.object(
+            manifest.cleanup, "check_verification", side_effect=lambda *_: path.touch()
+        ):
+            # The qualification follows bytes, so an unchanged touch is allowed.
+            manifest.source_fixture(self.case)
+        with patch.object(
+            manifest.cleanup,
+            "check_verification",
+            side_effect=lambda *_: path.write_text("{}"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "source fixture changed"):
+                manifest.source_fixture(self.case)
 
     def test_native_volume_replacement_is_rejected_before_launch(self):
         live = {
@@ -365,6 +525,7 @@ class SourceFixture(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "volume differs"):
                 manifest.active_fixture(self.metadata)
 
+    @requires_native
     def test_backend_abort_is_saved_and_controller_exits_nonzero(self):
         original = {
             str(p.relative_to(self.case)): p.read_bytes()

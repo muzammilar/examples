@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import signal
 import subprocess
 import time
@@ -18,7 +17,7 @@ import recovery_control as control
 from recovery_resources import ResourceSampler
 
 
-def source_fixture(path, verification=None, inspection=None):
+def source_fixture(path, verification=None, inspection=None, *, assessor=None):
     path = Path(path)
     if ".." in path.parts:
         raise RuntimeError("case path contains traversal")
@@ -32,108 +31,57 @@ def source_fixture(path, verification=None, inspection=None):
     }
     if case not in registered:
         raise RuntimeError("manifest probe requires an exact registered recovery case")
-    metadata, artifacts = registered[case], {}
-    workload = case / ("recovery-" + case.name)
-    config = cleanup.load(workload / "config.json", case)
-    checksum = cleanup.digest(workload / "config.json")
-    if (
-        config["version"] != 1
-        or config["run_id"] != cleanup.valid_uuid(case.name)
-        or config["table"] != "recovery_" + uuid.UUID(case.name).hex
-    ):
-        raise RuntimeError("source configuration identity differs")
-    if verification is not None and inspection is not None:
-        raise RuntimeError("select one verification or before inspection")
-    if inspection is not None:
-        identifier = cleanup.valid_uuid(inspection)
-        proof_path = workload / "observations" / identifier / "inspection.json"
-        proof = cleanup.load(proof_path, case)
-        pin = proof["pin"]
-        snapshot, rows = pin["snapshot"], pin["proof"]["rows"]
-        raw_path = proof_path.parent / "catalog.json"
-        raw = cleanup.load(raw_path, case)
-        native = raw["load_table"]
-        if (
-            proof["passed"] is not True
-            or proof.get("error")
-            or proof["phase"] != "before"
-            or proof["observation_id"] != identifier
-            or pin["observation_id"] != identifier
-            or snapshot != proof["catalog"]
-            or pin["proof"]["seed_rows"] != config["seed_rows"]
-            or not re.fullmatch(r"[0-9a-f]{64}", pin["proof"]["body_sha256"])
-        ):
-            raise RuntimeError(
-                "source before inspection lacks a complete pinned-body proof"
-            )
-        if (
-            raw["available"] is not True
-            or raw["run_id"] != case.name
-            or raw["config_sha256"] != checksum
-            or native["metadata-location"] != snapshot["metadata_location"]
-            or native["metadata"]["table-uuid"] != snapshot["table_uuid"]
-            or native["metadata"]["current-snapshot-id"] != snapshot["snapshot_id"]
-            or snapshot["snapshot_id"]
-            not in {s["snapshot-id"] for s in native["metadata"]["snapshots"]}
-        ):
-            raise RuntimeError("inspection native catalog identity differs")
-        cleanup.add_artifact(artifacts, raw_path, case)
-    else:
-        result = None
-        if verification is None:
-            result = cleanup.load(case / "result.json", case)
-            if result["passed"] is not True:
-                raise RuntimeError("default source result must be successful")
-            verification = result["verification_id"]
-            cleanup.add_artifact(artifacts, case / "result.json", case)
-        identifier = cleanup.valid_uuid(verification)
-        proof_path = workload / "verifications" / identifier / "verified.json"
-        reference = {
-            "verification_id": identifier,
-            "verification_sha256": cleanup.digest(cleanup.regular(proof_path, case)),
-        }
-        if (
-            result is not None
-            and reference["verification_sha256"] != result["verification_sha256"]
-        ):
-            raise RuntimeError("default source verification bytes changed")
-        proof = cleanup.check_verification(case, reference, metadata, artifacts, 0)
-        snapshot, rows = (
-            proof["snapshot"],
-            proof["exports"]["duckdb"]["proof"]["rows_verified"],
-        )
-    if proof["run_id"] != case.name or proof["config_sha256"] != checksum:
-        raise RuntimeError("source proof/configuration mismatch")
-    prefix = (
-        f"/lab/{config['table']}-{cleanup.valid_uuid(snapshot['table_uuid'])}/metadata/"
+
+    identity = require_assessor() if assessor is None else assessor
+    selected = subprocess.run(
+        [str(ASSESSOR), "--source-fixture"],
+        input=json.dumps(
+            {"case": str(case), "verification": verification, "inspection": inspection},
+            allow_nan=False,
+        ),
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={},
     )
-    uri = urlsplit(snapshot["metadata_location"])
-    if (
-        uri.scheme != "s3"
-        or uri.netloc != "warehouse"
-        or uri.query
-        or uri.fragment
-        or "?" in snapshot["metadata_location"]
-        or "#" in snapshot["metadata_location"]
-        or not uri.path.startswith(prefix)
-        or not uri.path.endswith(".metadata.json")
-        or any(p in {".", ".."} for p in uri.path.split("/"))
-        or any(c in uri.path for c in "%\\\n\r")
-        or type(snapshot["snapshot_id"]) is not int
-        or not 0 < snapshot["snapshot_id"] < 2**63
-    ):
-        raise RuntimeError("snapshot is outside the exact owned table")
-    if (
-        any(
-            type(n) is not int or n <= 0 or n % 10000
-            for n in (rows, config["seed_rows"], config["batch_rows"])
+    if assessor_identity() != identity:
+        raise RuntimeError("Manifest assessor changed during source qualification")
+    if selected.returncode:
+        raise RuntimeError(
+            selected.stderr.strip() or "Manifest source qualification failed"
         )
-        or rows < config["seed_rows"]
+
+    fixture = json.loads(selected.stdout)
+    metadata = registered[case]
+    if json.dumps(fixture["metadata"], sort_keys=True) != json.dumps(
+        metadata, sort_keys=True
     ):
-        raise RuntimeError("checksum requires complete aligned 10000-row cycles")
-    for item in (case / "case.json", workload / "config.json", proof_path):
-        cleanup.add_artifact(artifacts, item, case)
-    return case, metadata, config, snapshot, rows, artifacts
+        raise RuntimeError(
+            "registered case metadata changed during source qualification"
+        )
+    artifacts = fixture["artifacts"]
+    if fixture["verification"] is not None:
+        validated = {}
+        cleanup.check_verification(
+            case, fixture["verification"], metadata, validated, 0
+        )
+        if any(
+            artifacts[name] != validated[name]
+            for name in artifacts.keys() & validated.keys()
+        ):
+            raise RuntimeError("source verification changed during selection")
+        artifacts = artifacts | validated
+    for name, checksum in fixture["artifacts"].items():
+        if cleanup.digest(cleanup.regular(case / name, case)) != checksum:
+            raise RuntimeError("source fixture changed during qualification: " + name)
+    return (
+        case,
+        metadata,
+        fixture["config"],
+        fixture["snapshot"],
+        fixture["known_rows"],
+        artifacts,
+    )
 
 
 def active_fixture(metadata):
@@ -175,12 +123,21 @@ def survivors(storage, query):
 
 PROJECT = Path(__file__).resolve().parents[1]
 ASSESSOR = PROJECT / ".build/probe-replay/manifest-probe-replay"
-ASSESSOR_INPUTS = ("CMakeLists.txt", "main.cpp", "replay.cpp", "replay.hpp")
+ASSESSOR_INPUTS = (
+    "CMakeLists.txt",
+    "main.cpp",
+    "replay.cpp",
+    "replay.hpp",
+    "evidence.cpp",
+    "evidence.hpp",
+    "fixture.cpp",
+)
 
 
 def assessor_sources():
+    source = PROJECT / "probe-replay"
     return {
-        name: cleanup.digest(PROJECT / "probe-replay" / name)
+        name: cleanup.digest(cleanup.regular(source / name, PROJECT))
         for name in ASSESSOR_INPUTS
     }
 
@@ -346,11 +303,14 @@ def run_probe(
         else None
     )
     for record in (started, *([report] if report else [])):
+        observed = record["snapshot"]
         if (
             record["run_id"] != case.name
             or record["config_sha256"] != cleanup.digest(workload / "config.json")
             or record["mode"] != mode
-            or record["snapshot"] != snapshot
+            or not isinstance(observed, dict)
+            or type(observed.get("snapshot_id")) is not int
+            or observed != snapshot
         ):
             raise RuntimeError("native probe report identity differs")
     if native != {"native_engine_version": "v" + control.DUCKDB_VERSION} or (
@@ -390,7 +350,7 @@ def run(path, verification=None, inspection=None):
     assessor = require_assessor()
     control.local_docker()
     source, metadata, config, snapshot, rows, artifacts = source_fixture(
-        path, verification, inspection
+        path, verification, inspection, assessor=assessor
     )
     storage, query = active_fixture(metadata)  # Before launching any helper.
     case = cleanup.regular(
@@ -400,15 +360,12 @@ def run(path, verification=None, inspection=None):
     plan = control.profile(case, storage, query)
     workload = case / ("recovery-" + case.name)
     workload.mkdir(parents=True)
+    config_name = f"recovery-{source.name}/config.json"
+    source_config = cleanup.regular(source / config_name, source)
     control.save_text(
-        workload / "config.json",
-        (source / ("recovery-" + source.name) / "config.json")
-        .read_bytes()
-        .decode("utf-8"),
+        workload / "config.json", source_config.read_bytes().decode("utf-8")
     )
-    if cleanup.digest(workload / "config.json") != cleanup.digest(
-        source / ("recovery-" + source.name) / "config.json"
-    ):
+    if cleanup.digest(workload / "config.json") != artifacts[config_name]:
         raise RuntimeError("copied configuration bytes differ")
     frozen = control.sources()
     control.save(
