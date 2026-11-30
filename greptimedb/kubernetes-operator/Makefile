@@ -32,16 +32,16 @@ up test benchmark down kind-down scale-out scale-in failover disk-failure scale-
 guard-archive-state:
 	@test ! -L results || { echo 'Results must be a real directory'; exit 1; }
 	@test ! -e results/.archive-pending && test ! -L results/.archive-pending || { echo 'Pending archive: resume with make archive-lifecycle-rust'; exit 1; }
-up:
+up: build-wal-bootstrap
 	python3 scripts/version_guard.py
-	python3 scripts/wal_ready.py prepare
+	$(WAL_BOOTSTRAP) prepare
 	python3 scripts/config.py endpoints
 	$(HELM) upgrade --install greptime-operator https://github.com/GreptimeTeam/helm-charts/releases/download/greptimedb-operator-1.3.0/greptimedb-operator-1.3.0.tgz --namespace $(NAMESPACE) --values operator-values.yaml --wait --timeout 5m
 	$(HELM) upgrade --install telemetry https://github.com/GreptimeTeam/helm-charts/releases/download/greptimedb-cluster-1.3.3/greptimedb-cluster-1.3.3.tgz --namespace $(NAMESPACE) --values values.yaml --set image.tag=$(DB_VERSION) --wait --timeout 10m
 	$(KUBECTL) -n $(NAMESPACE) wait --for=condition=Ready greptimedbcluster/telemetry --timeout=600s
 	$(KUBECTL) apply -f client.json
 	$(KUBECTL) -n $(NAMESPACE) wait --for=condition=Ready pod/client --timeout=120s
-	python3 scripts/wal_ready.py check
+	$(WAL_BOOTSTRAP) check
 	python3 scripts/resilience.py pdb
 	$(RUN) seed
 test:
@@ -103,6 +103,27 @@ clean-build:
 
 # Reuse the tracked Rust tools with example-owned Cargo and build contexts.
 CARGO ?= cargo
+override WAL_BOOTSTRAP_MANIFEST := scripts/wal-bootstrap/Cargo.toml
+override WAL_BOOTSTRAP_TARGET := .build/wal-bootstrap
+override WAL_BOOTSTRAP := $(WAL_BOOTSTRAP_TARGET)/debug/greptime-wal-bootstrap
+export WAL_CHECK
+.PHONY: guard-wal-bootstrap-build build-wal-bootstrap check-wal-bootstrap replay-wal-bootstrap
+guard-wal-bootstrap-build:
+	@test ! -L scripts && test ! -L .build || { echo 'Expected local WAL controller source and build paths' >&2; exit 1; }
+	@for directory in scripts/wal-bootstrap "$(WAL_BOOTSTRAP_TARGET)"; do \
+	  test ! -L "$$directory" || exit 1; \
+	  if test -d "$$directory"; then links=$$(find "$$directory" -type l -print -quit) && test -z "$$links" || exit 1; fi; \
+	done
+build-wal-bootstrap: guard-wal-bootstrap-build
+	@$(CARGO) build --locked --jobs 1 --manifest-path "$(WAL_BOOTSTRAP_MANIFEST)" --target-dir "$(WAL_BOOTSTRAP_TARGET)"
+check-wal-bootstrap: guard-wal-bootstrap-build
+	$(CARGO) fmt --manifest-path "$(WAL_BOOTSTRAP_MANIFEST)" -- --check
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(WAL_BOOTSTRAP_MANIFEST)" --target-dir "$(WAL_BOOTSTRAP_TARGET)"
+	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(WAL_BOOTSTRAP_MANIFEST)" --target-dir "$(WAL_BOOTSTRAP_TARGET)" -- -D warnings
+replay-wal-bootstrap: build-wal-bootstrap
+	@test -n "$$WAL_CHECK" || { echo 'Set WAL_CHECK to the retained WAL bootstrap receipt' >&2; exit 1; }
+	@$(WAL_BOOTSTRAP) replay "$$WAL_CHECK"
+
 override OBSERVATION_SOURCE := scripts/observation-report
 override OBSERVATION_BUILD := .build/observation-report
 .PHONY: build-observation-report check-observation-report guard-observation-build
@@ -156,7 +177,7 @@ test-resilience:
 	$(MAKE) test
 
 .PHONY: check-controls check-operator-state lint-observation-report
-check-controls: lint-observation-report check-observation-report check-operator-state
+check-controls: lint-observation-report check-observation-report check-operator-state check-wal-bootstrap
 check-operator-state: build-observation-report
 	python3 -m unittest discover -s tests -p test_operator_state.py -v
 

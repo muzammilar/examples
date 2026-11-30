@@ -145,10 +145,18 @@ is identical.
 
 Bootstrap now precreates the 12 owned topics and waits for broker health before
 Helm installation, gives metadata WAL connections a 30-second timeout, and rejects
-ingestion unless every topic has the native no-op at offset zero. The guard was
-verified to reject the preserved failed initialization. This prevents silently
-admitting writes after that initialization failure; it does not repair existing
-unsafe WAL entries or patch the upstream listener error handling.
+ingestion unless every topic has the native no-op at offset zero. `make up` builds
+and runs the Rust guard in `scripts/wal-bootstrap/`. It verifies the local broker's
+Compose labels, then addresses that broker by its immutable Docker ID. Complete
+checks publish `results/wal-bootstrap-check.json` before returning the verdict.
+Previous receipts retain their original bytes under dated names.
+
+`make check-wal-bootstrap` runs offline fixture checks. To reproduce a saved
+verdict, run `make replay-wal-bootstrap WAL_CHECK=results/wal-bootstrap-check.json`.
+The Rust replay matched all **three retained checks** across **36 offset-zero
+records**, accepting the two healthy runs and rejecting the failed initialization.
+A fresh deployment with the Rust guard remains unrun. Existing unsafe entries
+still require separate recovery, and the upstream listener behavior is unchanged.
 
 `python3 scripts/repair_boundary_batch.py` explicitly replayed only the 34 absent hosts
 from the external deterministic fixture, without dropping tables or resetting
