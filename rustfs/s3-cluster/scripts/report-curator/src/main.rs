@@ -1,4 +1,5 @@
 //! Reconcile saved RustFS witnesses and native proofs without contacting storage.
+mod topology;
 mod traffic;
 
 use serde_json::{Map, Value, json};
@@ -6,7 +7,7 @@ use std::{
     collections::BTreeSet,
     env,
     fs::{self, File, Metadata},
-    io::{self, BufReader, Write},
+    io::{self, BufReader, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -300,10 +301,25 @@ fn run() -> io::Result<()> {
         }
         [flag, root] if flag == "--traffic-history" => traffic::history(Path::new(root))?,
         [flag, root, case] if flag == "--traffic-report" => traffic::report(Path::new(root), case)?,
+        [flag, operation] if flag == "--topology" => {
+            const LIMIT: u64 = 16 * 1024 * 1024;
+            let mut raw = Vec::new();
+            io::stdin().take(LIMIT + 1).read_to_end(&mut raw)?;
+            if raw.len() as u64 > LIMIT {
+                return Err(invalid("Oversized topology request"));
+            }
+            let input = serde_json::from_slice(&raw).map_err(io::Error::other)?;
+            topology::request(
+                operation
+                    .to_str()
+                    .ok_or_else(|| invalid("Invalid topology operation"))?,
+                &input,
+            )?
+        }
         [root] => summarize(Path::new(root))?,
         _ => {
             return Err(invalid(
-                "Usage: rustfs-saved-report ROOT | --traffic-history ROOT | --traffic-report ROOT CASE",
+                "Usage: rustfs-saved-report ROOT | --traffic-history ROOT | --traffic-report ROOT CASE | --topology OPERATION < JSON",
             ));
         }
     };

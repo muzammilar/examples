@@ -149,6 +149,18 @@ fingerprint baseline. The native receipt binds the deployment and verified file
 count. Replay checks baseline freshness by modification time and leaves source
 evidence and recorded verdicts intact.
 
+The host Rust checker also admits the Docker service inventory, drive subpath
+mounts, original non-OOM SIGKILL, surviving processes and disk replacement.
+Disk replacement must change only the selected volume's creation identity.
+The controller captures Docker responses and runs the lifecycle commands. It
+uses the attested tools image ID when preparing the empty volume.
+
+Offline replay covered 28 retained container snapshots, including five
+historical captures that lacked the required disk subpath, along with the saved
+survivor, stop and cold-reopen observations. Full-volume inspection is tested
+with projections from the saved fixture birth maps. The original four
+removed-volume receipts and both failed fault verdicts were preserved.
+
 ## Diagnosed setup and recovery findings (2026-11-16–17)
 
 The initial read-only auditor could not read native private format metadata as

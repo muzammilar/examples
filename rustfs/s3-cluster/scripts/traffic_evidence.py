@@ -1,4 +1,4 @@
-"""Run the source-bound host traffic reducer without Docker access."""
+"""Run the source-bound host report and topology checks without Docker access."""
 
 import hashlib
 import json
@@ -10,7 +10,14 @@ from native_health import digest
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "scripts/report-curator"
 BINARY = ROOT / ".build/report-curator/debug/rustfs-saved-report"
-INPUTS = ("Cargo.toml", "Cargo.lock", "build.rs", "src/main.rs", "src/traffic.rs")
+INPUTS = (
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "src/main.rs",
+    "src/topology.rs",
+    "src/traffic.rs",
+)
 
 
 def identity():
@@ -30,10 +37,11 @@ def require_reporter():
     return before
 
 
-def run(mode, root, *arguments):
+def run(*arguments, request=None):
     before = require_reporter()
     result = subprocess.run(
-        [BINARY, mode, root, *arguments],
+        [BINARY, *arguments],
+        input=None if request is None else json.dumps(request, allow_nan=False),
         text=True,
         capture_output=True,
         env={},
@@ -44,3 +52,7 @@ def run(mode, root, *arguments):
     if identity() != before:
         raise RuntimeError("Traffic reporter changed during reduction")
     return json.loads(result.stdout)
+
+
+def topology(operation, **request):
+    return run("--topology", operation, request=request)

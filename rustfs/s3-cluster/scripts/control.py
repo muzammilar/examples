@@ -151,52 +151,16 @@ def inventory():
     ids = compose("ps", "-aq").split()
     if not ids:
         raise RuntimeError("no owned infrastructure")
-    containers = json.loads(run(["docker", "inspect", *ids]))
-    found = {}
-    for container in containers:
-        labels = container["Config"]["Labels"]
-        name = labels["com.docker.compose.service"]
-        if name not in SERVICES:
-            continue
-        if labels["com.docker.compose.project"] != PROJECT or name in found:
-            raise RuntimeError("foreign or duplicate service: " + name)
-        found[name] = container
-    if set(found) != SERVICES:
-        raise RuntimeError("incomplete infrastructure inventory")
-    validate_mounts(found)
-    return found
-
-
-def validate_mounts(containers):
-    for node in SERVICES - {"s3"}:
-        mounts = {
-            m["Destination"]: m
-            for m in containers[node]["Mounts"]
-            if m["Type"] == "volume"
-        }
-        parent = mounts.get("/data")
-        drive = mounts.get("/data/disk0")
-        if not parent or not drive or parent["Name"] != drive["Name"]:
-            raise RuntimeError(
-                "native drive must be a direct mount of the owned disk0 subdirectory: "
-                + node
-            )
-
-
-def identity(container):
-    return {key: container[key] for key in ["Id", "RestartCount"]} | {
-        "StartedAt": container["State"]["StartedAt"],
-        "Pid": container["State"]["Pid"],
-    }
+    return traffic_evidence.topology(
+        "inventory",
+        containers=json.loads(run(["docker", "inspect", *ids])),
+        project=PROJECT,
+        workdir=str(ROOT),
+    )
 
 
 def check_survivors(before, after, target):
-    for name in SERVICES - {target}:
-        if (
-            identity(before[name]) != identity(after[name])
-            or not after[name]["State"]["Running"]
-        ):
-            raise RuntimeError("survivor restarted or stopped: " + name)
+    traffic_evidence.topology("survivors", before=before, after=after, target=target)
 
 
 def volumes(containers):
@@ -208,13 +172,11 @@ def volumes(containers):
             if m["Type"] == "volume"
         }
     )
-    values = json.loads(run(["docker", "volume", "inspect", *names]))
-    if any(
-        (v.get("Labels") or {}).get("com.docker.compose.project") != PROJECT
-        for v in values
-    ):
-        raise RuntimeError("foreign volume")
-    return {v["Name"]: v["CreatedAt"] for v in values}
+    return traffic_evidence.topology(
+        "volumes",
+        volumes=json.loads(run(["docker", "volume", "inspect", *names])),
+        project=PROJECT,
+    )
 
 
 def history():
@@ -543,7 +505,7 @@ def live_prefix(case, processes):
     return prefix
 
 
-def prepare_empty(volume, original):
+def prepare_empty(volume, original, audit_image):
     short = original["Labels"]["com.docker.compose.volume"]
     run(
         [
@@ -565,11 +527,13 @@ def prepare_empty(volume, original):
             "--rm",
             "--network",
             "none",
+            "--pull",
+            "never",
             "-v",
             volume + ":/empty",
             "--entrypoint",
             "python",
-            PROJECT + "-tools:dev",
+            audit_image,
             "-c",
             code,
         ],
@@ -578,13 +542,11 @@ def prepare_empty(volume, original):
 
 
 def check_disk_change(before, after, mode, target):
-    if before["deployment"] != after["deployment"]:
-        raise RuntimeError("native deployment changed")
-    changed = {n for n in before["disks"] if before["disks"][n] != after["disks"][n]}
     # Native admin format heal preserves the canonical slot UUID. A physical
     # replacement is proven separately by fencing, volume birth and bytes.
-    if changed - ({target} if mode == "disk" else set()):
-        raise RuntimeError("unexpected native disk UUID transition: " + str(changed))
+    traffic_evidence.topology(
+        "disks", before=before, after=after, mode=mode, target=target
+    )
 
 
 def finish_fault(case, *, success, disk_removed, errors, primary_error):
@@ -618,6 +580,7 @@ def fault(mode, audit_image):
     history()
     verify(BASE, audit_image)
     native_before = json.loads((BASE / "native-membership.json").read_text())
+    original_volumes = json.loads((BASE / "fixture.json").read_text())["volumes"]
     target = os.environ.get("FAULT_TARGET", "rustfs0")
     if target not in TARGETS or mode == "disk" and target == "s3":
         raise ValueError("target/mode not allowed")
@@ -706,28 +669,34 @@ def fault(mode, audit_image):
             phase(case, "injection")
             injected = True
             compose("kill", "-s", "SIGKILL", target)
-            stopped = json.loads(run(["docker", "inspect", before[target]["Id"]]))[0]
-            if stopped["State"]["Running"] or stopped["State"]["ExitCode"] != 137:
-                raise RuntimeError("exact target did not exit 137")
+            (stopped,) = json.loads(run(["docker", "inspect", before[target]["Id"]]))
             save(case / "stopped.json", stopped)
+            volume = traffic_evidence.topology(
+                "stopped",
+                before=before[target],
+                after=stopped,
+                target=target,
+                project=PROJECT,
+                disk=mode == "disk",
+            )
             diagnostics(case, {target: stopped}, "stopped-target")
             if mode == "disk":
-                volume = next(
-                    m["Name"]
-                    for m in stopped["Mounts"]
-                    if m["Type"] == "volume" and m["Destination"] == "/data"
+                (original,) = json.loads(run(["docker", "volume", "inspect", volume]))
+                traffic_evidence.topology(
+                    "removed-volume",
+                    removed=original,
+                    birth=original_volumes[volume],
+                    target=target,
+                    project=PROJECT,
                 )
-                original = json.loads(run(["docker", "volume", "inspect", volume]))[0]
-                if original["Labels"]["com.docker.compose.project"] != PROJECT:
-                    raise RuntimeError("foreign volume")
                 compose("rm", "-f", target)
                 compose("rm", "-f", "init")
                 if stopped["Id"] in run(["docker", "ps", "-aq", "--no-trunc"]).split():
                     raise RuntimeError("old owner not fenced")
+                save(case / "removed-disk.json", original)
                 run(["docker", "volume", "rm", volume])
                 disk_removed = True
-                save(case / "removed-disk.json", original)
-                prepare_empty(volume, original)
+                prepare_empty(volume, original, audit_image)
             outage = time.time()
             phase(case, "outage")
             time.sleep(30)
@@ -798,8 +767,14 @@ def fault(mode, audit_image):
                 )
             if mode == "disk":
                 new_volumes = volumes(after)
-                if new_volumes[volume] == original["CreatedAt"]:
-                    raise RuntimeError("volume birth unchanged")
+                traffic_evidence.topology(
+                    "replaced-volume",
+                    before=original_volumes,
+                    after=new_volumes,
+                    removed=original,
+                    target=target,
+                    project=PROJECT,
+                )
                 fixture = json.loads((BASE / "fixture.json").read_text())
                 fixture["volumes"] = new_volumes
                 fixture["native_identity"] = native_after
@@ -901,14 +876,14 @@ def recover_replacement(audit_image):
         raise RuntimeError("original owner is still registered")
     removed = json.loads((case / "removed-disk.json").read_text())
     current_volumes = volumes(current)
-    if set(current_volumes) != set(bound["volumes"]):
-        raise RuntimeError("unexpected native volume set during recovery")
-    changed = {n for n in current_volumes if current_volumes[n] != bound["volumes"][n]}
-    if (
-        changed != {removed["Name"]}
-        or removed["Labels"]["com.docker.compose.project"] != PROJECT
-    ):
-        raise RuntimeError("volume births do not prove only the declared replacement")
+    traffic_evidence.topology(
+        "replaced-volume",
+        before=bound["volumes"],
+        after=current_volumes,
+        removed=removed,
+        target=target,
+        project=PROJECT,
+    )
     history()
     recovery = case / ("recovery-" + uuid.uuid4().hex)
     recovery.mkdir()

@@ -9,6 +9,7 @@ fn main() {
         "Cargo.lock",
         "build.rs",
         "src/main.rs",
+        "src/topology.rs",
         "src/traffic.rs",
     ] {
         println!("cargo:rerun-if-changed={name}");

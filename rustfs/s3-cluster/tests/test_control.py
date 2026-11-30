@@ -10,7 +10,7 @@ from copy import deepcopy
 from unittest.mock import patch
 import cold_reopen
 import control
-from control import SERVICES, check_survivors, check_disk_change, validate_mounts
+from control import SERVICES, check_survivors, check_disk_change
 from cold_reopen import ensure_idle
 
 
@@ -190,20 +190,46 @@ class Survivors(unittest.TestCase):
 
 class DriveMounts(unittest.TestCase):
     def test_parent_only_directory_is_rejected_before_seeding(self):
-        nodes = {
-            f"rustfs{i}": {
+        nodes = []
+        for name in sorted(SERVICES):
+            node = {
+                "Id": name,
+                "Config": {
+                    "Labels": {
+                        "com.docker.compose.project": control.PROJECT,
+                        "com.docker.compose.service": name,
+                        "com.docker.compose.project.working_dir": str(control.ROOT),
+                    },
+                },
+                "Mounts": [],
+            }
+            nodes.append(node)
+            if name == "s3":
+                continue
+            volume = f"{control.PROJECT}_data{name[-1]}0"
+            node.update({
                 "Mounts": [
-                    {"Type": "volume", "Name": f"data{i}0", "Destination": "/data"},
+                    {"Type": "volume", "Name": volume, "Destination": "/data"},
                     {
                         "Type": "volume",
-                        "Name": f"data{i}0",
+                        "Name": volume,
                         "Destination": "/data/disk0",
                     },
-                ]
-            }
-            for i in range(4)
-        }
-        validate_mounts(nodes)
-        nodes["rustfs2"]["Mounts"].pop()
-        with self.assertRaisesRegex(RuntimeError, "direct mount"):
-            validate_mounts(nodes)
+                ],
+                "HostConfig": {
+                    "Mounts": [{
+                        "Target": "/data/disk0",
+                        "Type": "volume",
+                        "Source": volume,
+                        "VolumeOptions": {"Subpath": "disk0"},
+                    }],
+                },
+            })
+        with (
+            patch.object(control, "compose", return_value=" ".join(SERVICES)),
+            patch.object(control, "run", side_effect=lambda *_: json.dumps(nodes)),
+        ):
+            self.assertEqual(set(control.inventory()), SERVICES)
+            nodes[2]["Mounts"].pop()
+            with self.assertRaisesRegex(RuntimeError, "direct mount"):
+                control.inventory()

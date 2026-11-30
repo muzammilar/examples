@@ -5,6 +5,7 @@ import time
 import uuid
 
 import control as c
+from traffic_evidence import topology
 
 
 def ensure_idle():
@@ -42,20 +43,11 @@ def main():
         stopped = True
         c.compose("stop", "--timeout", "30", *sorted(c.SERVICES), timeout=180)
         offline = c.inventory()
-        if any(v["State"]["Running"] for v in offline.values()):
-            raise RuntimeError("full shutdown did not stop every owned process")
+        topology("full-stop", before=before, offline=offline)
         c.save(case / "offline.json", offline)
         c.compose("up", "-d", "--wait", "--wait-timeout", "300", timeout=360)
         after = c.fixture_check(audit_image)
-        for name in c.SERVICES:
-            if (
-                after[name]["Id"] != before[name]["Id"]
-                or after[name]["State"]["StartedAt"]
-                == before[name]["State"]["StartedAt"]
-            ):
-                raise RuntimeError(
-                    "expected retained container with a restarted process: " + name
-                )
+        topology("reopen", before=before, after=after)
         c.verify(c.BASE, audit_image, keep_golden=True)
         c.save(case / "after.json", after)
         for name in [
