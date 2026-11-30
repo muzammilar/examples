@@ -160,3 +160,29 @@ def heal_complete(result, *, minimum_objects=0):
     # an independent all-shard byte count; external GETs and raw fingerprints
     # remain separate gates.
     return True
+
+
+def saved_report_proof(heal, views, required):
+    if not heal_complete(heal, minimum_objects=required):
+        raise RuntimeError("native heal is unfinished")
+    identity = member_identity(views, repaired=True)
+    if identity is None or not all(
+        replacement_complete(v["replacement"]) for v in views.values()
+    ):
+        raise RuntimeError("native health/replacement is unfinished or unknown")
+    return {"identity": identity, "heal_counters": heal["outcome"]["counters"]}
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+
+    if sys.argv[1:] != ["report-proof"]:
+        sys.exit("Usage: native_health.py report-proof < proof-request.json")
+    request = json.load(sys.stdin)
+    proof = saved_report_proof(
+        json.loads(request["heal_json"]),
+        json.loads(request["views_json"]),
+        request["required"],
+    )
+    print(json.dumps(proof, allow_nan=False))

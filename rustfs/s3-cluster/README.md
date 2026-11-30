@@ -128,6 +128,26 @@ caches remain warm. It is not a cold-query benchmark.
 It rejects running example-owned one-off workload/check containers and compares
 the pre-stop immutable payload fingerprints without first refreshing them.
 
+### Saved report
+
+`make report RESULTS_DIR=results/<fixture>` replays a saved fixture and
+prints JSON to stdout. It uses Cargo/Rust 1.98+ and invokes the live controller's
+existing Python heal and membership validators on the saved proof files. The
+Rust checks are included in `make unit-test`. Run
+`make check-report-native` with cached locked crates, Rustfmt and Clippy for the
+offline controls. Replay needs no running lab.
+
+Rust and Python produced identical reports for three retained fixtures. The
+current four-fault run verified **16,360 objects, 6,227 write ACKs and 65,440
+metadata copies**. The eight-fault archive `c56b0dcbdd774fe5babe5480b8d26105`
+verified **46,811 objects, 15,910 write ACKs and 187,244 metadata copies** and
+preserved its two failed fault verdicts. The no-fault archive verified **10,133
+objects**. The reporter rejects a full-body proof older than the latest saved
+witness and a physical receipt for a different deployment or older than its
+fingerprint baseline. The native receipt binds the deployment and verified file
+count. Replay checks baseline freshness by modification time and leaves source
+evidence and recorded verdicts intact.
+
 ## Diagnosed setup and recovery findings (2026-11-16–17)
 
 The initial read-only auditor could not read native private format metadata as
@@ -387,7 +407,7 @@ s3-cluster/
   physical.py                # read-only slot/metadata/payload census
   init_storage.py
   cold_reopen.py
-  report.py                  # saved evidence; no live database access
+  scripts/report-curator/   # Rust offline evidence replay
   test_{control,native,physical,reader,teardown,traffic}.py
   prepare_build.py
   docker/Dockerfile.tools

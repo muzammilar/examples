@@ -64,7 +64,7 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **13,288 original Python lines**, with **7,682 to
+Validated removed source totals **13,410 original Python lines**, with **7,804 to
 Rust** and **5,606 to C++**. The ledger records partial owners separately from
 their original line counts. Pinot's migration retired its two shared-source
 aliases and the final 113 SlateDB helper lines they referenced.
@@ -93,6 +93,7 @@ only after the relevant original Python files can be removed.
 | DuckDB/ZFS recovery | C++ | 4,260 | Partial. The default [C++ boot profile](../../duckdb/zfs-recovery/reports/NATIVE_VM_PACKAGED_RECOVERY.json) passed disk replacement, guest crash, standby promotion, legacy handoff and teardown. Archive replay checked 1,038,000 rows. The [optional C++ exporter](../../duckdb/zfs-recovery/guest-archive/runtime-bundle.md) recovered and exported three rows on two QEMU/ZFS clones, including a direct unprivileged run. Normal archive selection and legacy boot still use Python. Zero lines retired. |
 | Garage and shared S3 workload | Rust | 2,710 + 1,800 | Partial. Rust retired 139 Python lines from context preparation and saved reporting. It reproduced all 22 Docker inputs and all report fields across four retained fixtures. The tools image passed 26 offline checks. The [disk replacement diagnostic](../../garage/s3-cluster/reports/RUST_DISK_REPLACEMENT.json) verified 556 new write ACKs and 2,211 required copies. An earlier API suite failed when LIST returned an acknowledged deleted key. Python supplies the default workload, independent reader, physical audit, fault controller and benchmarks. |
 | Ceph S3 cluster | Rust | 2,699 | The default saved report retired 189 original Python lines, including its freshness test. It reproduced both retained fixtures and tightened PG count, scrub and OSD placement checks. The Rust report reuses the live controller's Python identity validator. |
+| RustFS S3 cluster | Rust | 2,346 | The default saved report retired 122 original Python lines and matched three retained fixtures. It preserved two failures in the eight-fault archive and verifies witness freshness and physical deployment identity. The Rust report reuses the live Python heal and membership checks. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,

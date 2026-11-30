@@ -74,7 +74,7 @@ rayforce/duckdb-comparison/projects/rayforce-aof,5,1182,1126,C++,planned,0
 rayforce/duckdb-comparison/projects/rayforce-journal,16,3663,3475,C++,planned,0
 rayforce/duckdb-comparison/projects/snapshots,3,516,493,C++,partial,103
 rust/embedded-databases,2,202,179,Python,planned,0
-rustfs/s3-cluster,16,2346,2155,Rust,planned,0
+rustfs/s3-cluster,16,2346,2155,Rust,partial,122
 seaweedfs/filesystem-cluster,14,1985,1847,Rust,planned,0
 seaweedfs/s3-cluster,16,2072,1908,Rust,planned,0
 slatedb/kubernetes-application,12,2456,2253,Rust,complete,2456
