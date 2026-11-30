@@ -34,6 +34,7 @@ export DOCKER_CONFIG := $(CURDIR)/.build/rust-docker-config
 export COMPOSE_FILE := $(CURDIR)/docker-compose.yml:$(CURDIR)/docker-compose.rust.yml
 export COMPOSE_DISABLE_ENV_FILE := 1
 unexport DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_API_VERSION COMPOSE_ENV_FILES
+unexport GARAGE_BOUND_RUST_IMAGE GARAGE_BOUND_TOOLS_IMAGE
 ifneq ($(filter benchmark failover disk-failure gateway-failure multipart-failure test-production,$(MAKECMDGOALS)),)
 $(error S3_DRIVER=rust fault/benchmark parity is unqualified)
 endif
@@ -177,4 +178,12 @@ rust-finish-down:
 	python3 scripts/control.py record-rust-cleanup
 ifeq ($(S3_DRIVER),rust)
 rust-finish-down: rust-lifecycle-prepare
+endif
+
+.PHONY: rust-disk-failure
+rust-disk-failure:
+	@test "$(S3_DRIVER)" = rust || { echo 'Use S3_DRIVER=rust'; exit 1; }
+	python3 scripts/control.py rust-disk
+ifeq ($(S3_DRIVER),rust)
+rust-disk-failure: rust-lifecycle-prepare
 endif

@@ -61,6 +61,8 @@ class RustDriverContracts(unittest.TestCase):
             ("DOCKER_CONFIG", "/outside"),
             ("S3_SECRET_KEY", "not-the-lab-key"),
             ("GARAGE_CONFIG_DIR", "/outside"),
+            ("GARAGE_BOUND_RUST_IMAGE", "other-image"),
+            ("GARAGE_BOUND_TOOLS_IMAGE", "other-image"),
         ]:
             with self.subTest(key=key), patch.dict(os.environ, {key: bad}):
                 with self.assertRaises(RuntimeError):
@@ -197,7 +199,7 @@ class RustDriverContracts(unittest.TestCase):
                 control.verify(self.base)
             queues.assert_not_called()
 
-    def teardown_fixture(self):
+    def teardown_fixture(self, *, completed_disk=False):
         token = "11111111-1111-4111-8111-111111111111"
         resources = {
             "containers": ["original"],
@@ -205,15 +207,15 @@ class RustDriverContracts(unittest.TestCase):
             "networks": ["original-network"],
             "daemon": {"id": "daemon", "endpoint": "unix:///fixture.sock"},
         }
-        control.seal_json(
-            self.base / "fixture.json",
-            {
-                "id": token,
-                "s3_driver": "rust",
-                "stage": "ready",
-                "rust_resources": resources,
-            },
-        )
+        fixture = {
+            "id": token,
+            "s3_driver": "rust",
+            "stage": "ready",
+            "rust_resources": resources,
+        }
+        if completed_disk:
+            self.completed_disk_case(fixture)
+        control.seal_json(self.base / "fixture.json", fixture)
         for name in (
             "manifest.json",
             "seed.json",
@@ -481,6 +483,31 @@ class RustDriverContracts(unittest.TestCase):
                 control.main()
             tool.assert_not_called()
 
+    def test_published_cases_without_correctness_report_are_not_replayed(self):
+        manifest = self.base / "cases-manifest.json"
+        manifest.write_text("published case manifest")
+        publications = self.base / "publication-history"
+        publications.mkdir()
+        journal = publications / "cases-test.jsonl"
+        journal.write_text("retained case journal")
+        with (
+            patch.object(control.os, "chdir"),
+            patch.object(control.sys, "argv", ["control.py", "rust-test-check"]),
+            patch.object(control, "fixture_check"),
+            patch.object(
+                control, "rust_receipt_paths", return_value=(self.base / "drop-intent", None)
+            ),
+            patch.object(control, "tool") as tool,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "published without .*make verify"):
+                control.main()
+            tool.assert_not_called()
+            (self.base / "correctness.json").write_text("previously qualified cases")
+            control.main()
+            tool.assert_called_once_with(self.base, "verify-healthy")
+        self.assertEqual(manifest.read_text(), "published case manifest")
+        self.assertEqual(journal.read_text(), "retained case journal")
+
     def test_fault_action_refused_before_native_calls(self):
         with patch.object(control.os, "chdir"), patch.object(
             control.sys, "argv", ["control.py", "disk"]
@@ -491,6 +518,361 @@ class RustDriverContracts(unittest.TestCase):
                 control.main()
             fault.assert_not_called()
             compose.assert_not_called()
+
+    def test_rust_disk_dispatch_is_explicit(self):
+        with patch.object(control.os, "chdir"), patch.object(
+            control.sys, "argv", ["control.py", "rust-disk"]
+        ), patch.object(control, "fault") as fault:
+            control.main()
+            fault.assert_called_once_with("disk")
+            fault.reset_mock()
+            with patch.dict(os.environ, S3_DRIVER="python"), self.assertRaisesRegex(
+                RuntimeError, "requires the Rust lifecycle"
+            ):
+                control.main()
+            fault.assert_not_called()
+
+    def test_disk_readback_dispatch_uses_rust_fault_history_and_native_audit(self):
+        (self.base / "churn.jsonl").touch()
+        with patch.object(control, "healthy"), patch.object(
+            control, "compose", return_value="ok"
+        ) as compose, patch.object(control, "native") as native, patch.object(
+            control, "queues"
+        ):
+            control.verify(self.base)
+        self.assertEqual(compose.call_args.args[-2:], ("rust-lifecycle-workload", "verify"))
+        self.assertEqual([call.args[1] for call in native.call_args_list], ["snapshot", "wait"])
+
+    def test_disk_fault_actors_use_exact_images_modes_and_duration(self):
+        writer_image = "sha256:" + "a" * 64
+        reader_image = "sha256:" + "b" * 64
+        with patch.object(control, "run", side_effect=[
+            json.dumps([{"Id": writer_image}]), json.dumps([{"Id": reader_image}])
+        ]), patch.object(control.subprocess, "run", return_value=subprocess.CompletedProcess(
+            [], 1, "", "use churn|churn-writer|drop\n"
+        )) as probe, patch.dict(os.environ, FAULT_DURATION="73"):
+            actors = control.rust_disk_actors()
+            case_info = {
+                "s3_driver": "rust", "actors": actors,
+                "fault_duration_seconds": control.rust_fault_duration(),
+            }
+            self.assertEqual(probe.call_args.args[0][-2:], [writer_image, "--help"])
+            self.assertIn("none", probe.call_args.args[0])
+            with patch.dict(os.environ, FAULT_DURATION="900"):
+                writer, writer_env = control.fault_actor(self.base, "test-writer", "writer", case_info)
+                reader, reader_env = control.fault_actor(self.base, "test-reader", "reader", case_info)
+            self.assertEqual(writer[-7:], [
+                "--no-deps", "--pull", "never", "--entrypoint", "/app/s3-workload",
+                "rust-lifecycle-workload", "churn-writer",
+            ])
+            self.assertEqual(reader[-8:], [
+                "--no-deps", "--pull", "never", "--entrypoint", "python", "tools",
+                "/app/traffic.py", "reader",
+            ])
+            self.assertEqual(writer_env["GARAGE_BOUND_RUST_IMAGE"], writer_image)
+            self.assertEqual(reader_env["GARAGE_BOUND_TOOLS_IMAGE"], reader_image)
+            self.assertNotIn("GARAGE_BOUND_TOOLS_IMAGE", writer_env)
+            self.assertNotIn("GARAGE_BOUND_RUST_IMAGE", reader_env)
+            self.assertEqual((writer_env["DURATION"], reader_env["DURATION"]), ("73", "73"))
+            legacy, legacy_env = control.fault_actor(self.base, "legacy-writer", "writer", {})
+            self.assertEqual(legacy[-5:], ["--entrypoint", "python", "tools", "/app/traffic.py", "writer"])
+            self.assertNotIn("GARAGE_BOUND_RUST_IMAGE", legacy_env)
+            self.assertEqual(legacy_env["DURATION"], "73")
+
+    def test_invalid_rust_fault_duration_cannot_reserve_a_case(self):
+        self.assertEqual(control.rust_fault_duration(), 900)
+        for seconds in (60, 1800):
+            with patch.dict(os.environ, FAULT_DURATION=str(seconds)):
+                self.assertEqual(control.rust_fault_duration(), seconds)
+        with (
+            patch.object(control, "fixture_check") as fixture,
+            patch.object(control, "history") as history,
+            patch.object(control, "rust_disk_actors") as actors,
+        ):
+            for value in ("", "59", "1801", "1m", " 90", "9" * 5000):
+                with self.subTest(value=value[:20]), patch.dict(
+                    os.environ, FAULT_DURATION=value
+                ), self.assertRaisesRegex(RuntimeError, "FAULT_DURATION.*60 to 1800"):
+                    control.fault("disk")
+        fixture.assert_not_called()
+        history.assert_not_called()
+        actors.assert_not_called()
+        self.assertEqual(list(self.base.iterdir()), [])
+
+    def test_rust_disk_preflight_refuses_a_stale_actor_image(self):
+        with patch.object(control, "image_id", return_value="sha256:" + "a" * 64), patch.object(
+            control.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 1, "", "use churn|drop\n"
+            )
+        ), self.assertRaisesRegex(RuntimeError, "image lacks churn-writer"):
+            control.rust_disk_actors()
+        self.assertEqual(list(self.base.iterdir()), [])
+
+    def test_low_disk_headroom_cannot_reserve_a_rust_fault_case(self):
+        control.save(self.base / "block-placement.json", {"block": [0]})
+        control.save(self.base / "physical-baseline.json", ["block"])
+        control.save(self.base / "physical-recovery.json", {"docker_data_free_bytes": 5 * 1024**3})
+        with (
+            patch.object(control, "fixture_check"),
+            patch.object(control, "rust_disk_preflight"),
+            patch.object(control, "rust_disk_actors"),
+            patch.object(control, "history"),
+            patch.object(control, "tool"),
+            patch.object(control, "native"),
+            patch.object(control.subprocess, "Popen") as spawn,
+            self.assertRaisesRegex(RuntimeError, "less than 6 GiB free"),
+        ):
+            control.fault("disk")
+        spawn.assert_not_called()
+        self.assertEqual(list(self.base.glob("fault-disk-*")), [])
+
+    def test_rust_target_image_drift_refuses_before_case_or_actors(self):
+        target = "garage0"
+        running = "sha256:" + "a" * 64
+        configured = "garage:changed"
+        control.save(self.base / "block-placement.json", {"block": [0]})
+        control.save(self.base / "physical-baseline.json", ["block"])
+        control.save(
+            self.base / "physical-recovery.json", {"docker_data_free_bytes": 6 * 1024**3}
+        )
+        with (
+            patch.object(control, "fixture_check", return_value={target: {"Image": running}}),
+            patch.object(control, "rust_disk_preflight"),
+            patch.object(control, "history"),
+            patch.object(control, "tool"),
+            patch.object(control, "native"),
+            patch.object(control, "compose", return_value=json.dumps({
+                "services": {target: {"image": configured}},
+            })) as compose,
+            patch.object(control, "run", return_value=json.dumps([
+                {"Id": "sha256:" + "b" * 64},
+            ])) as run,
+            patch.object(control, "rust_disk_actors") as actors,
+            patch.object(control.subprocess, "Popen") as spawn,
+            self.assertRaisesRegex(RuntimeError, "replacement image differs from running garage0"),
+        ):
+            control.fault("disk")
+        compose.assert_called_once_with("config", "--format", "json")
+        run.assert_called_once_with(["docker", "image", "inspect", configured])
+        actors.assert_not_called()
+        spawn.assert_not_called()
+        self.assertEqual(list(self.base.glob("fault-disk-*")), [])
+
+    def test_rust_target_starts_with_only_the_immutable_image(self):
+        image = "sha256:" + "a" * 64
+        common = ("up", "-d", "--no-deps", "--wait", "--wait-timeout", "120")
+        with patch.dict(os.environ, GARAGE_IMAGE="garage:possibly-retagged"), patch.object(
+            control, "compose"
+        ) as compose:
+            control.start_fault_target("garage0", image)
+            self.assertEqual(
+                compose.call_args.args,
+                (*common, "--no-build", "--pull", "never", "garage0"),
+            )
+            self.assertEqual(compose.call_args.kwargs["env"]["GARAGE_IMAGE"], image)
+            compose.reset_mock()
+            control.start_fault_target("garage0")
+        compose.assert_called_once_with(*common, "garage0", timeout=180)
+
+    def test_rust_disk_completion_rejects_unrelated_resource_changes(self):
+        target = "garage0"
+        before = {
+            name: {
+                "Id": name + "-old", "Image": "pinned-image", "RestartCount": 0,
+                "State": {"StartedAt": "old", "Pid": 1, "Running": True},
+                "Config": {"Labels": {control.RUST_DRIVER_LABEL_KEY: "rust"}},
+                "Mounts": [
+                    {"Type": "volume", "Name": name + "-data", "Destination": "/data"},
+                    {"Type": "volume", "Name": name + "-meta", "Destination": "/meta"},
+                ],
+            }
+            for name in control.SERVICES
+        }
+        after = before | {target: before[target] | {"Id": target + "-new"}}
+        old_resources = {
+            "containers": sorted(c["Id"] for c in before.values()),
+            "volumes": {m["Name"]: "old" for c in before.values() for m in c["Mounts"]},
+            "networks": ["owned-network"], "daemon": {"id": "pinned"},
+        }
+        replacement = old_resources | {
+            "containers": sorted(c["Id"] for c in after.values()),
+            "volumes": old_resources["volumes"] | {target + "-data": "new"},
+        }
+        control.save(self.base / "fixture.json", {"id": "fixture", "rust_resources": old_resources})
+        case = self.base / "fault-disk-test"
+        case.mkdir()
+        control.seal_json(case / "case.json", {"actors": "pinned for this case"})
+        with patch.object(control, "rust_resources", return_value=old_resources):
+            intent = control.rust_disk_intent(case, before, target)
+        self.assertEqual(intent["case_sha256"], control.witness_digest(case / "case.json"))
+        with patch.object(control, "rust_resources", return_value=replacement), patch.object(
+            control, "require_rust_disk"
+        ) as disk:
+            self.assertEqual(control.rust_disk_transition(intent, before, after), replacement)
+            disk.assert_called_once_with(target + "-data", "new")
+        for change in (
+            {"networks": ["different-network"]},
+            {"daemon": {"id": "other"}},
+            {"volumes": replacement["volumes"] | {target + "-meta": "new"}},
+            {"volumes": old_resources["volumes"]},
+            {"containers": old_resources["containers"]},
+        ):
+            with patch.object(control, "rust_resources", return_value=replacement | change), self.assertRaisesRegex(
+                RuntimeError, "unrelated fixture resources"
+            ):
+                control.rust_disk_transition(intent, before, after)
+
+    def test_rust_disk_volume_receipt_requires_driver_and_creation_identity(self):
+        volume = {
+            "Name": "data", "CreatedAt": "original",
+            "Labels": {"com.docker.compose.project": control.PROJECT,
+                       control.RUST_DRIVER_LABEL_KEY: "rust"},
+        }
+        with patch.object(control, "run", return_value=json.dumps([volume])):
+            self.assertEqual(control.require_rust_disk("data", "original"), volume)
+            with self.assertRaisesRegex(RuntimeError, "differs from the Rust disk receipt"):
+                control.require_rust_disk("data", "another")
+            volume["Labels"].pop(control.RUST_DRIVER_LABEL_KEY)
+        with patch.object(control, "run", return_value=json.dumps([volume])), self.assertRaisesRegex(
+            RuntimeError, "differs from the Rust disk receipt"
+        ):
+            control.require_rust_disk("data", "original")
+
+    def test_metadata_marker_helper_uses_the_bound_rust_reader_image(self):
+        native_image = "sha256:" + "a" * 64
+        legacy_image = "garage-s3-cluster-tools:dev"
+        target = {
+            "Mounts": [{"Type": "volume", "Name": "meta", "Destination": "/meta"}],
+        }
+        inspect = {"Labels": {"com.docker.compose.project": control.PROJECT}}
+        case = self.base / "case.json"
+        control.seal_json(case, {"tools_image": native_image})
+        intent = {
+            "metadata": "meta",
+            "resources": {"volumes": {"meta": "original"}},
+            "case_sha256": control.witness_digest(case),
+        }
+        options = [
+            "--network", "none", "-v", "meta:/meta", "--entrypoint", "python",
+        ]
+        script = ["-c", "from pathlib import Path; Path('/meta/data_layout').unlink()"]
+        with (
+            patch.object(control, "require_rust_disk", return_value=inspect) as disk,
+            patch.object(control, "run") as run,
+        ):
+            control.prepare_disk(self.base, target, intent)
+            disk.assert_called_once_with("meta", "original")
+            run.assert_called_once_with(
+                ["docker", "run", "--rm", "--pull", "never", *options, native_image, *script],
+                timeout=30,
+            )
+            run.reset_mock()
+            control.save(case, {"tools_image": "unexpected"})
+            with self.assertRaisesRegex(RuntimeError, "Rust disk actor binding changed"):
+                control.prepare_disk(self.base, target, intent)
+            run.assert_not_called()
+        with (
+            patch.dict(os.environ, S3_DRIVER="python"),
+            patch.object(control, "run", return_value=json.dumps([inspect])) as run,
+        ):
+            control.prepare_disk(self.base, target)
+            self.assertEqual(
+                run.call_args.args[0],
+                ["docker", "run", "--rm", *options, legacy_image, *script],
+            )
+
+    def completed_disk_case(self, fixture):
+        case = self.base / "fault-disk-test"
+        case.mkdir()
+        for name in control.RUST_DISK_WITNESSES:
+            if name == "rust-disk-intent.json":
+                continue
+            if name.endswith(".jsonl"):
+                (case / name).write_text('{"stage":"test"}\n')
+                continue
+            summary = (
+                {"requests": 1, "stopped_by_controller": True}
+                if name == "reader.json" else {"passed": True}
+            )
+            control.seal_json(case / name, summary)
+        control.seal_json(case / "rust-disk-intent.json", {
+            "fixture_id": fixture["id"],
+            "case_sha256": control.witness_digest(case / "case.json"),
+        })
+        receipt = case / "rust-disk-complete.json"
+        control.seal_json(receipt, {"files": control.rust_disk_witnesses(case)})
+        fixture["rust_disk_cases"] = {case.name: control.witness_digest(receipt)}
+        return case
+
+    def test_rust_reader_receipt_requires_controlled_stop_and_exact_request_count(self):
+        path = self.base / "reader.json"
+        with self.assertRaisesRegex(RuntimeError, "Missing or linked Rust reader completion"):
+            control.rust_reader_complete(self.base, 5)
+        for count, stopped in ((5, False), (4, True), (True, True), ("5", True)):
+            with self.subTest(count=count, stopped=stopped):
+                control.save(path, {"requests": count, "stopped_by_controller": stopped})
+                with self.assertRaisesRegex(RuntimeError, "reader did not complete"):
+                    control.rust_reader_complete(self.base, 5)
+        control.save(path, {"requests": 5, "stopped_by_controller": True})
+        control.rust_reader_complete(self.base, 5)
+
+    def test_rust_disk_ownership_witness_preserves_failure(self):
+        fixture = {"id": "bound"}
+        self.assertEqual(control.completed_rust_disks(fixture), {})
+        case = self.completed_disk_case(fixture)
+        with self.assertRaisesRegex(RuntimeError, "Interrupted Rust disk case"):
+            control.completed_rust_disks({"id": fixture["id"]})
+        evidence = control.completed_rust_disks(fixture)
+        for name in (
+            "case.json", "churn.jsonl", "reader.jsonl", "reader.json", "reconciliation.json",
+        ):
+            with self.subTest(name=name):
+                path = case / name
+                original = path.read_bytes()
+                self.assertEqual(
+                    evidence[f"{case.name}/{name}"], hashlib.sha256(original).hexdigest()
+                )
+                path.write_bytes(b"")
+                with self.assertRaisesRegex(RuntimeError, "Rust disk witness changed"):
+                    control.completed_rust_disks(fixture)
+                path.write_bytes(original)
+        receipt = case / "rust-disk-complete.json"
+        (case / "churn.jsonl").write_bytes(b"")
+        control.save(receipt, {"files": control.rust_disk_witnesses(case)})
+        with self.assertRaisesRegex(RuntimeError, "Rust disk completion receipt changed"):
+            control.completed_rust_disks(fixture)
+
+    def test_missing_completed_disk_case_blocks_teardown_and_replay(self):
+        _, resources, _ = self.teardown_fixture(completed_disk=True)
+        with (
+            patch.object(control, "rust_resources", return_value=resources),
+            patch.object(control, "rust_daemon", return_value=resources["daemon"]) as daemon,
+            patch.object(control, "rust_project_empty", return_value=True),
+            patch.object(control, "confirm_rust_absence"),
+            patch.object(control, "compose") as compose,
+        ):
+            case = self.base / "fault-disk-test"
+            hidden = self.base / "lost"
+            case.rename(hidden)
+            with self.assertRaisesRegex(RuntimeError, "Recorded Rust disk case missing"):
+                control.teardown()
+            compose.assert_not_called()
+            hidden.rename(case)
+            control.teardown()
+            marker = (self.base / "teardown.json").read_bytes()
+            daemon.reset_mock()
+            reader_receipt = case / "reader.json"
+            original = reader_receipt.read_bytes()
+            reader_receipt.write_bytes(b"{}")
+            with self.assertRaisesRegex(RuntimeError, "Rust disk witness changed: .*reader.json"):
+                control.teardown()
+            reader_receipt.write_bytes(original)
+            case.rename(hidden)
+            with self.assertRaisesRegex(RuntimeError, "Recorded Rust disk case missing"):
+                control.teardown()
+            daemon.assert_not_called()
+            compose.assert_called_once()
+            self.assertEqual((self.base / "teardown.json").read_bytes(), marker)
 
     def cold_reopen_fixture(self):
         """Model the same bound runtime through healthy, stopped and restarted."""
@@ -721,6 +1103,15 @@ class MakeDriverContracts(unittest.TestCase):
                 self.assertNotIn("docker compose", result.stdout)
         for driver in ["typo", "python rust", ""]:
             self.assertNotEqual(self.make(driver, "test").returncode, 0)
+
+    def test_rust_disk_make_target_keeps_the_default_disk_path(self):
+        result = self.make("rust", "rust-disk-failure")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(result.stdout.index("control.py driver-check"), result.stdout.index("control.py rust-disk"))
+        python = self.make("python", "disk-failure")
+        self.assertEqual(python.returncode, 0, python.stderr)
+        self.assertIn("control.py disk", python.stdout)
+        self.assertNotIn("control.py rust-disk", python.stdout)
 
 
 if __name__ == "__main__":

@@ -624,8 +624,8 @@ engine uses another Unix socket. Use these separate commands.
 
 Every command uses the same driver, Docker daemon and results directory. Compose
 uses a private Docker config, disables `.env` loading and uses lab-only credentials.
-Python remains the default and provides the native physical auditor, fault tests,
-multipart fault injection and benchmarks.
+Python remains the default and provides the native physical auditor, multipart
+fault injection and benchmarks.
 
 Rust infrastructure carries an ownership label on its containers, volumes and
 network. Python setup and cleanup check the live project even when `RESULTS_DIR`
@@ -638,6 +638,30 @@ For retained cold reopen, run `make cold-reopen` with the same settings after
 rechecks the daemon, volumes, network, object bodies and required native block
 copies. Start with a dedicated fixture and run lifecycle commands serially.
 
+After `make test`, `make rust-disk-failure` opts into a disk replacement on the
+same Rust fixture. Separate Rust writer and Python reader containers keep
+issuing requests throughout the fault. The case records both image IDs and
+commands before starting them. Both actors use the same recorded
+`FAULT_DURATION` (default 900 seconds, range 60–1800). For an older retained
+fixture, run `make build` with `S3_DRIVER=rust` if the cached image lacks
+`churn-writer`. Before reserving a case, the controller resolves the configured
+Garage image locally and compares
+its immutable ID with the running target. The replacement uses that ID with
+pulls and builds disabled. The metadata marker helper uses the recorded
+Python reader image ID with pulls disabled.
+
+The native auditor checks exact block owners. Rust verifies the full bucket
+against the sealed baseline, prior fault history, and this run's attempts and
+ACKs. The controller accepts the replacement only after those checks pass and
+the other cluster resources retain their identities. The reader must confirm
+that the controller stopped it and that its request count matches the journal.
+Each completion receipt hashes the actor journals and stop reports and the
+reconciliation output. The fixture records every completed case and its receipt
+hash. A missing case or changed journal fails retained-state checks and teardown
+replay. An interrupted or failed case preserves its journals and blocks mutation until
+diagnosed. The Python lifecycle still provides process, gateway and multipart
+faults and benchmarks.
+
 On a retained Rust fixture, `docker-up` checks the recorded infrastructure and
 `up` rechecks existing data and placement. After teardown, repeat `docker-down`
 to validate the receipt and confirm resource absence on the original daemon. The
@@ -647,9 +671,12 @@ The Rust workload and its Python auditor use separate image tags and stay cached
 for the next build.
 
 Interrupted publication, unreceipted infrastructure and partial removal require
-diagnosis with the original evidence intact. If bucket deletion finished and only
-the bound receipt was interrupted, `make rust-finish-down` checks absence and seals
-the receipt. If all infrastructure was removed before its completion marker was
+diagnosis with the original evidence intact. If the API cases published their
+manifest but the first test failed full readback, preserve the original failure
+and use `make verify` for a separate retained readback without replaying the
+mutations. If bucket deletion finished and only the bound receipt was interrupted,
+`make rust-finish-down` checks absence and seals the receipt. If all infrastructure
+was removed before its completion marker was
 written, `make docker-down` can finish from the recorded teardown intent and the
 observed absence of its resources.
 
@@ -681,3 +708,48 @@ The first bucket drop reported remaining objects. Two subsequent sweeps found
 zero keys on all nine nodes and the gateway. Cleanup resumed against the original
 bound receipt, verified bucket absence and removed the owned infrastructure.
 All 52 host controls passed. [Ownership and cleanup evidence](reports/RUST_PROJECT_OWNERSHIP.json)
+
+### Deleted key briefly returned by LIST
+
+A fresh Rust API run on the same pinned Garage release failed after Garage
+acknowledged deleting `cases/deleted`. The immediate HEAD returned 404, then the
+full LIST still returned the key and the exact verifier exited with an error. The
+configured client made one attempt per request. To probe the same contract, PUT a
+new key, immediately DELETE it, confirm HEAD 404, then list the full bucket and
+check whether the key reappears. The disagreement did not reproduce in the later
+readback. About seven minutes after the DELETE, independent requests to the
+gateway and all nine nodes returned HEAD and GET 404. Both single-page and
+five-key-page listings returned the same 146 live keys and omitted the tombstone.
+The full retained verifier checked all 146 bodies and 543 required native copies.
+The first API run remains failed.
+
+In Garage 2.6.0, each replica filters non-data entries before sending its LIST
+range, and the coordinator merges the returned rows. A replica that has applied
+the delete can omit the key while a lagging replica still returns its earlier data
+row. HEAD reads and merges the full entry before interpreting its tombstone. This
+explains how the reads can disagree. The run did not capture the replicas selected
+for the failed LIST, so its exact participants and convergence time are unknown.
+[LIST handler](https://git.deuxfleurs.fr/Deuxfleurs/garage/src/tag/v2.6.0/src/api/s3/list.rs),
+[replica range filter](https://git.deuxfleurs.fr/Deuxfleurs/garage/src/tag/v2.6.0/src/table/data.rs),
+[range merge](https://git.deuxfleurs.fr/Deuxfleurs/garage/src/tag/v2.6.0/src/table/table.rs),
+[HEAD handler](https://git.deuxfleurs.fr/Deuxfleurs/garage/src/tag/v2.6.0/src/api/s3/get.rs).
+
+### Data-disk replacement with live traffic
+
+After the separate retained verification passed, the disk diagnostic replaced
+Garage node 0's data volume. Its metadata volume, the other 17 volumes and the
+other nine containers kept their identities. During the 30.005 s outage the
+writer acknowledged five PUTs and had one ambiguous completion. The reader
+verified five GETs. Median PUT/GET latency rose from **9.28/3.14 ms** at baseline
+to **5,019/5,007 ms** in the outage. The longest gap between completed reads
+was **10.059 s**. These are observed latencies from one diagnostic with a small
+outage sample.
+
+Recreating the target took **5.813 s** to reach ready. The native auditor restored
+59 affected baseline blocks and verified all 774 required copies for the live
+prefix, including 77 new ACKs, before the writer stopped. Final reconciliation
+verified **702 exact bodies, 556 new write ACKs, 939 successful live GETs and
+2,211 required native block copies**. No acknowledged object was lost or corrupt.
+The ambiguous PUT was absent at final verification. Bucket cleanup and repeated
+teardown passed, with the original API failure evidence preserved.
+[Disk replacement and failed API evidence](reports/RUST_DISK_REPLACEMENT.json)

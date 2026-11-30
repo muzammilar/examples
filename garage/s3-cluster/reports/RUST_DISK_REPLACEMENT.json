@@ -1,0 +1,194 @@
+{
+  "date_local": "2026-11-29",
+  "scope": "One isolated correctness and data-disk replacement diagnostic; no sustained benchmark.",
+  "environment": {
+    "garage": "2.6.0",
+    "docker": "29.5.3",
+    "architecture": "aarch64",
+    "storage_nodes": 9,
+    "gateway_nodes": 1,
+    "replicas": 3,
+    "docker_free_bytes_before_fault": 9518567424
+  },
+  "fixture_id": "1fef2e7e-82f5-4975-8d0c-fa9e673b97dd",
+  "ignored_disk_case": "results/rust-lifecycle-disk-20261129/fault-disk-garage0-20261129T211003-3c9a2cf1",
+  "ignored_api_failure_evidence": "results/rust-lifecycle-disk-diagnostics-20261129",
+  "setup": {
+    "small_objects": 140,
+    "small_bytes_each": 4096,
+    "large_objects": 1,
+    "large_bytes_each": 1048576,
+    "seed_workers": 4
+  },
+  "initial_api_test": {
+    "passed": false,
+    "delete_ack_utc": "2026-11-30T05:02:01.047230+00:00",
+    "immediate_head_status_inferred_from_control_flow": 404,
+    "full_list_incorrectly_returned": "cases/deleted",
+    "convergence_sample_utc": "2026-11-30T05:09:06.186039+00:00",
+    "endpoints_checked": 10,
+    "later_head_and_get_status": 404,
+    "later_list_live_keys": 146,
+    "later_list_pages_at_five_keys": 30,
+    "retained_full_body_objects": 146,
+    "retained_full_body_bytes": 37277696,
+    "retained_required_native_copies": 543,
+    "first_case_journal_sha256": "e801bf34f4ae2f5924c4cf2a56d5e99ca1e8304eded3f535049dad42c4521b8c",
+    "first_case_manifest_sha256": "43423fbb0da90879149c7838ce868e985aa9f47aa5c54e1411ea5bcb6ce79851",
+    "test_log_sha256": "46ad8e556f787144459f74b5956efde981a71b83350350daafd6b072a7d30e8c",
+    "independent_readback_sha256": "79550587550fd24fbd9fb7c52048bcbc59811bcc34e4c57e941ae1b8290ef566"
+  },
+  "disk_diagnostic": {
+    "passed": true,
+    "completion_sha256": "22b711ff8e369935c4d358452d706d872ee85b86ff3de7494f527d82575d3ad2",
+    "controller_sha256": "557ec9dcefd0d8b28b75c26162b166c91bc0266bb6acd2e4ab399750cc98f271",
+    "target": "garage0",
+    "target_image": "sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013",
+    "actors": {
+      "writer": {
+        "service": "rust-lifecycle-workload",
+        "image": "sha256:724698d65bc120f9467cbaa87de6456c2907c5272246bf0589f2e8e199d86fe1",
+        "entrypoint": "/app/s3-workload",
+        "args": [
+          "churn-writer"
+        ]
+      },
+      "reader": {
+        "service": "tools",
+        "image": "sha256:9fe504d2d319e62039b621c2979db67d762898e3559c5a5c2b3ace95fb206f31",
+        "entrypoint": "python",
+        "args": [
+          "/app/traffic.py",
+          "reader"
+        ]
+      }
+    },
+    "other_containers_unchanged": 9,
+    "volumes_replaced": [
+      "garage-s3-cluster_data0"
+    ],
+    "other_volumes_preserved": 17,
+    "affected_baseline_blocks": 59,
+    "failover_ready_seconds_from_recreate": 5.812819374987157,
+    "repair_to_live_prefix_verified_seconds": 66.54713582992554,
+    "injection_to_verified_seconds": 109.72202610969543,
+    "live_prefix_acks": 77,
+    "live_prefix_native_copies": 774,
+    "writer": {
+      "attempt": 557,
+      "ack": 556,
+      "ambiguous": 1
+    },
+    "reader": {
+      "get": 939
+    },
+    "longest_read_completion_gap_seconds": 10.059333086013794,
+    "phases": {
+      "baseline": {
+        "seconds": 6.01999306678772,
+        "write_acks": 71,
+        "ambiguous_writes": 0,
+        "verified_gets": 87,
+        "get_errors": 0,
+        "ack_p50_ms": 9.27625,
+        "ack_p99_ms": 89.305708,
+        "get_p50_ms": 3.1351249999715947,
+        "get_p99_ms": 203.5119579959428
+      },
+      "injection": {
+        "seconds": 0.6776981353759766,
+        "write_acks": 0,
+        "ambiguous_writes": 0,
+        "verified_gets": 1,
+        "get_errors": 0,
+        "get_p50_ms": 2.951249996840488,
+        "get_p99_ms": 2.951249996840488
+      },
+      "outage": {
+        "seconds": 30.004647970199585,
+        "write_acks": 5,
+        "ambiguous_writes": 1,
+        "verified_gets": 5,
+        "get_errors": 0,
+        "ack_p50_ms": 5019.454169000001,
+        "ack_p99_ms": 5092.5604189999995,
+        "get_p50_ms": 5007.361335003225,
+        "get_p99_ms": 10008.155003997672
+      },
+      "repair": {
+        "seconds": 66.54713582992554,
+        "write_acks": 473,
+        "ambiguous_writes": 0,
+        "verified_gets": 642,
+        "get_errors": 0,
+        "ack_p50_ms": 13.865416,
+        "ack_p99_ms": 5014.070419000001,
+        "get_p50_ms": 2.880209001887124,
+        "get_p99_ms": 1356.3065010021091
+      },
+      "after": {
+        "seconds": 0.806555986404419,
+        "write_acks": 7,
+        "ambiguous_writes": 0,
+        "verified_gets": 14,
+        "get_errors": 0,
+        "ack_p50_ms": 43.928166999999995,
+        "ack_p99_ms": 84.00525,
+        "get_p50_ms": 2.2984169991104864,
+        "get_p99_ms": 42.94695799762849
+      },
+      "reconcile": {
+        "seconds": 11.685988187789917,
+        "write_acks": 0,
+        "ambiguous_writes": 0,
+        "verified_gets": 190,
+        "get_errors": 0,
+        "get_p50_ms": 2.8722920033033006,
+        "get_p99_ms": 72.57279199984623
+      }
+    },
+    "ambiguous_write_visible_at_final_verification": false,
+    "reconciliation": {
+      "bytes_verified": 55496704,
+      "corrupt_objects": 0,
+      "extra_or_duplicate_keys": 0,
+      "missing_acknowledged_keys": 0,
+      "objects_verified": 702,
+      "stale_versions": 0
+    },
+    "native_copies": 2211,
+    "missing_native_copies": 0,
+    "misplaced_native_blocks": 0,
+    "corrupt_native_blocks": 0
+  },
+  "cleanup": {
+    "aborted_uploads": 0,
+    "bucket_deleted": true,
+    "deleted_objects": 702,
+    "teardown": {
+      "fixture_id": "1fef2e7e-82f5-4975-8d0c-fa9e673b97dd",
+      "teardown_intent_sha256": "ac302a2367e298a1f428f5faaf92be16ae1e0238d70a48d0153e625467ddca15",
+      "finished": true
+    },
+    "repeated_teardown_and_resource_absence_verified": true,
+    "failure_evidence_checksums_preserved": true
+  },
+  "command_exit_codes": {
+    "01-docker-up": 0,
+    "02-up": 0,
+    "03-test": 2,
+    "04-retained-verify": 0,
+    "05-replay-guard": 2,
+    "06-retained-up": 0,
+    "07-disk-replacement": 0,
+    "08-post-fault-verify": 0,
+    "09-down": 0,
+    "10-docker-down": 0,
+    "11-repeat-docker-down": 0
+  },
+  "unmeasured": [
+    "sustained throughput",
+    "phase-level CPU/memory and disk I/O",
+    "codec compression"
+  ]
+}

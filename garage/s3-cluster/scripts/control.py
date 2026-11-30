@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -26,6 +27,23 @@ SERVICES = {*[f"garage{i}" for i in range(9)], "s3"}
 TARGETS = SERVICES
 USER = f"{os.getuid()}:{os.getgid()}"
 RUST_PROJECT_LABEL = "label=com.muzammilar.garage.s3-driver=rust"
+RUST_DRIVER_LABEL_KEY = "com.muzammilar.garage.s3-driver"
+BOUND_ACTOR_IMAGES = {
+    "rust-lifecycle-workload": "GARAGE_BOUND_RUST_IMAGE",
+    "tools": "GARAGE_BOUND_TOOLS_IMAGE",
+}
+RUST_DISK_WITNESSES = (
+    "rust-disk-intent.json",
+    "case.json",
+    "status.json",
+    "result.json",
+    "churn.jsonl",
+    "reader.jsonl",
+    "reconciliation.json",
+    "churn-run.json",
+    "writer.json",
+    "reader.json",
+)
 
 
 def s3_driver():
@@ -38,6 +56,8 @@ def s3_driver():
 def driver_check():
     driver = s3_driver()
     if driver == "rust":
+        if any(key in os.environ for key in BOUND_ACTOR_IMAGES.values()):
+            raise RuntimeError("Set Rust actor images through the disk case only")
         if PROJECT != "garage-s3-cluster" or not os.environ.get(
             "DOCKER_HOST", ""
         ).startswith("unix:///"):
@@ -189,6 +209,160 @@ def save(path, value):
     os.replace(path.with_suffix(".tmp"), path)
 
 
+def tools_image():
+    suffix = "rust-audit" if s3_driver() == "rust" else "tools"
+    return f"{PROJECT}-{suffix}:dev"
+
+
+def image_id(tag):
+    (image,) = json.loads(run(["docker", "image", "inspect", tag]))
+    digest = image["Id"]
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        raise RuntimeError("Docker did not resolve an immutable image ID: " + tag)
+    return digest
+
+
+def rust_disk_image(target, running_image):
+    configured = json.loads(compose("config", "--format", "json"))
+    reference = configured["services"][target]["image"]
+    resolved = image_id(reference)
+    if resolved != running_image:
+        raise RuntimeError(f"Rust replacement image differs from running {target}: {reference}")
+    return resolved
+
+
+def start_fault_target(target, rust_image=None):
+    options = ["up", "-d", "--no-deps", "--wait", "--wait-timeout", "120"]
+    if rust_image is None:
+        compose(*options, target, timeout=180)
+    else:
+        compose(
+            *options, "--no-build", "--pull", "never", target,
+            env=os.environ | {"GARAGE_IMAGE": rust_image}, timeout=180,
+        )
+
+
+def rust_disk_actors():
+    writer = image_id(f"{PROJECT}-rust-lifecycle-workload:dev")
+    # Detect an older cached driver before creating a disk case or starting traffic.
+    probe = subprocess.run(
+        ["docker", "run", "--rm", "--pull", "never", "--network", "none",
+         "--entrypoint", "/app/s3-workload", writer, "--help"],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    if probe.returncode != 1:
+        raise RuntimeError(
+            f"Rust actor capability probe exited {probe.returncode}: "
+            + probe.stderr.strip()
+        )
+    usage = probe.stderr.strip().removeprefix("use ").split("|")
+    if "churn-writer" not in usage:
+        raise RuntimeError(
+            "Rust workload image lacks churn-writer; run make build with S3_DRIVER=rust"
+        )
+    return {
+        "writer": {
+            "service": "rust-lifecycle-workload",
+            "image": writer,
+            "entrypoint": "/app/s3-workload",
+            "args": ["churn-writer"],
+        },
+        "reader": {
+            "service": "tools",
+            "image": image_id(tools_image()),
+            "entrypoint": "python",
+            "args": ["/app/traffic.py", "reader"],
+        },
+    }
+
+
+def rust_fault_duration():
+    value = os.environ.get("FAULT_DURATION", "900")
+    if re.fullmatch(r"[0-9]{1,4}", value):
+        seconds = int(value)
+        if 60 <= seconds <= 1800:
+            return seconds
+    raise RuntimeError("Rust FAULT_DURATION must be an integer from 60 to 1800 seconds")
+
+
+def fault_actor(case, name, role, case_info):
+    command = COMPOSE + ["run", "--rm", "-T", "--name", name, "--user", USER]
+    env = env_for(case)
+    if case_info.get("s3_driver") != "rust":
+        command += ["--entrypoint", "python", "tools", "/app/traffic.py", role]
+    else:
+        actor = case_info["actors"][role]
+        service = actor["service"]
+        env["DURATION"] = str(case_info["fault_duration_seconds"])
+        env[BOUND_ACTOR_IMAGES[service]] = actor["image"]
+        command += [
+            "--no-deps", "--pull", "never", "--entrypoint", actor["entrypoint"],
+            service, *actor["args"],
+        ]
+    return command, env
+
+
+def witness_digest(path):
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError("Missing or linked Rust witness: " + str(path))
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def rust_disk_witnesses(case):
+    return {name: witness_digest(case / name) for name in RUST_DISK_WITNESSES}
+
+
+def rust_reader_complete(case, requests):
+    path = case / "reader.json"
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError("Missing or linked Rust reader completion: " + str(path))
+    receipt = json.loads(path.read_text())
+    count = receipt.get("requests")
+    if (
+        receipt.get("stopped_by_controller") is not True
+        or type(count) is not int
+        or count != requests
+        or count < 1
+    ):
+        raise RuntimeError("Rust reader did not complete the bound disk case: " + str(path))
+
+
+def completed_rust_disks(fixture):
+    roster = fixture.get("rust_disk_cases", {})
+    if not isinstance(roster, dict):
+        raise RuntimeError("Invalid Rust disk completion roster")
+    missing = set(roster)
+    witnessed = {}
+    for case in sorted(BASE.glob("fault-disk-*")):
+        if case.is_symlink() or not case.is_dir():
+            raise RuntimeError("Unexpected Rust disk case path: " + str(case))
+        if case.name not in roster:
+            raise RuntimeError("Interrupted Rust disk case; preserve " + str(case))
+        receipt = case / "rust-disk-complete.json"
+        receipt_digest = witness_digest(receipt)
+        if roster[case.name] != receipt_digest:
+            raise RuntimeError("Rust disk completion receipt changed: " + str(receipt))
+        value = json.loads(receipt.read_text())
+        hashes = rust_disk_witnesses(case)
+        if set(value.get("files", {})) != set(hashes):
+            raise RuntimeError("Invalid Rust disk witness roster: " + str(receipt))
+        for name, digest in hashes.items():
+            if value["files"][name] != digest:
+                raise RuntimeError("Rust disk witness changed: " + str(case / name))
+        intent = json.loads((case / "rust-disk-intent.json").read_text())
+        if intent["fixture_id"] != fixture["id"] or intent["case_sha256"] != hashes["case.json"]:
+            raise RuntimeError("Rust disk actor binding changed: " + str(case))
+        if json.loads((case / "status.json").read_text()).get("passed") is not True:
+            raise RuntimeError("Rust disk case remains failed: " + str(case))
+        missing.remove(case.name)
+        witnessed.update({f"{case.name}/{name}": digest for name, digest in hashes.items()})
+        witnessed[f"{case.name}/{receipt.name}"] = receipt_digest
+    if missing:
+        raise RuntimeError("Recorded Rust disk case missing: " + ", ".join(sorted(missing)))
+    return witnessed
+
+
 def tool(directory, *args, entrypoint=None, timeout=900):
     options = ["run", "--rm", "-T", "--user", USER]
     if entrypoint:
@@ -202,6 +376,7 @@ def tool(directory, *args, entrypoint=None, timeout=900):
             "probe",
             "drop",
             "verify-healthy",
+            "verify",
             "archive",
             "confirm-absent",
         }:
@@ -319,6 +494,7 @@ def rust_creation_check(*, retire=False):
             raise RuntimeError(
                 "Rust infrastructure does not match its retained fixture"
             )
+        completed_rust_disks(fixture)
         return False
     if not rust_project_empty():
         raise RuntimeError("Rust creation refuses unreceipted project resources")
@@ -358,7 +534,7 @@ def record_rust_infrastructure():
     )
 
 
-def rust_files():
+def rust_files(fixture):
     names = {
         "fixture.json",
         "manifest.json",
@@ -375,13 +551,9 @@ def rust_files():
     if not history.is_dir() or history.is_symlink():
         raise RuntimeError("Missing real Rust publication history")
     names.update(str(p.relative_to(BASE)) for p in history.iterdir())
-    hashes = {}
+    hashes = completed_rust_disks(fixture)
     for name in sorted(names):
-        path = BASE / name
-        if path.is_symlink() or not path.is_file():
-            raise RuntimeError("Missing or linked Rust cleanup witness")
-        with path.open("rb") as stream:
-            hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+        hashes[name] = witness_digest(BASE / name)
     return hashes
 
 
@@ -401,7 +573,7 @@ def rust_binding(resources=None):
         "project": PROJECT,
         "root": str(ROOT),
         "resources": resources,
-        "files": rust_files(),
+        "files": rust_files(fixture),
     }
 
 
@@ -546,6 +718,83 @@ def volumes(containers):
     return {v["Name"]: v["CreatedAt"] for v in values}
 
 
+def mounted_volume(container, destination):
+    mounts = [
+        m["Name"] for m in container["Mounts"]
+        if m["Type"] == "volume" and m["Destination"] == destination
+    ]
+    if len(mounts) != 1:
+        raise RuntimeError("Expected one owned volume at " + destination)
+    return mounts[0]
+
+
+def rust_disk_preflight():
+    intent, _ = rust_receipt_paths()
+    if intent.exists() or intent.is_symlink():
+        raise RuntimeError("Rust cleanup already started; refusing disk replacement")
+    generated = ROOT / "config/generated"
+    config = sorted(generated.glob("garage*.toml"))
+    marker = generated / "runtime-config.sha256"
+    digest = hashlib.sha256(b"".join(path.read_bytes() for path in config)).hexdigest()
+    if len(config) != 9 or not marker.is_file() or marker.read_text().strip() != digest:
+        raise RuntimeError("Rust disk replacement requires the prepared runtime configuration")
+
+
+def rust_disk_intent(case, before, target):
+    fixture = json.loads((BASE / "fixture.json").read_text())
+    resources = rust_resources(before)
+    if fixture.get("rust_resources") != resources:
+        raise RuntimeError("Rust disk target is outside the recorded fixture")
+    container = before[target]
+    if container["Config"]["Labels"].get(RUST_DRIVER_LABEL_KEY) != "rust":
+        raise RuntimeError("Rust disk replacement requires the Rust ownership label")
+    intent = {
+        "fixture_id": fixture["id"],
+        "fixture_sha256": witness_digest(BASE / "fixture.json"),
+        "target": target,
+        "case_sha256": witness_digest(case / "case.json"),
+        "data": mounted_volume(container, "/data"),
+        "metadata": mounted_volume(container, "/meta"),
+        "resources": resources,
+    }
+    if intent["data"] == intent["metadata"]:
+        raise RuntimeError("Rust disk target's data and metadata volumes overlap")
+    seal_json(case / "rust-disk-intent.json", intent)
+    return intent
+
+
+def rust_disk_transition(intent, before, after):
+    target = intent["target"]
+    check_survivors(before, after, target)
+    new = after[target]
+    old = before[target]
+    if (
+        new["Id"] == old["Id"]
+        or new["Image"] != old["Image"]
+        or new["Config"]["Labels"].get(RUST_DRIVER_LABEL_KEY) != "rust"
+        or mounted_volume(new, "/data") != intent["data"]
+        or mounted_volume(new, "/meta") != intent["metadata"]
+    ):
+        raise RuntimeError("Rust replacement changed the bound target identity or mount mapping")
+    prior, current = intent["resources"], rust_resources(after)
+    expected_ids = sorted((set(prior["containers"]) - {old["Id"]}) | {new["Id"]})
+    data = intent["data"]
+    if (
+        current["containers"] != expected_ids
+        or current["networks"] != prior["networks"]
+        or current["daemon"] != prior["daemon"]
+        or set(current["volumes"]) != set(prior["volumes"])
+        or {
+            name
+            for name in prior["volumes"]
+            if prior["volumes"][name] != current["volumes"][name]
+        } != {data}
+    ):
+        raise RuntimeError("Rust disk replacement changed unrelated fixture resources")
+    require_rust_disk(data, current["volumes"][data])
+    return current
+
+
 def fixture_check(*, allow_initializing=False):
     driver_check()
     value = json.loads((BASE / "fixture.json").read_text())
@@ -556,8 +805,10 @@ def fixture_check(*, allow_initializing=False):
         raise RuntimeError(
             "interrupted bootstrap requires diagnosis; no seed or oracle is overwritten"
         )
-    if s3_driver() == "rust" and value.get("rust_resources") != rust_resources(current):
-        raise RuntimeError("Rust fixture resource identity changed or is unreceipted")
+    if s3_driver() == "rust":
+        completed_rust_disks(value)
+        if value.get("rust_resources") != rust_resources(current):
+            raise RuntimeError("Rust fixture resource identity changed or is unreceipted")
     if value["project"] != PROJECT or value["volumes"] != volumes(current):
         raise RuntimeError(
             "fixture storage changed; preserve evidence and diagnose before proceeding"
@@ -783,15 +1034,36 @@ def native(directory, mode, processes=None, refresh_pending=False):
     print(log_path.read_text(), end="", flush=True)
 
 
-def prepare_disk(directory, target):
-    mount = next(
-        m
-        for m in target["Mounts"]
-        if m["Type"] == "volume" and m["Destination"] == "/meta"
-    )
-    info = json.loads(run(["docker", "volume", "inspect", mount["Name"]]))[0]
-    if info["Labels"]["com.docker.compose.project"] != PROJECT:
-        raise RuntimeError("refusing foreign metadata disk")
+def require_rust_disk(volume, created_at):
+    info = json.loads(run(["docker", "volume", "inspect", volume]))[0]
+    labels = info.get("Labels") or {}
+    if (
+        info["Name"] != volume
+        or info["CreatedAt"] != created_at
+        or labels.get("com.docker.compose.project") != PROJECT
+        or labels.get(RUST_DRIVER_LABEL_KEY) != "rust"
+    ):
+        raise RuntimeError("Volume differs from the Rust disk receipt: " + volume)
+    return info
+
+
+def prepare_disk(directory, target, rust_intent=None):
+    volume = mounted_volume(target, "/meta")
+    if rust_intent:
+        if volume != rust_intent["metadata"]:
+            raise RuntimeError("Rust metadata disk differs from the replacement intent")
+        info = require_rust_disk(volume, rust_intent["resources"]["volumes"][volume])
+        case = (directory / "case.json").read_bytes()
+        if hashlib.sha256(case).hexdigest() != rust_intent["case_sha256"]:
+            raise RuntimeError("Rust disk actor binding changed: " + str(directory))
+        helper_image = json.loads(case)["tools_image"]
+        pull_options = ["--pull", "never"]
+    else:
+        info = json.loads(run(["docker", "volume", "inspect", volume]))[0]
+        if info["Labels"]["com.docker.compose.project"] != PROJECT:
+            raise RuntimeError("refusing foreign metadata disk")
+        helper_image = tools_image()
+        pull_options = []
     save(directory / "retained-meta.json", info)
     # Native documented marker recovery; keep the metadata DB and node identity.
     run(
@@ -799,13 +1071,14 @@ def prepare_disk(directory, target):
             "docker",
             "run",
             "--rm",
+            *pull_options,
             "--network",
             "none",
             "-v",
-            mount["Name"] + ":/meta",
+            volume + ":/meta",
             "--entrypoint",
             "python",
-            PROJECT + "-tools:dev",
+            helper_image,
             "-c",
             "from pathlib import Path; Path('/meta/data_layout').unlink()",
         ],
@@ -910,9 +1183,8 @@ def live_prefix(directory, processes):
 def verify(directory, processes=None, *, refresh_pending=False):
     healthy(directory, processes)
     if s3_driver() == "rust":
-        if (directory / "churn.jsonl").exists():
-            raise RuntimeError("Rust lifecycle fault history parity is unqualified")
-        tool(directory, "verify-healthy")
+        action = "verify" if (directory / "churn.jsonl").exists() else "verify-healthy"
+        tool(directory, action)
     elif (directory / "churn.jsonl").exists():
         tool(directory, "verify")
     else:
@@ -1042,8 +1314,17 @@ def data_target(copies, expected):
 
 
 def fault(mode):
+    rust = s3_driver() == "rust"
+    if rust:
+        if mode != "disk":
+            raise RuntimeError("Rust fault parity is only staged for disk replacement")
+        duration = rust_fault_duration()
     before = fixture_check()
+    if rust:
+        rust_disk_preflight()
     history()
+    if rust:
+        tool(BASE, "verify-healthy")
     native(BASE, "snapshot")
     native(BASE, "wait")
     copies = json.loads((BASE / "block-placement.json").read_text())
@@ -1051,28 +1332,39 @@ def fault(mode):
     target_name = os.environ.get("FAULT_TARGET") or data_target(copies, expected)
     if target_name not in TARGETS or mode == "disk" and target_name == "s3":
         raise ValueError("target/mode is not allowlisted")
+    free_bytes = json.loads((BASE / "physical-recovery.json").read_text())[
+        "docker_data_free_bytes"
+    ]
+    if rust and free_bytes < 6 * 1024**3:
+        raise RuntimeError("less than 6 GiB free in Docker; refusing fault injection")
+    rust_image = rust_disk_image(target_name, before[target_name]["Image"]) if rust else None
+    actors = rust_disk_actors() if rust else None
     case = (
         BASE
         / f"fault-{mode}-{target_name}-{time.strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:8]}"
     )
     case.mkdir()
-    save(
-        case / "case.json",
-        {
-            "id": uuid.uuid4().hex,
-            "mode": mode,
-            "target": target_name,
-            "controller_sha256": hashlib.sha256(CONTROLLER_SOURCE).hexdigest(),
-            "tools_image": json.loads(
-                run(["docker", "image", "inspect", PROJECT + "-tools:dev"])
-            )[0]["Id"],
-        },
-    )
+    case_info = {
+        "id": uuid.uuid4().hex,
+        "mode": mode,
+        "target": target_name,
+        "controller_sha256": hashlib.sha256(CONTROLLER_SOURCE).hexdigest(),
+        "tools_image": (
+            actors["reader"]["image"] if rust else json.loads(
+                run(["docker", "image", "inspect", tools_image()])
+            )[0]["Id"]
+        ),
+    }
+    if rust:
+        case_info.update(
+            s3_driver="rust", actors=actors, target_image=rust_image,
+            fault_duration_seconds=duration,
+        )
+        seal_json(case / "case.json", case_info)
+    else:
+        save(case / "case.json", case_info)
     (case / "controller.py").write_bytes(CONTROLLER_SOURCE)
     save(case / "before.json", before)
-    free_bytes = json.loads((BASE / "physical-recovery.json").read_text())[
-        "docker_data_free_bytes"
-    ]
     if free_bytes < 6 * 1024**3:
         raise RuntimeError("less than 6 GiB free in Docker; refusing fault injection")
     save(case / "capacity.json", {"free_bytes": free_bytes})
@@ -1088,6 +1380,10 @@ def fault(mode):
         p = BASE / (name + ".json")
         if p.exists():
             shutil.copy2(p, case / p.name)
+    rust_intent = None
+    if rust:
+        shutil.copytree(BASE / "publication-history", case / "publication-history", symlinks=True)
+        rust_intent = rust_disk_intent(case, before, target_name)
     processes, names = {}, {}
     injected = False
     success = False
@@ -1098,25 +1394,9 @@ def fault(mode):
                 name = f"{PROJECT}-{role}-{uuid.uuid4().hex[:12]}"
                 names[role] = name
                 log = stack.enter_context((case / (role + ".log")).open("w"))
+                command, env = fault_actor(case, name, role, case_info)
                 processes[role] = subprocess.Popen(
-                    COMPOSE
-                    + [
-                        "run",
-                        "--rm",
-                        "-T",
-                        "--name",
-                        name,
-                        "--user",
-                        USER,
-                        "--entrypoint",
-                        "python",
-                        "tools",
-                        "/app/traffic.py",
-                        role,
-                    ],
-                    env=env_for(case),
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
+                    command, env=env, stdout=log, stderr=subprocess.STDOUT
                 )
             phase(case, "baseline")
             progress(case, processes, 0)
@@ -1132,7 +1412,10 @@ def fault(mode):
                 save(case / "affected-blocks.json", affected)
             phase(case, "injection")
             injected = True
-            compose("kill", "-s", "SIGKILL", target_name)
+            if rust_intent:
+                run(["docker", "kill", "--signal", "SIGKILL", before[target_name]["Id"]])
+            else:
+                compose("kill", "-s", "SIGKILL", target_name)
             stopped = json.loads(run(["docker", "inspect", before[target_name]["Id"]]))[
                 0
             ]
@@ -1143,15 +1426,19 @@ def fault(mode):
             save(case / "stopped.json", stopped)
             diagnostics(case, {target_name: stopped}, "stopped-target")
             if mode == "disk":
-                volume = next(
-                    m["Name"]
-                    for m in stopped["Mounts"]
-                    if m["Type"] == "volume" and m["Destination"] == "/data"
-                )
-                original = json.loads(run(["docker", "volume", "inspect", volume]))[0]
-                if original["Labels"]["com.docker.compose.project"] != PROJECT:
-                    raise RuntimeError("refusing foreign disk")
-                compose("rm", "-f", target_name)
+                volume = mounted_volume(stopped, "/data")
+                if rust_intent:
+                    if volume != rust_intent["data"]:
+                        raise RuntimeError("Rust data disk differs from the replacement intent")
+                    original = require_rust_disk(
+                        volume, rust_intent["resources"]["volumes"][volume]
+                    )
+                    run(["docker", "container", "rm", stopped["Id"]])
+                else:
+                    original = json.loads(run(["docker", "volume", "inspect", volume]))[0]
+                    if original["Labels"]["com.docker.compose.project"] != PROJECT:
+                        raise RuntimeError("refusing foreign disk")
+                    compose("rm", "-f", target_name)
                 # Metadata may be absent after rm, so use a healthy runtime listing
                 # to prove fencing; inspection failure is never interpreted as exit.
                 remaining = run(["docker", "ps", "-aq", "--no-trunc"]).split()
@@ -1159,8 +1446,8 @@ def fault(mode):
                     raise RuntimeError("old disk owner still registered")
                 run(["docker", "volume", "rm", volume])
                 disk_removed = True
-                prepare_disk(case, stopped)
                 save(case / "removed-disk.json", original)
+                prepare_disk(case, stopped, rust_intent)
             outage_at = time.time()
             phase(case, "outage")
             time.sleep(30)
@@ -1171,16 +1458,7 @@ def fault(mode):
                 progress(case, processes, outage_at, seconds=60)
             phase(case, "repair")
             started = time.monotonic()
-            compose(
-                "up",
-                "-d",
-                "--no-deps",
-                "--wait",
-                "--wait-timeout",
-                "120",
-                target_name,
-                timeout=180,
-            )
+            start_fault_target(target_name, rust_image)
             ready_seconds = time.monotonic() - started
             healthy(case, processes)
             prefix = live_prefix(case, processes)
@@ -1197,6 +1475,12 @@ def fault(mode):
             (case / "stop-churn").touch()
             if processes["writer"].wait(timeout=30):
                 raise RuntimeError("writer failed")
+            if rust and (
+                json.loads((case / "churn-run.json").read_text())
+                != {"run_id": case_info["id"]}
+                or json.loads((case / "writer.json").read_text()).get("stopped_by_controller") is not True
+            ):
+                raise RuntimeError("Rust writer did not complete the bound disk case")
             live({"reader": processes["reader"]})
             # The fixed live prefix already has every native copy. Include the
             # subsequent steady-state tail in a separate, quiescent final audit.
@@ -1212,7 +1496,9 @@ def fault(mode):
             check_survivors(before, after, target_name)
             save(case / "after.json", after)
             diagnostics(case, after, "final")
-            if mode == "disk":
+            if rust_intent:
+                updated = rust_disk_transition(rust_intent, before, after)
+            elif mode == "disk":
                 new_volumes = volumes(after)
                 if new_volumes[volume] == original["CreatedAt"]:
                     raise RuntimeError("disk was not recreated")
@@ -1231,8 +1517,12 @@ def fault(mode):
                     (case / "live-repair-prefix/physical-recovery.json").read_text()
                 ),
             }
+            if rust_intent:
+                rust_reader_complete(case, sum(result["reader"].values()))
+                result |= {"s3_driver": "rust", "actors": actors}
             save(case / "result.json", result)
-            print(json.dumps(result, indent=2), flush=True)
+            if not rust_intent:
+                print(json.dumps(result, indent=2), flush=True)
             success = True
         finally:
             cleanup_errors = []
@@ -1252,18 +1542,9 @@ def fault(mode):
                             process.wait(timeout=20)
                         except (subprocess.SubprocessError, OSError) as error:
                             cleanup_errors.append(str(error))
-            if injected and not success:
+            if injected and not success and not rust_intent:
                 try:
-                    compose(
-                        "up",
-                        "-d",
-                        "--no-deps",
-                        "--wait",
-                        "--wait-timeout",
-                        "120",
-                        target_name,
-                        timeout=180,
-                    )
+                    start_fault_target(target_name)
                     repair(case)
                     native(case, "wait")
                 except (subprocess.SubprocessError, OSError, RuntimeError) as error:
@@ -1280,6 +1561,23 @@ def fault(mode):
             )
             if cleanup_errors:
                 raise RuntimeError("cleanup failed: " + "; ".join(cleanup_errors))
+    if rust_intent and success:
+        witness = json.loads((BASE / "fixture.json").read_text())
+        if (
+            rust_intent["fixture_sha256"] != witness_digest(BASE / "fixture.json")
+            or rust_intent["case_sha256"] != witness_digest(case / "case.json")
+        ):
+            raise RuntimeError("Bound Rust fixture changed during disk replacement")
+        receipt = case / "rust-disk-complete.json"
+        seal_json(
+            receipt, {"files": rust_disk_witnesses(case), "resources": updated}
+        )
+        witness.setdefault("rust_disk_cases", {})[case.name] = witness_digest(receipt)
+        witness.update(volumes=updated["volumes"], rust_resources=updated)
+        completed_rust_disks(witness)
+        save(BASE / "fixture.json", witness)
+        sync_directory(BASE)
+        print(json.dumps(result, indent=2), flush=True)
 
 
 def teardown():
@@ -1468,7 +1766,21 @@ def main():
         intent, _ = rust_receipt_paths()
         if intent.exists() or intent.is_symlink():
             raise RuntimeError("Rust cleanup already started; refusing test writes")
+        cases = BASE / "cases-manifest.json"
+        correctness = BASE / "correctness.json"
+        if cases.is_symlink() or correctness.is_symlink():
+            raise RuntimeError("Rust API test evidence must be kept in regular files")
+        if cases.exists() and not correctness.is_file():
+            raise RuntimeError(
+                "Rust API cases were published without a complete correctness report. "
+                "Preserve their journals and use make verify for retained readback."
+            )
         tool(BASE, "verify-healthy")
+        return
+    if action == "rust-disk":
+        if s3_driver() != "rust":
+            raise RuntimeError("This action requires the Rust lifecycle")
+        fault("disk")
         return
     if action == "rust-docker-up":
         if s3_driver() != "rust":

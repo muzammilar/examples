@@ -13,6 +13,12 @@ services:
   garage7: *rust-owner
   garage8: *rust-owner
   s3: *rust-owner
+  rust-lifecycle-workload:
+    image: ${GARAGE_BOUND_RUST_IMAGE:-garage-s3-cluster-rust-lifecycle-workload:dev}
+    environment:
+      DURATION: ${DURATION:-900}
+  tools:
+    image: ${GARAGE_BOUND_TOOLS_IMAGE:-garage-s3-cluster-rust-audit:dev}
 
 volumes:
   meta0: *rust-owner
