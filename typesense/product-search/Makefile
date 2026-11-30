@@ -83,7 +83,9 @@ endif
 	$(MAKE) test
 report:
 	python3 scripts/report.py
-check-controls:
+replay-evidence: build-evidence
+	@python3 scripts/report.py --stdout-only
+check-controls: build-evidence
 	python3 -m unittest test_controls
 status:
 	$(COMPOSE) ps --all
@@ -93,3 +95,20 @@ down:
 	$(CONTROL) down
 docker-down:
 	$(CONTROL) docker-down
+
+CARGO ?= cargo
+override EVIDENCE_MANIFEST := evidence/Cargo.toml
+override EVIDENCE_TARGET := .build/evidence
+.PHONY: guard-evidence-build build-evidence check-evidence replay-evidence
+up run test verify benchmark failover follower-crash disk-failure rebuilt-crash recover-disk cold-reopen report: build-evidence
+guard-evidence-build:
+	@test ! -L .build && test ! -L "$(EVIDENCE_TARGET)" && test ! -L evidence || { echo 'Refuse linked Typesense build ancestry' >&2; exit 1; }
+	@links=$$(find evidence -type l -print -quit) && test -z "$$links" || { echo 'Refuse linked Typesense evidence source' >&2; exit 1; }
+	@if test -d "$(EVIDENCE_TARGET)"; then \
+	  links=$$(find "$(EVIDENCE_TARGET)" -type l -print -quit) && test -z "$$links" || { echo 'Refuse linked Typesense build contents' >&2; exit 1; }; \
+	fi
+build-evidence: guard-evidence-build
+	@$(CARGO) build --locked --jobs 1 --manifest-path "$(EVIDENCE_MANIFEST)" --target-dir "$(EVIDENCE_TARGET)" >&2
+check-evidence: check-controls
+	$(CARGO) fmt --manifest-path "$(EVIDENCE_MANIFEST)" -- --check
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(EVIDENCE_MANIFEST)" --target-dir "$(EVIDENCE_TARGET)" --all-targets -- -D warnings

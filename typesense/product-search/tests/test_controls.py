@@ -1,6 +1,7 @@
 """Negative controls for preserved history and destructive-operation fences."""
 
 import copy
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -8,9 +9,8 @@ import unittest
 from unittest.mock import patch
 
 import control
+from native_evidence import check, summarize
 from version_history import EventTail, History, digest, empty, records
-from report import validate_proof
-from metrics import summarize
 
 
 ROW = {"id": "0", "version": 1, "tenant": 1, "stock": 1, "price_cents": 101}
@@ -35,12 +35,9 @@ class HistoryControls(unittest.TestCase):
         self.assertEqual(history.ack, {"0": 1})
 
     def test_cross_case_history_follows_versions_instead_of_fault_names(self):
-        with (
-            tempfile.TemporaryDirectory() as directory,
-            patch.object(control, "BASE", Path(directory)),
-        ):
-            root = Path(directory)
-            control.save(root / "fixture.json", {"id": "fixture"})
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            control.save(root / "fixture.json", {"id": "fixture", "mode": control.MODE})
             for kind, version in [("leader", 1), ("follower", 2), ("disk", 3)]:
                 case = root / ("fault-" + kind)
                 case.mkdir()
@@ -59,10 +56,47 @@ class HistoryControls(unittest.TestCase):
                         for stage in ["attempt", "ack"]
                     )
                 )
-            history = control.history()
-            self.assertEqual(history.ack, {"0": 3})
-            self.assertEqual(history.acknowledgements, 3)
-            self.assertEqual(history.operations, 3)
+            with patch.object(control, "BASE", root):
+                checked = control.history()
+            history = checked["history"]
+            self.assertEqual(history["ack_versions"], {"0": 3})
+            self.assertEqual(history["acknowledged_rows"], 3)
+            self.assertEqual(history["attempted_rows"], 3)
+            self.assertEqual(checked["last_version"], 3)
+
+    def test_torn_terminal_history_preserves_prior_witness_and_fault(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            control.save(root / "fixture.json", {"id": "fixture", "mode": control.MODE})
+            case = root / "fault-failed"
+            case.mkdir()
+            control.save(case / "case.json", {
+                "start_version": 1, "fixture_id": "fixture", "mode": control.MODE,
+            })
+            journal = case / "writer.jsonl"
+            old = "".join(json.dumps(event(stage)) + "\n" for stage in ("attempt", "ambiguous"))
+            journal.write_text(old)
+            with patch.object(control, "BASE", root):
+                result = control.history()["history"]
+                self.assertEqual(result["attempted_versions"], {"0": [1]})
+                self.assertEqual(result["ack_versions"], {})
+                prior = (root / "history.json").read_bytes()
+                torn = old + json.dumps(event("attempt", rows=[ROW | {"version": 2}]))
+                journal.write_text(torn)
+                original = RuntimeError("primary case failure")
+                with self.assertRaises(RuntimeError) as raised:
+                    try:
+                        raise original
+                    finally:
+                        control.finish_fault_evidence(case, False, str(original), [])
+                self.assertIs(raised.exception, original)
+                self.assertEqual((root / "history.json").read_bytes(), prior)
+                self.assertEqual(journal.read_text(), torn)
+                status = control.read(case / "status.json")
+                self.assertFalse(status["passed"])
+                self.assertEqual(status["reason"], "primary case failure")
+                self.assertIn("incomplete durable journal", status["cleanup_errors"][0])
+                self.assertIn("incomplete durable journal", original.__notes__[0])
 
     def test_global_versions_cannot_repeat_for_different_ids(self):
         history = History(empty())
@@ -228,7 +262,7 @@ class StorageFences(unittest.TestCase):
 class MetricsControls(unittest.TestCase):
     def test_partial_request_is_not_counted_twice_or_as_fully_successful(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             files = {
                 "phases.jsonl": [
                     {"phase": "baseline", "time": 1},
@@ -286,7 +320,7 @@ class MetricsControls(unittest.TestCase):
 
     def test_shard_fanout_and_intentional_writer_stop_are_not_failover_gaps(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             control.save(root / "case.json", {"mode": "sharded"})
             files = {
                 "phases.jsonl": [
@@ -314,7 +348,7 @@ class MetricsControls(unittest.TestCase):
 
     def test_failed_open_phase_keeps_its_last_durable_observations(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             (root / "phases.jsonl").write_text(
                 json.dumps({"phase": "repair", "time": 1}) + "\n"
             )
@@ -327,6 +361,11 @@ class MetricsControls(unittest.TestCase):
 
 
 class ProofControls(unittest.TestCase):
+    def validate_proof(self, fixture, witness, proof):
+        check("validate-proof", request={
+            "fixture": fixture, "floor": witness.value(), "proof": proof, "rows": [2],
+        })
+
     def proof(self):
         fixture = {
             "id": "fixture",
@@ -379,7 +418,7 @@ class ProofControls(unittest.TestCase):
 
     def test_current_exact_topology_and_counts_are_required(self):
         fixture, witness, proof = self.proof()
-        validate_proof(fixture, witness, proof, {0: 2})
+        self.validate_proof(fixture, witness, proof)
         invalid = []
         for key, value in [
             ("fixture_id", "other"),
@@ -396,14 +435,30 @@ class ProofControls(unittest.TestCase):
         invalid.append(wrong)
         for bad in invalid:
             with self.assertRaises(RuntimeError):
-                validate_proof(fixture, witness, bad, {0: 2})
+                self.validate_proof(fixture, witness, bad)
 
     def test_new_ack_invalidates_old_proof(self):
         fixture, witness, proof = self.proof()
         witness.append(event("attempt"))
         witness.append(event("ack"))
         with self.assertRaises(RuntimeError):
-            validate_proof(fixture, witness, proof, {0: 2})
+            self.validate_proof(fixture, witness, proof)
+
+    def test_saved_report_binds_the_actual_prepared_product_bodies(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "products.jsonl"
+            products = b'{"tenant":0,"id":"1"}\n{"tenant":1,"id":"2"}\n'
+            path.write_bytes(products)
+            fixture, _, proof = self.proof()
+            fixture["corpus_sha256"] = {"products.jsonl": hashlib.sha256(products).hexdigest()}
+            proof["fixture_sha256"] = fixture["corpus_sha256"]
+            control.save(root / "fixture.json", fixture)
+            control.save(root / "replica-proof.json", proof)
+            self.assertEqual(check("report", root, "cluster", path)["report"]["rows_checked"], 6)
+            path.write_bytes(products.replace(b'"id":"2"', b'"id":"3"'))
+            with self.assertRaisesRegex(RuntimeError, "fixture corpus hash"):
+                check("report", root, "cluster", path)
 
 
 if __name__ == "__main__":

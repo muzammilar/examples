@@ -2,8 +2,9 @@
 
 ## Quick start
 
-Run from this directory with Docker Compose v2, Make and Python 3.11+ available. Corpus
-preparation downloads 1.16 GB of verified Parquet plus the pinned ONNX model;
+Run from this directory with Docker Compose v2, Make, Python 3.11+ and the
+repository's pinned Rust 1.98 toolchain. Corpus preparation downloads 1.16 GB of
+verified Parquet plus the pinned ONNX model;
 encoding is a separate first-run cost. This example owns its cache and prepared corpus.
 
 1. `make docker-up` — start the local infrastructure and wait for readiness.
@@ -341,6 +342,20 @@ Operational commands (run serially, with the same `MODE` and `RESULTS_DIR`):
   sharded mode repeats for all three groups, single mode checks cold reopen.
   Its existence is not proof it ran.
 
+The host Rust checker reduces terminal writer journals and phase metrics from
+the recorded bytes. Report qualification also matches the prepared product body
+hash, fixture identity, ACK floor and every replica's row and coordinate totals.
+The controller publishes the checked files under its existing lock. A torn writer
+journal retains the previous history and records the reconciliation error with the
+original fault. Live request generation and replica readback remain Python and Go.
+
+`make check-evidence` runs the offline controls. `make replay-evidence MODE=cluster
+RESULTS_DIR=results/production/cluster` prints the report JSON without publishing
+it. Replay matched five retained reports and all 164 input hashes. The seven
+archived cluster cases retained two failures, with 187,010 ACKs in 218,900
+attempted updates. The 13 sharded cases retained 95,659 ACKs in 102,090 attempts.
+A fresh Docker fault run remains unrun for this migration.
+
 If a replacement is interrupted **after the labeled empty volume exists**, use
 `RECOVERY_CASE=results/production/cluster/fault-disk-... make recover-disk`.
 This helper validates its saved UUID, fixture, images and untouched volumes,
@@ -593,6 +608,7 @@ a separately selected depth; this list does not restart paused experiments.
 ## File organization
 
 - [`scripts/`](scripts/): lifecycle, fault and report controllers.
+- [`evidence/`](evidence/): Rust journal reduction and report qualification.
 - [`tests/`](tests/): offline controller tests.
 - [`config/`](config/): contracts and configuration.
 

@@ -12,8 +12,8 @@ import sys
 import time
 import uuid
 
-from version_history import EventTail, History, empty, load_current, records
-from metrics import summarize
+import native_evidence
+from version_history import EventTail, empty, load_current, records
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTROLLER_SOURCE = Path(__file__).read_bytes()
@@ -184,6 +184,7 @@ def volumes(values):
 
 def source_hashes():
     paths = list(ROOT.glob("*.py")) + [ROOT / "Makefile", ROOT / "docker-compose.yml"]
+    paths += [ROOT / "evidence" / name for name in native_evidence.INPUTS]
     for name in ["app", "scripts", "server", "inventory-workload"]:
         paths.extend(
             path
@@ -254,33 +255,35 @@ def fixture_check():
 
 
 def history():
-    state = History(empty())
-    fixture = read(BASE / "fixture.json")
-    hashes = {}
-    cases = [case for case in BASE.glob("fault-*") if case.is_dir()]
-    # Fault kinds sort alphabetically, not by execution order. Versions span runs.
-    cases.sort(key=lambda case: read(case / "case.json")["start_version"])
-    for case in cases:
-        metadata = read(case / "case.json")
-        if metadata["fixture_id"] != fixture["id"] or metadata["mode"] != MODE:
-            raise RuntimeError(
-                "fault history belongs to a different fixture or topology"
-            )
-        path = case / "writer.jsonl"
-        for event in records(path):
-            state.append(event)
-        if path.exists():
-            hashes[case.name] = hashlib.sha256(path.read_bytes()).hexdigest()
-    save(
-        BASE / "history.json",
-        state.value()
-        | {
-            "attempted_rows": state.operations,
-            "acknowledged_rows": state.acknowledgements,
-            "case_journal_sha256": hashes,
-        },
-    )
-    return state
+    checked = native_evidence.check("history", BASE, MODE)
+    save(BASE / "history.json", checked["history"])
+    return checked
+
+
+def finish_fault_evidence(case, passed, failure, errors):
+    primary = sys.exception()
+    try:
+        history()
+    except Exception as error:
+        errors.append("writer history reconciliation failed: " + str(error))
+    detail = "owned fault recovery failed: " + "; ".join(errors) if errors else None
+    if primary is not None and detail is not None:
+        primary.add_note(detail)
+    try:
+        save(
+            case / "status.json",
+            {
+                "passed": passed and not errors,
+                "reason": failure or detail,
+                "cleanup_errors": errors,
+            },
+        )
+    except Exception as error:
+        if primary is None:
+            raise
+        primary.add_note("could not publish fault status: " + str(error))
+    if primary is None and detail is not None:
+        raise RuntimeError(detail)
 
 
 def verify(directory, processes=None, prefix=False):
@@ -643,7 +646,7 @@ def fault(kind):
             "kind": kind,
             "shard": shard,
             "target": target,
-            "start_version": prior.last_version + 1,
+            "start_version": prior["last_version"] + 1,
             "fixture_id": fixture["id"],
             "controller_sha256": hashlib.sha256(CONTROLLER_SOURCE).hexdigest(),
             "source_sha256": source_hashes(),
@@ -791,7 +794,7 @@ def fault(kind):
                     "prefix_rows_checked": proof["rows_checked"],
                     "final_rows_checked": final["rows_checked"],
                     "vector_coordinates_checked": final["vector_coordinates_checked"],
-                    "traffic": summarize(case),
+                    "traffic": native_evidence.summarize(case),
                 },
             )
             passed = True
@@ -815,17 +818,7 @@ def fault(kind):
                     restore_target(case, target, kind, before)
                 except (subprocess.SubprocessError, OSError, RuntimeError) as error:
                     errors.append(str(error))
-            history()
-            save(
-                case / "status.json",
-                {
-                    "passed": passed,
-                    "reason": None if passed else failure,
-                    "cleanup_errors": errors,
-                },
-            )
-            if errors:
-                raise RuntimeError("owned fault recovery failed: " + "; ".join(errors))
+            finish_fault_evidence(case, passed, failure, errors)
 
 
 def active_checks():
@@ -1006,8 +999,10 @@ def benchmark():
 
 def dispatch():
     os.chdir(ROOT)
-    BASE.mkdir(parents=True, exist_ok=True)
     action = sys.argv[1]
+    if action not in {"docker-up", "down", "docker-down"}:
+        native_evidence.require_checker()
+    BASE.mkdir(parents=True, exist_ok=True)
     if action == "docker-up":
         docker_up()
     elif action == "up":
