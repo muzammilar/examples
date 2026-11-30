@@ -263,6 +263,9 @@ def source_hashes():
     paths = [
         *ROOT.glob("app/*.py"),
         ROOT / "scripts/production.py",
+        *ROOT.glob("recovery-audit/*.cpp"),
+        *ROOT.glob("recovery-audit/*.hpp"),
+        ROOT / "recovery-audit/CMakeLists.txt",
         ROOT / "Makefile",
         ROOT / "docker-compose.yml",
         ROOT / "vm/Dockerfile",
@@ -874,59 +877,59 @@ def teardown_guard():
 
 
 def replay_archive(root):
-    data = json.loads((root / "result.json").read_text())
-    base = root.parent
+    binary = ROOT / ".build/recovery-audit/ducklab-history"
+    if any(path.is_symlink() for path in (ROOT / ".build", binary.parent, binary)):
+        raise RuntimeError("refuse symlinked native archive runner or build parent")
+    if not binary.is_file() or not os.access(binary, os.X_OK):
+        raise RuntimeError("native archive checker missing; run make native-build")
+    try:
+        result = subprocess.run(
+            [str(binary), "replay-archive", str(root.resolve(strict=True))],
+            cwd=ROOT,
+            check=True,
+            text=True,
+            capture_output=True,
+            timeout=120,
+        )
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(
+            f"native archive replay exited {error.returncode}: {error.stderr[-3000:]}"
+        ) from error
+
+    def unique_fields(pairs):
+        value = dict(pairs)
+        if len(value) != len(pairs):
+            raise ValueError("duplicate native archive result fields")
+        return value
+
+    value = json.loads(result.stdout, object_pairs_hook=unique_fields)
+    expected_scope = "Offline replay only; no native fencing, fixture registration or teardown authorization."
     if (
-        not data["passed"]
-        or (root / "failure.json").exists()
-        or data["history_sha256"] != history.witness_hashes(base)
+        not isinstance(value, dict)
+        or set(value) != {"passed", "scope", "source_sha256"}
+        or value["passed"] is not True
+        or value["scope"] != expected_scope
+        or result.stderr.strip()
     ):
         raise RuntimeError(
-            "stale or failed all-history archive; preserve native volumes"
+            "native archive checker did not return its exact success contract"
         )
-
-    def csv_file(name):
-        path = (root / data["csv_files"][name]).resolve(strict=True)
-        if not path.is_relative_to(root.resolve()):
-            raise RuntimeError("archive path escaped the example")
-        return path
-
-    for case in data["historical_cases"]:
-        if case["case"] == "legacy-disk":
-            proof = history.reconcile_legacy(
-                csv_file("legacy-disk"), base, ["disk"], data["parameters"]["customers"]
-            )
-        else:
-            old = base / "live" / case["case"]
-            proof = history.reconcile(
-                csv_file(case["case"]),
-                old,
-                json.loads((old / "config.json").read_text()),
-            )
-        if proof != case["proof"]:
-            raise RuntimeError("historical archive proof changed")
-    source = history.reconcile_legacy(
-        csv_file("fenced-primary-source"),
-        base,
-        ["seed", "live", "fault"],
-        data["parameters"]["customers"],
-        error_labels=["fault"],
-    )
-    labels = ["seed", "live", "fault", "promoted"]
-    if list(base.glob("benchmark-*.jsonl")):
-        labels.append("benchmark")
-    destination = history.reconcile_legacy(
-        csv_file("promoted-standby"),
-        base,
-        labels,
-        data["parameters"]["customers"],
-        missing_labels=["fault"],
-    )
-    if (
-        source != data["fenced_primary_source"]
-        or destination != data["promoted_standby"]
+    digest = hashlib.sha256()
+    for name in (
+        "CMakeLists.txt",
+        "history.cpp",
+        "history.hpp",
+        "journal.cpp",
+        "journal.hpp",
+        "main.cpp",
     ):
-        raise RuntimeError("source/destination archive proof changed")
+        source = hashlib.sha256((ROOT / "recovery-audit" / name).read_bytes()).hexdigest()
+        digest.update(f"{name}:{source}\n".encode())
+    if value["source_sha256"] != digest.hexdigest():
+        raise RuntimeError(
+            "native archive checker source content differs; run make native-build"
+        )
+    return value
 
 
 def verify_teardown():
@@ -1262,6 +1265,7 @@ if __name__ == "__main__":
             "retire-failed-suite",
             "full-test",
             "verify-archives",
+            "replay-archive",
             "teardown-guard",
             "verify-teardown",
             "report",
@@ -1281,6 +1285,10 @@ if __name__ == "__main__":
         full_test()
     elif args.action == "verify-archives":
         verify_archives()
+    elif args.action == "replay-archive":
+        if args.case is None:
+            parser.error("replay-archive requires an owned archive directory")
+        print(json.dumps(replay_archive(owned_result(args.case))))
     elif args.action == "report":
         if args.case is None:
             parser.error("report requires results/<run>/live/<case>")

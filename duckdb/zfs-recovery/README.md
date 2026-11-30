@@ -14,7 +14,12 @@ replication experiments, see the [dedicated ZFS lab](../../zfs/storage-lab/READM
 
 ## Quick start
 
-Prerequisites: ARM64 Docker with Compose v2, Python 3.11+, Make and `ssh-keygen`. Allow 8 GiB
+Prerequisites: ARM64 Docker with Compose v2, Python 3.11+, Make and `ssh-keygen`.
+Host archive replay also requires CMake and the repository’s pinned LLVM 22 dev
+shell (`EXAMPLES_LOAD_DOTENV=0 nix develop`); keep Python 3.11+ on its PATH. Linux
+hosts also need OpenSSL 3 development files; that host build is unverified.
+`docker-down` builds this checker before deletion authorization, including from a
+clean checkout without `.build/`. An unavailable toolchain fails closed. Allow 8 GiB
 Docker RAM and 12 GiB free Docker disk. Virtual disks are sparse; do not fill the host filesystem. This example boots two actual Linux
 kernels with QEMU software emulation inside containers without `--privileged`. The first
 image download and guest provisioning take several minutes. No host ZFS module,
@@ -552,9 +557,23 @@ a separately selected depth; this list does not restart paused experiments.
 - [ ] Extend dependency/pressure/restore and archive-retention cases with independent readers and preserved historical acknowledgements.
 - [ ] Keep physical-host-loss durability and repeated fair recovery-performance comparisons unqualified until separately demonstrated.
 
+## Host archive replay
+
+Host all-history archive replay in `scripts/production.py` now uses the C++20
+[`recovery-audit/`](recovery-audit/) checker. Make builds it before controller
+checks, failed-suite retirement and volume-deletion guards. The replay must pass
+before the existing ownership, fencing and deletion authorizations continue.
+See [commands, offline evidence and build requirements](docs/archive-replay.md).
+
+Guest workloads, exports and the VM entry point still use Python. No whole
+Python file has been retired; historical live results retain their original
+sources and do not qualify the new host integration's complete live lifecycle.
+
 ## File organization
 
 - [`scripts/`](scripts/): lifecycle, fault and report controllers.
+- [`recovery-audit/`](recovery-audit/): active host archive replay oracle and opt-in journal APIs, with CMake/CTest.
+- [`docs/archive-replay.md`](docs/archive-replay.md): active host archive replay, build requirements and validation.
 - [`tests/`](tests/): offline controller tests.
 - [`reports/`](reports/): compact tracked result summaries.
 - [`config/`](config/): contracts and configuration.

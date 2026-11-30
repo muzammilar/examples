@@ -50,7 +50,7 @@ crash-test:
 	@mkdir -p "$(RESULTS_DIR)"
 	python3 scripts/production.py crash
 
-check-controls:
+check-controls: native-build
 	python3 -m unittest discover -s app -p 'test_*.py'
 	python3 -m unittest test_production
 
@@ -60,7 +60,7 @@ check-native-export:
 check-native-fencing:
 	$(COMPOSE) run --rm --entrypoint /opt/venv/bin/python controller /opt/lab/app/fencing_control.py
 
-retire-failed-suite:
+retire-failed-suite: native-build
 	@test -n "$(FAILED_SUITE)" || { echo 'Set FAILED_SUITE=results/<run>/full-suite-<id>'; exit 1; }
 	python3 scripts/production.py retire-failed-suite "$(FAILED_SUITE)"
 
@@ -92,10 +92,27 @@ cli:
 down:
 	$(RUN) down
 
-docker-down:
+docker-down: native-build
 	python3 scripts/production.py teardown-guard
 	$(COMPOSE) --profile tools down --volumes --remove-orphans
 	@if docker image inspect duckdb-zfs-lab:dev >/dev/null 2>&1; then docker image rm duckdb-zfs-lab:dev; fi
 	python3 scripts/production.py verify-teardown
 	@rm -f state/ssh/id_ed25519 state/ssh/id_ed25519.pub
 	@rmdir state/ssh state 2>/dev/null || true
+
+# Build the active host archive oracle; guest controllers remain Python.
+.PHONY: native-build native-check
+native-build:
+	@test ! -L .build && test ! -L .build/recovery-audit || { echo 'Refuse linked native build path'; exit 1; }
+	@mkdir -p .build/recovery-audit
+	@test "$$(cd .build/recovery-audit && pwd -P)" = "$$(pwd -P)/.build/recovery-audit" || { echo 'Native build escaped owned space'; exit 1; }
+	cmake -S recovery-audit -B .build/recovery-audit -DCMAKE_BUILD_TYPE=Debug
+	cmake --build .build/recovery-audit --parallel 1
+
+native-check: native-build
+	ctest --test-dir .build/recovery-audit --output-on-failure
+
+.PHONY: native-replay
+native-replay: native-build
+	@test -n "$(ARCHIVE)" || { echo 'Set ARCHIVE=results/<run>/archive-verification-<id>'; exit 1; }
+	python3 scripts/production.py replay-archive "$(ARCHIVE)"

@@ -1,0 +1,77 @@
+# Host archive replay through C++
+
+`scripts/production.py:replay_archive` delegates its ordered CSV, complete-body,
+intent/ACK and historical proof checks to `recovery-audit/ducklab-history`.
+The duplicate Python archive iteration is removed. Guest actors, native exports,
+VM startup, fixture ownership, process fencing, failed-suite retirement and
+teardown authorization remain in their existing Python paths. A replay result
+alone never authorizes deletion. No whole Python file is retired.
+
+## Build and commands
+
+Use the repository's pinned LLVM 22 dev shell with CMake and Python 3.11+ on PATH:
+
+```sh
+EXAMPLES_LOAD_DOTENV=0 nix develop
+cd duckdb/zfs-recovery
+make native-check
+make check-controls
+make native-replay ARCHIVE=results/<run>/archive-verification-<id>
+```
+
+The lock pins LLVM 22.1.8 and nlohmann JSON 3.12.0. macOS SHA256 uses the system
+CommonCrypto SDK. Linux requires OpenSSL 3 development files and is unverified
+here. All build output stays in this example's ignored `.build/recovery-audit/`.
+No guest binary is built or copied by this host integration.
+
+`native-replay` calls the real `production.py replay-archive` command. Make also
+builds the checker before `check-controls`, `retire-failed-suite` and `docker-down`.
+Thus a clean checkout, or cleanup after removing `.build/`, needs the C++
+toolchain before deletion authorization can run. An unavailable/failed build
+blocks cleanup; there is no fallback to the former Python archive implementation.
+
+## Contract and evidence
+
+Before CMake writes, Make rejects symlinked `.build`/checker directories and
+verifies the canonical destination is the example's owned build space. Direct
+controller replay also rejects linked build parents or a linked runner, as well
+as a missing/non-executable native binary. Mtimes are not a source-authenticity check. It executes explicit argv with
+`subprocess.run(check=True, timeout=120)`. Success requires unique JSON fields,
+exact `passed`/`scope`/`source_sha256` keys, a strict boolean true, the native
+offline-replay scope and empty stderr. CMake embeds a digest of the exact
+production C++/header/CMake bytes; before accepting success, Python recomputes
+and compares that digest. The ordered inputs are `CMakeLists.txt`, `history.cpp`,
+`history.hpp`, `journal.cpp`, `journal.hpp` and `main.cpp`: SHA256 of each file,
+then SHA256 of the concatenated `filename:hex-digest\n` entries. Digest changes
+also change compilation flags on every production target, forcing a rebuild
+even when edited files retain equal/older timestamps. Nonzero exits include at most 3,000 stderr characters and keep
+the original subprocess exception chained. Timeout, malformed/duplicate JSON and
+wrong success contracts fail closed, without retries or resetting evidence.
+Future source inventories include the native oracle's C++/header/CMake files.
+
+The native checker requires exact body/seed/batch/reader and ACK agreement,
+preserved witness hashes, and the expected asynchronous source/destination RPO.
+Its case/CSV roster must exactly match the independent live configuration and
+generation manifests plus legacy disk journals. Dropping a case and its CSV
+cannot bypass that inventory. Failed archives, changed proofs and CSV paths
+escaping the archive are rejected.
+
+Verified offline on ARM64 macOS with LLVM 22.1.8 and Python 3.12.13:
+
+- Native CTest controls passed; original history and host/controller checks pass
+  (12 + 15 Python tests).
+- A small archive using independent Python-generated proofs passes through the
+  actual bridge. Corruption, omitted UUID export, failure marker and path escape
+  are rejected; protocol controls cover missing/stale builds, nonzero exit,
+  timeout and invalid JSON/boolean/scope/stderr. Edited C++, header and CMake
+  bytes with both equal and older mtimes are rejected against a copied real
+  checker. Fixtures no longer require checkout `results/`; guarded private
+  fixture parents reject symlinks.
+- The preserved `qualification-20261122-native-copy` archive passes through
+  `make native-replay` → Python controller → C++: 7,453,000 bodies across live,
+  legacy disk, fenced source and promoted destination exports. Its historical
+  reports, CSVs and witnesses remain unchanged.
+
+These are offline integration results. No new Docker/guest recovery lifecycle,
+production qualification or benchmark is claimed; all earlier good/bad outcomes
+and unrun limits remain in the main README and original reports.

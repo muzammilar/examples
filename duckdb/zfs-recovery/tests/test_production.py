@@ -1,4 +1,8 @@
+import csv
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 import tempfile
 import unittest
@@ -7,9 +11,44 @@ from unittest.mock import patch
 import production
 
 
+def fixture_directory(prefix="controller-test-"):
+    parent = production.ROOT / ".build/controller-tests"
+    if any(path.is_symlink() for path in (production.ROOT / ".build", parent)):
+        raise RuntimeError("refuse symlinked controller fixture parent")
+    parent.mkdir(parents=True, exist_ok=True)
+    if parent.resolve() != production.ROOT.resolve() / ".build/controller-tests":
+        raise RuntimeError("controller fixtures escaped owned build space")
+    return tempfile.TemporaryDirectory(prefix=prefix, dir=parent)
+
+
+class FixtureDirectoryTests(unittest.TestCase):
+    def test_clean_checkout_fixture_parent_and_link_rejection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            with patch.object(production, "ROOT", root):
+                self.assertFalse((root / "results").exists())
+                with fixture_directory() as fixture:
+                    self.assertTrue(
+                        Path(fixture).is_relative_to(root / ".build/controller-tests")
+                    )
+                self.assertFalse((root / "results").exists())
+            for linked in (".build", ".build/controller-tests"):
+                checkout = root / ("checkout-" + str(len(linked)))
+                checkout.mkdir()
+                outside = root / ("outside-" + str(len(linked)))
+                outside.mkdir()
+                link = checkout / linked
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(outside, target_is_directory=True)
+                with patch.object(production, "ROOT", checkout):
+                    with self.assertRaisesRegex(RuntimeError, "symlinked"):
+                        fixture_directory()
+                self.assertEqual(list(outside.iterdir()), [])
+
+
 class ResourceTests(unittest.TestCase):
     def test_counter_rates_and_generation_reset_are_measured_separately(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with fixture_directory() as directory:
             root = Path(directory)
             samples = []
             for ns, cpu, io, generation in (
@@ -48,7 +87,7 @@ class ResourceTests(unittest.TestCase):
             self.assertIsNone(result["standby"]["memory_sampled_max_bytes"])
 
     def test_bare_device_means_zero_but_missing_device_is_unavailable(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with fixture_directory() as directory:
             root = Path(directory)
             samples = [
                 {
@@ -82,7 +121,7 @@ class ResourceTests(unittest.TestCase):
 
 class FixtureTests(unittest.TestCase):
     def test_other_results_base_is_not_skipped_for_current_fixture(self):
-        with tempfile.TemporaryDirectory(dir=production.ROOT / "results") as directory:
+        with fixture_directory() as directory:
             base = Path(directory)
             result_root = base / "results"
             result_root.mkdir()
@@ -109,7 +148,7 @@ class FixtureTests(unittest.TestCase):
                     production.teardown_guard()
 
     def test_registered_path_escape_is_rejected(self):
-        with tempfile.TemporaryDirectory(dir=production.ROOT / "results") as directory:
+        with fixture_directory() as directory:
             base = Path(directory)
             (base / "results").mkdir()
             (base / "results" / "fixture-registration-escape.json").write_text(
@@ -121,6 +160,15 @@ class FixtureTests(unittest.TestCase):
 
 
 class RetirementTests(unittest.TestCase):
+    def setUp(self):
+        directory = fixture_directory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        (root / "results").mkdir()
+        patcher = patch.object(production, "ROOT", root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_changed_failed_csv_prefix_is_rejected(self):
         with tempfile.TemporaryDirectory(dir=production.ROOT / "results") as directory:
             root = Path(directory)
@@ -180,6 +228,309 @@ class RetirementTests(unittest.TestCase):
             )
             with self.assertRaisesRegex(RuntimeError, "diagnosed final export"):
                 production.retire_failed_suite(suite)
+
+
+class NativeArchiveReplayTests(unittest.TestCase):
+    def fixture(self, base):
+        archive = base / "archive"
+        archive.mkdir()
+        for label, first, end in (
+            ("disk", 0, 2),
+            ("seed", 0, 2),
+            ("fault", 2, 4),
+            ("promoted", 4, 6),
+        ):
+            (base / (label + "-0.jsonl")).write_text(
+                json.dumps({"first_id": first, "end_id": end}) + "\n"
+            )
+        columns = [
+            "event_id",
+            "customer_id",
+            "amount_cents",
+            "batch_start",
+            "batch_end",
+        ]
+        for name, ranges in (
+            ("disk", [(0, 2)]),
+            ("source", [(0, 2), (2, 4)]),
+            ("destination", [(0, 2), (4, 6)]),
+        ):
+            with (archive / (name + ".csv")).open("w", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(columns)
+                writer.writerows(
+                    (identity, identity % 2, identity + 1, first, end)
+                    for first, end in ranges
+                    for identity in range(first, end)
+                )
+        case = "0123456789abcdef0123456789abcdef"
+        live = base / "live" / case
+        live.mkdir(parents=True)
+        config = {
+            "rows": 4,
+            "customers": 2,
+            "clients": 1,
+            "batch_rows": 2,
+            "table": "live_" + case,
+        }
+        (live / "config.json").write_text(json.dumps(config))
+        (live / "generation.json").write_text('{"dataset_guid":"fixture"}')
+        intent = {"kind": "intent", "first": 4, "end": 6, "worker": 0, "seq": 1}
+        ack = dict(intent, kind="ok", ended_ns=10)
+        (live / "writer-0.jsonl").write_text(
+            json.dumps(intent) + "\n" + json.dumps(ack) + "\n"
+        )
+        (live / "reader.jsonl").write_text("")
+        with (archive / "live.csv").open("w", newline="") as stream:
+            writer = csv.writer(stream)
+            writer.writerow(columns[:3] + ["payload"] + columns[3:])
+            writer.writerows(
+                production.history.body(i, 0 if i < 4 else 4, 4 if i < 4 else 6, 2)
+                for i in range(6)
+            )
+        data = {
+            "passed": True,
+            "history_sha256": production.history.witness_hashes(base),
+            "parameters": {"customers": 2},
+            "csv_files": {
+                "legacy-disk": "disk.csv",
+                case: "live.csv",
+                "fenced-primary-source": "source.csv",
+                "promoted-standby": "destination.csv",
+            },
+            "historical_cases": [
+                {
+                    "case": "legacy-disk",
+                    "proof": production.history.reconcile_legacy(
+                        archive / "disk.csv", base, ["disk"], 2
+                    ),
+                },
+                {
+                    "case": case,
+                    "proof": production.history.reconcile(
+                        archive / "live.csv", live, config
+                    ),
+                },
+            ],
+            "fenced_primary_source": production.history.reconcile_legacy(
+                archive / "source.csv", base, ["seed", "live", "fault"], 2
+            ),
+            "promoted_standby": production.history.reconcile_legacy(
+                archive / "destination.csv",
+                base,
+                ["seed", "live", "fault", "promoted"],
+                2,
+                missing_labels=["fault"],
+            ),
+        }
+        (archive / "result.json").write_text(json.dumps(data))
+        return archive, data
+
+    def test_native_entry_replays_and_rejects_corruption_or_omitted_case(self):
+        with fixture_directory() as directory:
+            archive, data = self.fixture(Path(directory))
+            self.assertIs(production.replay_archive(archive)["passed"], True)
+            body = (archive / "live.csv").read_bytes()
+            (archive / "live.csv").write_bytes(body.replace(b"0,0,1,", b"0,0,9,", 1))
+            with self.assertRaisesRegex(RuntimeError, "native archive replay exited"):
+                production.replay_archive(archive)
+            (archive / "live.csv").write_bytes(body)
+            data["historical_cases"].pop()
+            del data["csv_files"]["0123456789abcdef0123456789abcdef"]
+            (archive / "live.csv").unlink()
+            (archive / "result.json").write_text(json.dumps(data))
+            with self.assertRaisesRegex(RuntimeError, "native archive replay exited"):
+                production.replay_archive(archive)
+            self.assertTrue(
+                (
+                    archive.parent
+                    / "live/0123456789abcdef0123456789abcdef/writer-0.jsonl"
+                ).exists()
+            )
+
+    def test_native_entry_rejects_failed_or_escaped_archive(self):
+        with fixture_directory() as directory:
+            archive, data = self.fixture(Path(directory))
+            (archive / "failure.json").write_text('{"passed":false}')
+            with self.assertRaisesRegex(RuntimeError, "native archive replay exited"):
+                production.replay_archive(archive)
+            (archive / "failure.json").unlink()
+            data["csv_files"]["legacy-disk"] = "../disk-0.jsonl"
+            (archive / "result.json").write_text(json.dumps(data))
+            with self.assertRaisesRegex(RuntimeError, "native archive replay exited"):
+                production.replay_archive(archive)
+
+    def test_native_entry_requires_an_executable(self):
+        with fixture_directory() as directory:
+            root = Path(directory)
+            with patch.object(production, "ROOT", root), patch.object(
+                production.subprocess, "run"
+            ) as run:
+                with self.assertRaisesRegex(RuntimeError, "native-build"):
+                    production.replay_archive(root)
+                run.assert_not_called()
+
+    def test_edited_source_bytes_fail_with_equal_or_older_mtime(self):
+        original = production.ROOT
+        for name, delta in (
+            (name, delta)
+            for name in ("history.cpp", "history.hpp", "CMakeLists.txt")
+            for delta in (0, -1_000_000_000)
+        ):
+            with self.subTest(name=name, delta=delta), fixture_directory() as directory:
+                root = Path(directory)
+                source = root / "recovery-audit"
+                source.mkdir()
+                for input_name in (
+                    "CMakeLists.txt",
+                    "history.cpp",
+                    "history.hpp",
+                    "journal.cpp",
+                    "journal.hpp",
+                    "main.cpp",
+                ):
+                    shutil.copy2(
+                        original / "recovery-audit" / input_name, source / input_name
+                    )
+                binary = root / ".build/recovery-audit/ducklab-history"
+                binary.parent.mkdir(parents=True)
+                shutil.copy2(original / ".build/recovery-audit/ducklab-history", binary)
+                archive, _ = self.fixture(root)
+                with patch.object(production, "ROOT", root):
+                    self.assertIs(production.replay_archive(archive)["passed"], True)
+                    edited = source / name
+                    previous = edited.stat()
+                    edited.write_bytes(
+                        edited.read_bytes() + b"\n// changed source fixture\n"
+                    )
+                    os.utime(
+                        edited, ns=(previous.st_atime_ns, previous.st_mtime_ns + delta)
+                    )
+                    self.assertEqual(
+                        edited.stat().st_mtime_ns, previous.st_mtime_ns + delta
+                    )
+                    with self.assertRaisesRegex(RuntimeError, "source content differs"):
+                        production.replay_archive(archive)
+
+    def test_make_refuses_linked_build_parents_before_cmake(self):
+        makefile = production.ROOT / "Makefile"
+        for linked in (".build", ".build/recovery-audit"):
+            with self.subTest(linked=linked), fixture_directory() as directory:
+                base = Path(directory)
+                root, outside, tools = (
+                    base / name for name in ("example", "outside", "bin")
+                )
+                root.mkdir()
+                outside.mkdir()
+                tools.mkdir()
+                marker = outside / "cmake-was-invoked"
+                cmake = tools / "cmake"
+                cmake.write_text('#!/bin/sh\n: > "$DUCKLAB_TEST_CMAKE_MARKER"\n')
+                cmake.chmod(0o755)
+                link = root / linked
+                link.parent.mkdir(exist_ok=True)
+                link.symlink_to(outside, target_is_directory=True)
+                environment = dict(
+                    os.environ,
+                    PATH=str(tools) + os.pathsep + os.environ["PATH"],
+                    DUCKLAB_TEST_CMAKE_MARKER=str(marker),
+                )
+                result = subprocess.run(
+                    ["make", "-f", str(makefile), "native-build"],
+                    cwd=root,
+                    env=environment,
+                    text=True,
+                    capture_output=True,
+                    timeout=10,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(
+                    "Refuse linked native build path", result.stdout + result.stderr
+                )
+                self.assertFalse(marker.exists())
+                self.assertEqual(list(outside.iterdir()), [])
+
+    def test_direct_native_entry_rejects_linked_runner_and_parents(self):
+        for linked in (
+            ".build",
+            ".build/recovery-audit",
+            ".build/recovery-audit/ducklab-history",
+        ):
+            with self.subTest(linked=linked), fixture_directory() as directory:
+                base = Path(directory)
+                root, outside = base / "example", base / "outside"
+                root.mkdir()
+                outside.mkdir()
+                link = root / linked
+                link.parent.mkdir(parents=True, exist_ok=True)
+                target = outside
+                if linked.endswith("ducklab-history"):
+                    target = outside / "runner"
+                    target.write_text("not executed")
+                    target.chmod(0o755)
+                link.symlink_to(target, target_is_directory=target.is_dir())
+                with patch.object(production, "ROOT", root), patch.object(
+                    production.subprocess, "run"
+                ) as run:
+                    with self.assertRaisesRegex(RuntimeError, "symlinked"):
+                        production.replay_archive(root)
+                    run.assert_not_called()
+
+    def test_native_entry_requires_exact_json_and_successful_bounded_exit(self):
+        scope = "Offline replay only; no native fencing, fixture registration or teardown authorization."
+        with fixture_directory() as directory:
+            archive, _ = self.fixture(Path(directory))
+            response = production.replay_archive(archive)
+            valid = json.dumps(response)
+            for stdout, stderr in (
+                ("not json", ""),
+                ("[]", ""),
+                (json.dumps(dict(response, passed=1)), ""),
+                (json.dumps(dict(response, passed=False)), ""),
+                (json.dumps(dict(response, scope="wrong")), ""),
+                (json.dumps(dict(response, extra=True)), ""),
+                (
+                    '{"passed":false,"passed":true,"scope":' + json.dumps(scope) + "}",
+                    "",
+                ),
+                (json.dumps(dict(response, source_sha256="0" * 64)), ""),
+                (valid, "unexpected stderr"),
+            ):
+                with self.subTest(stdout=stdout), patch.object(
+                    production.subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess([], 0, stdout, stderr),
+                ):
+                    with self.assertRaises((RuntimeError, ValueError)):
+                        production.replay_archive(archive)
+            for failure in (
+                subprocess.CalledProcessError(
+                    1, ["native"], output=valid, stderr="proof mismatch"
+                ),
+                subprocess.TimeoutExpired(["native"], 120),
+            ):
+                with patch.object(production.subprocess, "run", side_effect=failure):
+                    expected = (
+                        RuntimeError
+                        if isinstance(failure, subprocess.CalledProcessError)
+                        else subprocess.TimeoutExpired
+                    )
+                    with self.assertRaises(expected) as caught:
+                        production.replay_archive(archive)
+                    if isinstance(failure, subprocess.CalledProcessError):
+                        self.assertIn("proof mismatch", str(caught.exception))
+            with patch.object(
+                production.subprocess,
+                "run",
+                return_value=subprocess.CompletedProcess([], 0, valid, ""),
+            ) as run:
+                self.assertIs(production.replay_archive(archive)["passed"], True)
+                self.assertTrue(run.call_args.kwargs["check"])
+                self.assertEqual(run.call_args.kwargs["timeout"], 120)
+                self.assertEqual(
+                    run.call_args.args[0][1:],
+                    ["replay-archive", str(archive.resolve())],
+                )
 
 
 if __name__ == "__main__":
