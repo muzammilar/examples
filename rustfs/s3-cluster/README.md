@@ -536,3 +536,35 @@ unavailable after disk cleanup.
 
 The earlier disk-only auditor also passed four Python bridge controls in a
 Python 3.12.12 runtime container with a local bucket fixture.
+
+### Native fixed repair-prefix capture
+
+The host `live_prefix` controller now delegates complete-line capture, unique
+attempt/outcome validation, the five-ACK admission floor and publication to the
+existing `scripts/report-curator` Rust crate. Python still checks that both actors
+are live, creates the fresh prefix directory and copies the same fixture/history
+metadata first. No Docker transport, repair action or storage deletion moved.
+
+`--traffic-prefix SOURCE OUTPUT < JSON` reads one bounded snapshot (64 MiB maximum)
+and ignores only an unfinished final record. It parses complete records once using
+the existing history validator. Ambiguous or pending writes remain in the exact
+raw prefix but never increase the ACK count. After validating the complete prefix,
+the helper exclusively writes/syncs `churn.jsonl`, samples the host clock, then
+writes/syncs a receipt temporary and atomically links it as `prefix.json` without
+replacing earlier evidence, then syncs the output directory and its parent before
+returning. This publication requires hard-link support; failure
+retains the partial evidence rather than falling back to overwrite. Paths
+must be real absolute paths without parent traversal. A failed capture leaves its
+source and any partial publication for diagnosis; there is no implicit reset.
+The live controller sends `{}`. An optional `captured_at` supports deterministic
+historical receipt replay; qualification replay writes to private build directories.
+
+Offline replay matched all 11 retained prefix journals byte-for-byte and their
+original receipts exactly: 4,295 ACK objects, including a prefix from a case that
+remains failed. All 245 frozen input hashes stayed unchanged. The recorded
+partial-coverage heal and one-off-workload admission still reject; prefix capture
+alone does not prove repair, availability, object bodies or successful fault
+recovery. Native tests cover partial tails, explicit ambiguity, duplicate outcomes,
+insufficient ACKs, prior publications, linked/parent paths and bounds. Python
+controls exercise the actual controller bridge without Docker. No fresh storage
+lifecycle or fault was run for this change, and no Python file is retired.

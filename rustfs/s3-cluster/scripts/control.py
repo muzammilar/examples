@@ -14,7 +14,6 @@ from pathlib import Path
 
 from native_health import digest, inventory_identity, require_auditor
 import traffic_evidence
-from witness import attempted_objects
 from witness_archive import archive_oracles
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -491,17 +490,9 @@ def live_prefix(case, processes):
         path = case / (name + ".json")
         if path.exists():
             shutil.copy2(path, prefix / path.name)
-    data = (case / "churn.jsonl").read_bytes()
-    data = data[: data.rfind(b"\n") + 1]
-    values = attempted_objects([json.loads(line) for line in data.splitlines()])
-    count = sum(v["acked"] for v in values)
-    if count < 5:
-        raise RuntimeError("no complete live ACK prefix to repair")
-    with (prefix / "churn.jsonl").open("xb") as stream:
-        stream.write(data)
-        stream.flush()
-        os.fsync(stream.fileno())
-    save(prefix / "prefix.json", {"ack_objects": count, "captured_at": time.time()})
+    traffic_evidence.run(
+        "--traffic-prefix", case / "churn.jsonl", prefix, request={}
+    )
     return prefix
 
 

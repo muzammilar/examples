@@ -169,3 +169,117 @@ fn native_receipt_keeps_the_required_coverage_floor() -> io::Result<()> {
     );
     Ok(())
 }
+
+fn prefix_records(acknowledgements: usize) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for index in 0..acknowledgements {
+        for event in [
+            json!({"stage":"attempt","object":{"key":format!("object-{index}")}}),
+            json!({"stage":"ack","key":format!("object-{index}")}),
+        ] {
+            bytes.extend(serde_json::to_vec(&event).unwrap());
+            bytes.push(b'\n');
+        }
+    }
+    bytes
+}
+
+#[test]
+fn fixed_prefix_keeps_exact_complete_bytes_and_ambiguous_tail() -> io::Result<()> {
+    let temporary = tempfile::tempdir()?;
+    let root = temporary.path().canonicalize()?;
+    let source = root.join("source.jsonl");
+    let output = root.join("prefix");
+    fs::create_dir(&output)?;
+    let mut complete = prefix_records(5);
+    complete.extend_from_slice(b"{\"stage\":\"attempt\",\"object\":{\"key\":\"ambiguous\"}}\n{\"stage\":\"ambiguous\",\"key\":\"ambiguous\"}\n");
+    let mut live = complete.clone();
+    live.extend_from_slice(b"{\"stage\":\"ack\",\"key\":\"partial");
+    fs::write(&source, &live)?;
+    let expected = json!({"ack_objects":5,"captured_at":123.125});
+    assert_eq!(
+        traffic::prefix(&source, &output, &json!({"captured_at":123.125}))?,
+        expected
+    );
+    assert_eq!(fs::read(output.join("churn.jsonl"))?, complete);
+    assert_eq!(read(&output.join("prefix.json"))?, expected);
+    assert_eq!(fs::read(&source)?, live);
+    assert!(!output.join("prefix.tmp").exists());
+    assert!(traffic::prefix(&source, &output, &json!({})).is_err());
+    assert_eq!(read(&output.join("prefix.json"))?, expected);
+    Ok(())
+}
+
+#[test]
+fn prefix_rejects_bad_outcomes_and_fewer_than_five_acks_without_publication() -> io::Result<()> {
+    let temporary = tempfile::tempdir()?;
+    let root = temporary.path().canonicalize()?;
+    let source = root.join("source.jsonl");
+    let output = root.join("prefix");
+    fs::create_dir(&output)?;
+    let mut duplicate = prefix_records(5);
+    duplicate.extend_from_slice(b"{\"stage\":\"ack\",\"key\":\"object-0\"}\n");
+    for bytes in [prefix_records(4), duplicate] {
+        fs::write(&source, bytes)?;
+        assert!(traffic::prefix(&source, &output, &json!({})).is_err());
+        assert!(fs::read_dir(&output)?.next().is_none());
+    }
+    let mut ambiguous = prefix_records(4);
+    ambiguous.extend_from_slice(b"{\"stage\":\"attempt\",\"object\":{\"key\":\"unknown\"}}\n{\"stage\":\"ambiguous\",\"key\":\"unknown\"}\n");
+    fs::write(&source, ambiguous)?;
+    assert!(traffic::prefix(&source, &output, &json!({})).is_err());
+    assert!(fs::read_dir(&output)?.next().is_none());
+    Ok(())
+}
+
+#[test]
+fn prefix_preserves_existing_partial_publication_and_requires_real_paths() -> io::Result<()> {
+    let temporary = tempfile::tempdir()?;
+    let root = temporary.path().canonicalize()?;
+    let source = root.join("source.jsonl");
+    let output = root.join("prefix");
+    fs::write(&source, prefix_records(5))?;
+    fs::create_dir(&output)?;
+    fs::write(output.join("prefix.json"), "original failed receipt")?;
+    assert!(traffic::prefix(&source, &output, &json!({})).is_err());
+    assert_eq!(
+        fs::read_to_string(output.join("prefix.json"))?,
+        "original failed receipt"
+    );
+    assert!(!output.join("churn.jsonl").exists());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&output, root.join("alias"))?;
+        assert!(traffic::prefix(&source, &root.join("alias"), &json!({})).is_err());
+        assert!(traffic::prefix(&source, &root.join("alias/../prefix"), &json!({})).is_err());
+        let empty = root.join("empty-output");
+        fs::create_dir(&empty)?;
+        std::os::unix::fs::symlink(&empty, root.join("empty-alias"))?;
+        assert!(traffic::prefix(&source, &root.join("empty-alias/."), &json!({})).is_err());
+        assert!(fs::read_dir(&empty)?.next().is_none());
+    }
+    Ok(())
+}
+
+#[test]
+fn prefix_size_and_historical_timestamp_bounds_fail_before_publication() -> io::Result<()> {
+    let temporary = tempfile::tempdir()?;
+    let root = temporary.path().canonicalize()?;
+    let source = root.join("source.jsonl");
+    let output = root.join("prefix");
+    fs::create_dir(&output)?;
+    fs::write(&source, prefix_records(5))?;
+    for timestamp in [Value::Null, json!(false), json!(-1), json!("bad")] {
+        assert!(traffic::prefix(&source, &output, &json!({"captured_at":timestamp})).is_err());
+        assert!(fs::read_dir(&output)?.next().is_none());
+    }
+    File::create(&source)?.set_len(64 * 1024 * 1024 + 1)?;
+    assert!(
+        traffic::prefix(&source, &output, &json!({}))
+            .unwrap_err()
+            .to_string()
+            .contains("64 MiB")
+    );
+    assert!(fs::read_dir(&output)?.next().is_none());
+    Ok(())
+}

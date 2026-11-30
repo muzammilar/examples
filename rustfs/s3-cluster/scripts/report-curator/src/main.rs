@@ -291,6 +291,16 @@ fn summarize(root: &Path) -> io::Result<Value> {
     }))
 }
 
+fn request_input() -> io::Result<Value> {
+    const LIMIT: u64 = 16 * 1024 * 1024;
+    let mut raw = Vec::new();
+    io::stdin().take(LIMIT + 1).read_to_end(&mut raw)?;
+    if raw.len() as u64 > LIMIT {
+        return Err(invalid("Oversized evidence request"));
+    }
+    serde_json::from_slice(&raw).map_err(io::Error::other)
+}
+
 fn run() -> io::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let mut output = io::stdout().lock();
@@ -301,14 +311,11 @@ fn run() -> io::Result<()> {
         }
         [flag, root] if flag == "--traffic-history" => traffic::history(Path::new(root))?,
         [flag, root, case] if flag == "--traffic-report" => traffic::report(Path::new(root), case)?,
+        [flag, source, output] if flag == "--traffic-prefix" => {
+            traffic::prefix(Path::new(source), Path::new(output), &request_input()?)?
+        }
         [flag, operation] if flag == "--topology" => {
-            const LIMIT: u64 = 16 * 1024 * 1024;
-            let mut raw = Vec::new();
-            io::stdin().take(LIMIT + 1).read_to_end(&mut raw)?;
-            if raw.len() as u64 > LIMIT {
-                return Err(invalid("Oversized topology request"));
-            }
-            let input = serde_json::from_slice(&raw).map_err(io::Error::other)?;
+            let input = request_input()?;
             topology::request(
                 operation
                     .to_str()
@@ -319,7 +326,7 @@ fn run() -> io::Result<()> {
         [root] => summarize(Path::new(root))?,
         _ => {
             return Err(invalid(
-                "Usage: rustfs-saved-report ROOT | --traffic-history ROOT | --traffic-report ROOT CASE | --topology OPERATION < JSON",
+                "Usage: rustfs-saved-report ROOT | --traffic-history ROOT | --traffic-report ROOT CASE | --topology OPERATION < JSON | --traffic-prefix SOURCE OUTPUT < JSON",
             ));
         }
     };

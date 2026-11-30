@@ -3,9 +3,10 @@ use serde_json::{Map, Value, json};
 use std::{
     collections::{HashMap, HashSet},
     ffi::OsStr,
-    fs::{self, File},
-    io::{self, BufRead, BufReader},
-    path::{Path, PathBuf},
+    fs::{self, File, OpenOptions},
+    io::{self, BufRead, BufReader, Read, Write},
+    path::{Component, Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 fn cases(root: &Path) -> io::Result<Vec<PathBuf>> {
@@ -108,6 +109,122 @@ fn collect_history(
         }
     }
     Ok(all)
+}
+
+// Capture one byte snapshot of the live journal. Only complete durable lines
+// become the fixed repair prefix; an incomplete final record remains ambiguous.
+pub fn prefix(source: &Path, output: &Path, request: &Value) -> io::Result<Value> {
+    const MAX_CAPTURE: u64 = 64 * 1024 * 1024;
+    if !request
+        .as_object()
+        .is_some_and(|fields| fields.keys().all(|name| name == "captured_at"))
+    {
+        return Err(invalid("Invalid live prefix request fields"));
+    }
+    for path in [source, output] {
+        if !path.is_absolute()
+            || path
+                .components()
+                .any(|part| matches!(part, Component::ParentDir))
+        {
+            return Err(invalid(
+                "Prefix paths require absolute paths without parent traversal",
+            ));
+        }
+        if fs::canonicalize(path)?.as_os_str() != path.as_os_str() {
+            return Err(invalid(
+                "Prefix paths must already be canonical and unlinked",
+            ));
+        }
+        for parent in path.parent().into_iter().flat_map(Path::ancestors) {
+            if !fs::symlink_metadata(parent)?.is_dir() {
+                return Err(invalid("Prefix evidence requires real directories"));
+            }
+        }
+    }
+    if !fs::symlink_metadata(output)?.is_dir() {
+        return Err(invalid("Prefix output must be a real directory"));
+    }
+    super::regular(source)?;
+    for name in ["churn.jsonl", "prefix.json", "prefix.tmp"] {
+        match fs::symlink_metadata(output.join(name)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+            Ok(_) => return Err(invalid("Prefix evidence already exists; preserve it")),
+        }
+    }
+    // Optional historical time is only for deterministic offline receipt replay.
+    // The live controller sends {}, and the clock is sampled after journal sync.
+    let recorded_time = request.get("captured_at");
+    if recorded_time.is_some_and(|value| {
+        !value
+            .as_f64()
+            .is_some_and(|time| time.is_finite() && time > 0.0)
+    }) {
+        return Err(invalid("Invalid captured prefix timestamp"));
+    }
+    let mut data = Vec::new();
+    File::open(source)?
+        .take(MAX_CAPTURE + 1)
+        .read_to_end(&mut data)?;
+    if data.len() as u64 > MAX_CAPTURE {
+        return Err(invalid("Live prefix capture exceeds 64 MiB"));
+    }
+    let complete = data
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |end| end + 1);
+    data.truncate(complete);
+    let records: Vec<Value> = data
+        .split_inclusive(|byte| *byte == b'\n')
+        .map(|line| serde_json::from_slice(line).map_err(io::Error::other))
+        .collect::<io::Result<_>>()?;
+    let ack_objects = intents(&records)?
+        .iter()
+        .filter(|entry| entry["acked"] == true)
+        .count();
+    if ack_objects < 5 {
+        return Err(invalid("No complete live ACK prefix to repair"));
+    }
+    let mut journal = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output.join("churn.jsonl"))?;
+    journal.write_all(&data)?;
+    journal.sync_all()?;
+    drop(journal);
+    let captured_at = if let Some(value) = recorded_time {
+        value.clone()
+    } else {
+        json!(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_err(io::Error::other)?
+                .as_secs_f64()
+        )
+    };
+    let receipt = json!({"ack_objects": ack_objects, "captured_at": captured_at});
+    let temporary = output.join("prefix.tmp");
+    let mut stream = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    serde_json::to_writer_pretty(&mut stream, &receipt).map_err(io::Error::other)?;
+    stream.write_all(b"\n")?;
+    stream.sync_all()?;
+    drop(stream);
+    // Atomic no-overwrite publication; an earlier failed receipt is never replaced.
+    fs::hard_link(&temporary, output.join("prefix.json"))?;
+    fs::remove_file(&temporary)?;
+    File::open(output)?.sync_all()?;
+    // The controller just created this directory; persist its parent entry too.
+    File::open(
+        output
+            .parent()
+            .ok_or_else(|| invalid("Missing prefix parent"))?,
+    )?
+    .sync_all()?;
+    Ok(receipt)
 }
 
 pub fn history(root: &Path) -> io::Result<Value> {

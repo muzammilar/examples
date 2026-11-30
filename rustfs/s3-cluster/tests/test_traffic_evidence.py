@@ -125,3 +125,63 @@ class TrafficEvidence(unittest.TestCase):
         ):
             control.history()
         self.assertFalse((self.root / "fault-history.json").exists())
+
+
+class PrefixEvidence(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.case = self.root / "fault-prefix"
+        self.case.mkdir()
+
+    def source(self, count=5, *, tail=b""):
+        rows = []
+        for index in range(count):
+            rows += [
+                {"stage": "attempt", "object": {"key": str(index)}},
+                {"stage": "ack", "key": str(index)},
+            ]
+        complete = "".join(json.dumps(row) + "\n" for row in rows).encode()
+        (self.case / "churn.jsonl").write_bytes(complete + tail)
+        return complete
+
+    def test_actual_controller_prefix_keeps_partial_tail_and_existing_metadata(self):
+        complete = self.source(tail=b'{"stage":"ack"')
+        marker = {"id": "bound-fixture"}
+        (self.case / "fixture.json").write_text(json.dumps(marker))
+        with patch.object(control, "live") as live:
+            output = control.live_prefix(self.case, {})
+        live.assert_called_once_with({})
+        self.assertEqual((output / "churn.jsonl").read_bytes(), complete)
+        self.assertEqual(json.loads((output / "fixture.json").read_text()), marker)
+        receipt = json.loads((output / "prefix.json").read_text())
+        self.assertEqual(receipt["ack_objects"], 5)
+        self.assertGreater(receipt["captured_at"], 0)
+        self.assertTrue(
+            (self.case / "churn.jsonl").read_bytes().endswith(b'{"stage":"ack"')
+        )
+
+    def test_insufficient_prefix_retains_source_and_has_no_success_receipt(self):
+        complete = self.source(4)
+        with patch.object(control, "live"), self.assertRaisesRegex(
+            RuntimeError, "No complete live ACK"
+        ):
+            control.live_prefix(self.case, {})
+        output = self.case / "live-repair-prefix"
+        self.assertFalse((output / "churn.jsonl").exists())
+        self.assertFalse((output / "prefix.json").exists())
+        self.assertEqual((self.case / "churn.jsonl").read_bytes(), complete)
+
+    def test_live_check_still_precedes_any_prefix_directory(self):
+        self.source()
+        original = RuntimeError("writer stopped")
+        with patch.object(control, "live", side_effect=original):
+            with self.assertRaises(RuntimeError) as raised:
+                control.live_prefix(self.case, {})
+        self.assertIs(raised.exception, original)
+        self.assertFalse((self.case / "live-repair-prefix").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
