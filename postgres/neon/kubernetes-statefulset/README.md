@@ -278,6 +278,21 @@ and owned cleanup; no failed dataset was reset to obtain a pass.
 
 ## Source and build
 
+The first lifecycle command uses the same tracked Rust tool's archive feature
+before preparing a new context. `make archive-lifecycle-rust` retries a reserved
+archive after interruption; pending archives block workload, fault and teardown
+commands. The helper requires an exact successful cleanup flag and successful
+runtime listings before moving evidence. Previously recorded failures keep their
+original bytes and verdicts. This is process-interruption recovery, not a claim
+of power-loss-safe archive publication.
+
+The archive route is fixed to Compose project `neon-kind-support` and kind
+cluster `neon-storage`, including the dependency checkout and generated support
+configuration. The Make context and private kubeconfig are pinned to the same
+cluster. Offline replay used actual retained results with fake Docker/kind
+inventories; generated-config and pending-resume controls are synthetic.
+
+
 `orders-workload/` links to tracked repository source. The first lifecycle
 command builds the Rust helper through the tracked `context-preparer/` link
 and materializes the local Docker context at `.build/orders-workload/`.

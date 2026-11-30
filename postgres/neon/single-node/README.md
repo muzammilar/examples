@@ -108,6 +108,19 @@ security qualification.
 
 ## Source and build
 
+The first lifecycle command uses the same tracked Rust tool's archive feature
+before preparing a new context. `make archive-lifecycle-rust` retries a reserved
+archive after interruption; pending archives block workload, fault and teardown
+commands. The helper requires an exact successful cleanup flag and successful
+runtime listings before moving evidence. Previously recorded failures keep their
+original bytes and verdicts. This is process-interruption recovery, not a claim
+of power-loss-safe archive publication.
+
+Offline replay used the actual retained result tree with fake Docker runtime
+inventories, comparing every body with the old archiver. No new Docker lifecycle,
+recovery experiment or benchmark ran for this migration.
+
+
 `orders-workload/` links to this system’s tracked workload source. The first
 lifecycle command builds the Rust helper through the tracked
 `context-preparer/` link and materializes the local Docker context at

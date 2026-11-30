@@ -1,10 +1,12 @@
-export PYTHONPATH := $(CURDIR)/scripts:$(CURDIR)/tests
+override PROJECT_DIR := $(shell pwd -P)
+override PYTHONPATH := $(PROJECT_DIR)/scripts:$(PROJECT_DIR)/tests
+export PYTHONPATH
 SHELL := /bin/sh
 COMPOSE_PROJECT_NAME ?= neon-branching
 ROWS ?= 1000000
 FAULT_SERVICE ?= sk0
-RESULTS_DIR := $(CURDIR)/results
-GARAGE_CONFIG_DIR := $(CURDIR)/config/generated
+RESULTS_DIR := $(PROJECT_DIR)/results
+GARAGE_CONFIG_DIR := $(PROJECT_DIR)/config/generated
 S3_ACCESS_KEY := GK0123456789abcdef01234567
 S3_SECRET_KEY := local-only-object-storage-secret-key
 export COMPOSE_PROJECT_NAME ROWS FAULT_SERVICE RESULTS_DIR GARAGE_CONFIG_DIR S3_ACCESS_KEY S3_SECRET_KEY
@@ -12,8 +14,7 @@ COMPOSE := docker compose
 RUN := $(COMPOSE) run --rm runner
 .NOTPARALLEL:
 .PHONY: dependencies docker-up up test benchmark branch failover disk-failure chaos-compute compute-replacement test-production status cli down docker-down
-dependencies:
-	python3 scripts/lifecycle.py $(COMPOSE_PROJECT_NAME)
+dependencies: archive-lifecycle-rust
 	$(MAKE) prepare-rust
 	python3 scripts/garage_config.py
 	mkdir -p results/generated
@@ -82,7 +83,7 @@ override OBSERVATION_LINK := ../../../../greptimedb/docker-compose-cluster/scrip
 override OBSERVATION_BRIDGE := ../../kubernetes-statefulset/scripts/production_observations.py
 
 .PHONY: guard-fault-controller guard-observation-build build-observation-report check-observation-report
-failover disk-failure chaos-compute compute-replacement: build-observation-report build-storage-evidence
+failover disk-failure chaos-compute compute-replacement: guard-archive-state build-observation-report build-storage-evidence
 guard-fault-controller:
 	@test ! -L scripts && test -f scripts/fault.py && test ! -L scripts/fault.py || { echo 'Expected the local fault controller' >&2; exit 1; }
 guard-observation-build: guard-fault-controller
@@ -120,5 +121,10 @@ check-storage-evidence: build-storage-evidence build-observation-report
 	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)" -- -D warnings
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)"
 	python3 -m unittest discover -s tests -p 'test_storage_evidence.py'
+
+override ARCHIVE_PROJECT = $(COMPOSE_PROJECT_NAME)
+override ARCHIVE_KIND :=
+
+up test benchmark down docker-down cli clean-build branch failover disk-failure chaos-compute compute-replacement test-production: guard-archive-state
 
 include ../prepare-workload.mk

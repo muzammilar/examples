@@ -15,5 +15,14 @@ prepare-rust: guard-prepare-rust
 	$(CARGO) run --locked --jobs 1 --manifest-path "$(PREPARER_SOURCE)/Cargo.toml" --target-dir "$(PREPARER_BUILD)" -- orders-workload
 check-prepare-rust: guard-prepare-rust
 	$(CARGO) fmt --manifest-path "$(PREPARER_SOURCE)/Cargo.toml" -- --check
-	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(PREPARER_SOURCE)/Cargo.toml" --target-dir "$(PREPARER_BUILD)"
-	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(PREPARER_SOURCE)/Cargo.toml" --target-dir "$(PREPARER_BUILD)" --all-targets -- -D warnings
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(PREPARER_SOURCE)/Cargo.toml" --target-dir "$(PREPARER_BUILD)" --features archive
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(PREPARER_SOURCE)/Cargo.toml" --target-dir "$(PREPARER_BUILD)" --features archive --all-targets -- -D warnings
+	python3 ../tests/test_archive_routes.py
+
+# Archive publication and retry are the existing source's archive feature.
+.PHONY: archive-lifecycle-rust guard-archive-state
+archive-lifecycle-rust: guard-prepare-rust
+	$(CARGO) run --locked --jobs 1 --manifest-path "$(PREPARER_SOURCE)/Cargo.toml" --target-dir "$(PREPARER_BUILD)" --features archive --bin archive-lifecycle -- $(ARCHIVE_KIND) "$(ARCHIVE_PROJECT)"
+guard-archive-state:
+	@test ! -L results || { echo 'Results must be a real directory' >&2; exit 1; }
+	@test ! -e results/.archive-pending && test ! -L results/.archive-pending || { echo 'Pending archive: resume with make archive-lifecycle-rust' >&2; exit 1; }

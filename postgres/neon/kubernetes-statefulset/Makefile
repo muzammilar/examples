@@ -1,17 +1,18 @@
-export PYTHONPATH := $(CURDIR)/scripts:$(CURDIR)/tests
+override PROJECT_DIR := $(shell pwd -P)
+override PYTHONPATH := $(PROJECT_DIR)/scripts:$(PROJECT_DIR)/tests
+export PYTHONPATH
 SHELL := /bin/sh
-CLUSTER_NAME := neon-storage
-KUBECONFIG := $(CURDIR)/results/kubeconfig
+override CLUSTER_NAME := neon-storage
+override KUBECONFIG := $(PROJECT_DIR)/results/kubeconfig
 export KUBECONFIG
-KUBECTL := kubectl --context kind-$(CLUSTER_NAME) -n neon-lab
+override KUBECTL := kubectl --context kind-$(CLUSTER_NAME) -n neon-lab
 ROWS ?= 1000000
 export ROWS
-SUPPORT := $(MAKE) -C dependencies COMPOSE_PROJECT_NAME=neon-kind-support GARAGE_CONFIG_DIR=$(CURDIR)/config/generated RESULTS_DIR=$(CURDIR)/results/support
-RUN := $(KUBECTL) exec client -- sh /app/entrypoint.sh
+override SUPPORT := $(MAKE) -C dependencies COMPOSE_PROJECT_NAME=neon-kind-support GARAGE_CONFIG_DIR=$(PROJECT_DIR)/config/generated RESULTS_DIR=$(PROJECT_DIR)/results/support
+override RUN := $(KUBECTL) exec client -- sh /app/entrypoint.sh
 .NOTPARALLEL:
 .PHONY: kind-up up test benchmark branch status down kind-down failover disk-failure chaos-compute compute-replacement chaos-node test-production
-kind-up:
-	python3 scripts/lifecycle.py neon-kind-support neon-storage
+kind-up: archive-lifecycle-rust
 	$(MAKE) prepare-rust
 	python3 scripts/config.py
 	$(SUPPORT) dependencies
@@ -115,7 +116,7 @@ override OBSERVATION_BUILD := .build/observation-report
 override OBSERVATION_LINK := ../../../../greptimedb/docker-compose-cluster/scripts/observation-report
 
 .PHONY: guard-observation-build build-observation-report check-observation-report
-failover disk-failure chaos-compute compute-replacement chaos-node pageserver-outage pageserver-cache chaos-s3 chaos-wal-quorum backup-restore: build-observation-report build-storage-evidence
+failover disk-failure chaos-compute compute-replacement chaos-node pageserver-outage pageserver-cache chaos-s3 chaos-wal-quorum backup-restore: guard-archive-state build-observation-report build-storage-evidence
 guard-observation-build:
 	@test -L "$(OBSERVATION_SOURCE)" && test "$$(readlink "$(OBSERVATION_SOURCE)")" = "$(OBSERVATION_LINK)" || { echo 'Expected the tracked observation reporter source link' >&2; exit 1; }
 	@test ! -L .build && test ! -L "$(OBSERVATION_BUILD)" || { echo 'Observation reporter build paths must be real directories' >&2; exit 1; }
@@ -146,5 +147,10 @@ check-storage-evidence: build-storage-evidence
 	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)" -- -D warnings
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)"
 	python3 -m unittest discover -s tests -p 'test_storage_evidence.py'
+
+override ARCHIVE_PROJECT := neon-kind-support
+override ARCHIVE_KIND := --kind neon-storage
+
+up test benchmark branch failover disk-failure chaos-compute compute-replacement chaos-node test-production down kind-down pageserver-outage pageserver-cache chaos-s3 chaos-wal-quorum test-dependencies backup-restore cli clean-build: guard-archive-state
 
 include ../prepare-workload.mk

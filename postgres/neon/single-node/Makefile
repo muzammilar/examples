@@ -1,4 +1,6 @@
-export PYTHONPATH := $(CURDIR)/scripts:$(CURDIR)/tests
+override PROJECT_DIR := $(shell pwd -P)
+override PYTHONPATH := $(PROJECT_DIR)/scripts:$(PROJECT_DIR)/tests
+export PYTHONPATH
 SHELL := /bin/sh
 COMPOSE_PROJECT_NAME := neon-single
 ROWS ?= 1000000
@@ -7,8 +9,7 @@ COMPOSE := docker compose -f docker-compose.json
 RUN := $(COMPOSE) run --rm runner
 .NOTPARALLEL:
 .PHONY: docker-up up test benchmark status cli down docker-down
-docker-up:
-	python3 scripts/lifecycle.py $(COMPOSE_PROJECT_NAME)
+docker-up: archive-lifecycle-rust
 	$(MAKE) prepare-rust
 	python3 scripts/config.py
 	$(COMPOSE) build runner
@@ -39,5 +40,10 @@ docker-down:
 # Local build context is generated from the tracked source link.
 clean-build:
 	rm -rf .build
+
+override ARCHIVE_PROJECT = $(COMPOSE_PROJECT_NAME)
+override ARCHIVE_KIND :=
+
+up test benchmark down docker-down cli clean-build: guard-archive-state
 
 include ../prepare-workload.mk
