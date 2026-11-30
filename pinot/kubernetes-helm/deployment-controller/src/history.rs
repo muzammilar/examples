@@ -240,13 +240,30 @@ fn seal_files(case: &Path) -> Result<Value> {
     Ok(out.into())
 }
 pub fn seal_case(case: &Path) -> Result<()> {
-    state::write_json_once(&case.join("source-seal.json"), &seal_files(case)?)
+    let mut seal = seal_files(case)?;
+    seal["verification_sha256"] = json!(verification_files(case, fixture(case)?.rows)?);
+    state::write_json_once(&case.join("source-seal.json"), &seal)
 }
 pub fn validate_case(case: &Path) -> Result<Value> {
     validate_case_with_witness(case, &inventory(case)?)
 }
 
 pub fn validate_case_with_witness(case: &Path, witness: &Witness) -> Result<Value> {
+    let evidence = case_evidence(case, witness)?;
+    Ok(
+        json!({"passed":true,"entities":evidence.rows,"acknowledged_events":witness.acknowledged_events,"invoked_events":witness.invoked_events,"ambiguous_events":0,"producer_journal_sha256":witness.journal_sha256}),
+    )
+}
+
+#[derive(PartialEq, Eq, Serialize)]
+struct CaseEvidence {
+    rows: u64,
+    source: Value,
+    sealed_verifications: Option<BTreeMap<String, String>>,
+    verifications: BTreeMap<String, String>,
+}
+
+fn case_evidence(case: &Path, witness: &Witness) -> Result<CaseEvidence> {
     let f = fixture(case)?;
     if f != witness.fixture {
         return Err("Fixture changed since source witness replay".into());
@@ -261,75 +278,156 @@ pub fn validate_case_with_witness(case: &Path, witness: &Witness) -> Result<Valu
     {
         return Err("Case/native producer completion failed".into());
     }
-    let seal: Value = state::read_json(&case.join("source-seal.json"))?;
+    let mut seal: Value = state::read_json(&case.join("source-seal.json"))?;
+    let sealed_verifications: Option<BTreeMap<String, String>> = seal
+        .as_object_mut()
+        .ok_or("Source seal object")?
+        .remove("verification_sha256")
+        .map(serde_json::from_value)
+        .transpose()?;
     if seal["producer.jsonl"] != witness.journal_sha256 || seal != seal_files(case)? {
         return Err("Source witnesses changed after completion".into());
     }
-    let mut verify = 0u64;
+    let verifications = verification_files(case, f.rows)?;
+    if let Some(initial) = &sealed_verifications
+        && (initial.is_empty() || !includes(&verifications, initial))
+    {
+        return Err("Sealed verification captures changed after completion".into());
+    }
+    Ok(CaseEvidence {
+        rows: f.rows,
+        source: seal,
+        sealed_verifications,
+        verifications,
+    })
+}
+
+fn includes(actual: &BTreeMap<String, String>, expected: &BTreeMap<String, String>) -> bool {
+    expected
+        .iter()
+        .all(|(name, hash)| actual.get(name) == Some(hash))
+}
+
+fn verification_files(case: &Path, rows: u64) -> Result<BTreeMap<String, String>> {
+    let mut files = BTreeMap::new();
     for entry in fs::read_dir(case)? {
         let p = entry?.path();
-        let name = p.file_name().ok_or("case file")?.to_string_lossy();
+        let name = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or("UTF8 case file")?;
         if name.starts_with("verify-") && name.ends_with(".json") {
-            let proof: Value = state::read_json(&p)?;
+            state::regular(&p)?;
+            const MAX_CAPTURE_BYTES: u64 = 64 * 1024;
+            let mut bytes = Vec::new();
+            fs::File::open(&p)?
+                .take(MAX_CAPTURE_BYTES + 1)
+                .read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > MAX_CAPTURE_BYTES {
+                return Err("Oversized native verification capture".into());
+            }
+            let proof: Value = serde_json::from_slice(&bytes)?;
             if proof["passed"] != true
-                || proof["entities"] != f.rows
-                || proof["stored"] != f.rows
+                || proof["entities"] != rows
+                || proof["stored"] != rows
                 || proof["missing"] != 0
                 || proof["mismatch"] != 0
             {
                 return Err("Native verification capture disagrees with independent corpus".into());
             }
-            verify += 1;
+            files.insert(name.to_owned(), format!("{:x}", Sha256::digest(bytes)));
         }
     }
-    if verify == 0 {
+    if files.is_empty() {
         return Err("No native full-body verification capture".into());
     }
-    Ok(
-        json!({"passed":true,"entities":f.rows,"acknowledged_events":witness.acknowledged_events,"invoked_events":witness.invoked_events,"ambiguous_events":0,"producer_journal_sha256":witness.journal_sha256}),
-    )
+    Ok(files)
 }
-pub fn proof(results: &Path) -> Result<String> {
-    let mut map = serde_json::Map::new();
+
+const VERIFICATION_PROOF_PREFIX: &str = "readback-v1:";
+
+#[derive(PartialEq, Eq, Serialize)]
+struct ProofEvidence {
+    cases: BTreeMap<String, CaseEvidence>,
+    case_inventory: String,
+}
+
+fn proof_evidence(results: &Path) -> Result<ProofEvidence> {
+    let mut evidence = BTreeMap::new();
     for (run, _) in cases(results)? {
         let case = results.join("native-state/cases").join(&run);
-        validate_case(&case)?;
-        map.insert(run, seal_files(&case)?);
+        evidence.insert(run, case_evidence(&case, &inventory(&case)?)?);
     }
-    map.insert(
-        "case_inventory".into(),
-        state::hash_file(&results.join("native-case-inventory.json"))?.into(),
-    );
-    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&map)?)))
+    Ok(ProofEvidence {
+        cases: evidence,
+        case_inventory: state::hash_file(&results.join("native-case-inventory.json"))?,
+    })
 }
+
+impl ProofEvidence {
+    fn proof(&self) -> Result<String> {
+        Ok(format!(
+            "{VERIFICATION_PROOF_PREFIX}{:x}",
+            Sha256::digest(serde_json::to_vec(self)?)
+        ))
+    }
+
+    fn legacy_proof(&self) -> Result<String> {
+        let mut map = serde_json::Map::new();
+        for (run, case) in &self.cases {
+            if case.sealed_verifications.is_some() {
+                return Err(
+                    "Legacy teardown proof cannot authorize a verification-bound case".into(),
+                );
+            }
+            map.insert(run.clone(), case.source.clone());
+        }
+        map.insert("case_inventory".into(), self.case_inventory.clone().into());
+        Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&map)?)))
+    }
+}
+
+pub fn check_proof(results: &Path, expected: &str) -> Result<()> {
+    let evidence = proof_evidence(results)?;
+    let actual = if expected.starts_with(VERIFICATION_PROOF_PREFIX) {
+        evidence.proof()?
+    } else {
+        evidence.legacy_proof()?
+    };
+    if actual != expected {
+        return Err(
+            "Source cases/inventory or verification captures changed after teardown authorization"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 pub fn verify_all(lab: &Lab) -> Result<String> {
-    let before = proof(&lab.results)?;
-    for (run, _) in cases(&lab.results)? {
-        let case = lab.results.join("native-state/cases").join(&run);
-        let old = verification_files(&case)?;
-        tasks::workload(lab, &["verify", &run])?;
-        let new = verification_files(&case)?;
-        if new.difference(&old).count() != 1 {
-            return Err("Full readback did not publish a distinct native invocation".into());
+    let mut expected = proof_evidence(&lab.results)?;
+    for (run, evidence) in &mut expected.cases {
+        let case = lab.results.join("native-state/cases").join(run);
+        tasks::workload(lab, &["verify", run])?;
+        let readbacks = verification_files(&case, evidence.rows)?;
+        if readbacks.len() != evidence.verifications.len() + 1
+            || !includes(&readbacks, &evidence.verifications)
+        {
+            return Err(
+                "Full readback must add one native capture and preserve earlier captures".into(),
+            );
         }
-        validate_case(&case)?;
+        fs::File::open(&case)?.sync_all()?;
+        evidence.verifications = readbacks;
     }
-    if proof(&lab.results)? != before {
-        return Err("Source changed during full readback".into());
+    if proof_evidence(&lab.results)? != expected {
+        return Err("Source or verification captures changed during full readback".into());
     }
-    Ok(before)
+    expected.proof()
 }
-fn verification_files(case: &Path) -> Result<BTreeSet<String>> {
-    let mut files = BTreeSet::new();
-    for entry in fs::read_dir(case)? {
-        let p = entry?.path();
-        let n = p.file_name().ok_or("filename")?.to_str().ok_or("UTF8")?;
-        if n.starts_with("verify-") && n.ends_with(".json") {
-            state::regular(&p)?;
-            files.insert(n.into());
-        }
-    }
-    Ok(files)
+
+#[cfg(test)]
+pub(crate) fn proof(results: &Path) -> Result<String> {
+    proof_evidence(results)?.proof()
 }
 pub fn outage(journal: &Path, start: u64, end: u64) -> Result<Value> {
     let mut events = 0u64;
@@ -410,6 +508,50 @@ pub(crate) fn completed_fixture(results: &Path, run: &str) -> Result<()> {
 #[cfg(test)]
 mod oracle_controls {
     use super::*;
+
+    #[test]
+    fn initial_verification_seal_rejects_replacements_and_missing_captures() -> Result<()> {
+        let root = state::test_directory("initial-readback-seal")?;
+        completed_fixture(&root, "100")?;
+        let case = root.join("native-state/cases/100");
+        let first = case.join("verify-1.json");
+        let original = fs::read(&first)?;
+        fs::write(case.join("verify-2.json"), &original)?;
+        fs::write(&first, [original.as_slice(), b"\n"].concat())?;
+        assert!(validate_case(&case).is_err());
+        fs::remove_file(first)?;
+        assert!(validate_case(&case).is_err());
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn unprefixed_archive_proof_replays_with_the_original_receipt_shape() -> Result<()> {
+        let root = state::test_directory("legacy-readback-seal")?;
+        completed_fixture(&root, "100")?;
+        state::write_json_once(
+            &root.join("native-owner.json"),
+            &json!({"generation":"123-1-1"}),
+        )?;
+        let case = root.join("native-state/cases/100");
+        let original = seal_files(&case)?;
+        let index = state::hash_file(&root.join("native-case-inventory.json"))?;
+        let previous = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(
+                &json!({"100": original,"case_inventory": index})
+            )?)
+        );
+        assert!(check_proof(&root, &previous).is_err());
+        let seal = case.join("source-seal.json");
+        fs::write(&seal, serde_json::to_vec(&original)?)?;
+        let bytes = fs::read(&seal)?;
+        check_proof(&root, &previous)?;
+        check_proof(&root, &proof(&root)?)?;
+        assert_eq!(fs::read(&seal)?, bytes);
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
 
     #[test]
     fn replayed_witness_cannot_validate_different_sealed_journal_bytes() -> Result<()> {

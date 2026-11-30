@@ -21,10 +21,7 @@ fn receipt(lab: &Lab, name: &str) -> Result<Value> {
     Ok(value)
 }
 fn check_proof(directory: &Path, intent: &Value) -> Result<()> {
-    if history::proof(directory)? != intent["proof"] {
-        return Err("Source cases/inventory changed after teardown authorization".into());
-    }
-    Ok(())
+    history::check_proof(directory, intent["proof"].as_str().ok_or("Source proof")?)
 }
 
 pub fn down(lab: &Lab) -> Result<()> {
@@ -798,6 +795,40 @@ mod archive_controls {
         let intent = json!({"root":lab.root,"endpoint":lab.endpoint,"cluster":lab.cluster,"context":lab.context,"generation":owner["generation"],"owner":owner,"proof":old["proof"],"entries":source_entries(lab)?,"kubeconfig_sha256":state::hash_file(&lab.kubeconfig())?});
         state::write_json_once(&lab.results.join("native-destroy-intent.json"), &intent)?;
         Ok(intent)
+    }
+    #[test]
+    fn late_readback_replacement_or_removal_blocks_destroy_before_native_actions() -> Result<()> {
+        for remove in [false, true] {
+            let lab = super::tests::fixture()?;
+            let case = lab.results.join("native-state/cases/100");
+            let initial = fs::read(case.join("verify-1.json"))?;
+            let latest = case.join("verify-2.json");
+            fs::write(&latest, &initial)?;
+            let receipt = lab.results.join("native-teardown-intent.json");
+            let mut intent: Value = state::read_json(&receipt)?;
+            intent["proof"] = json!(history::proof(&lab.results)?);
+            fs::write(receipt, serde_json::to_vec(&intent)?)?;
+            down(&lab)?;
+
+            if remove {
+                fs::remove_file(&latest)?;
+            } else {
+                fs::write(&latest, [initial.as_slice(), b"\n"].concat())?;
+            }
+            // The initial source seal still validates; the separate teardown
+            // receipt must protect the later capture made by full readback.
+            history::validate_case(&case)?;
+            let before = fs::read(lab.root.join("calls"))?;
+            assert!(
+                destroy(&lab)
+                    .unwrap_err()
+                    .to_string()
+                    .contains("verification captures changed")
+            );
+            assert_eq!(fs::read(lab.root.join("calls"))?, before);
+            fs::remove_dir_all(lab.root)?;
+        }
+        Ok(())
     }
     #[test]
     fn private_archive_resumes_creation_copy_and_missing_active_copy_cutpoints() -> Result<()> {
