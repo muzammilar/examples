@@ -17,7 +17,7 @@ docker-up: build-resource-observer prepare build-report
 	"$(OBSERVER_TARGET)/debug/juicefs-resource-observer" "$(PYTHON)" $@
 up test verify backup locks metadata-outage object-store-outage down docker-down: build-resource-observer
 	"$(OBSERVER_TARGET)/debug/juicefs-resource-observer" "$(PYTHON)" $@
-up test verify backup metadata-outage object-store-outage down: build-report
+up test verify backup metadata-outage object-store-outage down docker-down: build-report
 test-production:
 	$(MAKE) locks
 	$(MAKE) metadata-outage

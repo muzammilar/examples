@@ -120,6 +120,19 @@ failure with these checks remains unrun.
 from `make down`. Starting or operating the lab again revokes that cleanup
 receipt. Repeating `make down` on the same verified stopped fixture reuses it.
 
+The Rust teardown checker requires all 15 persistent roles and checks the cold
+reader when present. It validates the Docker checkout, exact role roster,
+clean exits and a current hash for every retained journal. A repeated
+`make docker-down` after completed deletion only checks for remaining resources.
+If resources remain without a fixture, it refuses cleanup and preserves evidence.
+
+Offline replay checked **2** retained teardown receipts and **6** journal
+digests with **19** unchanged files. The newer receipt still qualifies all
+**16** stopped roles. The older receipt lacks the later stopped-state evidence
+required by the current checker. Its recorded historical outcome is preserved.
+The offline Docker inspection envelope was projected from the compact stopped
+receipt. No fresh Compose teardown ran for this port.
+
 ## Executed results — 2026-11-27, level 3
 
 Two distinct fixtures were retained, verified, then fully destroyed. No active lab

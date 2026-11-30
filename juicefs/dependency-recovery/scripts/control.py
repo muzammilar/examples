@@ -15,9 +15,20 @@ STATE = lab.ROOT / "results/fixture.json"
 REPORTER = lab.ROOT / ".build/report-curator/release/juicefs-qualification-report"
 
 
-def readiness(mode, **request):
+def load_fixture():
+    if STATE.is_symlink():
+        raise ValueError("Invalid owned teardown fixture")
+    if not STATE.exists():
+        return None
+    value = json.loads(STATE.read_text())
+    if not isinstance(value, dict):
+        raise ValueError("Invalid owned teardown fixture")
+    return value
+
+
+def native_evidence(argument, mode, **request):
     result = subprocess.run(
-        [REPORTER, "--readiness"],
+        [REPORTER, argument],
         input=json.dumps({"mode": mode, **request}, allow_nan=False),
         text=True,
         capture_output=True,
@@ -27,6 +38,14 @@ def readiness(mode, **request):
     if result.returncode:
         raise ValueError(result.stderr.strip())
     return json.loads(result.stdout)
+
+
+def readiness(mode, **request):
+    return native_evidence("--readiness", mode, **request)
+
+
+def teardown_evidence(mode, **request):
+    return native_evidence("--teardown", mode, **request)
 
 
 def settings(path):
@@ -355,99 +374,29 @@ def outage(path, fixture, role):
 
 
 def journal_digests():
-    results = lab.ROOT / "results"
-    journals = results / "journals"
-    if journals.is_symlink() or (journals.exists() and not journals.is_dir()):
-        raise ValueError("Invalid example-owned journal directory")
-    digests = {}
-    for file in journals.glob("*.jsonl"):
-        if file.is_symlink() or not file.is_file():
-            raise ValueError("Nonregular journal prevents verified teardown")
-        digests[str(file.relative_to(results))] = hashlib.sha256(
-            file.read_bytes()
-        ).hexdigest()
-    return digests
+    return teardown_evidence("journals", results=str(lab.ROOT / "results"))
 
 
-def stopped_state():
-    rows = []
-    for identifier in lab.compose("ps", "--all", "--quiet").split():
-        row = lab.owned(identifier)
-        state = row["State"]
-        rows.append(
-            dict(
-                role=row["Config"]["Labels"]["com.docker.compose.service"],
-                running=state["Running"],
-                exit_code=state["ExitCode"],
-                oom=state["OOMKilled"],
-                finished_at=state["FinishedAt"],
-            )
-        )
-    return sorted(rows, key=lambda row: row["role"])
-
-
-def require_clean_stop(rows):
-    if (
-        not isinstance(rows, list)
-        or not rows
-        or any(
-            not isinstance(row, dict)
-            or not isinstance(row.get("role"), str)
-            or not isinstance(row.get("finished_at"), str)
-            or row.get("running") is not False
-            or type(row.get("exit_code")) is not int
-            or row["exit_code"] != 0
-            or row.get("oom") is not False
-            for row in rows
-        )
-    ):
-        raise ValueError(
-            "Owned shutdown was not clean; retain state and inspect exit receipts"
-        )
+def stopped_state(evidence=None):
+    rows = [
+        lab.owned(identifier)
+        for identifier in lab.compose("ps", "--all", "--quiet").split()
+    ]
+    if evidence is not None:
+        lab.save(evidence, rows)
+    return teardown_evidence(
+        "docker-stop", containers=rows, project=lab.PROJECT, checkout=str(lab.ROOT)
+    )
 
 
 def read_fence(fixture):
-    receipt = fixture.get("fenced_and_verified")
-    if not isinstance(receipt, str) or not receipt:
-        raise ValueError("Run down to reconcile and fence first")
-    root = Path(receipt)
-    if root.resolve() != root or not root.is_relative_to(lab.ROOT / "results"):
-        raise ValueError("Invalid owned teardown receipt")
-    witness_file = root / "witness-sha256.json"
-    stopped_file = root / "stopped-state.json"
-    status_file = root / "status.json"
-    fixture_file = root / "fixture.json"
-    if any(
-        file.is_symlink() or not file.is_file()
-        for file in (witness_file, stopped_file, status_file, fixture_file)
-    ):
-        raise ValueError("Invalid owned teardown receipt")
-    status = json.loads(status_file.read_text())
-    captured = json.loads(fixture_file.read_text())
-    identity = fixture.get("id")
-    if (
-        not isinstance(status, dict)
-        or not isinstance(captured, dict)
-        or not isinstance(identity, str)
-        or not identity
-        or status.get("name") != "down"
-        or status.get("passed") is not True
-        or captured.get("id") != identity
-    ):
-        raise ValueError("Invalid owned teardown receipt")
-    expected = json.loads(witness_file.read_text())
-    stopped = json.loads(stopped_file.read_text())
-    require_clean_stop(stopped)
-    if journal_digests() != expected:
-        raise ValueError("Teardown proof is stale; run down while preserving data")
-    return sorted(stopped, key=lambda row: row["role"])
+    return teardown_evidence(
+        "receipt", results=str(lab.ROOT / "results"), fixture=fixture
+    )
 
 
 def require_stopped_roster(stopped):
-    current = stopped_state()
-    require_clean_stop(current)
-    if current != stopped:
-        raise ValueError("Teardown proof is stale; run down while preserving data")
+    teardown_evidence("same-stopped", current=stopped_state(), expected=stopped)
 
 
 def require_fence(fixture):
@@ -581,7 +530,15 @@ def main(mode, path):
             ],
         )
         return
-    fixture = json.loads(STATE.read_text())
+    fixture = load_fixture()
+    if fixture is None:
+        if mode != "docker-down":
+            raise ValueError("Run docker-up to create an owned fixture")
+        remnants = owned_remnants()
+        lab.save(path / "remnants.json", remnants)
+        if any(remnants.values()):
+            raise ValueError("Owned resources remain without a teardown fixture")
+        return
     if mode == "down" and fixture.get("fenced_and_verified"):
         try:
             require_fence(fixture)
@@ -665,9 +622,8 @@ def main(mode, path):
         # All witnesses are already on an example-owned bind mount outside dependency storage.
         lab.save(path / "witness-sha256.json", journal_digests())
         lab.compose("stop", "--timeout", "30", *lab.STORAGE, timeout=180)
-        stopped = stopped_state()
+        stopped = stopped_state(path / "stopped-inspection.json")
         lab.save(path / "stopped-state.json", stopped)
-        require_clean_stop(stopped)
         fixture["fenced_and_verified"] = str(path)
         lab.save(STATE, fixture)
         return
@@ -713,9 +669,10 @@ if __name__ == "__main__":
             )
         }
         lab.save(path / "source-sha256.json", sources)
-        if STATE.exists():
-            lab.save(path / "fixture.json", json.loads(STATE.read_text()))
         try:
+            fixture = load_fixture()
+            if fixture is not None:
+                lab.save(path / "fixture.json", fixture)
             main(sys.argv[1], path)
             status["passed"] = True
         except BaseException as error:
