@@ -45,10 +45,10 @@ performance measurements and does not revise published benchmark results.
 
 - The Garage offline target now includes the Rust lifecycle controls as well as the
   standalone preflight controls. [Makefile](../../garage/s3-cluster/Makefile)
-- Consolidate S3 command dispatch and usage text. Accepted commands have already
-  drifted from the usage string. [CLI](../../object-storage/s3-workload/src/main.rs)
-- Document the test-only DuckDB ACK cursor and ARC parser as staged until a live
-  caller uses them. Preserve source-hash binding for the active archive oracle.
-  [ACK cursor](../../duckdb/zfs-recovery/recovery-audit/journal.cpp) · [ARC parser](../../duckdb/zfs-recovery/recovery-audit/history.cpp)
-- Remove the duplicated Compose `--project-directory` argument and replace the
-  Python version `assert` used by the recovery-unit target. [Readback controller](../../iceberg/multi-system/projects/cold-storage-recovery/scripts/cold_readback.py) · [Makefile](../../iceberg/multi-system/Makefile)
+- The S3 CLI uses one command table for dispatch and usage. Executable tests check
+  all 20 command labels and the existing argument diagnostics. [CLI](../../object-storage/s3-workload/src/main.rs)
+- The DuckDB native ACK cursor and ARC parser remain staged and test-only. The
+  live archive checker keeps its source-hash binding. [Archive replay](../../duckdb/zfs-recovery/docs/archive-replay.md)
+- Cold-storage readback now supplies one Compose `--project-directory`. The
+  recovery-unit target rejects unsupported Python versions with optimization
+  enabled. [Readback controller](../../iceberg/multi-system/projects/cold-storage-recovery/scripts/cold_readback.py) · [Makefile](../../iceberg/multi-system/Makefile)

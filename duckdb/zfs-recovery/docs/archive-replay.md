@@ -7,6 +7,11 @@ VM startup, fixture ownership, process fencing, failed-suite retirement and
 teardown authorization remain in their existing Python paths. A replay result
 alone never authorizes deletion. No whole Python file is retired.
 
+`Acknowledgements::poll` in `journal.cpp` and `verify_arc` in `history.cpp`
+currently run in native controls only. The live controller still uses its Python
+ACK cursor and effective ARC check. These staged helpers do not change live
+behavior. The source digest still covers the active C++ archive checker.
+
 ## Build and commands
 
 Use the repository's pinned LLVM 22 dev shell with CMake and Python 3.11+ on PATH:
