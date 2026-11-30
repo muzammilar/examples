@@ -61,6 +61,6 @@ both helper command lines and stops an exact match through pidfd. Duplicate
 matches and a near-miss path received no signal. The test also checked empty
 arguments and a process name containing a closing parenthesis.
 
-Guest integration still needs the packaged runtime and source receipt wired into
-the ZFS clone, fencing and recovery paths. The read-only directory control used
-regular filesystem permissions in an isolated ARM64 Linux container.
+The [runtime bundle](runtime-bundle.md) ran in a separate ARM64 Ubuntu container
+using its extracted dependencies. Guest integration still needs installation and
+source verification through the QEMU/ZFS clone, fencing and recovery paths.
