@@ -7,7 +7,7 @@ and its state remain preserved. This is not full HA or clean-bootstrap qualifica
 ## Quick start
 
 Requires local Docker Desktop, kind 0.33.0, kubectl, Helm, Python 3.13 and
-Rust 1.98+ with Cargo for the case report controls.
+Rust 1.98+ with Cargo for live evidence validation and saved case reports.
 
 1. `make kind-up` — build local workload and create owned kind cluster/context.
 2. `make up` — install the pinned deployment and seed a small control once.

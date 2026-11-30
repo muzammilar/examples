@@ -7,6 +7,7 @@ import sys
 import time
 
 from identity import reusable_build
+from evidence_check import preflight
 
 from lab import (
     ROOT,
@@ -299,6 +300,7 @@ def kind_up():
 
 
 def install():
+    preflight(ROOT)
     node()
     attempt = RESULTS / "install-attempts" / str(time.time_ns())
     attempt.mkdir(parents=True)

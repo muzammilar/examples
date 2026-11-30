@@ -39,3 +39,31 @@ full. Grafana `757bad44` and `824abdc9` only gain metadata fallback notes.
 | ClickStack | `711ea148`, `7bb22df4` and `a0ef9e2f` include 1, 2 and 3 additional readbacks. The latter two add metadata fallback notes. |
 | OpenObserve | `4ee5362b`, `8224a074` and `ce14ba6c` compact the first readback with its path and hash and include 2, 1 and 5 later readbacks. The original readback moves to the second cut for `8224a074` and the fourth for `ce14ba6c` under the current file timestamps. All add fallback notes. `4ee5362b` and `ce14ba6c` also read newer lab-level environment fields. |
 | SigNoz | `8d33bbfa` and `ffc1287e` each include 2 additional readbacks. |
+
+## Evidence validation
+
+The existing Rust `deployment-tools/case-report` tool also validates generation
+selection, case ownership, frozen request-history hashes, the loaded Go source
+manifest, PVC/PV claim binding and native storage captures. Python retains cluster
+commands, Job lifecycle, the decision that actors have stopped, and receipt
+publication. Each platform's `make up`, `down`, `test`, `full`, `failover` and
+`reconcile` first builds and checks its own `.build/case-report` executable against
+the current Rust source digest. `make build-evidence` builds this prerequisite
+without contacting Kubernetes. `make check` runs Rust and controller controls.
+
+The offline migration replay matched all **22** saved storage snapshots, **12**
+source manifests, **12** frozen histories and **12** prior case-report replays
+across the four examples; all **303** pinned raw/curated input hashes stayed
+unchanged. Volume logs, manifests and request journals are original captures.
+PVC/PV API envelopes and kubelet summaries were reconstructed from their saved
+claim/volume projections, and native SQL rows from saved tables with only the
+derived ratio removed. Those reconstructions prove reducer parity, not a fresh
+Kubernetes API capture or live lifecycle. Failed Grafana/SigNoz cases and unfinished
+attempts retain their original status and files. No new cluster run was performed.
+
+The checker requires regular, unlinked case/tool files and rejects changed input
+files during reads. Workload source permits only its declared tracked links.
+Existing fences must say `actors_stopped: true` and retain all three history
+hashes; duplicate manifest entries, missing volume measurements and different
+claim UIDs fail closed. JSON requests and individual evidence captures are bounded
+at 32 MiB; request-history hashing streams the original bytes without that limit.

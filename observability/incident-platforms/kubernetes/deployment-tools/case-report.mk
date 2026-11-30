@@ -21,3 +21,10 @@ check-report: guard-report-build
 	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
+
+.PHONY: build-evidence
+build-evidence: guard-report-build
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+	$(PYTHON) -c 'import sys; from pathlib import Path; sys.path.insert(0, "scripts"); from evidence_check import preflight; preflight(Path.cwd())'
+up down test full failover reconcile: build-evidence
+check-report: build-evidence

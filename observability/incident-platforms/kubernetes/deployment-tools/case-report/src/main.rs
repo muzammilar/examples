@@ -1,4 +1,5 @@
 //! Render a saved incident case to stdout. Qualification artifacts remain immutable.
+mod evidence;
 mod resources;
 
 use serde::{Deserialize, de::DeserializeOwned};
@@ -344,6 +345,23 @@ fn compare(root: &Path, name: &str) -> io::Result<Value> {
 
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.as_slice() == ["--source-sha256"] {
+        println!("{}", env!("REPORT_SOURCE_SHA256"));
+        return io::stdout().flush();
+    }
+    if args.as_slice() == ["--evidence"] {
+        let mut raw = Vec::new();
+        io::stdin().take(LIMIT + 1).read_to_end(&mut raw)?;
+        if raw.len() as u64 > LIMIT {
+            return Err(invalid("Oversized evidence request"));
+        }
+        let request = serde_json::from_slice(&raw).map_err(io::Error::other)?;
+        let value = evidence::evaluate(&env::current_dir()?, request)?;
+        let mut stdout = io::stdout().lock();
+        serde_json::to_writer(&mut stdout, &value).map_err(io::Error::other)?;
+        writeln!(stdout)?;
+        return stdout.flush();
+    }
     let [case] = args.as_slice() else {
         return Err(invalid("Usage: incident-kubernetes-case-report CASE"));
     };
@@ -353,7 +371,8 @@ fn main() -> io::Result<()> {
     let report = compare(&env::current_dir()?, case)?;
     let mut stdout = io::stdout().lock();
     serde_json::to_writer_pretty(&mut stdout, &report).map_err(io::Error::other)?;
-    writeln!(stdout)
+    writeln!(stdout)?;
+    stdout.flush()
 }
 
 #[cfg(test)]

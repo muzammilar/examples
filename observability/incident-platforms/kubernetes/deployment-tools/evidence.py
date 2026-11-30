@@ -1,47 +1,32 @@
 """Frozen source histories, native readback and persistent-volume evidence."""
 
-import hashlib
 import json
-import os
 from pathlib import Path
-import re
 import uuid
 from lab import CONFIG, CLUSTER, ROOT, RESULTS, kubectl, node, save
 from jobs import workload_job, finish_job
+from evidence_check import check, preflight
 
 
 def cases():
-    generation = node()["Id"]
-    return [
-        p.parent
-        for p in sorted((RESULTS / "cases").glob("*/case.json"))
-        if json.loads(p.read_text())["cluster_generation"] == generation
-    ]
+    return [Path(path) for path in check(ROOT, "cases", generation=node()["Id"])]
 
 
 def case_metadata(path):
-    value = json.loads((path / "case.json").read_text())
-    if (
-        value["system"] != CONFIG["system"]
-        or value["cluster_generation"] != node()["Id"]
-    ):
-        raise RuntimeError("Case belongs to a different backend or cluster generation")
-    return value
+    return check(
+        ROOT,
+        "case",
+        case=str(path.absolute()),
+        system=CONFIG["system"],
+        generation=node()["Id"],
+    )
 
 
 def fence(path):
-    hashes = {
-        signal: hashlib.sha256(
-            (path / "data" / signal / "requests.jsonl").read_bytes()
-        ).hexdigest()
-        for signal in ["metrics", "logs", "traces"]
-    }
+    receipt = check(ROOT, "fence", case=str(path.absolute()))
     target = path / "data/fenced.json"
-    if target.exists():
-        if json.loads(target.read_text())["histories"] != hashes:
-            raise RuntimeError("Frozen source histories changed")
-        return
-    save(target, {"actors_stopped": True, "histories": hashes})
+    if not target.exists():
+        save(target, receipt)
 
 
 def audit(path):
@@ -68,53 +53,33 @@ def audit(path):
 
 
 def claim_identities():
-    return {
-        claim["metadata"]["name"]: {
-            "uid": claim["metadata"]["uid"],
-            "volume": claim["spec"].get("volumeName"),
-            "phase": claim.get("status", {}).get("phase"),
-        }
-        for claim in json.loads(kubectl("get", "pvc", "--output=json").stdout)["items"]
-    }
+    return check(
+        ROOT, "claims", pvc=json.loads(kubectl("get", "pvc", "--output=json").stdout)
+    )
 
 
 def source_proof(path):
+    preflight(ROOT)
     job = workload_job(
         "manifest-" + uuid.uuid4().hex[:16],
         ["--mode=manifest"],
         read_only_evidence=True,
     )
     finish_job(job, path / "manifest.log")
-    actual = {}
-    for line in (path / "manifest.log").read_text().splitlines():
-        columns = line.split()
-        if len(columns) == 2 and re.fullmatch("[0-9a-f]{64}", columns[0]):
-            actual[columns[1]] = columns[0]
-    source = Path(os.environ["INCIDENT_LAB_DIR"]) / "incident-workload"
-    expected = {
-        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in [*source.glob("*.go"), source / "go.mod", source / "go.sum"]
-    }
-    if actual != expected:
-        raise RuntimeError(
-            "Loaded Kubernetes workload image differs from current source"
-        )
-    save(path / "source.json", expected)
+    save(
+        path / "source.json",
+        check(ROOT, "source", manifest=str((path / "manifest.log").absolute())),
+    )
 
 
 def storage_snapshot(path):
     claims = claim_identities()
     if not claims or any(c["phase"] != "Bound" for c in claims.values()):
         raise RuntimeError("Expected bound example-owned persistent storage")
-    result = {
-        "claims": claims,
-        "volumes": {},
-        "scope": "Read-only native PVC allocation; emptyDir/cache only where kubelet reports them",
-    }
+    logs = {}
     for name, claim in claims.items():
         pv = json.loads(kubectl("get", "pv", claim["volume"], "--output=json").stdout)
-        if pv["spec"]["claimRef"]["uid"] != claim["uid"]:
-            raise RuntimeError("Persistent-volume claim binding differs")
+        check(ROOT, "binding", claim=claim, pv=pv)
         job = workload_job(
             "storage-" + uuid.uuid4().hex[:16],
             ["--mode=disk"],
@@ -133,16 +98,9 @@ def storage_snapshot(path):
         )
         log = path / (name + ".log")
         finish_job(job, log)
-        rows = [
-            json.loads(line)
-            for line in log.read_text().splitlines()
-            if line.startswith("{")
-        ]
-        snapshot = [row for row in rows if row.get("event") == "data-volume-snapshot"]
-        if len(snapshot) != 1:
-            raise RuntimeError("Missing native volume measurement")
-        result["volumes"][name] = snapshot[0]
+        logs[name] = str(log.absolute())
     native = CONFIG.get("native_storage_metrics")
+    native_rows = None
     if native:
         response = kubectl(
             "exec",
@@ -159,19 +117,7 @@ def storage_snapshot(path):
             "--query",
             (ROOT / native["sql"]).read_text(),
         )
-        tables = [
-            json.loads(line) for line in response.stdout.splitlines() if line.strip()
-        ]
-        for table in tables:
-            table["uncompressed_to_compressed_ratio"] = (
-                table["uncompressed_bytes"] / table["compressed_bytes"]
-                if table["compressed_bytes"]
-                else None
-            )
-        result["native_merge_tree_parts"] = {
-            "tables": tables,
-            "scope": "Active native MergeTree parts in selected example tables across all runs/self telemetry; excludes queues, metadata databases, WAL and temporary files. Not a whole-platform or source-input compression ratio.",
-        }
+        native_rows = response.stdout
     summary = json.loads(
         kubectl(
             "get",
@@ -179,13 +125,13 @@ def storage_snapshot(path):
             "/api/v1/nodes/" + CLUSTER + "-control-plane/proxy/stats/summary",
         ).stdout
     )
-    result["kubelet_volumes"] = [
-        {
-            "pod": p["podRef"]["name"],
-            "pod_uid": p["podRef"]["uid"],
-            "volume": p.get("volume", []),
-        }
-        for p in summary.get("pods", [])
-        if p["podRef"]["namespace"] == CONFIG["namespace"]
-    ]
+    result = check(
+        ROOT,
+        "storage",
+        claims=claims,
+        logs=logs,
+        native=native_rows,
+        summary=summary,
+        namespace=CONFIG["namespace"],
+    )
     save(path / "storage.json", result)
