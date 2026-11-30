@@ -40,7 +40,7 @@ mysql/ndb-cluster-docker-compose-cluster,4,1204,1123,Python,planned,0
 mysql/vitess-docker-compose-cluster,4,1117,1037,Python,planned,0
 object-storage,13,1800,1659,Rust,partial,0
 observability/clickstack-multi-instance,9,1584,1477,Rust,planned,0
-observability/greptime-victoria/single-node,13,2767,2598,Rust,planned,0
+observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,378
 observability/incident-platforms/docker-compose,15,3637,3408,Rust,planned,0
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,planned,0
 observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,285
@@ -48,7 +48,7 @@ observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,planned,0
 observability/three-signal-incident/docker-compose,12,2010,1870,Rust,partial,131
 ozone/s3-recovery,12,1702,1579,Rust,complete,1702
 ozone/single-node,4,352,325,Rust,complete,352
-pinot/delivery-status,2,660,614,Rust,planned,0
+pinot/delivery-status,2,660,614,Rust,partial,189
 pinot/kubernetes-helm,9,2112,1974,Rust,complete,2112
 pinot/single-node,1,270,252,Rust,complete,270
 pipelines/hdfs-spark-doris,16,1828,1692,Python,planned,0
