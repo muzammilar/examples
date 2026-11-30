@@ -216,6 +216,8 @@ override REPORT_TARGET := .build/report-curator
 .PHONY: guard-report-build build-report-native check-report-native
 guard-report-build:
 	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Refuse linked report build paths' >&2; exit 1; }
+	@test ! -L report-curator && test ! -L report-curator/src && test -d report-curator/src/resources && test ! -L report-curator/src/resources || { echo 'Expected the owned resource reducer directory' >&2; exit 1; }
+	@links=$$(find report-curator/src/resources -type l -print -quit) || exit 1; test -z "$$links" || { echo 'Refuse linked resource reducer files' >&2; exit 1; }
 	@if test -d "$(REPORT_TARGET)"; then \
 	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
 	  test -z "$$links" || { echo 'Refuse linked report build contents' >&2; exit 1; }; \

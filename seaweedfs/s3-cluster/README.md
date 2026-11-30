@@ -306,6 +306,15 @@ publication without a client ACK**. The two no-fault fixtures each verified
 **10,133 objects**. Earlier saved report files retain the schema and proof data
 from their own publication dates.
 
+`make resource-report REPORT_RESOURCE=results/<fixture>/resources-<run>.jsonl`
+prints CPU, memory and block I/O from one saved Docker journal. It builds locally
+through a source link to the [tracked Garage Rust reducer](../../garage/s3-cluster/report-curator/src/resources).
+Across six retained multipart windows, replay excluded five Docker zero-time
+samples. The retained multipart resource report's source replay now counts one
+counter reset instead of three. Its total CPU time (26.382 core-s), aggregate peak
+memory (2,961,342,464 bytes) and disk I/O (0 bytes read, 479,444,992 bytes written)
+were unchanged. The saved report and raw journals retain their original contents.
+
 ## Previous recovery measurements (2026-11-15)
 
 2026-11-15, Apple M4 Pro; Docker Linux aarch64, 11 CPUs / 24.42 GiB RAM.

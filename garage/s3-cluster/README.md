@@ -592,7 +592,9 @@ near-zero CPU utilization and left total CPU time, aggregate memory peaks and
 disk byte totals unchanged. The original reports and journals were preserved.
 A decrease in an advancing sample counts as a counter reset. Several counters
 can reset together. Missing block I/O columns stay unavailable. The replica
-auditor measures native volume allocation separately.
+auditor measures native volume allocation separately. The
+[Rust reducer](report-curator/src/resources) also supplies the SeaweedFS S3
+example's local report build.
 
 ## Native build-context preparation
 

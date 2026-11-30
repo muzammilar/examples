@@ -81,9 +81,13 @@ test-production:
 cold-reopen:
 	python3 scripts/cold_reopen.py
 
-.PHONY: report
+.PHONY: report resource-report
 report: build-report-native
 	@"$(REPORT_TARGET)/debug/seaweedfs-saved-report" "$$RESULTS_DIR"
+export REPORT_RESOURCE
+resource-report: build-report-native
+	@test -n "$${REPORT_RESOURCE:-}" || { echo 'Set REPORT_RESOURCE to a retained Docker resource journal' >&2; exit 1; }
+	@"$(REPORT_TARGET)/debug/seaweedfs-saved-report" resources "$$REPORT_RESOURCE"
 
 CARGO ?= cargo
 override REPORT_MANIFEST := scripts/report-curator/Cargo.toml
@@ -91,6 +95,10 @@ override REPORT_TARGET := .build/report-curator
 .PHONY: guard-report-build build-report-native check-report-native
 guard-report-build:
 	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Refuse linked report build paths' >&2; exit 1; }
+	@test ! -L scripts && test ! -L scripts/report-curator && test ! -L scripts/report-curator/src || { echo 'Expected local report source ancestry' >&2; exit 1; }
+	@test -L scripts/report-curator/src/resources && test "$$(readlink scripts/report-curator/src/resources)" = ../../../../../garage/s3-cluster/report-curator/src/resources || { echo 'Expected the tracked resource reducer link' >&2; exit 1; }
+	@test "$$(cd scripts/report-curator/src/resources && pwd -P)" = "$$(cd ../.. && pwd -P)/garage/s3-cluster/report-curator/src/resources" || { echo 'Resource reducer source escaped its tracked path' >&2; exit 1; }
+	@links=$$(find -H scripts/report-curator/src/resources -type l -print -quit) || exit 1; test -z "$$links" || { echo 'Refuse linked resource reducer files' >&2; exit 1; }
 	@if test -d "$(REPORT_TARGET)"; then \
 	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
 	  test -z "$$links" || { echo 'Refuse linked report build contents' >&2; exit 1; }; \

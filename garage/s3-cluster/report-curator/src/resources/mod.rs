@@ -1,16 +1,39 @@
-//! Reduce Garage's recorded CPU, memory and block I/O counters without querying Docker.
-use super::{Result, array, field, integer, invalid};
+//! Reduce recorded CPU, memory and block I/O counters without querying Docker.
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
     fs::{self, File},
-    io::{BufRead, BufReader, Read},
+    io::{self, BufRead, BufReader, Read},
     path::Path,
 };
 
 type Counters = BTreeMap<String, u64>;
+type Result<T> = io::Result<T>;
 const MAX_ROW: u64 = 16 * 1024 * 1024;
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::other(message.into())
+}
+
+fn field<'a>(value: &'a Value, key: &str) -> Result<&'a Value> {
+    value
+        .get(key)
+        .ok_or_else(|| invalid(format!("Missing resource field {key}")))
+}
+
+fn array(value: &Value) -> Result<&[Value]> {
+    value
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or_else(|| invalid("Expected resource array"))
+}
+
+fn integer(value: &Value) -> Result<u64> {
+    value
+        .as_u64()
+        .ok_or_else(|| invalid("Expected nonnegative resource count"))
+}
 
 fn optional_object<'a>(value: &'a Value, key: &str) -> Result<Option<&'a Map<String, Value>>> {
     value
