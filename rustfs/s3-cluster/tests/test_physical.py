@@ -5,6 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from uuid import UUID
+from unittest.mock import patch
+
+import physical
 
 from physical import files, fingerprints, formats, missing_metadata
 
@@ -12,7 +15,7 @@ from physical import files, fingerprints, formats, missing_metadata
 class PhysicalProof(unittest.TestCase):
     def test_inconsistent_or_wrong_native_slot_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             ids = [str(UUID(int=i + 1)) for i in range(4)]
             for i in range(4):
                 p = root / str(i) / "disk0/.rustfs.sys/format.json"
@@ -42,7 +45,7 @@ class PhysicalProof(unittest.TestCase):
 
     def test_corruption_in_any_slot_changes_the_retained_fingerprint(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             key = "data/large/one"
             for i in range(4):
                 p = root / str(i) / "disk0/lab-objects" / key / "native-version/part.1"
@@ -59,7 +62,7 @@ class PhysicalProof(unittest.TestCase):
 
     def test_missing_metadata_is_not_four_copy_presence(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             key = "data/inline"
             for i in range(4):
                 p = root / str(i) / "disk0/lab-objects" / key / "xl.meta"
@@ -68,3 +71,11 @@ class PhysicalProof(unittest.TestCase):
             self.assertEqual(missing_metadata({key}, root), [])
             (root / "1/disk0/lab-objects" / key / "xl.meta").unlink()
             self.assertEqual(missing_metadata({key}, root), [[key, 1]])
+
+    def test_different_bucket_and_changed_native_tooling_refuse(self):
+        with patch.object(physical.w, "BUCKET", "foreign-bucket"):
+            with self.assertRaisesRegex(RuntimeError, "exact lab-objects"):
+                formats()
+        with patch.object(physical, "source_sha", return_value="0" * 64):
+            with self.assertRaisesRegex(RuntimeError, "stale"):
+                formats()

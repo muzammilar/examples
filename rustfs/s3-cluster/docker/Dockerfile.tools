@@ -1,8 +1,18 @@
+FROM rust:1.98.1-slim-bookworm@sha256:ff521445a372125ed4f76e1453a1f8098f2d05332d1601d30db1c1f62757e730 AS physical-audit
+ENV CARGO_BUILD_JOBS=1 CARGO_PROFILE_RELEASE_DEBUG=0
+WORKDIR /audit
+COPY physical-audit/Cargo.toml physical-audit/Cargo.lock physical-audit/build.rs ./
+COPY physical-audit/src ./src
+COPY physical-audit/tests ./tests
+RUN cargo test --locked && cargo build --locked --release
+
 FROM python:3.12.12-slim-bookworm
 ENV PYTHONUNBUFFERED=1 AWS_EC2_METADATA_DISABLED=true
 WORKDIR /app
 COPY requirements.txt /tmp/
 RUN pip install --no-cache-dir -r /tmp/requirements.txt
 COPY *.py /app/
+COPY --from=physical-audit /audit/target/release/rustfs-physical-audit /app/
+COPY physical-audit-source.sha256 /app/
 RUN python -m unittest -v test_workload test_traffic test_reader test_native test_physical
 ENTRYPOINT ["python", "/app/workload.py"]

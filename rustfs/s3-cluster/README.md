@@ -454,3 +454,46 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+## Native physical-audit source integration
+
+The active `/app/physical.py` controller now delegates its read-only filesystem
+proof to the local `physical-audit/` Rust package. Python still derives required
+keys from the existing SDK journals, loads native membership/golden receipts,
+polls at two-second intervals, measures the 1,200-second recovery window and
+reports minimum filesystem free space. Native source and executable identities
+are checked across each dispatch. The helper has no network or credential client
+and the existing audit service retains read-only disk/results mounts and no
+network. The separate native protected-heal and complete SDK body checks remain
+mandatory.
+
+Use `make check-physical-audit` for the offline Rust tests, formatting and strict
+Clippy checks. The checks used rustc 1.98.1 and Cargo 1.98.0 with cached locked
+packages. `make build` materializes the
+local Cargo package's explicit inputs into `.build/tools/physical-audit`, then
+builds the tools image with its own pinned Rust stage and tests. The source hash
+packaged beside the binary must match the binary's compiled receipt.
+**Run `make build` before directly reusing an already-running lab's pre-migration
+tools image for verification or recovery.** Normal `docker-up` and `up` already
+build the new image.
+
+The native guard retains the pinned `xl` version-3 four-slot/deployment checks,
+all four metadata paths and opaque immutable part-file SHA-256. Mutable `cases/`
+parts retain their separate SDK/native checks. Every required one-MiB
+`data/large/` object must appear in the golden with nonempty fingerprints in all
+four slots, preventing an empty/truncated golden from bypassing payload checks.
+File hashing rechecks both the descriptor and pathname's device and inode, size,
+mtime and ctime. Replacement or unlink stays pending during recovery and rejects
+a snapshot. Requests stream from stdin and retain the existing workload envelope.
+The native invocation respects the outer job's 1,300-second deadline.
+
+Offline proof matched the original Python slot, metadata and fingerprint results
+on independent opaque-byte fixtures, including corruption and missing copies.
+Snapshot, successful-recovery and failed-recovery stdout envelopes also matched.
+Controls cover atomic replacement/unlink, symlinks, wrong slots/deployments,
+truncated goldens, more than one million key names and input above 32 MiB.
+Thirty retained current-format baselines each contain 128 large keys with four
+slot fingerprints; all 96 pinned raw/curated artifacts remained unchanged.
+Legacy baselines remain preserved separately. Historical shard bytes are
+unavailable after disk cleanup. The tools Docker build and live five-command
+lifecycle remain unrun for this port.

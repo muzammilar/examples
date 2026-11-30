@@ -1,86 +1,85 @@
-"""Read-only native slot census and retained immutable payload fingerprints.
-
-RustFS remains the erasure/inline-metadata decoder. This does not infer shard
-contents from an xl.meta filename or implement Reed-Solomon/bitrot decoding.
-"""
+"""Read-only native slot/part audit; SDK ownership and polling stay in Python."""
 
 import hashlib
 import json
 import os
-import re
+from pathlib import Path
+import subprocess
 import sys
 import time
-from pathlib import Path
 
 import workload as w
 
+HERE = Path(__file__).resolve().parent
+PROJECT = HERE.parent
+BINARY = HERE / "rustfs-physical-audit"
+if not BINARY.exists():
+    BINARY = PROJECT / ".build/physical-audit/debug/rustfs-physical-audit"
+SOURCE_INPUTS = ("Cargo.toml", "Cargo.lock", "build.rs", "src/lib.rs", "src/main.rs")
+
+
+def digest(path):
+    if not path.is_file() or any(p.is_symlink() for p in [path, *path.parents]):
+        raise RuntimeError("Missing or linked physical audit tooling: " + str(path))
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def source_sha():
+    packaged = HERE / "physical-audit-source.sha256"
+    if packaged.exists():
+        digest(packaged)
+        value = packaged.read_text().strip()
+        if len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+            raise RuntimeError("Invalid packaged physical audit source identity")
+        return value
+    return hashlib.sha256(
+        "".join(
+            digest(PROJECT / "physical-audit" / name) for name in SOURCE_INPUTS
+        ).encode()
+    ).hexdigest()
+
+
+def native(mode, root, **request):
+    if w.BUCKET != "lab-objects":
+        raise RuntimeError("Physical audit requires the exact lab-objects bucket")
+    before = source_sha(), digest(BINARY)
+    compiled = subprocess.check_output(
+        [str(BINARY), "--source-sha256"], text=True, timeout=15, env={}
+    ).strip()
+    if compiled != before[0]:
+        raise RuntimeError(
+            "Physical auditor is stale; run make build-physical-audit or rebuild tools"
+        )
+    completed = subprocess.run(
+        [str(BINARY), mode, str(root.absolute())],
+        input=json.dumps(request),
+        text=True,
+        capture_output=True,
+        timeout=1300,
+        env={},
+    )
+    if completed.returncode:
+        raise RuntimeError(completed.stderr.strip() or "Native physical audit failed")
+    if (source_sha(), digest(BINARY)) != before:
+        raise RuntimeError("Physical auditor changed during validation")
+    return json.loads(completed.stdout)
+
 
 def formats(root=Path("/disks")):
-    values = [
-        json.loads((root / str(i) / "disk0/.rustfs.sys/format.json").read_text())
-        for i in range(4)
-    ]
-    first = values[0]
-    for i, value in enumerate(values):
-        if (
-            value["version"] != "1"
-            or value["format"] != "xl"
-            or value["xl"]["version"] != "3"
-            or value["xl"]["distributionAlgo"] != "SIPMOD+PARITY"
-        ):
-            raise RuntimeError("unsupported pinned native format")
-        sets = value["xl"]["sets"]
-        if (
-            value["id"] != first["id"]
-            or sets != first["xl"]["sets"]
-            or len(sets) != 1
-            or len(sets[0]) != 4
-            or len(set(sets[0])) != 4
-            or value["xl"]["this"] != sets[0][i]
-        ):
-            raise RuntimeError(
-                "native formats disagree or disk occupies wrong persisted slot"
-            )
-    return {
-        "deployment": first["id"],
-        "disks": {f"rustfs{i}": v["xl"]["this"] for i, v in enumerate(values)},
-    }
+    return native("formats", root)
 
 
 def files(key, node, root=Path("/disks")):
-    if key.startswith("/") or ".." in Path(key).parts:
-        raise RuntimeError("invalid witnessed object path")
-    directory = root / str(node) / "disk0" / w.BUCKET / key
-    values = {}
-    for path in directory.rglob("part.*"):
-        if path.is_file() and re.fullmatch(r"part\.[0-9]+", path.name):
-            with path.open("rb") as stream:
-                values[path.relative_to(directory).as_posix()] = hashlib.file_digest(
-                    stream, "sha256"
-                ).hexdigest()
-    return values
+    return native("files", root, key=key, node=node)
 
 
 def fingerprints(keys, root=Path("/disks")):
-    result = {}
-    for key in sorted(keys):
-        # Overwrite/copy/multipart API cases may legitimately retire older data
-        # directories. They retain SDK body and native protected-heal checks.
-        if key.startswith("cases/"):
-            continue
-        parts = {str(i): files(key, i, root) for i in range(4)}
-        if any(parts.values()):
-            result[key] = parts
-    return result
+    return native("fingerprints", root, keys=sorted(keys))
 
 
 def missing_metadata(keys, root=Path("/disks")):
-    return [
-        [key, i]
-        for key in keys
-        for i in range(4)
-        if not (root / str(i) / "disk0" / w.BUCKET / key / "xl.meta").is_file()
-    ]
+    return native("missing-metadata", root, keys=sorted(keys))
 
 
 def main():
@@ -90,41 +89,24 @@ def main():
     _, required = w.Store.__new__(w.Store).expected(
         fault=(w.ROOT / "churn.jsonl").exists()
     )
-    if not required:
-        raise RuntimeError("no external ACK keys to audit")
-    identity = formats()
-    expected = w.load("native-membership")
-    if identity != expected:
-        raise RuntimeError(
-            "read-only persisted slots differ from live native inventory"
-        )
+    membership = w.load("native-membership")
+    request = {"keys": sorted(required), "membership": membership}
     if mode == "snapshot":
-        missing = missing_metadata(required)
-        if missing:
-            raise RuntimeError("pre-fault metadata copy missing: " + str(missing[:5]))
-        value = {"deployment": identity["deployment"], "parts": fingerprints(required)}
-        print(
-            json.dumps({"native-formats": identity, "physical-baseline": value}),
-            flush=True,
-        )
+        print(json.dumps(native("snapshot", Path("/disks"), **request)), flush=True)
         return
-    baseline = w.load("physical-baseline")
-    if baseline["deployment"] != identity["deployment"]:
-        raise RuntimeError("physical golden belongs to another native deployment")
+    request["baseline"] = w.load("physical-baseline")
     started = time.monotonic()
     while True:
-        missing = missing_metadata(required)
-        actual = fingerprints(baseline["parts"])
-        changed = [
-            key for key, value in baseline["parts"].items() if actual.get(key) != value
-        ]
+        checked = native("evaluate", Path("/disks"), **request)
+        identity = checked["native-formats"]
+        missing, changed = checked["missing_metadata"], checked["changed_payload_keys"]
         if not missing and not changed:
             value = {
                 "objects": len(required),
                 "physical_metadata_copies": 4 * len(required),
-                "retained_immutable_payload_files": sum(
-                    len(p) for v in baseline["parts"].values() for p in v.values()
-                ),
+                "retained_immutable_payload_files": checked[
+                    "retained_immutable_payload_files"
+                ],
                 "missing_metadata_copies": 0,
                 "changed_payload_fingerprints": 0,
                 "native_deployment": identity["deployment"],

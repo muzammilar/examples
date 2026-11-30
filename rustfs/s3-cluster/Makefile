@@ -90,3 +90,20 @@ export RECOVERY_CASE
 .PHONY: recover-replacement
 recover-replacement:
 	python3 scripts/control.py recover-replacement
+
+# Pure filesystem audit; SDK/network operations remain in the Python controller.
+override PHYSICAL_MANIFEST := physical-audit/Cargo.toml
+override PHYSICAL_TARGET := .build/physical-audit
+.PHONY: guard-physical-build build-physical-audit check-physical-audit
+guard-physical-build:
+	@test ! -L .build && test ! -L "$(PHYSICAL_TARGET)" || { echo 'Refuse linked physical-audit build ancestry' >&2; exit 1; }
+	@if test -d "$(PHYSICAL_TARGET)"; then \
+	  links=$$(find "$(PHYSICAL_TARGET)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Refuse linked physical-audit build contents' >&2; exit 1; }; \
+	fi
+build-physical-audit: guard-physical-build
+	$(CARGO) build --locked --offline --jobs 1 --manifest-path "$(PHYSICAL_MANIFEST)" --target-dir "$(PHYSICAL_TARGET)"
+check-physical-audit: build-physical-audit
+	$(CARGO) fmt --manifest-path "$(PHYSICAL_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(PHYSICAL_MANIFEST)" --target-dir "$(PHYSICAL_TARGET)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(PHYSICAL_MANIFEST)" --target-dir "$(PHYSICAL_TARGET)" --all-targets -- -D warnings
