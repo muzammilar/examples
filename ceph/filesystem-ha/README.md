@@ -261,11 +261,21 @@ Fix creation ordering and assert effective PG counts in a future targeted run.
 Regenerate it after both teardowns with:
 
 ```sh
-python3 scripts/backup_report.py \
-  results/backups/bc19798d5a88422796e56e7b14c94638/manifest.json \
-  results/backup-create-1795841187379934000 \
-  results/backup-restore-1795842366688340000
+make report-backup \
+  BACKUP_MANIFEST=results/backups/bc19798d5a88422796e56e7b14c94638/manifest.json \
+  BACKUP_CREATE=results/backup-create-1795841187379934000 \
+  BACKUP_RESTORE=results/backup-restore-1795842366688340000 \
+  BACKUP_REPORT_OUTPUT=results/file-restore-replay.json
 ```
+
+The [native publisher](scripts/backup-report/README.md) requires host CMake 3.25+,
+a C++20 compiler, nlohmann JSON 3.12+ and OpenSSL 3. `make check-backup-report`
+runs its offline controls. Publication reads retained files only; it starts no
+Docker or guest commands. A fresh output path leaves the curated historical
+report untouched. With no output override, an identical existing report is
+preserved and different content is refused. The shared Python resource reducer
+continues serving its existing callers; the native publisher owns restore proof
+validation and report construction.
 
 ## Deployment limits and next tests
 

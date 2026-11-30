@@ -112,3 +112,26 @@ backup:
 restore:
 	@test -n "$(BACKUP_MANIFEST)" || { echo 'Set BACKUP_MANIFEST=results/backups/<id>/manifest.json'; exit 1; }
 	BACKUP_MANIFEST="$(BACKUP_MANIFEST)" $(PYTHON) scripts/backup.py restore
+
+# Read-only independent-restore publication; never invokes the live lab.
+CMAKE ?= cmake
+override BACKUP_REPORT_BUILD := .build/backup-report
+BACKUP_CREATE ?=
+BACKUP_RESTORE ?=
+BACKUP_REPORT_OUTPUT ?=
+.PHONY: guard-backup-report-build build-backup-report check-backup-report report-backup
+guard-backup-report-build:
+	@test ! -L .build && test ! -L "$(BACKUP_REPORT_BUILD)" || { echo 'Refuse linked backup-report build ancestry'; exit 1; }
+	@if test -d "$(BACKUP_REPORT_BUILD)"; then \
+	  links=$$(find "$(BACKUP_REPORT_BUILD)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Refuse linked backup-report build contents'; exit 1; }; \
+	fi
+build-backup-report: guard-backup-report-build
+	$(CMAKE) -S scripts/backup-report -B "$(BACKUP_REPORT_BUILD)" -DBUILD_TESTING=ON
+	$(CMAKE) --build "$(BACKUP_REPORT_BUILD)" --parallel 1
+check-backup-report: build-backup-report
+	ctest --test-dir "$(BACKUP_REPORT_BUILD)" --output-on-failure
+	$(PYTHON) -m unittest discover -s tests -p test_backup_metrics.py -v
+report-backup: build-backup-report
+	@test -n "$(BACKUP_MANIFEST)" && test -n "$(BACKUP_CREATE)" && test -n "$(BACKUP_RESTORE)" || { echo 'Set BACKUP_MANIFEST, BACKUP_CREATE and BACKUP_RESTORE'; exit 1; }
+	$(PYTHON) scripts/backup_report.py "$(BACKUP_MANIFEST)" "$(BACKUP_CREATE)" "$(BACKUP_RESTORE)" $(if $(BACKUP_REPORT_OUTPUT),--output "$(BACKUP_REPORT_OUTPUT)",)

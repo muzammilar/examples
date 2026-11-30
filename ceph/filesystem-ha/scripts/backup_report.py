@@ -1,190 +1,125 @@
-"""Curate one completed fresh-cluster restore; never include archived bodies."""
+"""Publish the native restore report; retain the shared resource-summary API."""
 
+import argparse
 import hashlib
 import json
-import re
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
+
 import lab
 
-
-def load(path):
-    return json.loads(path.read_text())
+SOURCE = lab.ROOT / "scripts/backup-report"
+BINARY = lab.ROOT / ".build/backup-report/cephfs-backup-report"
+INPUTS = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp")
 
 
 def digest(path):
-    value = hashlib.sha256()
     with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            value.update(block)
-    return value.hexdigest()
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def observed(folder, target):
-    started = int(folder.name.rsplit("-", 1)[1])
-    candidates = []
-    for path in (lab.ROOT / "results").glob("resources-*.jsonl"):
-        stamp = int(path.stem.rsplit("-", 1)[1])
-        if not 0 <= started - stamp < 60 * 10**9:
-            continue
-        with path.open() as stream:
-            header = json.loads(stream.readline())
-        if target in header["command"]:
-            candidates.append(path)
-    if len(candidates) != 1:
-        raise RuntimeError("Expected exactly one matching resource observation")
-    path = candidates[0]
-    value = json.loads(
-        subprocess.check_output(
-            [sys.executable, str(lab.ROOT / "scripts/resource_report.py"), str(path)],
-            text=True,
-        )
+def native(mode, paths, envelope=None):
+    return subprocess.check_output(
+        [str(BINARY), mode, str(lab.ROOT), *map(str, paths)],
+        input=None if envelope is None else json.dumps(envelope),
+        text=True,
+        timeout=300,
+        env={},
     )
-    return value
 
 
-def whole_device_counters(guest):
-    result = {}
-    for line in guest["diskstats"].splitlines():
-        fields = line.split()
-        name = fields[2]
-        # Whole virtio OS disks and SCSI data/spare disks; never partitions or
-        # device-mapper aliases, which would double-count the same underlying I/O.
-        if not re.fullmatch(r"(?:vd|sd)[a-z]+", name):
-            continue
-        result[name] = {
-            key: int(fields[index]) * scale
-            for key, index, scale in [
-                ("read_ios", 3, 1),
-                ("write_ios", 7, 1),
-                ("read_bytes", 5, 512),
-                ("write_bytes", 9, 512),
-                ("device_io_ms", 12, 1),
-            ]
-        }
-    return result
+def existing_report(target, result):
+    if any(path.is_symlink() for path in [target, *target.parents]):
+        raise RuntimeError("Refuse linked report output ancestry")
+    if not target.is_file() or json.loads(target.read_text()) != result:
+        raise RuntimeError("Existing report differs; select a fresh --output path")
 
 
-def guest_io(before, after):
-    result = {}
-    for node, guest in after["guests"].items():
-        previous = before["guests"][node]
-        initial, final = whole_device_counters(previous), whole_device_counters(guest)
-        same_epoch = previous["boot_id"] == guest["boot_id"]
-        deltas = {}
-        for device, values in final.items():
-            if (
-                same_epoch
-                and device in initial
-                and all(value >= initial[device][key] for key, value in values.items())
-            ):
-                deltas[device] = {
-                    key: value - initial[device][key] for key, value in values.items()
-                }
-            else:
-                deltas[device] = None
-        result[node] = {
-            "boot_id": guest["boot_id"],
-            "same_boot": same_epoch,
-            "whole_device_deltas": deltas,
-        }
-    return result
+def sync_directory(path):
+    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def publish(target, result):
+    target = target.absolute()
+    if any(path.is_symlink() for path in [target, *target.parents]):
+        raise RuntimeError("Refuse linked report output ancestry")
+    if target.exists():
+        existing_report(target, result)
+        sync_directory(target.parent)
+        return
+    fd, temporary = tempfile.mkstemp(prefix="." + target.name + "-", dir=target.parent)
+    try:
+        with os.fdopen(fd, "w") as stream:
+            stream.write(json.dumps(result, indent=2) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(temporary, target)
+        except FileExistsError:
+            existing_report(target, result)
+    finally:
+        os.unlink(temporary)
+        sync_directory(target.parent)
 
 
 def main():
-    manifest_path, create, restore = [Path(p).resolve() for p in sys.argv[1:]]
-    for path in [manifest_path, create, restore]:
-        path.relative_to((lab.ROOT / "results").resolve())
-    manifest = load(manifest_path)
-    source = manifest["source_fixture"]
-    created = load(create / "status.json")
-    if created.get("manifest") != str(manifest_path.relative_to(lab.ROOT)):
-        raise RuntimeError("Backup phase belongs to another manifest")
-    restored = load(restore / "status.json")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", type=Path)
+    parser.add_argument("create", type=Path)
+    parser.add_argument("restore", type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    if BINARY.resolve() != BINARY or not BINARY.is_file():
+        raise RuntimeError("Run make build-backup-report before publication")
+    binary_sha = digest(BINARY)
+    source_sha = hashlib.sha256(
+        "".join(digest(SOURCE / name) for name in INPUTS).encode("ascii")
+    ).hexdigest()
     if (
-        not created["passed"]
-        or not restored["passed"]
-        or restored["source_fsid"] != source["fsid"]
-        or restored["destination_fsid"] == source["fsid"]
+        subprocess.check_output(
+            [str(BINARY), "--source-sha256"], text=True, env={}, timeout=30
+        ).strip()
+        != source_sha
     ):
-        raise RuntimeError("Independent restore did not pass")
+        raise RuntimeError("Native backup reporter is stale; rebuild it")
+    paths = [args.manifest.absolute(), args.create.absolute(), args.restore.absolute()]
+    selected = json.loads(native("--inputs", paths))
+    helper = lab.ROOT / "scripts/resource_report.py"
+    helper_sha = digest(helper)
+    for value in selected.values():
+        path = Path(value["path"])
+        if digest(path) != value["sha256"]:
+            raise RuntimeError("Resource evidence changed before reduction")
+        value["summary"] = json.loads(
+            subprocess.check_output(
+                [sys.executable, str(helper), str(path)], text=True, timeout=300
+            )
+        )
+        if digest(path) != value["sha256"]:
+            raise RuntimeError("Resource evidence changed during reduction")
+    result = json.loads(native("--report", paths, selected))
+    if digest(BINARY) != binary_sha or digest(helper) != helper_sha:
+        raise RuntimeError("Report tooling changed during publication")
     if (
-        restored["total_acks"] != manifest["total_acks"]
-        or restored["acknowledged_bytes"] != manifest["total_bytes"]
+        hashlib.sha256(
+            "".join(digest(SOURCE / name) for name in INPUTS).encode("ascii")
+        ).hexdigest()
+        != source_sha
     ):
-        raise RuntimeError("Restore counts differ from saved cut")
-    destination = next(
-        load(p)
-        for p in (lab.ROOT / "results").glob("retired-fixture-*.json")
-        if load(p).get("fsid") == restored["destination_fsid"]
+        raise RuntimeError("Native report sources changed during publication")
+    target = args.output or (
+        lab.ROOT
+        / "reports"
+        / ("FILE-RESTORE-" + result["manifest"]["backup"] + ".json")
     )
-    cleanup = {}
-    for label, fixture in [("source", source), ("destination", destination)]:
-        receipt = load(lab.ROOT / "results" / ("destroyed-" + fixture["id"] + ".json"))
-        if (
-            receipt["fixture"] != fixture["id"]
-            or not receipt["containers_absent"]
-            or not receipt["volume_absent"]
-        ):
-            raise RuntimeError("Owned state was not removed")
-        cleanup[label] = receipt
-    for row in manifest["entries"]:
-        path = lab.ROOT / "results" / row["path"]
-        path.resolve().relative_to(manifest_path.parent)
-        if digest(path) != row["sha256"]:
-            raise RuntimeError("Archive checksum changed")
-    windows = {}
-    for label, folder, target in [
-        ("backup", create, "backup"),
-        ("restore", restore, "restore"),
-    ]:
-        resources = observed(folder, target)
-        storage = load(folder / "resources-after.json")
-        before = load(folder / "resources-before.json")
-        windows[label] = {
-            "evidence": str(folder.relative_to(lab.ROOT)),
-            "controller": load(folder / "duration.json"),
-            "docker_resources": resources,
-            "guest_disk_io": guest_io(before, storage),
-            "native_storage": {
-                k: storage[k]
-                for k in ["df", "osd_perf", "data_pool_config", "metadata_pool_config"]
-            },
-            "qcow2_allocated_bytes": sum(
-                p["allocated_bytes"] for p in storage["virtual_disks"]
-            ),
-            "guest_kernels": {
-                node: {k: value[k] for k in ["kernel", "boot_id"]}
-                for node, value in storage["guests"].items()
-            },
-        }
-    result = {
-        "classification": "Bounded file-level recovery; no throughput comparison or full metadata-backup qualification",
-        "manifest": manifest,
-        "manifest_sha256": digest(manifest_path),
-        "restore": restored,
-        "cleanup": cleanup,
-        "archive_total_bytes": sum(row["archive_bytes"] for row in manifest["entries"]),
-        "archive_allocated_bytes": sum(
-            (lab.ROOT / "results" / row["path"]).stat().st_blocks * 512
-            for row in manifest["entries"]
-        ),
-        "windows": windows,
-        "limitations": [
-            "Quiescent immutable ACK cut only; no ACL/xattr/hard-link/configuration or online-snapshot backup.",
-            "Original containers and state volume were removed before creating the different destination FSID; only the rebuildable guest image was retained between runs.",
-            "Archive and virtual disks remain on one physical computer; no off-site failure-domain or physical power-loss qualification.",
-            "Native PG placement and fresh API readbacks are not independent raw-copy checksums or deep scrub.",
-            "Outer Docker CPU includes QEMU emulation; host-controller and guest-process CPU scopes cannot be added to it.",
-            "Workflow durations include verification/resource collection and exclude fresh guest provisioning; not production hardware RTO estimates.",
-            "Compression is disabled; pool compression counters and file/archive/replicated bytes remain separate.",
-            "Destination metadata pg_num read back 32 with pgp_num 8 despite bootstrap requesting eight PGs; source had 17 total PGs, destination 41. Creation-time autoscaling is suspected but not isolated. No matched-PG-layout performance comparison is claimed.",
-        ],
-        "application_source_sha256": digest(lab.ROOT / "files-workload/main.cpp"),
-    }
-    target = lab.ROOT / "reports" / ("FILE-RESTORE-" + manifest["backup"] + ".json")
-    target.write_text(json.dumps(result, indent=2) + "\n")
+    publish(target, result)
     print(target)
 
 
