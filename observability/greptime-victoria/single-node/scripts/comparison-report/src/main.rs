@@ -3,6 +3,7 @@ mod baseline;
 mod cells;
 mod recovery;
 mod resources;
+mod storage;
 mod witness;
 
 use chrono::{DateTime, FixedOffset, SecondsFormat, Timelike};
@@ -415,6 +416,14 @@ fn main() -> io::Result<()> {
         }
         [mode, directory, report] if mode == "readback-admission" => {
             Some(witness::readback(&root, directory, report)?)
+        }
+        [mode] if mode == "storage-admission" => {
+            let mut data = Vec::new();
+            io::stdin().lock().take(LIMIT + 1).read_to_end(&mut data)?;
+            if data.len() as u64 > LIMIT {
+                return Err(invalid("Storage evidence exceeds 32 MiB"));
+            }
+            Some(storage::check(&serde_json::from_slice(&data)?)?)
         }
         _ => None,
     };

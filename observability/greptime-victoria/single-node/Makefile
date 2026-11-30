@@ -14,7 +14,7 @@ check: build-comparison-witness
 	$(COMPOSE) build telemetry-workload
 docker-up: check
 	$(PYTHON) scripts/observe.py infrastructure PYTHON=$(PYTHON)
-infrastructure:
+infrastructure: build-comparison-witness
 	$(PYTHON) scripts/control.py docker-up
 up:
 	$(PYTHON) scripts/control.py up

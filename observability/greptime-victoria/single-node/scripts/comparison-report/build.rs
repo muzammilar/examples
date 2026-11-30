@@ -12,6 +12,7 @@ fn main() -> io::Result<()> {
         "src/cells.rs",
         "src/recovery.rs",
         "src/resources.rs",
+        "src/storage.rs",
         "src/witness.rs",
         "../resource-reducer/Cargo.toml",
         "../resource-reducer/src/lib.rs",

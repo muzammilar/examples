@@ -40,17 +40,20 @@ def phase(value):
     pending.replace(ROOT / "results/phase")
 
 
-def owned(role):
+def owned(role, *, required=True):
     identifier = command("ps", "--all", "--quiet", role).stdout.strip()
+    if not identifier and not required:
+        return None
     if not identifier or "\n" in identifier:
         raise RuntimeError("Expected one owned " + role)
-    value = json.loads(
+    (value,) = json.loads(
         subprocess.check_output(["docker", "inspect", identifier], text=True)
-    )[0]
+    )
     labels = value["Config"]["Labels"]
     if (
         labels.get("com.docker.compose.project") != PROJECT
         or labels.get("com.docker.compose.service") != role
+        or labels.get("com.docker.compose.project.working_dir") != str(ROOT)
     ):
         raise RuntimeError("Foreign container")
     return value
@@ -87,9 +90,33 @@ def assert_source(path):
 
 
 def select_backend(name, path):
+    from witness_gate import preflight, run
+
+    preflight()
     phase(name + ":backend-selection")
     if name not in BACKENDS:
         raise ValueError("Invalid backend")
+    for roles in BACKENDS.values():
+        for role in roles:
+            owner = owned(role, required=False)
+            if owner is not None:
+                run(
+                    "storage-admission",
+                    request={
+                        "mode": "data-mount",
+                        "role": role,
+                        "mounts": owner["Mounts"],
+                    },
+                )
+    available = set(
+        subprocess.check_output(
+            ["docker", "volume", "ls", "--format", "{{.Name}}"], text=True
+        ).splitlines()
+    )
+    for role in BACKENDS[name]:
+        volume = f"{PROJECT}_{role}"
+        if volume in available:
+            verify_data_volume(role, volume)
     for rival, roles in BACKENDS.items():
         if rival != name:
             command("stop", *roles)
@@ -112,14 +139,15 @@ def select_backend(name, path):
             "image": value["Config"]["Image"],
             "memory_limit": value["HostConfig"]["Memory"],
             "nano_cpus": value["HostConfig"]["NanoCpus"],
+            "cpuset_cpus": value["HostConfig"].get("CpusetCpus", ""),
+            "cpuset_mems": value["HostConfig"].get("CpusetMems", ""),
             "mounts": value["Mounts"],
             "started_at": value["State"]["StartedAt"],
         }
-    if (
-        sum(v["memory_limit"] for v in snapshots.values()) != 4 * 2**30
-        or sum(v["nano_cpus"] for v in snapshots.values()) != 4_000_000_000
-    ):
-        raise RuntimeError("Effective backend budget is not 4 CPU / 4 GiB")
+    run(
+        "storage-admission",
+        request={"mode": "budget", "backend": name, "roles": snapshots},
+    )
     for rival, roles in BACKENDS.items():
         if rival != name:
             for role in roles:
@@ -129,73 +157,77 @@ def select_backend(name, path):
     save(path / (name + "-environment.json"), snapshots)
 
 
+def verify_data_volume(role, volume):
+    from witness_gate import run
+
+    inspection = json.loads(
+        subprocess.check_output(["docker", "volume", "inspect", volume], text=True)
+    )
+    run(
+        "storage-admission",
+        request={"mode": "data-volume", "role": role, "inspection": inspection},
+    )
+
+
 def disk_snapshot(backend, path, label):
+    from witness_gate import preflight, run
+
+    preflight()
     measured = {}
     for role in BACKENDS[backend]:
         owner = owned(role)
-        for mount in owner["Mounts"]:
-            if mount["Type"] != "volume" or mount["Name"] in measured:
-                continue
-            labels = json.loads(
-                subprocess.check_output(
-                    ["docker", "volume", "inspect", mount["Name"]], text=True
-                )
-            )[0].get("Labels", {})
-            if labels.get("com.docker.compose.project") != PROJECT:
-                raise RuntimeError("Foreign data volume")
-            result = subprocess.run(
-                [
-                    "docker",
-                    "run",
-                    "--rm",
-                    "--pull=never",
-                    "--network",
-                    "none",
-                    "--read-only",
-                    "--cap-drop",
-                    "ALL",
-                    "--cpus",
-                    ".1",
-                    "--memory",
-                    "64m",
-                    "--user",
-                    owner["Config"]["User"] or "0",
-                    "--label",
-                    "com.docker.compose.project=" + PROJECT,
-                    "--label",
-                    "com.docker.compose.service=disk-observer",
-                    "--mount",
-                    "type=volume,source=" + mount["Name"] + ",target=/data,readonly",
-                    "obs-greptime-victoria-single-workload:local",
-                    "--mode=disk",
-                ],
-                text=True,
-                capture_output=True,
-                timeout=120,
-            )
-            (path / (role + "-disk-helper-" + label + ".log")).write_text(
-                result.stdout + "\n" + result.stderr
-            )
-            if result.returncode:
-                raise RuntimeError("Owned disk snapshot unavailable: " + result.stderr)
-            snapshot = json.loads(result.stdout)
-            if (
-                label == "before-ingest"
-                and snapshot["filesystem"]["filesystem_available_bytes"] < 8 * 2**30
-            ):
-                raise RuntimeError("Fewer than 8 GiB free before ingestion")
-            measured[mount["Name"]] = {"role": role, **snapshot}
+        volume = run(
+            "storage-admission",
+            request={"mode": "data-mount", "role": role, "mounts": owner["Mounts"]},
+        )
+        verify_data_volume(role, volume)
+        result = subprocess.run(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--pull=never",
+                "--network",
+                "none",
+                "--read-only",
+                "--cap-drop",
+                "ALL",
+                "--cpus",
+                ".1",
+                "--memory",
+                "64m",
+                "--user",
+                owner["Config"]["User"] or "0",
+                "--label",
+                "com.docker.compose.project=" + PROJECT,
+                "--label",
+                "com.docker.compose.service=disk-observer",
+                "--mount",
+                "type=volume,source=" + volume + ",target=/data,readonly",
+                "obs-greptime-victoria-single-workload:local",
+                "--mode=disk",
+            ],
+            text=True,
+            capture_output=True,
+            timeout=120,
+        )
+        (path / (role + "-disk-helper-" + label + ".log")).write_text(
+            result.stdout + "\n" + result.stderr
+        )
+        if result.returncode:
+            raise RuntimeError("Owned disk snapshot unavailable: " + result.stderr)
+        measured[role] = {"volume": volume, "snapshot": json.loads(result.stdout)}
     save(
         path / (backend + "-disk-" + label + ".json"),
-        {
-            "volumes": measured,
-            "allocated_data_bytes": sum(
-                v["allocated_bytes"] for v in measured.values()
-            ),
-            "logical_file_bytes": sum(
-                v["logical_regular_file_bytes"] for v in measured.values()
-            ),
-        },
+        run(
+            "storage-admission",
+            request={
+                "mode": "disks",
+                "backend": backend,
+                "label": label,
+                "capture": measured,
+            },
+        ),
     )
 
 

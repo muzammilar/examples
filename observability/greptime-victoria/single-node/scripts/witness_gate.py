@@ -18,6 +18,7 @@ SOURCES = (
     "src/cells.rs",
     "src/recovery.rs",
     "src/resources.rs",
+    "src/storage.rs",
     "src/witness.rs",
 )
 RESOURCE = ROOT / "scripts/resource-reducer"
@@ -60,7 +61,7 @@ def preflight():
     return before
 
 
-def run(action, *arguments, root=ROOT):
+def run(action, *arguments, root=ROOT, request=None):
     expected = preflight()
     verify_inputs = action != "live-observations"
     if verify_inputs and identity() != expected:
@@ -69,6 +70,7 @@ def run(action, *arguments, root=ROOT):
         [BINARY, action, *arguments],
         cwd=root,
         env={},
+        input=json.dumps(request, allow_nan=False) if request is not None else None,
         capture_output=True,
         text=True,
         timeout=30,

@@ -128,6 +128,19 @@ or contradictory evidence refuses publication before replacing an existing
 report. Failed/incomplete cells and query verdicts remain visible; these offline
 controls do not add a live recovery or performance claim.
 
+The Rust storage gate verifies each service's CPU and memory limit, checks
+for explicit CPU or memory affinity, and binds disk measurements to the
+owned local data volumes. Before a backend switch, the controller checks
+existing container ownership and the selected volumes. Nested data mounts
+and external local-driver options fail admission.
+
+Offline replay reproduced **90** saved budget checks and **80** disk reports
+from **120** original helper outputs, with **290** unchanged file hashes.
+Older budget receipts carry nominal limits only. Eighteen helper outputs
+lack a capacity measurement and are marked as such during replay. Active
+ingestion still requires the 8 GiB capacity check. No fresh benchmark ran
+for this port.
+
 ## Repeated ingestion and query results
 
 [COMPARISON.json](reports/COMPARISON.json) and [the detailed method/tables](docs/COMPARISON.md)
