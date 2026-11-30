@@ -75,9 +75,46 @@ pub(crate) fn reader_summary(path: &Path) -> Result<Value> {
     } else {
         vec![]
     };
-    Ok(
-        json!({"queries":reads.len(),"fail":reads.iter().filter(|r|r["result"]=="fail").count(),"max_lagging_entities":reads.iter().filter_map(|r|r["lagging_entities"].as_u64()).max().unwrap_or(0)}),
-    )
+    let mut legacy = vec![];
+    let mut paged = vec![];
+    let mut broker_requests = 0u64;
+    for row in &reads {
+        if row.get("readback_method").is_none() {
+            legacy.push(row);
+        } else {
+            if row["readback_method"] != "primary-key-range-sweep" {
+                return Err("Unknown live readback method".into());
+            }
+            let requests = number(&row["broker_requests"])?;
+            let pages = number(&row["readback_pages"])?;
+            if pages > requests || row["result"] == "ok" && (requests == 0 || pages != requests) {
+                return Err("Invalid live readback request/page counts".into());
+            }
+            broker_requests = broker_requests
+                .checked_add(requests)
+                .ok_or("Readback request count overflow")?;
+            paged.push(row);
+        }
+    }
+    let fail = |rows: &[&Value]| rows.iter().filter(|row| row["result"] == "fail").count();
+    let max_lag = |rows: &[&Value]| {
+        rows.iter()
+            .filter_map(|row| row["lagging_entities"].as_u64())
+            .max()
+            .unwrap_or(0)
+    };
+    let old = json!({"queries":legacy.len(),"fail":fail(&legacy),"max_lagging_entities":max_lag(&legacy)});
+    if paged.is_empty() {
+        return Ok(old);
+    }
+    let mut methods = json!({"primary-key-range-sweep": {
+        "sweeps":paged.len(),"broker_requests":broker_requests,"fail":fail(&paged),"max_lagging_entities":max_lag(&paged)
+    }});
+    if !legacy.is_empty() {
+        methods["historical-single-query"] = old;
+        methods["historical-single-query"]["broker_requests"] = json!(legacy.len());
+    }
+    Ok(json!({"by_readback_method":methods}))
 }
 fn cases(results: &Path) -> Result<BTreeMap<String, PathBuf>> {
     let mut roots = vec![results.join("cases")];

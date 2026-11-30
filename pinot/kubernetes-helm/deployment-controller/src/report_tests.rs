@@ -200,6 +200,28 @@ fn historical_sample_types_stay_float_metrics_and_integer_counts() {
     }
 }
 #[test]
+fn paged_sweeps_count_broker_attempts_and_separate_legacy_queries() -> Result<()> {
+    let root = fixture()?;
+    let path = root.join("reader.jsonl");
+    fs::write(
+        &path,
+        concat!(
+            "{\"result\":\"ok\",\"lagging_entities\":7}\n",
+            "{\"result\":\"ok\",\"lagging_entities\":2,\"readback_method\":\"primary-key-range-sweep\",\"broker_requests\":3,\"readback_pages\":3}\n",
+            "{\"result\":\"fail\",\"readback_method\":\"primary-key-range-sweep\",\"broker_requests\":2,\"readback_pages\":1}\n",
+        ),
+    )?;
+    assert_eq!(
+        reader_summary(&path)?,
+        json!({"by_readback_method":{
+            "historical-single-query":{"queries":1,"broker_requests":1,"fail":0,"max_lagging_entities":7},
+            "primary-key-range-sweep":{"sweeps":2,"broker_requests":5,"fail":1,"max_lagging_entities":2}
+        }})
+    );
+    fs::remove_dir_all(root)?;
+    Ok(())
+}
+#[test]
 fn reader_failures_and_native_network_resets_remain_negative_observations() -> Result<()> {
     let root = fixture()?;
     let path = root.join("reader.jsonl");

@@ -30,6 +30,50 @@ def quantiles(values):
     return result
 
 
+def reader_summary(path):
+    groups = {}
+    with path.open() as journal:
+        for line in journal:
+            sample = json.loads(line)
+            method = sample.get("readback_method")
+            if "readback_method" not in sample:
+                method = "historical-single-query"
+                requests, latency = 1, sample["query_ns"]
+            elif method == "primary-key-range-sweep":
+                requests, pages = sample["broker_requests"], sample["readback_pages"]
+                if (
+                    type(requests) is not int
+                    or type(pages) is not int
+                    or not 0 <= pages <= requests
+                    or (sample["result"] == "ok" and (requests == 0 or requests != pages))
+                ):
+                    raise ValueError("Invalid live readback request/page counts")
+                latency = sample["sweep_ns"]
+            else:
+                raise ValueError(f"Unknown live readback method {method!r}")
+            groups.setdefault(method, []).append((sample, requests, latency))
+
+    summary = {}
+    for method, samples in groups.items():
+        paged = method == "primary-key-range-sweep"
+        summary[method] = {
+            ("sweeps" if paged else "queries"): len(samples),
+            "broker_requests": sum(requests for _, requests, _ in samples),
+            "ok": sum(row["result"] == "ok" for row, _, _ in samples),
+            "fail": sum(row["result"] == "fail" for row, _, _ in samples),
+            "max_lagging_entities": max(
+                row.get("lagging_entities", 0) for row, _, _ in samples
+            ),
+            ("sweep_latency_ns" if paged else "query_latency_ns"): quantiles(
+                [latency for _, _, latency in samples]
+            ),
+            "error_examples": list(
+                dict.fromkeys(row["error"] for row, _, _ in samples if row.get("error"))
+            )[:3],
+        }
+    return {"by_readback_method": summary}
+
+
 def main():
     evidence = ROOT / "results"
     paths = list((evidence / "cases").glob("*"))
@@ -110,19 +154,7 @@ def main():
             }
         reader = path / "live-reader.jsonl"
         if reader.exists():
-            samples = [json.loads(line) for line in reader.read_text().splitlines()]
-            row["live_reader"] = {
-                "queries": len(samples),
-                "ok": sum(r["result"] == "ok" for r in samples),
-                "fail": sum(r["result"] == "fail" for r in samples),
-                "max_lagging_entities": max(
-                    (r.get("lagging_entities", 0) for r in samples), default=0
-                ),
-                "query_latency_ns": quantiles([r["query_ns"] for r in samples]),
-                "error_examples": list(
-                    dict.fromkeys(r["error"] for r in samples if r.get("error"))
-                )[:3],
-            }
+            row["live_reader"] = reader_summary(reader)
         configs = sorted(path.glob("config-*.json"))
         if configs:
             row["effective_config"] = load(configs[-1])
@@ -180,7 +212,7 @@ def main():
             "matched competitor benchmark",
         ],
     }
-    target = ROOT / "reports/QUALIFICATION.json"
+    target = evidence / "current-report.json"
     target.write_text(json.dumps(output, indent=2) + "\n")
     print(target)
 

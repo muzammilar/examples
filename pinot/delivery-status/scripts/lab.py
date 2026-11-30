@@ -163,7 +163,8 @@ def verify_all():
             raise RuntimeError("Original failed source case blocks teardown")
         workload("verify", directory.name)
         for name in ("fixture.json", "producer.jsonl", "case-status.json"):
-            digest.update((directory / name).read_bytes())
+            with (directory / name).open("rb") as stream:
+                hashlib.file_digest(stream, lambda: digest)
     return digest.hexdigest()
 
 

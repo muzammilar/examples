@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -67,24 +68,36 @@ func load(run string) (Fixture, error) {
 	}
 	return f, nil
 }
-func events(f Fixture, id int64) []Event {
-	body := strings.Repeat("delivery-event-", 18)
+
+const deliveryCustomers = 10_000
+
+var repeatedBody = strings.Repeat("delivery-event-", 18)
+
+func fixtureEvent(f Fixture, id int64, version int) Event {
+	body := repeatedBody
 	if id%2 != 0 {
-		sum := sha256.Sum256([]byte(fmt.Sprintf("seed=20261128;order=%d", id)))
-		body = strings.Repeat(fmt.Sprintf("%x", sum), 4)
+		sum := sha256.Sum256(strconv.AppendInt([]byte("seed=20261128;order="), id, 10))
+		body = strings.Repeat(hex.EncodeToString(sum[:]), 4)
 	}
-	out := make([]Event, 0, 4)
-	for _, v := range []int{1, 3, 2, 3} {
-		status := "created"
-		if v == 2 {
-			status = "shipping"
-		}
-		if v == 3 {
-			status = "delivered"
-		}
-		out = append(out, Event{id, int(id % 10000), v, 1000 + id*7, status, body, f.TimeMS + int64(v)})
+	return withVersion(f, Event{OrderID: id, CustomerID: int(id % deliveryCustomers), Cents: 1000 + id*7, Body: body}, version)
+}
+
+func withVersion(f Fixture, e Event, version int) Event {
+	e.Version = version
+	e.TimeMS = f.TimeMS + int64(version)
+	e.Status = "created"
+	switch version {
+	case 2:
+		e.Status = "shipping"
+	case 3:
+		e.Status = "delivered"
 	}
-	return out
+	return e
+}
+
+func events(f Fixture, id int64) [4]Event {
+	latest := fixtureEvent(f, id, 3)
+	return [4]Event{withVersion(f, latest, 1), latest, withVersion(f, latest, 2), latest}
 }
 func appendRecord(file *os.File, r Record) error {
 	r.AtNS = time.Now().UnixNano()
@@ -95,7 +108,7 @@ func appendRecord(file *os.File, r Record) error {
 }
 
 // Only complete journal lines are acknowledgements. A partial tail is revisited.
-func consume(path string, offset *int64, handle func(Record)) error {
+func consume(path string, offset *int64, handle func(Record) error) error {
 	file, err := os.Open(path)
 	if os.IsNotExist(err) {
 		return nil
@@ -120,18 +133,36 @@ func consume(path string, offset *int64, handle func(Record)) error {
 		if err = json.Unmarshal(line, &row); err != nil {
 			return err
 		}
-		handle(row)
+		if err = handle(row); err != nil {
+			return err
+		}
 		*offset += int64(len(line))
 	}
 }
-func update(expected map[int64]Event, r Record) {
-	if r.Outcome != "ack" {
-		return
+
+type acknowledgements struct {
+	offset   int64
+	versions []uint8
+	entities int
+}
+
+func (a *acknowledgements) read(f Fixture, path string) error {
+	if a.versions == nil {
+		a.versions = make([]uint8, f.Rows)
 	}
-	for _, e := range r.Events {
-		old, exists := expected[e.OrderID]
-		if !exists || e.Version > old.Version {
-			expected[e.OrderID] = e
+	return consume(path, &a.offset, func(r Record) error {
+		if r.Outcome != "ack" {
+			return nil
 		}
-	}
+		for _, e := range r.Events {
+			if e.OrderID < 0 || e.OrderID >= int64(f.Rows) || e.Version < 1 || e.Version > 3 || e != fixtureEvent(f, e.OrderID, e.Version) {
+				return fmt.Errorf("invalid source ACK at order %d version %d", e.OrderID, e.Version)
+			}
+			if a.versions[e.OrderID] == 0 {
+				a.entities++
+			}
+			a.versions[e.OrderID] = max(a.versions[e.OrderID], uint8(e.Version))
+		}
+		return nil
+	})
 }

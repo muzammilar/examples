@@ -136,7 +136,7 @@ pub fn trial(lab: &Lab, kind: &str, rows: u64, batch: u64) -> Result<String> {
     let mut paused: Option<Value> = None;
     let mut actors = Vec::<PathBuf>::new();
     let mut recorder = None;
-    let result = (|| -> Result<()> {
+    let result = (|| -> Result<history::Witness> {
         let topic = tasks::launch(
             lab,
             &format!("topic-{run}"),
@@ -282,7 +282,7 @@ pub fn trial(lab: &Lab, kind: &str, rows: u64, batch: u64) -> Result<String> {
         tasks::finish(lab, &reader, 120)?;
         actors.retain(|p| p != &reader);
         let after = resources::snapshot(lab)?;
-        history::inventory(&case)?;
+        let witness = history::inventory(&case)?;
         let trial = json!({"run":run,"kind":kind,"rows":rows,"batch_entities":batch,"diagnostic_only":true,"generation":owner["generation"],"before":before,"after":after,"redundancy":recovered});
         state::write_json_once(
             &lab.results.join(format!("native-trial-{run}.json")),
@@ -292,7 +292,7 @@ pub fn trial(lab: &Lab, kind: &str, rows: u64, batch: u64) -> Result<String> {
             &case.join("case-status.json"),
             &json!({"passed":true,"kind":kind,"rows":rows,"batch_entities":batch}),
         )?;
-        Ok(())
+        Ok(witness)
     })();
     let restoration = paused
         .as_ref()
@@ -312,11 +312,11 @@ pub fn trial(lab: &Lab, kind: &str, rows: u64, batch: u64) -> Result<String> {
         &case.join("controller-outcome.json"),
         &json!({"action_passed":passed,"case_error":result.as_ref().err().map(|e|e.to_string()),"restoration_error":restoration.as_ref().err().map(|e|e.to_string()),"resource_capture_error":collected.as_ref().err().map(|e|e.to_string())}),
     )?;
-    result?;
+    let witness = result?;
     restoration?;
     collected?;
     history::seal_case(&case)?;
-    history::validate_case(&case)?;
+    history::validate_case_with_witness(&case, &witness)?;
     Ok(run)
 }
 fn restore(lab: &Lab, case: &Path, intent: &Value) -> Result<()> {

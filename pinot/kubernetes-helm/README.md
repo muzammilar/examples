@@ -5,7 +5,7 @@ chart, Kafka input and a Docker-built Go producer/reader/verifier. The historica
 Python controller completed the control, worker-outage case and nine bounded
 benchmark trials with exact readback. Its results remain unchanged below.
 The Rust controller passed three independent reviews, the native lifecycle and
-the worker outage test. The Go application and historical measurements are unchanged.
+the worker outage test. Historical measurements remain available below.
 
 ## Quick start
 
@@ -46,7 +46,12 @@ neither Kafka nor control-plane HA. All kind workers still share one physical VM
 | `reports/RUST_CONTROLLER_VALIDATION.json` | Native lifecycle and worker-outage measurements with retained evidence hashes |
 | `results/` | Ignored source journals, native diagnostic reports and archived generations |
 
-The Go application, franz-go dependency and standard HTTP/JSON code are unchanged.
+The shared Go workload uses bounded primary-key sweeps for live and final
+readback. The million-key window plan and correctness guards passed offline
+tests. Native reader diagnostics count sweeps and broker requests separately.
+Live multi-page sweep cadence and Pinot performance at that size remain
+unmeasured. See the
+[workload README](../delivery-status/) for response limits and proof scope.
 The tracked source link requires no sibling lifecycle, generated files or running
 services. The original Python controller is available in Git at `492a0d5`. The
 current entry points build and run the Rust controller against the local kind cluster.

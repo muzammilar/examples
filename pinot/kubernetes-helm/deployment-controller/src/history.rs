@@ -2,13 +2,14 @@
 use crate::{Result, cluster::Lab, source, state, tasks};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::{BufRead, BufReader, Read},
     path::Path,
 };
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Fixture {
     pub run: String,
     pub rows: u64,
@@ -34,9 +35,10 @@ struct Record {
     at_ns: u64,
 }
 pub struct Witness {
-    pub acknowledged_events: u64,
-    pub invoked_events: u64,
-    pub expected: BTreeMap<i64, Event>,
+    fixture: Fixture,
+    acknowledged_events: u64,
+    invoked_events: u64,
+    journal_sha256: String,
 }
 pub fn valid_run(run: &str) -> Result<()> {
     if run.is_empty() || !run.bytes().all(|v| v.is_ascii_digit()) || run.parse::<u64>().is_err() {
@@ -60,7 +62,6 @@ fn expected_event(f: &Fixture, id: i64, version: i64) -> Result<Event> {
     if id < 0 || id as u64 >= f.rows || !(1..=3).contains(&version) {
         return Err("Source event outside fixture domain".into());
     }
-    use sha2::{Digest, Sha256};
     let body = if id % 2 == 0 {
         "delivery-event-".repeat(18)
     } else {
@@ -82,7 +83,7 @@ fn expected_event(f: &Fixture, id: i64, version: i64) -> Result<Event> {
         time_ms: f.time_ms + version,
     })
 }
-pub fn lines(path: &Path, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
+fn journal_lines(path: &Path, mut visit: impl FnMut(&[u8]) -> Result<()>) -> Result<()> {
     state::regular(path)?;
     let mut reader = BufReader::new(fs::File::open(path)?);
     let mut line = Vec::new();
@@ -96,19 +97,26 @@ pub fn lines(path: &Path, mut visit: impl FnMut(Value) -> Result<()>) -> Result<
         if line.len() > 16 * 1024 * 1024 || !line.ends_with(b"\n") {
             return Err("Stopped witness contains an oversized/incomplete record".into());
         }
-        visit(serde_json::from_slice(&line)?)?;
+        visit(&line)?;
     }
     Ok(())
 }
+pub fn lines(path: &Path, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
+    journal_lines(path, |line| visit(serde_json::from_slice(line)?))
+}
+
 pub fn inventory(case: &Path) -> Result<Witness> {
     let f = fixture(case)?;
     let mut invoked = 0u64;
     let mut acknowledged = 0u64;
     let mut pending = BTreeMap::<(i64, i64), u8>::new();
-    let mut counts = BTreeMap::<(i64, i64), u8>::new();
-    let mut expected = BTreeMap::new();
-    lines(&case.join("producer.jsonl"), |v| {
-        let row: Record = serde_json::from_value(v)?;
+    // Every event body is checked as it is read. Only the version counts and
+    // the outstanding invocation need to survive between records.
+    let mut counts = vec![[0u8; 3]; f.rows as usize];
+    let mut digest = Sha256::new();
+    journal_lines(&case.join("producer.jsonl"), |line| {
+        digest.update(line);
+        let row: Record = serde_json::from_slice(line)?;
         if row.outcome == "invoked" {
             if !pending.is_empty() {
                 return Err("New producer invocation before prior completion".into());
@@ -144,17 +152,13 @@ pub fn inventory(case: &Path) -> Result<Witness> {
                 if *n == 0 {
                     pending.remove(&key);
                 }
-                let count = counts.entry((event.order_id, event.version)).or_default();
-                *count = count
-                    .checked_add(1)
-                    .ok_or("Duplicate source event multiplicity")?;
-                acknowledged += 1;
-                if expected
-                    .get(&event.order_id)
-                    .is_none_or(|old: &Event| event.version > old.version)
-                {
-                    expected.insert(event.order_id, event);
+                let count = &mut counts[event.order_id as usize][event.version as usize - 1];
+                let expected = if event.version == 3 { 2 } else { 1 };
+                if *count == expected {
+                    return Err("Duplicate source event multiplicity".into());
                 }
+                *count += 1;
+                acknowledged += 1;
             }
         } else if row.outcome == "ambiguous" {
             return Err("Ambiguous source publication remains unqualified".into());
@@ -163,24 +167,17 @@ pub fn inventory(case: &Path) -> Result<Witness> {
         }
         Ok(())
     })?;
-    if !pending.is_empty()
-        || acknowledged != f.rows * 4
-        || invoked != acknowledged
-        || expected.len() as u64 != f.rows
-    {
+    if !pending.is_empty() || acknowledged != f.rows * 4 || invoked != acknowledged {
         return Err("Full requested source corpus did not complete".into());
     }
-    for id in 0..f.rows as i64 {
-        for (version, wanted) in [(1, 1), (2, 1), (3, 2)] {
-            if counts.get(&(id, version)).copied() != Some(wanted) {
-                return Err("Missing/duplicate source version multiplicity".into());
-            }
-        }
+    if counts.iter().any(|count| *count != [1, 1, 2]) {
+        return Err("Missing/duplicate source version multiplicity".into());
     }
     Ok(Witness {
+        fixture: f,
         acknowledged_events: acknowledged,
         invoked_events: invoked,
-        expected,
+        journal_sha256: format!("{:x}", digest.finalize()),
     })
 }
 pub fn register(lab: &Lab, run: &str, kind: &str, rows: u64, batch: u64) -> Result<()> {
@@ -246,8 +243,14 @@ pub fn seal_case(case: &Path) -> Result<()> {
     state::write_json_once(&case.join("source-seal.json"), &seal_files(case)?)
 }
 pub fn validate_case(case: &Path) -> Result<Value> {
+    validate_case_with_witness(case, &inventory(case)?)
+}
+
+pub fn validate_case_with_witness(case: &Path, witness: &Witness) -> Result<Value> {
     let f = fixture(case)?;
-    let witness = inventory(case)?;
+    if f != witness.fixture {
+        return Err("Fixture changed since source witness replay".into());
+    }
     let done: Value = state::read_json(&case.join("producer-done.json"))?;
     let status: Value = state::read_json(&case.join("case-status.json"))?;
     let outcome: Value = state::read_json(&case.join("controller-outcome.json"))?;
@@ -259,7 +262,7 @@ pub fn validate_case(case: &Path) -> Result<Value> {
         return Err("Case/native producer completion failed".into());
     }
     let seal: Value = state::read_json(&case.join("source-seal.json"))?;
-    if seal != seal_files(case)? {
+    if seal["producer.jsonl"] != witness.journal_sha256 || seal != seal_files(case)? {
         return Err("Source witnesses changed after completion".into());
     }
     let mut verify = 0u64;
@@ -283,7 +286,7 @@ pub fn validate_case(case: &Path) -> Result<Value> {
         return Err("No native full-body verification capture".into());
     }
     Ok(
-        json!({"passed":true,"entities":witness.expected.len(),"acknowledged_events":witness.acknowledged_events,"invoked_events":witness.invoked_events,"ambiguous_events":0,"producer_journal_sha256":state::hash_file(&case.join("producer.jsonl"))?}),
+        json!({"passed":true,"entities":f.rows,"acknowledged_events":witness.acknowledged_events,"invoked_events":witness.invoked_events,"ambiguous_events":0,"producer_journal_sha256":witness.journal_sha256}),
     )
 }
 pub fn proof(results: &Path) -> Result<String> {
@@ -297,7 +300,6 @@ pub fn proof(results: &Path) -> Result<String> {
         "case_inventory".into(),
         state::hash_file(&results.join("native-case-inventory.json"))?.into(),
     );
-    use sha2::{Digest, Sha256};
     Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&map)?)))
 }
 pub fn verify_all(lab: &Lab) -> Result<String> {
@@ -332,8 +334,8 @@ fn verification_files(case: &Path) -> Result<BTreeSet<String>> {
 pub fn outage(journal: &Path, start: u64, end: u64) -> Result<Value> {
     let mut events = 0u64;
     let mut batches = 0u64;
-    lines(journal, |v| {
-        let row: Record = serde_json::from_value(v)?;
+    journal_lines(journal, |line| {
+        let row: Record = serde_json::from_slice(line)?;
         if row.outcome == "ack" && start <= row.at_ns && row.at_ns < end {
             events += row.events.len() as u64;
             batches += 1;
@@ -408,6 +410,63 @@ pub(crate) fn completed_fixture(results: &Path, run: &str) -> Result<()> {
 #[cfg(test)]
 mod oracle_controls {
     use super::*;
+
+    #[test]
+    fn replayed_witness_cannot_validate_different_sealed_journal_bytes() -> Result<()> {
+        let root = state::test_directory("stale-proof")?;
+        completed_fixture(&root, "100")?;
+        let case = root.join("native-state/cases/100");
+        let witness = inventory(&case)?;
+        assert_eq!(
+            validate_case_with_witness(&case, &witness)?,
+            validate_case(&case)?
+        );
+
+        let journal = case.join("producer.jsonl");
+        let copy = fs::read_to_string(&journal)?;
+        fs::write(&journal, format!(" {copy}"))?;
+        fs::remove_file(case.join("source-seal.json"))?;
+        seal_case(&case)?;
+        assert!(validate_case(&case).is_ok());
+        assert!(
+            validate_case_with_witness(&case, &witness)
+                .unwrap_err()
+                .to_string()
+                .contains("Source witnesses changed")
+        );
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
+    #[test]
+    fn replay_requires_each_versions_exact_multiplicity_even_when_totals_match() -> Result<()> {
+        let root = state::test_directory("same-count-wrong-versions")?;
+        completed_fixture(&root, "100")?;
+        let case = root.join("native-state/cases/100");
+        let f = fixture(&case)?;
+        let events = [1, 1, 2, 3]
+            .into_iter()
+            .map(|version| expected_event(&f, 0, version))
+            .collect::<Result<Vec<_>>>()?;
+        fs::write(
+            case.join("producer.jsonl"),
+            format!(
+                "{}\n{}\n",
+                json!({"outcome":"invoked","events":events}),
+                json!({"outcome":"ack","events":events}),
+            ),
+        )?;
+        assert!(
+            inventory(&case)
+                .err()
+                .ok_or("Incorrect version totals passed")?
+                .to_string()
+                .contains("Duplicate source event multiplicity")
+        );
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+
     #[test]
     fn independent_corpus_rejects_wrong_fields_and_duplicate_version_domain() -> Result<()> {
         for field in ["body", "version", "time_ms"] {

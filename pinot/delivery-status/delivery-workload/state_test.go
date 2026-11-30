@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -13,7 +14,7 @@ func TestPartialAcknowledgementIsNotAccepted(t *testing.T) {
 	}
 	var offset int64
 	rows := 0
-	receive := func(Record) { rows++ }
+	receive := func(Record) error { rows++; return nil }
 	err := consume(path, &offset, receive)
 	if err != nil || rows != 0 || offset != 0 {
 		t.Fatalf("partial accepted: %v %d %d", err, rows, offset)
@@ -36,14 +37,42 @@ func TestPartialAcknowledgementIsNotAccepted(t *testing.T) {
 func TestWrongBodyCannotPassAsIngestionLag(t *testing.T) {
 	f := Fixture{Rows: 10, TimeMS: 1000}
 	want := events(f, 7)[1]
+	expected := make([]uint8, f.Rows)
+	expected[7] = uint8(want.Version)
 	got := want
 	got.Body = "bad"
-	if _, err := inspect(f, map[int64]Event{7: got}, map[int64]Event{7: want}, false); err == nil {
+	if _, err := caughtUp(f, got, expected, false); err == nil {
 		t.Fatal("wrong body accepted")
 	}
 	got = events(f, 7)[2]
-	if lag, err := inspect(f, map[int64]Event{7: got}, map[int64]Event{7: want}, false); err != nil || lag != 1 {
-		t.Fatalf("permitted lag misclassified: %v %d", err, lag)
+	if current, err := caughtUp(f, got, expected, false); err != nil || current {
+		t.Fatalf("permitted lag misclassified: current=%v, %v", current, err)
+	}
+}
+
+func TestCompactACKsRejectCorruptionBeforeDiscardingBodies(t *testing.T) {
+	f := Fixture{Rows: 10, TimeMS: 1000}
+	path := filepath.Join(t.TempDir(), "journal")
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	enc := json.NewEncoder(file)
+	batch := events(f, 7)
+	if err := enc.Encode(Record{Outcome: "ack", Events: batch[:]}); err != nil {
+		t.Fatal(err)
+	}
+	var a acknowledgements
+	if err := a.read(f, path); err != nil || a.entities != 1 || a.versions[7] != 3 {
+		t.Fatalf("highest acknowledged version lost: %+v, %v", a, err)
+	}
+	batch[2].Body = "corruption in an older ACK"
+	if err := enc.Encode(Record{Outcome: "ack", Events: batch[2:3]}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.read(f, path); err == nil {
+		t.Fatal("invalid ACK disappeared when compacted")
 	}
 }
 

@@ -46,6 +46,24 @@ fsynced journal stores actual acknowledged event bodies; the independent oracle
 selects the highest acknowledged version and compares every field of every row.
 A timeout/error remains ambiguous and fails the case; no replay hides it.
 
+The live reader and final verifier now sweep disjoint primary-key ranges of at
+most 16,384 expected rows. Each SQL request includes one extra row in its limit
+to expose overfull ranges and caps the HTTP response at 16 MiB. The edge ranges
+also select keys outside the requested corpus so the oracle can reject them.
+Only the highest acknowledged version per key stays in memory after checking
+every ACK body. Each sweep reports its page count and sums native counters across
+pages. Live sweeps observe a changing table, and the verifier covers the full
+acknowledged set after source publication finishes. A synthetic broker check
+verified 1,000,000 exact rows across 62 windows and decoded 315,625,758 JSON bytes.
+Its largest response was 5,176,331 bytes. Live cluster measurements below are
+from earlier runs.
+
+`make report` writes current evidence to `results/current-report.json`. It
+keeps historical single-query timings separate from paged sweep durations and
+reports attempted broker requests separately from sweeps. `make check-report`
+runs the offline report checks. Live multi-page sweep cadence and the load that
+those sweeps add to Pinot remain unmeasured.
+
 Strict replica-group routing and FULL upsert are enabled. Snapshot/preload use the
 current enum fields, and native preload threads are nonzero. A separate append-only
 table would be required for star-tree; this example does not enable it on upsert.
@@ -86,9 +104,9 @@ During the failure workflow the sampled combined memory peak was **5.156 GiB**.
 Server2/server3 CPU averaged **20.85% / 20.92% of one core**, with block-write
 counter deltas **154,058,752 / 153,931,776 bytes**. The producer used **1.732
 CPU-core-seconds**, with a **36.61 MiB** final cgroup memory peak. The original
-full verifier approached its **512 MiB** limit; it now streams the source journal.
-Large response decoding still needs headroom: these resource limits qualify the
-bounded 100,000-row run, not an arbitrarily larger corpus.
+full verifier approached its **512 MiB** limit. The current implementation bounds
+SQL response size and streams the source journal. Its live resource usage at
+the configured one-million-key ceiling remains unmeasured.
 
 The final source case represented **38,162,361 logical latest-row JSON bytes**.
 At observation, retained data/index allocation was **16,994,304 bytes** on each

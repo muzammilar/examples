@@ -31,6 +31,9 @@
     "batch_entities": "PRODUCER_BATCH_ROWS: default 128, explicit matrix 1 and 128 (four events/entity)",
     "http_timeout_s": 10,
     "native_sql_timeout_ms": 5000,
+    "max_query_response_bytes": 16777216,
+    "readback_page_rows": 16384,
+    "live_readback_sweep_timeout_s": 100,
     "final_convergence_timeout_s": 120,
     "max_entities": 1000000,
     "inter_batch_pause_ms": 0

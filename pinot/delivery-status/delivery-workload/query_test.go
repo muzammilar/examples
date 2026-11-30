@@ -11,27 +11,30 @@ import (
 func TestLiveReadsValidateStaleAndNewerBodies(t *testing.T) {
 	f := Fixture{Rows: 10, TimeMS: 1000}
 	latest := events(f, 7)[1]
+	expected := make([]uint8, f.Rows)
+	expected[7] = uint8(latest.Version)
 	stale := events(f, 7)[2]
 	stale.Body = "corrupted stale value"
-	if _, err := inspect(f, map[int64]Event{7: stale}, map[int64]Event{7: latest}, false); err == nil {
+	if _, err := caughtUp(f, stale, expected, false); err == nil {
 		t.Fatal("corrupt stale body was treated as allowed ingestion lag")
 	}
 	impossible := latest
 	impossible.Version = 999
-	if _, err := inspect(f, map[int64]Event{7: impossible}, map[int64]Event{7: latest}, false); err == nil {
+	if _, err := caughtUp(f, impossible, expected, false); err == nil {
 		t.Fatal("impossible version was treated as a successful live read")
 	}
 	// Kafka can expose valid in-flight events before their ACK journal is read.
-	earlier := events(f, 7)[0]
-	actual := map[int64]Event{7: latest, 8: events(f, 8)[2]}
-	if lag, err := inspect(f, actual, map[int64]Event{7: earlier}, false); err != nil || lag != 0 {
-		t.Fatalf("known valid in-flight versions rejected: lag=%d, %v", lag, err)
+	expected[7] = 1
+	if current, err := caughtUp(f, latest, expected, false); err != nil || !current {
+		t.Fatalf("known valid in-flight version rejected: current=%v, %v", current, err)
 	}
-	actual[8] = events(f, 8)[2]
-	corrupt := actual[8]
+	inFlight := events(f, 8)[2]
+	if current, err := caughtUp(f, inFlight, expected, false); err != nil || current {
+		t.Fatalf("valid unacknowledged entity misclassified: current=%v, %v", current, err)
+	}
+	corrupt := inFlight
 	corrupt.Cents++
-	actual[8] = corrupt
-	if _, err := inspect(f, actual, map[int64]Event{7: earlier}, false); err == nil {
+	if _, err := caughtUp(f, corrupt, expected, false); err == nil {
 		t.Fatal("unacknowledged in-flight corruption escaped fixture validation")
 	}
 }
@@ -42,6 +45,7 @@ func TestIncompleteNativeResponseCannotCountAsSuccessfulRead(t *testing.T) {
 		`{"numServersQueried":3,"numServersResponded":2,"exceptions":[]}`,
 		`{"numServersQueried":0,"numServersResponded":0,"exceptions":[]}`,
 		`{"numServersQueried":1,"numServersResponded":1,"exceptions":[{"errorCode":1}]}`,
+		`{"numServersQueried":1,"numServersResponded":1,"partialResult":true}`,
 	} {
 		var result QueryResult
 		if err := json.Unmarshal([]byte(body), &result); err != nil {
@@ -57,6 +61,16 @@ func TestIncompleteNativeResponseCannotCountAsSuccessfulRead(t *testing.T) {
 	}
 	if err := valid.complete(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestHTTPResponseRejectsDataAfterLimit(t *testing.T) {
+	const exact = `{"ok":true}`
+	if data, err := readResponse(strings.NewReader(exact), int64(len(exact))); err != nil || string(data) != exact {
+		t.Fatalf("exact limit rejected: %q, %v", data, err)
+	}
+	if _, err := readResponse(strings.NewReader(exact+" "), int64(len(exact))); err == nil {
+		t.Fatal("valid JSON prefix hid oversized response")
 	}
 }
 

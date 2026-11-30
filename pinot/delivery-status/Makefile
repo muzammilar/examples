@@ -7,9 +7,11 @@ export EXPERIMENT_COTENANCY := Only this local Pinot delivery lab; prior labs st
 export ROWS ?= 100000
 export CONTROL_ROWS ?= 10000
 .NOTPARALLEL:
-.PHONY: check docker-up up test failover down docker-down status preserve-stop test-production benchmark
-check:
+.PHONY: check check-report docker-up up test failover down docker-down status preserve-stop test-production benchmark
+check: check-report
 	$(PYTHON) scripts/lab.py check
+check-report:
+	$(PYTHON) -m unittest discover -s tests
 docker-up: check
 	$(PYTHON) scripts/lab.py docker-up
 up test failover benchmark: check
