@@ -62,5 +62,6 @@ matches and a near-miss path received no signal. The test also checked empty
 arguments and a process name containing a closing parenthesis.
 
 The [runtime bundle](runtime-bundle.md) ran in a separate ARM64 Ubuntu container
-using its extracted dependencies. Guest integration still needs installation and
-source verification through the QEMU/ZFS clone, fencing and recovery paths.
+and recovered the same three committed rows on two real QEMU/ZFS clones,
+including one recovered and exported by the unprivileged guest user. The normal
+archive controller still needs a verified installation and selection path.

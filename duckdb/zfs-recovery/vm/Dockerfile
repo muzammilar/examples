@@ -1,4 +1,6 @@
-FROM nixos/nix:2.34.9-arm64@sha256:70f0c963e96e9ea584c0bc29584c6daacd0d1f762a2e36a00bab5a8ddb146aff AS boot-builder
+FROM nixos/nix:2.34.9-arm64@sha256:70f0c963e96e9ea584c0bc29584c6daacd0d1f762a2e36a00bab5a8ddb146aff AS native-builder
+
+FROM native-builder AS boot-builder
 COPY vm-boot /source/vm-boot
 COPY host-control /source/host-control
 COPY recovery-audit /source/recovery-audit
@@ -13,6 +15,15 @@ RUN set -eu; \
     done < "$closure"; \
     ln -s "$output/bin/ducklab-vm-boot" /runtime/opt/lab/ducklab-vm-boot; \
     sha256sum "$output/bin/ducklab-vm-boot" > /runtime/opt/lab/native-boot.sha256; \
+    nix-store --gc
+
+FROM native-builder AS archive-builder
+COPY guest-archive/CMakeLists.txt guest-archive/archive.cpp guest-archive/archive.hpp guest-archive/main.cpp guest-archive/tests.cpp guest-archive/linux-build.nix guest-archive/runtime-bundle.nix /source/guest-archive/
+RUN set -eu; \
+    output=$(nix-build /source/guest-archive/runtime-bundle.nix --out-link /owned-runtime-bundle \
+        --option sandbox false --max-jobs 1 --option cores 1); \
+    mkdir -p /guest-archive-package; \
+    cp "$output"/runtime.tar.gz "$output"/runtime-closure.txt "$output"/manifest.json "$output"/runtime.sha256 /guest-archive-package/; \
     nix-store --gc
 
 FROM ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289 AS python-runtime
@@ -47,5 +58,9 @@ COPY --from=boot-builder /runtime/ /
 RUN sha256sum --check /opt/lab/native-boot.sha256 \
  && NODE=ducklab-primary DISK_GIB=8 /opt/lab/ducklab-vm-boot --plan > /dev/null
 ENTRYPOINT ["/opt/lab/ducklab-vm-boot", "--run"]
+
+FROM native-runtime AS native-archive-runtime
+COPY --from=archive-builder /guest-archive-package/ /opt/lab/guest-archive/
+RUN --network=none cd /opt/lab/guest-archive && sha256sum --check runtime.sha256
 
 FROM python-runtime AS default
