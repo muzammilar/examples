@@ -27,7 +27,7 @@ privileged container, host device or Docker socket is required.
 
 1. `make docker-up` — build the VM/client image; boot two Linux guests and wait for ZFS readiness.
 2. `make up` — install pinned DuckDB artifacts, create the guests' dedicated pools and start the primary owner.
-3. `make test` — run disk replacement, continuous retained-disk VM crash/recovery, then asynchronous standby recovery.
+3. `make test` — run disk replacement, retained-disk crash recovery, standby promotion, and independent archive verification.
 4. `make down` — stop the reachable database owner; keep the guest infrastructure and disks.
 5. `make docker-down` — delete this project's guests, virtual disks, network, image tag and generated SSH key.
 
@@ -64,7 +64,15 @@ and Linux, including process-group fencing and interruption handoff. The
 installed Linux binary also ran `--plan`. This lab still boots through Python.
 An opt-in Ubuntu layer passed a one-guest native smoke with fresh and retained
 boot, duplicate-owner rejection, four retained disk identities, and a synced
-guest marker. Full two-guest DuckDB/ZFS recovery remains pending. [Runtime report](reports/NATIVE_VM_BOOT_RUNTIME_SMOKE.json)
+guest marker. [One-guest runtime report](reports/NATIVE_VM_BOOT_RUNTIME_SMOKE.json)
+
+The opt-in native two-guest pilot passed the functional matrix at 200,000 rows.
+Disk replacement preserved all 200,000 ACKed rows. Retained-disk crash recovery
+preserved 200,000 seed rows and 308,000 acknowledged appends. Promotion restored
+150,000 replicated rows and accepted 20,000 more. The 6,000 acknowledged rows
+deliberately left out of the final snapshot survived on the old primary and were
+absent on standby. Archive replay checked 1,034,000 rows across four exports.
+[Two-guest pilot, resource measurements and limits](reports/NATIVE_VM_TWO_GUEST_RECOVERY.json)
 
 ## Topology and ownership
 
@@ -114,16 +122,18 @@ zfs-recovery/
 │   ├── export_control.py    # legacy/live byte parity and overwrite controls
 │   ├── fencing_control.py   # actual SSH timeout and exact-process fencing control
 │   └── test_history.py      # oracle and malformed-evidence negative controls
-├── production.py            # host Compose fencing, resource collection and publication
-├── test_production.py       # counter/reset and teardown registration controls
-├── live-contract.json       # declared semantics, deadlines and recovery expectations
-├── LIVE_RECOVERY_RESULTS.json # curated latest continuous recovery evidence
-├── ARC_CHECKPOINT_RESULTS.json # separately preserved ARC-qualified checkpoint
+├── config/live-contract.json # declared semantics, deadlines and recovery expectations
+├── scripts/production.py    # host Compose fencing, resource collection and publication
+├── tests/test_production.py  # counter/reset and teardown registration controls
+├── host-control/            # C++ process supervision and read-only fixture identity
+├── recovery-audit/          # C++ all-history archive replay
+├── vm-boot/                 # opt-in C++ guest boot with Linux builder and offline controls
+├── reports/                 # curated historical and current result summaries
 ├── vm/
 │   ├── Dockerfile           # pinned Linux image, offline ZFS and DuckDB runtime
 │   └── boot.py              # guest boot and owned sparse virtual disks
 ├── state/                   # ignored generated SSH keys; disks reside in named volumes
-└── results/                 # ignored JSON reports and external per-client ACK journals
+└── results/                 # ignored raw reports and external per-client ACK journals
 ```
 
 ## Separate correctness tests
@@ -133,7 +143,7 @@ zfs-recovery/
 | `make disk-test` | Mark one mirror leg FAULTED with `zpool offline -f` during active writes. Prove more batches acknowledge while DEGRADED, replace with the third disk, wait for resilver and scrub, and reconcile every acknowledged batch. |
 | `make crash-test` | The new continuous profile below keeps independent writers/readers active through the whole retained-disk guest crash and restart; verifies exact seed and mutation bodies. |
 | `make replica-test` | Snapshot/send/resume tests below, then fence the old owner and promote the asynchronous standby. Require zero loss from replicated phases; report the intentionally unreplicated tail separately. |
-| `make test` | Run those three tests serially; the replica test leaves the standby active. |
+| `make test` | Run the three faults serially, then check independently exported recovery clones. The standby remains the active owner. |
 | `make benchmark` | After successful `make test`, append `BENCH_ROWS` with no deliberate delay and measure warm full/customer queries. |
 
 `disk-test` consumes its replacement disk; repeating the complete suite needs a

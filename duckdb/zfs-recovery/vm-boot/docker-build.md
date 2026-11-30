@@ -53,6 +53,25 @@ default build behavior.
    full recovery/archive/teardown workflow. Keep the former Python source and
    historical source hashes until the parent's explicit retirement step.
 
+## Two-guest pilot
+
+The pilot loaded the native child image locally and applied a Compose override
+to `primary` and `standby`. Both used
+`entrypoint: ["/opt/lab/ducklab-vm-boot", "--run"]` and `stop_grace_period: 25s`.
+The lab network was internal. The tools image came from the original Dockerfile
+with `--build-arg LOCAL_UID="$(id -u)"`. The first tools build used the default
+UID and SSH refused to run. Rebuilding the tools image at the host UID fixed
+provisioning with the same two guests and volumes.
+
+The pilot started its prebuilt guest image with
+`docker compose up -d --wait primary standby`. The default `make docker-up`
+would rebuild the guest tag from the Python-entrypoint Dockerfile.
+The same `COMPOSE_FILE` override went into every nested command. The pilot ran
+`make up` and `make test` with `ROWS=200000 BATCH_ROWS=2000 BATCH_DELAY_MS=2000
+CLIENTS=4 DISK_GIB=8`. It replayed the archive, verified both owners stopped
+after `make down`, and passed the teardown guard before removing the pilot's
+project resources and key. [Pilot provenance and results](../reports/NATIVE_VM_TWO_GUEST_RECOVERY.json)
+
 The native supervisor remains container-side. Only the existing cloud-init
 configuration and Python DuckDB artifacts enter guests; no host Mach-O executable
 or host credentials are copied. No additional privilege, device mount, Docker

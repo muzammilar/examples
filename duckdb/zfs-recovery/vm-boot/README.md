@@ -1,9 +1,10 @@
 # Staged native VM boot controller
 
 This component ports `../vm/boot.py` to C++20. The active Dockerfile and Python
-entry point remain unchanged. The compiled Linux binary passed offline checks,
-`--plan` and an isolated fresh and retained QEMU boot. Two-guest recovery
-remains unqualified. The original 127-line Python boot script remains active.
+entry point remain unchanged. The compiled Linux binary passed offline checks
+and `--plan`. The pinned runtime pilot passed fresh and retained QEMU boot,
+then the two-guest functional recovery matrix. The original Python boot script
+remains the default. [Two-guest pilot results](../reports/NATIVE_VM_TWO_GUEST_RECOVERY.json)
 
 From the repository root:
 
@@ -80,10 +81,10 @@ exclusive lock contention and reacquisition. A generated local helper's growing
 heartbeat proves it ran; termination proves its ignoring descendant stops even
 when the leader exits first. Original QEMU and create argv parity also passes.
 
-The runtime smoke additionally exercised qemu-img output, cloud-localds, fresh
-and retained boot, native ownership fencing, QMP and PID 1 signals. Disk allocation
-and two-guest recovery remain unmeasured. The legacy Python owner does not
-participate in the advisory lock. In a separate isolated handoff probe, QEMU's
+The one-guest runtime smoke exercised qemu-img output, cloud-localds, fresh
+and retained boot, native ownership fencing, QMP and PID 1 signals. The legacy
+Python owner does not participate in the advisory lock. In a separate isolated
+handoff probe, QEMU's
 image lock blocked the native contender while the legacy guest was running.
 Once QMP stopped the legacy guest, the native boot opened the same four disks
 and reached QMP readiness. Integration must verify the old owner is stopped
@@ -91,11 +92,10 @@ before migration. [Handoff and key-preflight evidence](../reports/NATIVE_VM_LEGA
 
 The Linux suite exercises both invalid-key syntax and a text-shaped Ed25519
 key with invalid encoded bytes. Both fail before disk creation. macOS binaries
-refuse `--run` before inspecting state.
-Before switching the live
-entry point, exercise runtime deployment, measure CPU, memory and I/O, and rerun
-the full recovery, archive and teardown tests.
-No benchmark, recovery pass, data-loss guarantee or Python retirement is claimed.
+refuse `--run` before inspecting state. The two-guest pilot used the earlier
+boot binary recorded in its report. The current single-snapshot key change
+passed offline tests. Qualify that revision in the packaged runtime before
+switching the default entry point.
 
 The opt-in host check now includes normal/nonzero leader exits with live ignoring
 descendants, SIGINT/SIGTERM shutdown and preparation-to-console interruption

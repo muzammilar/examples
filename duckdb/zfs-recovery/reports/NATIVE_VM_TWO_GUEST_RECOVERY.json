@@ -1,0 +1,277 @@
+{
+  "passed": true,
+  "scope": "Two-guest functional Docker pilot using the native VM supervisor and existing Python guest workload/controller. Timings include software emulation and lab co-tenancy.",
+  "recorded_at_utc": "2026-11-30T03:58:42+00:00",
+  "raw_results": "results/native-two-guest-20261129",
+  "runtime": {
+    "platform": "linux/arm64",
+    "internal_network": true,
+    "guest_image_id": "sha256:a5c2e7be7dabeabf87a87917c255208e954e08b37f006b58afc9a1156a3bfa0a",
+    "tools_image_id": "sha256:5ddb2703ae2c505a27a4df41e07e15bbafcc6a4f6280864098ffe4491b42f5bb",
+    "boot_binary_sha256": "9378883252e19aea868cfcf217afe1aa4d18eaf36575b2b3d0c9019d11cde15d",
+    "compose_override_sha256": "f088c64ed31285cf4233eb01ee7e4d34c79a2f00bf152157c73506c6299299bf",
+    "entrypoint": [
+      "/opt/lab/ducklab-vm-boot",
+      "--run"
+    ],
+    "container_cpus_per_guest": 2.0,
+    "container_memory_limit_bytes_per_guest": 3221225472,
+    "guest_ram_mib": 1536,
+    "storage_device_gib": 8,
+    "kernel": "6.8.0-147-generic",
+    "zfs": "2.2.2-0ubuntu9.5",
+    "duckdb": "1.5.5"
+  },
+  "workload": {
+    "fixture_rows": 200000,
+    "legacy_batch_rows": 2000,
+    "crash_batch_rows": 1000,
+    "clients": 4,
+    "legacy_batch_delay_ms": 2000
+  },
+  "setup_retry": "First tools image kept the default UID and SSH refused to run. Built the tools image at the host UID and provisioned the same VM container IDs and volumes.",
+  "steps": [
+    {
+      "target": "disk-test",
+      "wall_ns": 112000124541,
+      "exit_code": 0
+    },
+    {
+      "target": "crash-test",
+      "wall_ns": 402378543250,
+      "exit_code": 0
+    },
+    {
+      "target": "replica-test",
+      "wall_ns": 413783445583,
+      "exit_code": 0
+    },
+    {
+      "target": "verify-archives",
+      "wall_ns": 371937888875,
+      "exit_code": 0
+    }
+  ],
+  "mirror_replacement": {
+    "replacement_seconds": 9.036889379000058,
+    "scrub_seconds": 8.64494804500282,
+    "acknowledged_at_fault": 28000,
+    "minimum_additional_acknowledged_while_degraded": 4000,
+    "verified_rows": 200000,
+    "missing_acknowledgements": 0,
+    "pool_allocated_bytes_after_scrub": 3842048
+  },
+  "retained_disk_crash": {
+    "rows_verified": 508000,
+    "seed_rows_verified": 200000,
+    "acknowledged_rows": 308000,
+    "acknowledged_missing": 0,
+    "applied_unacknowledged_batches": 0,
+    "wrong_duplicate_partial_or_unexpected_rows": 0,
+    "successful_reads_verified": 173,
+    "csv_bytes": 48690938,
+    "gzip1": {
+      "compressed_bytes": 23829351,
+      "ratio": 2.0433178394157694,
+      "wall_ns": 316375500,
+      "cpu_ns": 311433069,
+      "scope": "Off-path exported CSV gzip1, including file reads. Not engine or ZFS compression."
+    },
+    "writer_ambiguous_batches": 947,
+    "availability": {
+      "writer": {
+        "first_success_after_vm_restart_seconds_since_fault": 264.481360163,
+        "longest_observed_success_completion_gap_seconds": 264.718180455,
+        "outage_attempts": 678,
+        "outage_failed_or_ambiguous": 678
+      },
+      "reader": {
+        "first_success_after_vm_restart_seconds_since_fault": 264.475995413,
+        "longest_observed_success_completion_gap_seconds": 264.549330914,
+        "outage_attempts": 370,
+        "outage_failed_or_ambiguous": 370
+      },
+      "scope": "Operation completion gaps include pacing, request duration and client reconnection; not exact server downtime or election time. First success is after guest restart, while native service recovery is observed. Actor monotonic clocks share the Docker VM kernel, not the host or guest kernel."
+    },
+    "settled_zfs": {
+      "compression": "lz4",
+      "compression_ratio": 1.38,
+      "used_bytes": 33165312,
+      "logical_used_bytes": 45666816
+    }
+  },
+  "replication_and_promotion": {
+    "resumed_snapshot_verified_rows": 150000,
+    "missing_acknowledgements_by_phase": {
+      "seed": 0,
+      "live": 0,
+      "fault": 6000
+    },
+    "standby_rows_after_new_writes": 170000,
+    "ambiguous_fault_batches": 4,
+    "ambiguous_batches_applied_on_fenced_source": 0,
+    "ambiguous_batches_applied_on_standby": 0,
+    "interrupted_replication": {
+      "bytes": 65536,
+      "seconds": 3.203099250997184,
+      "interrupted": true
+    },
+    "resumed_replication": {
+      "bytes": 2636952,
+      "seconds": 5.094659210000827,
+      "interrupted": false
+    },
+    "first_recovered_write_seconds": 29.431333097003517
+  },
+  "independent_archive_replay": {
+    "rows_checked_across_copies": 1034000,
+    "rows_by_copy": {
+      "crash": 508000,
+      "disk": 200000,
+      "fenced_primary_source": 156000,
+      "promoted_standby": 170000
+    },
+    "witness_files_sha256_verified": 47,
+    "csv_files_sha256_verified": 4,
+    "checker_source_sha256": "83f4c35b39bb817d4d2ecbb6b082f6ad533664a173050a3b80a510ed324e39fa"
+  },
+  "resources": {
+    "primary": {
+      "observed_cpu_core_seconds": 1598.43164,
+      "observed_cpu_percent_one_core_100": 126.82623567116482,
+      "memory_sampled_max_bytes": 2457997312,
+      "storage_peak_allocated_bytes": 658014208,
+      "block_io_by_device_counter": {
+        "254:0:rbytes": {
+          "observed_delta": 633232896,
+          "observed_seconds": 1260.3320058670015,
+          "per_second": 502433.4009231079
+        },
+        "254:0:wbytes": {
+          "observed_delta": 624884736,
+          "observed_seconds": 1260.3320058670015,
+          "per_second": 495809.6224574828
+        },
+        "254:0:rios": {
+          "observed_delta": 22937,
+          "observed_seconds": 1260.3320058670015,
+          "per_second": 18.199172831623276
+        },
+        "254:0:wios": {
+          "observed_delta": 34130,
+          "observed_seconds": 1260.3320058670015,
+          "per_second": 27.080166052373997
+        },
+        "254:0:dbytes": {
+          "observed_delta": 0,
+          "observed_seconds": 1260.3320058670015,
+          "per_second": 0.0
+        },
+        "254:0:dios": {
+          "observed_delta": 0,
+          "observed_seconds": 1260.3320058670015,
+          "per_second": 0.0
+        }
+      }
+    },
+    "standby": {
+      "observed_cpu_core_seconds": 908.709755,
+      "observed_cpu_percent_one_core_100": 100.36217233562688,
+      "memory_sampled_max_bytes": 2378387456,
+      "storage_peak_allocated_bytes": 363290624,
+      "block_io_by_device_counter": {
+        "254:0:rbytes": {
+          "observed_delta": 305896960,
+          "observed_seconds": 905.4305360800004,
+          "per_second": 337846.966509833
+        },
+        "254:0:wbytes": {
+          "observed_delta": 122707968,
+          "observed_seconds": 905.4305360800004,
+          "per_second": 135524.44181003192
+        },
+        "254:0:rios": {
+          "observed_delta": 10904,
+          "observed_seconds": 905.4305360800004,
+          "per_second": 12.042889614931834
+        },
+        "254:0:wios": {
+          "observed_delta": 15857,
+          "observed_seconds": 905.4305360800004,
+          "per_second": 17.51321539104678
+        },
+        "254:0:dbytes": {
+          "observed_delta": 0,
+          "observed_seconds": 905.4305360800004,
+          "per_second": 0.0
+        },
+        "254:0:dios": {
+          "observed_delta": 0,
+          "observed_seconds": 905.4305360800004,
+          "per_second": 0.0
+        }
+      }
+    },
+    "controller": {
+      "observed_cpu_core_seconds": 226.57021,
+      "observed_cpu_percent_one_core_100": 26.84159458450235,
+      "memory_sampled_max_bytes": 281149440,
+      "storage_peak_allocated_bytes": 0,
+      "block_io_by_device_counter": {
+        "254:0:rbytes": {
+          "observed_delta": 4096,
+          "observed_seconds": 364.2830879999999,
+          "per_second": 11.244002631272306
+        },
+        "254:0:wbytes": {
+          "observed_delta": 0,
+          "observed_seconds": 364.2830879999999,
+          "per_second": 0.0
+        },
+        "254:0:rios": {
+          "observed_delta": 1,
+          "observed_seconds": 364.2830879999999,
+          "per_second": 0.0027451178299004652
+        },
+        "254:0:wios": {
+          "observed_delta": 0,
+          "observed_seconds": 364.2830879999999,
+          "per_second": 0.0
+        },
+        "254:0:dbytes": {
+          "observed_delta": 0,
+          "observed_seconds": 364.2830879999999,
+          "per_second": 0.0
+        },
+        "254:0:dios": {
+          "observed_delta": 0,
+          "observed_seconds": 364.2830879999999,
+          "per_second": 0.0
+        }
+      }
+    }
+  },
+  "resource_scope": "Native Docker cgroup counters including QEMU/guest work and charged file cache. Approximately1s plus sequential docker-exec overhead; actual sample timestamps retained. Reset/initial/final partial CPU/IO intervals excluded. Disk logical sparse capacity is different from allocated bytes. Per-device bytes/operation counters cannot be summed across stacked layers. Physical disk latency/queue depth unavailable. Network and per-phase raw samples retained. Functional co-tenancy is allowed; no capacity ranking.",
+  "cleanup": {
+    "post_promotion_setup_refused": true,
+    "both_quack_services_stopped": true,
+    "archive_guard_passed": true,
+    "no_owned_compose_resources_remain": true,
+    "pilot_image_tags_removed": 3,
+    "generated_keypair_removed": true
+  },
+  "evidence_sha256": {
+    "mirror_replacement": "2c7742d2ccd18557e95d5316ca75c6f93e35b938469eee3e862607361cb21726",
+    "retained_disk_crash": "f61152ad23f75c1bfc723fe6181ad7ed723b0b185b216cd4db4edf4ef971b409",
+    "replication_and_promotion": "f4ab48b791b6a3a6f43b8a44c842042864f0ac14811692396cd51ced0cea460f",
+    "archive": "51d0dac1c6f054a9cc647a2bc3e4ad5c652c49b153f7ea94847aad93536bfe5e",
+    "suite": "86866d49befaa1c7f0ccbacb3a2b54f2cbc7404b1489180eea5e7df6e3587ca8",
+    "resource_summary": "522134189e41e0564923899b1bd7bad2a8b04cd05ddb398353681627639c878d"
+  },
+  "limits": [
+    "Two virtual guests share one Docker VM and physical host. The experiment does not establish independent-host durability.",
+    "The measured boot binary precedes the separately offline-tested single-snapshot SSH-key preflight revision.",
+    "The checked-in Dockerfile still uses the Python boot entry point by default.",
+    "No comparative performance, hard client deadline, or production-readiness claim."
+  ]
+}
