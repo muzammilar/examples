@@ -42,10 +42,7 @@ impl Fixture {
         Ok(f)
     }
     pub fn create(rows: u64, payload_bytes: usize, batch_size: u64) -> Result<Self> {
-        ensure!(
-            rows > 0 && batch_size > 0 && (64..=1024 * 1024).contains(&payload_bytes),
-            "Invalid corpus limits"
-        );
+        crate::limits::validate(rows, payload_bytes, batch_size)?;
         let run = format!("run-{}", timestamp_ns());
         let f = Self {
             run,

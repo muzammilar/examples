@@ -1,5 +1,5 @@
 use crate::{
-    corpus::{hash, save_new, Fixture, ROOT},
+    corpus::{save_new, Fixture, ROOT},
     engine, witness,
 };
 use anyhow::{ensure, Context, Result};
@@ -35,9 +35,13 @@ pub async fn finalize(f: &Fixture, kind: &str) -> Result<()> {
     } else {
         ensure!(kind == "healthy", "Unexpected scenario kind");
     }
-    let (ack, _) = witness::inventory(f)?;
-    let a = ack.keys().filter(|k| k.starts_with("data/a/")).count();
-    let b = ack.keys().filter(|k| k.starts_with("data/b/")).count();
+    let (a, b) = {
+        let (ack, _) = witness::inventory(f)?;
+        (
+            ack.keys().filter(|k| k.starts_with("data/a/")).count(),
+            ack.keys().filter(|k| k.starts_with("data/b/")).count(),
+        )
+    };
     ensure!(a > 0, "No original-writer ACKs");
     if kind == "healthy" {
         ensure!(a == f.rows as usize && b == 0, "Healthy corpus incomplete");
@@ -103,7 +107,10 @@ pub async fn check_all() -> Result<String> {
             let path = directory.join(file);
             if path.exists() {
                 digest.update(file.as_bytes());
-                digest.update(hash(&std::fs::read(path)?).as_bytes());
+                let mut file = File::open(path)?;
+                let mut hash = Sha256::new();
+                std::io::copy(&mut file, &mut hash)?;
+                digest.update(format!("{:x}", hash.finalize()).as_bytes());
             }
         }
         count += 1;

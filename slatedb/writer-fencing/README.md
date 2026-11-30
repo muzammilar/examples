@@ -16,6 +16,13 @@ Run `make failover` between steps 3 and 4 for the paused-writer handoff. Default
 of measured results. `make test-production` runs test → failover → test serially.
 `make preserve-stop` stops the backend without destroying its volume.
 
+New cases allow at most 250,000 rows per writer. A native batch must fit a
+32 MiB allowance, calculated as `BATCH_SIZE × (PAYLOAD_BYTES + 512)`. For 1 MiB
+values, set `BATCH_SIZE` to 31 or fewer. Oversized input is rejected before
+opening a writer, and each admitted batch remains one native write. Live and
+final witness readers parse one journal record at a time. The writer applies
+native backpressure at a 64 MiB unflushed-data threshold.
+
 ## What runs
 
 `compose.yaml` owns one SeaweedFS 4.55 reference backend and separate Rust writer,

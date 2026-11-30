@@ -1,5 +1,5 @@
 use crate::corpus::{timestamp_ns, Fixture};
-use anyhow::Result;
+use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -56,61 +56,72 @@ impl Witness {
         Ok(())
     }
 }
-pub fn records(f: &Fixture) -> Result<Vec<Record>> {
-    let mut result = Vec::new();
-    for actor in ["a", "b"] {
-        let path = f.directory().join(format!("{actor}.jsonl"));
-        if !path.exists() {
-            continue;
-        }
-        let mut reader = BufReader::new(File::open(path)?);
-        loop {
-            let mut line = String::new();
-            if reader.read_line(&mut line)? == 0 {
-                break;
-            }
-            // A partial last write is not an acknowledgement. Preserve it for diagnosis.
-            if !line.ends_with('\n') {
-                break;
-            }
-            result.push(serde_json::from_str(&line)?);
-        }
-    }
-    Ok(result)
-}
 pub fn inventory(f: &Fixture) -> Result<(BTreeMap<String, String>, BTreeMap<String, String>)> {
     let mut ack = BTreeMap::new();
     let mut attempted = BTreeMap::new();
-    for record in records(f)? {
-        for item in record.items {
-            if record.outcome == "invoked" {
-                attempted.insert(item.key.clone(), item.sha256.clone());
-            }
-            if record.outcome == "ack" {
-                ack.insert(item.key, item.sha256);
-            }
-        }
+    for actor in ["a", "b"] {
+        let mut offset = 0;
+        tail(
+            &f.directory().join(format!("{actor}.jsonl")),
+            &mut offset,
+            |record| {
+                ensure!(
+                    record.actor == actor,
+                    "Witness actor differs from the journal"
+                );
+                for item in record.items {
+                    ensure!(
+                        crate::limits::valid_key(&item.key, actor, f.rows),
+                        "Witness key {} is outside the canonical {} corpus of {} rows",
+                        item.key,
+                        actor,
+                        f.rows
+                    );
+                    match record.outcome.as_str() {
+                        "invoked" => ensure!(
+                            attempted.insert(item.key, item.sha256).is_none(),
+                            "Duplicate invoked witness key"
+                        ),
+                        "ack" => ensure!(
+                            attempted.get(&item.key) == Some(&item.sha256)
+                                && ack.insert(item.key, item.sha256).is_none(),
+                            "Duplicate ACK or ACK without matching witness intent"
+                        ),
+                        _ => {}
+                    }
+                }
+                Ok(())
+            },
+        )?;
     }
     Ok((ack, attempted))
 }
 
-pub fn tail(path: &std::path::Path, offset: &mut u64) -> Result<Vec<Record>> {
+pub fn tail(
+    path: &std::path::Path,
+    offset: &mut u64,
+    mut visit: impl FnMut(Record) -> Result<()>,
+) -> Result<()> {
     use std::io::{Seek, SeekFrom};
-    if !path.exists() {
-        return Ok(Vec::new());
-    }
-    let mut file = BufReader::new(File::open(path)?);
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.into()),
+    };
+    let mut file = BufReader::new(file);
     file.seek(SeekFrom::Start(*offset))?;
-    let mut result = Vec::new();
+    let mut line = String::new();
     loop {
-        let mut line = String::new();
-        if file.read_line(&mut line)? == 0 || !line.ends_with('\n') {
+        line.clear();
+        let bytes = file.read_line(&mut line)?;
+        // A partial last write remains unread until its terminating newline.
+        if bytes == 0 || !line.ends_with('\n') {
             break;
         }
-        result.push(serde_json::from_str(&line)?);
-        *offset = file.stream_position()?;
+        visit(serde_json::from_str(&line)?)?;
+        *offset += bytes as u64;
     }
-    Ok(result)
+    Ok(())
 }
 #[cfg(test)]
 mod tests {
@@ -134,12 +145,20 @@ mod tests {
         serde_json::to_writer(&mut file, &row).unwrap();
         file.flush().unwrap();
         let mut offset = 0;
-        assert!(tail(&path, &mut offset).unwrap().is_empty());
+        let mut read = Vec::new();
+        let mut receive = |r| {
+            read.push(r);
+            Ok(())
+        };
+        tail(&path, &mut offset, &mut receive).unwrap();
         assert_eq!(offset, 0);
         file.write_all(b"\n").unwrap();
         file.flush().unwrap();
-        assert_eq!(tail(&path, &mut offset).unwrap().len(), 1);
-        assert!(tail(&path, &mut offset).unwrap().is_empty());
+        tail(&path, &mut offset, &mut receive).unwrap();
+        let end = offset;
+        tail(&path, &mut offset, &mut receive).unwrap();
+        assert_eq!(offset, end);
+        assert_eq!(read.len(), 1);
         std::fs::remove_file(path).unwrap();
     }
 }

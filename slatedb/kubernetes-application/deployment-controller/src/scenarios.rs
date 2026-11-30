@@ -1,3 +1,4 @@
+use crate::workload_limits;
 use crate::{evidence::*, pods::*};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
@@ -12,6 +13,8 @@ use std::{
     thread,
     time::Duration,
 };
+const PAYLOAD_BYTES: usize = 1024;
+
 fn epoch(lab: &Lab) -> Result<Value> {
     let state = lab.document(&["get", "pod", "object-store-0", "-o", "json"])?;
     let rows = state["status"]["containerStatuses"]
@@ -163,10 +166,7 @@ pub fn trial(
     kind: &str,
     diagnostic_only: bool,
 ) -> Result<String> {
-    ensure!(
-        rows > 0 && rows <= 5_000_000 && batch > 0 && batch <= rows,
-        "Workload bounds exceeded"
-    );
+    workload_limits::validate(rows, PAYLOAD_BYTES, batch)?;
     lab.owner()?;
     let df = lab.kube(&["exec", "object-store-0", "--", "df", "-Pk", "/data"], "")?;
     let available = df
@@ -179,15 +179,33 @@ pub fn trial(
         .parse::<u64>()?
         * 1024;
     ensure!(
-        available >= 8 * 1024u64.pow(3) + rows * 1024 * 3,
+        available >= 8 * 1024u64.pow(3) + rows * PAYLOAD_BYTES as u64 * 3,
         "Insufficient shared-VM disk reserve; no source input started"
     );
     let source = source_identity(lab)?;
-    let name = lab.workload(&["init", &rows.to_string(), "1024", &batch.to_string()])?;
+    let name = lab.workload(&[
+        "init",
+        &rows.to_string(),
+        &PAYLOAD_BYTES.to_string(),
+        &batch.to_string(),
+    ])?;
     run_name(&name)?;
     receipt_case(&lab.results, &name, kind)?;
     let case = lab.results.join("cases").join(&name);
-    let environment = json!({"diagnostic_only":diagnostic_only,"controller_source_manifest":source_manifest(&lab.root)?,"nodes":lab.document(&["get","nodes","-o","json"])?,"docker":serde_json::from_str::<Value>(&lab.run(&["docker","info","--format","{{json .}}"] )?)?,"contract":load(&lab.root.join("config/backend-contract.json"))?,"workload_source_manifest_sha256":source,"backend":lab.document(&["get","pod","object-store-0","-o","json"])?,"cotenancy":"Owned kind lab; independent reader/controller/sampler active; prior case prefixes retained. One shared Docker VM, no independent hosts. Actual Docker inventory is recorded separately.","docker_containers":lab.run(&["docker","ps","--format","{{json .}}"] )?,"at_ns":u64::try_from(now())?});
+    let backend = lab.document(&["get", "pod", "object-store-0", "-o", "json"])?;
+    let environment = json!({
+        "diagnostic_only":diagnostic_only,
+        "controller_source_manifest":source_manifest(&lab.root)?,
+        "nodes":lab.document(&["get","nodes","-o","json"])?,
+        "docker":serde_json::from_str::<Value>(&lab.run(&["docker","info","--format","{{json .}}"])?)?,
+        "contract":load(&lab.root.join("config/backend-contract.json"))?,
+        "workload_source_manifest_sha256":source,
+        "backend":backend,
+        "backend_storage":backend_storage(lab, &backend)?,
+        "cotenancy":"Owned kind lab; independent reader/controller/sampler active; prior case prefixes retained. One shared Docker VM, no independent hosts. Actual Docker inventory is recorded separately.",
+        "docker_containers":lab.run(&["docker","ps","--format","{{json .}}"])?,
+        "at_ns":u64::try_from(now())?
+    });
     lab.save(&format!("environment-{name}.json"), &environment)?;
     let writer = format!("writer-{name}");
     let reader = format!("reader-{name}");
@@ -300,13 +318,19 @@ pub fn reconcile_pre_input(lab: &Lab, name: &str) -> Result<()> {
     )
 }
 pub fn execute(lab: &Lab, action: &str) -> Result<()> {
+    let (rows, batch) = if matches!(action, "benchmark" | "failover") {
+        let rows = setting("ROWS", 100000, 1, workload_limits::MAX_ROWS)?;
+        let batch = setting("BATCH_SIZE", 128, 1, rows)?;
+        workload_limits::validate(rows, PAYLOAD_BYTES, batch)?;
+        (rows, batch)
+    } else {
+        (1000, 128)
+    };
     lab.owner()?;
     lab.verify_all()?;
-    let rows = setting("ROWS", 100000, 1, 5_000_000)?;
-    let batch = setting("BATCH_SIZE", 128, 1, 1_000_000)?;
     match action {
         "smoke" => {
-            trial(lab, 1000, 128, "healthy", true)?;
+            trial(lab, rows, batch, "healthy", true)?;
         }
         "benchmark" => {
             for _ in 0..3 {

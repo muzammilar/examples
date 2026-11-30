@@ -15,6 +15,8 @@ use std::{
 };
 use tokio::time::{sleep, timeout};
 
+const MAX_UNFLUSHED_BYTES: usize = 64 * 1024 * 1024;
+
 // Capture final native counters too: polling can miss short-lived actors.
 struct FinalCounters<'a>(&'a Fixture, String);
 impl Drop for FinalCounters<'_> {
@@ -47,6 +49,7 @@ async fn database(f: &Fixture) -> Result<Db> {
         flush_interval: Some(Duration::from_millis(20)),
         manifest_poll_interval: Duration::from_millis(200),
         l0_sst_size_bytes: 8 * 1024 * 1024,
+        max_unflushed_bytes: MAX_UNFLUSHED_BYTES,
         compression_codec: Some(CompressionCodec::Lz4),
         object_store_max_retries: Some(2),
         ..Default::default()
@@ -82,12 +85,13 @@ fn latency(h: &Histogram<u64>, unit: &str) -> serde_json::Value {
 }
 pub async fn writer(f: &Fixture, actor: &str, stay_open: bool) -> Result<()> {
     ensure!(matches!(actor, "a" | "b"), "Unknown actor");
+    crate::limits::validate(f.rows, f.payload_bytes, f.batch_size)?;
     let _counters = FinalCounters(f, format!("writer-{actor}"));
     let mut journal = Witness::create(f, actor)?;
     let db = database(f).await?;
     save_new(
         f.directory().join(format!("opened-{actor}.json")),
-        &serde_json::json!({"actor":actor,"opened_at_ns":crate::corpus::timestamp_ns(),"slatedb":"0.18.1","compression":"Lz4","wal_flush_ms":20,"manifest_poll_ms":200}),
+        &serde_json::json!({"actor":actor,"opened_at_ns":crate::corpus::timestamp_ns(),"slatedb":"0.18.1","compression":"Lz4","wal_flush_ms":20,"manifest_poll_ms":200,"max_unflushed_bytes":MAX_UNFLUSHED_BYTES}),
     )?;
     let mut timings = Histogram::<u64>::new(3)?;
     let began = Instant::now();
@@ -226,20 +230,22 @@ pub async fn watch(f: &Fixture) -> Result<()> {
     let mut latest_stamp = 0;
     while !f.directory().join("stop-reader").exists() {
         for (n, actor) in ["a", "b"].iter().enumerate() {
-            for record in witness::tail(
+            witness::tail(
                 &f.directory().join(format!("{actor}.jsonl")),
                 &mut offsets[n],
-            )? {
-                if record.outcome == "ack" {
-                    if oldest.is_none() {
-                        oldest = record.items.first().cloned();
+                |record| {
+                    if record.outcome == "ack" {
+                        if oldest.is_none() {
+                            oldest = record.items.first().cloned();
+                        }
+                        if record.at_ns > latest_stamp {
+                            recent = record.items.into_iter().last();
+                            latest_stamp = record.at_ns;
+                        }
                     }
-                    if record.at_ns > latest_stamp {
-                        recent = record.items.last().cloned();
-                        latest_stamp = record.at_ns;
-                    }
-                }
-            }
+                    Ok(())
+                },
+            )?;
         }
         for (kind, item) in [("old", oldest.as_ref()), ("recent", recent.as_ref())] {
             if let Some(item) = item {
@@ -268,4 +274,23 @@ pub async fn watch(f: &Fixture) -> Result<()> {
     }
     db.close().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn oversized_native_batch_fails_before_opening_a_writer() {
+        let fixture = Fixture {
+            run: "run-0".into(),
+            rows: 100_000,
+            payload_bytes: 1024,
+            batch_size: 100_000,
+            seed: 0,
+            schema: "test".into(),
+        };
+        let error = writer(&fixture, "a", false).await.unwrap_err();
+        assert!(error.to_string().contains("writer memory budget"));
+    }
 }

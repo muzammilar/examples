@@ -36,6 +36,20 @@ fn main() {
     for name in ["src", "tests"] {
         walk(&root, &root.join(name), &mut files);
     }
+    // lib.rs includes this tracked workload source directly.
+    let name = "../kv-workload/src/limits.rs";
+    let limits = root.join(name);
+    assert!(
+        fs::symlink_metadata(&limits).unwrap().is_file(),
+        "Workload limits must be a regular source file"
+    );
+    println!("cargo:rerun-if-changed={}", limits.display());
+    let limits = limits.canonicalize().unwrap();
+    println!("cargo:rerun-if-changed={}", limits.display());
+    files.insert(
+        name.to_owned(),
+        format!("{:x}", Sha256::digest(fs::read(limits).unwrap())),
+    );
     fs::write(
         std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap())
             .join("controller-source.json"),

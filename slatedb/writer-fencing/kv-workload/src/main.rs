@@ -1,6 +1,7 @@
 mod contract;
 mod corpus;
 mod engine;
+mod limits;
 mod scenario;
 mod storage;
 mod witness;
@@ -65,9 +66,13 @@ async fn main() -> Result<()> {
             let f = Fixture::load(args.get(1).context("run")?)?;
             let client = storage::store()?;
             let prefix = Path::from(format!("db/{}", f.run));
-            let objects: Vec<_> = client.list(Some(&prefix)).try_collect().await?;
-            let bytes: u64 = objects.iter().map(|o| o.size).sum();
-            let value = serde_json::json!({"objects":objects.len(),"object_bytes":bytes,"scope":"All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."});
+            let (objects, bytes) = client
+                .list(Some(&prefix))
+                .try_fold((0u64, 0u64), |(count, bytes), object| async move {
+                    Ok((count + 1, bytes + object.size))
+                })
+                .await?;
+            let value = serde_json::json!({"objects":objects,"object_bytes":bytes,"scope":"All objects under this database prefix, including WAL/manifests/SST/checkpoints/GC backlog. Not a native codec-only ratio or physical allocated space."});
             save_new(
                 f.directory()
                     .join(format!("object-stats-{}.json", corpus::timestamp_ns())),

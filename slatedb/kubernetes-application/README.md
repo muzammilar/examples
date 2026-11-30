@@ -41,6 +41,22 @@ memory, disk I/O, object/logical bytes and physical allocation. These are local
 comparisons within SlateDB, not a cross-database ranking. First/repeated point
 passes follow a full scan and do not establish physical cold reads.
 
+The default bulk case remains `ROWS=100000 BATCH_SIZE=128`, with 1 KiB values.
+New inputs allow at most 250,000 rows per writer and 21,845 keys per batch at
+that value size. This reserves memory for verification of both writers' keys
+and keeps native batch assembly within a 32 MiB allowance for values and
+estimated bookkeeping. The writer uses SlateDB's 64 MiB unflushed-data
+backpressure threshold. The controller rejects oversized cases before writing
+data and keeps the requested native batch size. Storage capacity and the
+existing actor deadlines still apply.
+
+The memory, source and matrix-report changes passed 109 offline controller checks
+and four shared-workload checks, plus formatting and strict Clippy on Rust 1.98.1.
+The controller rejects a binary built against different shared limits. Replay
+rejects out-of-range or noncanonical witness keys, and benchmark rates use the
+verified ACK count.
+Historical replay reproduced all 26 original trials and six matrix groups.
+
 Actor measurements cover the native backend and Rust workload Pods. Host-side
 controller and kind/Kubernetes control-plane overhead are not included in those
 per-actor totals; they do not establish a whole-VM CPU or memory cost.
@@ -177,7 +193,7 @@ owned kind nodes/volumes and the private kubeconfig passed. Repeated
 `make kind-down` passed. Histories remain in ignored `results/retired/`; the
 curated report includes both lifecycle archives and their cleanup receipts.
 At that historical revision, `make check` ran 30 offline controller/report
-regressions without a cluster. The current Rust checks run 88 tests.
+regressions without a cluster.
 
 ## Historical results (2026-11-28)
 
@@ -186,8 +202,13 @@ embedded workload-source identity was not recorded and is not inferred from the
 current checkout. New trials compare the embedded source manifests on both
 workers before input/timing and record their canonical SHA-256. The report groups
 known hashes separately; unknown historical revisions are isolated by lifecycle,
-so rerunning a lab does not silently pool old and new implementations. Matching
-source hashes alone do not establish matching resource budgets or environments.
+so rerunning a lab does not silently pool old and new implementations. Current
+matrix groups also require the same backend Pod and matching recorded execution
+configuration, including topology, VM and Pod budgets, images, storage bindings
+and observed Docker co-tenants where recorded. An unavailable environment
+isolates a source-identified run, and a detected backend epoch change excludes
+the affected run from the matrix. The original historical rows without an
+environment receipt still replay by lifecycle and backend identity.
 
 The **10,000-key** control, all nine corrected benchmark trials and the
 paused-worker handoff passed exact body verification. The successor's **100,000**

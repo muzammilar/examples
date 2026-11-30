@@ -5,3 +5,6 @@ pub mod pods;
 pub mod process;
 pub mod report;
 pub mod scenarios;
+mod workload_limits {
+    include!("../../kv-workload/src/limits.rs");
+}

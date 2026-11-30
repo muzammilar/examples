@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
@@ -292,9 +292,10 @@ pub fn require_cases(results: &Path) -> Result<Vec<String>> {
             );
             regular(&path.join("b.jsonl")).context("Missing successor journal")?;
         }
-        let a = journal_acknowledgements(&path.join("a.jsonl"), "a")?;
+        let rows = integer(&fixture, "rows")?;
+        let a = journal_acknowledgements(&path.join("a.jsonl"), "a", rows)?;
         let b = if path.join("b.jsonl").exists() {
-            journal_acknowledgements(&path.join("b.jsonl"), "b")?
+            journal_acknowledgements(&path.join("b.jsonl"), "b", rows)?
         } else {
             0
         };
@@ -304,21 +305,14 @@ pub fn require_cases(results: &Path) -> Result<Vec<String>> {
                 "Completed case ACK counts differ from required journals"
             );
             if status["kind"] == "healthy" {
-                ensure!(
-                    a == integer(&fixture, "rows")? && b == 0,
-                    "Healthy corpus incomplete"
-                );
+                ensure!(a == rows && b == 0, "Healthy corpus incomplete");
             }
             if status["kind"] == "fencing" {
-                ensure!(
-                    a > 0 && b == integer(&fixture, "rows")?,
-                    "Fencing corpus incomplete"
-                );
+                ensure!(a > 0 && b == rows, "Fencing corpus incomplete");
             }
         } else {
             ensure!(
-                a == integer(&fixture, "rows")?
-                    && load(&path.join("done-a.json"))?["acknowledged_keys"] == a,
+                a == rows && load(&path.join("done-a.json"))?["acknowledged_keys"] == a,
                 "Control corpus incomplete"
             );
         }
@@ -445,7 +439,9 @@ pub fn refuse_link(path: &Path) -> Result<()> {
 }
 
 pub fn source_manifest(root: &Path) -> Result<Value> {
-    let controller = controller_manifest(&root.join("deployment-controller"))?;
+    let workload = workload_manifest(&tracked_workload(root)?)?;
+    let mut controller = controller_manifest(&root.join("deployment-controller"))?;
+    controller["../kv-workload/src/limits.rs"] = json!(string(&workload["src"], "limits.rs")?);
     let compiled: Value = serde_json::from_str(include_str!(concat!(
         env!("OUT_DIR"),
         "/controller-source.json"
@@ -454,8 +450,7 @@ pub fn source_manifest(root: &Path) -> Result<Value> {
         controller == compiled,
         "Controller source inventory differs from compiled binary; rebuild it"
     );
-    let workload = root.join("kv-workload").canonicalize()?;
-    let mut result = json!({"controller":controller,"workload":workload_manifest(&workload)?,"deploy":tree(&root.join("deploy"))?,"config":tree(&root.join("config"))?});
+    let mut result = json!({"controller":controller,"workload":workload,"deploy":tree(&root.join("deploy"))?,"config":tree(&root.join("config"))?});
     result["Makefile"] = json!(file_hash(&root.join("Makefile"))?);
     Ok(result)
 }
@@ -471,18 +466,23 @@ pub fn receipt_case(results: &Path, name: &str, role: &str) -> Result<()> {
     )
 }
 
-pub fn journal_acknowledgements(path: &Path, actor: &str) -> Result<u64> {
-    let bytes = read(path)?;
-    ensure!(
-        bytes.is_empty() || bytes.last() == Some(&b'\n'),
-        "Truncated stopped journal: {}",
-        path.display()
-    );
+pub fn journal_acknowledgements(path: &Path, actor: &str, rows: u64) -> Result<u64> {
+    regular(path)?;
+    let mut reader = BufReader::new(File::open(path)?);
     let mut invoked = std::collections::BTreeMap::new();
     let mut ack = std::collections::BTreeMap::new();
-    for line in std::str::from_utf8(&bytes)?.lines() {
-        ensure!(!line.is_empty(), "Blank stopped journal record");
-        let record: Value = serde_json::from_str(line)?;
+    let mut line = String::new();
+    while reader.read_line(&mut line)? > 0 {
+        ensure!(
+            line.ends_with('\n'),
+            "Truncated stopped journal: {}",
+            path.display()
+        );
+        ensure!(
+            !line.trim_end_matches(['\r', '\n']).is_empty(),
+            "Blank stopped journal record"
+        );
+        let record: Value = serde_json::from_str(&line)?;
         ensure!(record["actor"] == actor, "Journal actor identity differs");
         let outcome = string(&record, "outcome")?;
         ensure!(
@@ -493,7 +493,7 @@ pub fn journal_acknowledgements(path: &Path, actor: &str) -> Result<u64> {
             let key = string(item, "key")?;
             let digest = string(item, "sha256")?;
             ensure!(
-                key.starts_with(&format!("data/{actor}/"))
+                crate::workload_limits::valid_key(key, actor, rows)
                     && digest.len() == 64
                     && digest
                         .bytes()
@@ -517,6 +517,7 @@ pub fn journal_acknowledgements(path: &Path, actor: &str) -> Result<u64> {
                 _ => {}
             }
         }
+        line.clear();
     }
     Ok(ack.len() as u64)
 }
@@ -530,9 +531,7 @@ pub fn workload_manifest(root: &Path) -> Result<Value> {
     Ok(result)
 }
 
-/// Match the exact manifest embedded by the workload Dockerfile, rather than
-/// accepting two workers merely because they run the same stale image.
-pub fn require_workload_source(root: &Path, embedded: &str) -> Result<String> {
+fn tracked_workload(root: &Path) -> Result<PathBuf> {
     let link = root.join("kv-workload");
     ensure!(
         fs::symlink_metadata(&link)?.file_type().is_symlink(),
@@ -548,6 +547,13 @@ pub fn require_workload_source(root: &Path, embedded: &str) -> Result<String> {
                 .canonicalize()?,
         "Unexpected workload source link"
     );
+    Ok(workload)
+}
+
+/// Match the exact manifest embedded by the workload Dockerfile, rather than
+/// accepting two workers merely because they run the same stale image.
+pub fn require_workload_source(root: &Path, embedded: &str) -> Result<String> {
+    let workload = tracked_workload(root)?;
     let mut files = ["Cargo.toml", "Cargo.lock", "Dockerfile", ".dockerignore"]
         .into_iter()
         .map(str::to_owned)
@@ -631,6 +637,7 @@ pub fn require_completion(results: &Path, name: &str) -> Result<()> {
 }
 pub fn verify_stopped_case(path: &Path) -> Result<()> {
     let fixture = load(&path.join("fixture.json"))?;
+    let rows = integer(&fixture, "rows")?;
     let status = load(&path.join("case-status.json"))?;
     ensure!(status["passed"] == true, "Failed case remains failed");
     if status["kind"] == "fencing" {
@@ -639,9 +646,9 @@ pub fn verify_stopped_case(path: &Path) -> Result<()> {
             "Missing/invalid native fencing proof"
         );
     }
-    let a = journal_acknowledgements(&path.join("a.jsonl"), "a")?;
+    let a = journal_acknowledgements(&path.join("a.jsonl"), "a", rows)?;
     let b = if status["kind"] == "fencing" || path.join("b.jsonl").exists() {
-        journal_acknowledgements(&path.join("b.jsonl"), "b")?
+        journal_acknowledgements(&path.join("b.jsonl"), "b", rows)?
     } else {
         0
     };
@@ -650,8 +657,8 @@ pub fn verify_stopped_case(path: &Path) -> Result<()> {
         "Final status differs from complete journal ACK counts"
     );
     ensure!(
-        (status["kind"] == "healthy" && a == integer(&fixture, "rows")? && b == 0)
-            || (status["kind"] == "fencing" && a > 0 && b == integer(&fixture, "rows")?),
+        (status["kind"] == "healthy" && a == rows && b == 0)
+            || (status["kind"] == "fencing" && a > 0 && b == rows),
         "Final corpus completeness differs from fixture"
     );
     Ok(())

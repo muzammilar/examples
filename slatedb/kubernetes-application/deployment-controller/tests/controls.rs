@@ -51,6 +51,52 @@ fn identical_worker_manifests_must_match_current_tracked_build_inputs() -> Resul
     assert!(require_workload_source(&example, &runtime).is_err());
     Ok(())
 }
+#[test]
+fn stale_controller_refuses_changed_included_workload_limits() -> Result<()> {
+    let root = fixture();
+    let current = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let copy = root.path().join("kubernetes-application");
+    let workload = root.path().join("writer-fencing/kv-workload");
+    let manifest = source_manifest(current)?;
+    for name in manifest["controller"].as_object().unwrap().keys() {
+        if name.starts_with("../") {
+            continue;
+        }
+        let destination = copy.join("deployment-controller").join(name);
+        directory(destination.parent().unwrap())?;
+        fs::copy(
+            current.join("deployment-controller").join(name),
+            destination,
+        )?;
+    }
+    for (field, inputs) in [
+        ("config", &manifest["config"]),
+        ("deploy", &manifest["deploy"]),
+        ("kv-workload/src", &manifest["workload"]["src"]),
+    ] {
+        for name in inputs.as_object().unwrap().keys() {
+            let destination = if field == "kv-workload/src" {
+                workload.join("src").join(name)
+            } else {
+                copy.join(field).join(name)
+            };
+            directory(destination.parent().unwrap())?;
+            fs::copy(current.join(field).join(name), destination)?;
+        }
+    }
+    for name in ["Cargo.toml", "Cargo.lock", "Dockerfile", ".dockerignore"] {
+        fs::copy(current.join("kv-workload").join(name), workload.join(name))?;
+    }
+    fs::copy(current.join("Makefile"), copy.join("Makefile"))?;
+    symlink(&workload, copy.join("kv-workload"))?;
+    assert_eq!(source_manifest(&copy)?, manifest);
+    fs::write(workload.join("src/limits.rs"), "// changed after compile\n")?;
+    assert!(source_manifest(&copy)
+        .unwrap_err()
+        .to_string()
+        .contains("differs from compiled binary"));
+    Ok(())
+}
 fn write(path: &Path, value: &Value) {
     directory(path.parent().unwrap()).unwrap();
     fs::write(path, serde_json::to_vec(value).unwrap()).unwrap();
@@ -309,7 +355,77 @@ fn malformed_duplicate_and_negative_counters_fail() {
     assert!(metrics::io("8:0 rbytes=-1\n").is_err());
 }
 fn matrix_trial(run: &str, source: Value, lifecycle: &str) -> Value {
-    json!({"run":run,"kind":"healthy","rows":1000,"batch":128,"backend_args":["-volume.max=48"],"correctness":{"passed":true},"writer-a":{"acknowledged_keys":1000,"duration_s":2.0},"workload_source_manifest_sha256":source,"evidence_lifecycle":lifecycle})
+    let environment = if source.is_null() {
+        Value::Null
+    } else {
+        json!("0".repeat(64))
+    };
+    json!({"run":run,"kind":"healthy","rows":1000,"batch":128,"backend_args":["-volume.max=48"],"backend_pod_uid":"backend-uid","benchmark_environment_sha256":environment,"correctness":{"passed":true,"a_acknowledged":1000},"writer-a":{"acknowledged_keys":1000,"duration_s":2.0},"workload_source_manifest_sha256":source,"evidence_lifecycle":lifecycle})
+}
+#[test]
+fn plausible_but_out_of_range_witness_key_cannot_replace_an_expected_row() {
+    let root = fixture();
+    prerequisites(root.path());
+    let case = root.path().join("cases/run-2");
+    let journal = case.join("a.jsonl");
+    fs::write(
+        &journal,
+        actor_journal("a").replace("0000000000000000", "0000000000000001"),
+    )
+    .unwrap();
+    assert!(verify_stopped_case(&case)
+        .unwrap_err()
+        .to_string()
+        .contains("Invalid witness key"));
+    assert!(require_cases(root.path()).is_err());
+}
+#[test]
+fn matrix_writer_count_must_equal_the_verified_source_count() {
+    let mut trial = matrix_trial("run-1", json!("a".repeat(64)), "active");
+    trial["writer-a"]["acknowledged_keys"] = json!(1001);
+    assert!(report::matrix(&[trial])
+        .unwrap_err()
+        .to_string()
+        .contains("differs from verified source ACKs"));
+}
+#[test]
+fn matrix_separates_distinct_environments_and_isolates_missing_evidence() {
+    let make = |name| matrix_trial(name, json!("a".repeat(64)), "active");
+    let mut changed_budget = make("budget");
+    changed_budget["benchmark_environment_sha256"] = json!("1".repeat(64));
+    let mut replacement = make("backend");
+    replacement["backend_pod_uid"] = json!("another-backend");
+    let mut unavailable_a = make("unrecorded-a");
+    unavailable_a["benchmark_environment_sha256"] = Value::Null;
+    let mut unavailable_b = unavailable_a.clone();
+    unavailable_b["run"] = json!("unrecorded-b");
+    let mut changed_during_trial = make("interrupted");
+    changed_during_trial["before"]["counter_epoch"] = json!({"pod_uid":"original"});
+    changed_during_trial["after"]["counter_epoch"] = json!({"pod_uid":"replacement"});
+    changed_during_trial["backend_deltas"]["counter_epoch_verified"] = json!(false);
+    let mut invalid_environment = make("invalid");
+    invalid_environment["benchmark_environment_error"] = json!("Backend identity changed");
+    let rows = report::matrix(&[
+        make("matched-a"),
+        make("matched-b"),
+        changed_budget,
+        replacement,
+        unavailable_a,
+        unavailable_b,
+        changed_during_trial,
+        invalid_environment,
+    ])
+    .unwrap();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    assert_eq!(
+        rows.iter()
+            .filter(|row| row["environment_identity"] == "isolated-unavailable")
+            .count(),
+        2
+    );
+    let matched = rows.iter().find(|row| row["repeats"] == 2).unwrap();
+    assert_eq!(matched["runs"], json!(["matched-a", "matched-b"]));
 }
 #[test]
 fn distinct_source_revisions_and_unknown_lifecycles_are_separate() {
