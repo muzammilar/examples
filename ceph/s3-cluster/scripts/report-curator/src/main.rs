@@ -1,14 +1,14 @@
 //! Reconcile saved RGW witnesses and native proofs without contacting the lab.
 mod audit;
+mod identity;
 
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
     env,
     fs::{self, File, Metadata},
-    io::{self, BufReader, Write},
+    io::{self, BufReader, Read, Write},
     path::Path,
-    process::Command,
     time::SystemTime,
 };
 
@@ -106,24 +106,6 @@ fn freshness(root: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn native_identity(path: &Path) -> io::Result<Value> {
-    // The live controller uses this same validator for daemon, guest, OSD and FSID identity.
-    let helper = Path::new(env!("CARGO_MANIFEST_DIR")).join("../native_state.py");
-    let result = Command::new("python3")
-        .arg("-I")
-        .arg(helper)
-        .arg("identity")
-        .stdin(open(path)?)
-        .output()?;
-    if !result.status.success() {
-        return Err(invalid(format!(
-            "Native state validation failed: {}",
-            String::from_utf8_lossy(&result.stderr).trim()
-        )));
-    }
-    serde_json::from_slice(&result.stdout).map_err(io::Error::other)
-}
-
 fn acknowledged_count(history: &[Value], required: &mut BTreeSet<String>) -> io::Result<usize> {
     let mut count = 0;
     for value in history {
@@ -207,7 +189,8 @@ fn summarize(root: &Path) -> io::Result<Value> {
     }
     freshness(root)?;
     let fixture = read(&root.join("fixture.json"))?;
-    let identity = native_identity(&root.join("native-state.json"))?;
+    let native_facts = read(&root.join("native-state.json"))?;
+    let identity = identity::State::validate(&native_facts)?.identity();
     let audit = read(&root.join("native-audit.json"))?;
     if &identity != field(&fixture, "native_identity")?
         || field(field(&audit, "status")?, "fsid")? != field(&identity, "fsid")?
@@ -231,10 +214,32 @@ fn summarize(root: &Path) -> io::Result<Value> {
 
 fn run() -> io::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let [root] = args.as_slice() else {
-        return Err(invalid("Usage: ceph-saved-report RESULTS_DIR"));
+    let report = match args.as_slice() {
+        [mode, operation] if mode == "--native-state" => {
+            const LIMIT: u64 = 2 * 1024 * 1024;
+            let mut request = Vec::new();
+            io::stdin()
+                .lock()
+                .take(LIMIT + 1)
+                .read_to_end(&mut request)?;
+            if request.len() as u64 > LIMIT {
+                return Err(invalid("Native state request is oversized"));
+            }
+            let request = serde_json::from_slice(&request).map_err(io::Error::other)?;
+            identity::evaluate(
+                operation
+                    .to_str()
+                    .ok_or_else(|| invalid("Invalid native state operation"))?,
+                &request,
+            )?
+        }
+        [root] => summarize(Path::new(root))?,
+        _ => {
+            return Err(invalid(
+                "Usage: ceph-saved-report RESULTS_DIR | --native-state OP",
+            ));
+        }
     };
-    let report = summarize(Path::new(root))?;
     let mut output = io::stdout().lock();
     serde_json::to_writer_pretty(&mut output, &report).map_err(io::Error::other)?;
     writeln!(output)?;

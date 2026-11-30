@@ -13,7 +13,7 @@ from contextlib import ExitStack
 from itertools import pairwise
 from pathlib import Path
 
-from native_state import identities, survivors
+from native_state import REPORTER, identities, require_reporter, survivors
 from witness import attempted_objects, records
 from witness_archive import archive_oracles
 
@@ -445,6 +445,7 @@ def fault(mode):
             "id": uuid.uuid4().hex,
             "mode": mode,
             "controller_sha256": hashlib.sha256(CONTROLLER_SOURCE).hexdigest(),
+            "native_identity_guard_sha256": hashlib.sha256(REPORTER.read_bytes()).hexdigest(),
         },
     )
     (case / "controller.py").write_bytes(CONTROLLER_SOURCE)
@@ -684,8 +685,10 @@ def recover_replacement():
 
 def main():
     os.chdir(ROOT)
-    BASE.mkdir(parents=True, exist_ok=True)
     action = sys.argv[1]
+    if action != "docker-down":
+        require_reporter()
+    BASE.mkdir(parents=True, exist_ok=True)
     if action == "up":
         up()
     elif action == "recover-bootstrap":

@@ -64,6 +64,7 @@ CARGO ?= cargo
 override REPORT_MANIFEST := scripts/report-curator/Cargo.toml
 override REPORT_TARGET := .build/report-curator
 .PHONY: guard-report-build build-report-native check-report-native
+up verify repair failover disk-failure rebuilt-member-failure gateway-failure recover-bootstrap recover-replacement cold-reopen: build-report-native
 guard-report-build:
 	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Refuse linked report build paths' >&2; exit 1; }
 	@if test -d "$(REPORT_TARGET)"; then \
@@ -99,5 +100,5 @@ test-production:
 unit-test: guard-report-build
 	$(RUN) unit
 	$(COMPOSE) run --rm --entrypoint python tools -m unittest -v test_traffic test_reader
-	python3 -m unittest -v test_capacity test_native_state test_teardown
+	python3 -m unittest -v test_capacity test_teardown
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"

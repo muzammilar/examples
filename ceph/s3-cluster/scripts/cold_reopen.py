@@ -6,10 +6,11 @@ import time
 import uuid
 
 import control as c
-from native_state import identities
+from native_state import cold_reopen_check, require_reporter
 
 
 def main():
+    require_reporter()
     active = c.run(
         [
             "docker",
@@ -44,11 +45,7 @@ def main():
         if c.volumes(after) != fixture["volumes"]:
             raise RuntimeError("guest storage changed during retained restart")
         current = c.verify(c.BASE)
-        if identities(current) != identities(state):
-            raise RuntimeError("native cluster/OSDs changed during retained restart")
-        for node, guest in state["guests"].items():
-            if guest["boot_id"] == current["guests"][node]["boot_id"]:
-                raise RuntimeError("guest kernel did not restart")
+        cold_reopen_check(state, current)
         for name in c.SERVICES:
             if (
                 before[name]["Id"] != after[name]["Id"]

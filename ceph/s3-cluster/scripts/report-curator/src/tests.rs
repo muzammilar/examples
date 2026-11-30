@@ -42,9 +42,13 @@ fn fixture() -> io::Result<tempfile::TempDir> {
             metadata.push(json!({"id":id,"hostname":host}));
             units.insert(format!("ceph-osd@{id}.service"), unit.clone());
         }
-        guests.insert(node.to_string(), json!({"boot_id":FSID,"units":units}));
+        let boot = format!("00000000-0000-0000-0000-{:012x}", 100 + node);
+        guests.insert(node.to_string(), json!({"boot_id":boot,"units":units}));
     }
-    let native = json!({"fsid":FSID,"osds":osds,"guests":guests,"versions":{"osd":["ceph version 20.2.5 test (tentacle)"]}});
+    let version = "ceph version 20.2.5 test (tentacle)";
+    let native = json!({"fsid":FSID,"osds":osds,"guests":guests,"versions":{
+        "mgr":{version:2},"mon":{version:3},"osd":{version:9},"rgw":{version:3},"overall":{version:17}
+    }});
     for (name, value) in [
         (
             "fixture.json",
@@ -166,9 +170,120 @@ fn body_and_shared_native_identity_must_match() -> io::Result<()> {
     })?;
     refuses(root, "Native proof belongs to another fixture");
     change(root, "native-state.json", |value| {
-        value["versions"]["osd"][0] = json!("other")
+        value["versions"]["osd"] = json!({"ceph version 20.2.4 test":9})
     })?;
-    refuses(root, "native daemon version differs");
+    refuses(root, "Native daemon version differs");
+    Ok(())
+}
+
+#[test]
+fn process_and_guest_restarts_must_match_the_declared_fault() -> io::Result<()> {
+    let root = fixture()?;
+    let before = read(&root.path().join("native-state.json"))?;
+    let mut after = before.clone();
+    let check = |after: &Value, guest: Option<&str>| {
+        identity::evaluate(
+            "survivors",
+            &json!({"before":before,"after":after,"guest":guest}),
+        )
+    };
+    assert!(
+        check(&after, Some("0"))
+            .unwrap_err()
+            .to_string()
+            .contains("did not reboot")
+    );
+    assert!(check(&after, Some("4")).is_err());
+    after["guests"]["0"]["boot_id"] = json!("00000000-0000-0000-0000-00000000abcd");
+    check(&after, Some("0"))?;
+    assert!(
+        check(&after, None)
+            .unwrap_err()
+            .to_string()
+            .contains("Surviving guest")
+    );
+    after["guests"]["1"]["units"]["ceph-mon@ceph1.service"]["MainPID"] = json!("999");
+    assert!(
+        check(&after, Some("0"))
+            .unwrap_err()
+            .to_string()
+            .contains("Surviving native process")
+    );
+    Ok(())
+}
+
+#[test]
+fn a_replacement_changes_only_one_existing_osd() -> io::Result<()> {
+    let root = fixture()?;
+    let before = read(&root.path().join("native-state.json"))?;
+    let mut after = before.clone();
+    let check = |after: &Value, id: &str| {
+        identity::evaluate(
+            "survivors",
+            &json!({"before":before,"after":after,"replaced_osd":id}),
+        )
+    };
+    assert!(
+        check(&after, "0")
+            .unwrap_err()
+            .to_string()
+            .contains("reused")
+    );
+    assert!(check(&after, "99").is_err());
+    after["osds"]["0"]["uuid"] = json!("00000000-0000-0000-0000-000000000999");
+    after["guests"]["0"]["units"]["ceph-osd@0.service"]["MainPID"] = json!("99");
+    check(&after, "0")?;
+    after["osds"]["4"]["uuid"] = json!("00000000-0000-0000-0000-000000000998");
+    assert!(
+        check(&after, "0")
+            .unwrap_err()
+            .to_string()
+            .contains("Unrelated native OSD")
+    );
+    Ok(())
+}
+
+#[test]
+fn cold_reopen_requires_new_boot_ids_for_all_three_guests() -> io::Result<()> {
+    let root = fixture()?;
+    let before = read(&root.path().join("native-state.json"))?;
+    let mut after = before.clone();
+    let reopen =
+        |after: &Value| identity::evaluate("cold-reopen", &json!({"before":before,"after":after}));
+    for node in 0..3 {
+        after["guests"][node.to_string()]["boot_id"] =
+            before["guests"][((node + 1) % 3).to_string()]["boot_id"].clone();
+    }
+    assert!(
+        reopen(&after)
+            .unwrap_err()
+            .to_string()
+            .contains("reused a prior boot identity")
+    );
+    for node in 0..3 {
+        after["guests"][node.to_string()]["boot_id"] =
+            json!(format!("00000000-0000-0000-0000-{:012x}", 200 + node));
+    }
+    reopen(&after)?;
+    Ok(())
+}
+
+#[test]
+fn inconsistent_native_reports_fail_admission() -> io::Result<()> {
+    let root = fixture()?;
+    let before = read(&root.path().join("native-state.json"))?;
+    let mut missing = before.clone();
+    missing["guests"]["0"]["units"]
+        .as_object_mut()
+        .unwrap()
+        .remove("ceph-mon@ceph0.service");
+    assert!(identity::State::validate(&missing).is_err());
+    let mut duplicate = before.clone();
+    duplicate["osds"]["1"]["uuid"] = duplicate["osds"]["0"]["uuid"].clone();
+    assert!(identity::State::validate(&duplicate).is_err());
+    let mut wrong_count = before;
+    wrong_count["versions"]["mon"] = json!({"ceph version 20.2.5 test": 2});
+    assert!(identity::State::validate(&wrong_count).is_err());
     Ok(())
 }
 

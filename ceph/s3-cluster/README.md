@@ -13,8 +13,8 @@ BlueStore data; no host disk, privileged container, or host loop device is used.
 4. `make down` — delete the bucket/objects; keep all Ceph and RGW infrastructure running.
 5. `make docker-down` — remove only this example's guests, disks and images.
 
-Requires an **ARM64 Docker engine**, Docker Compose and Python 3. The pinned
-guest/package architecture is ARM64; x86 package mixing is rejected. Allow at
+Requires an **ARM64 Docker engine**, Docker Compose, Python 3 and Cargo/Rust
+1.98+. The pinned guest/package architecture is ARM64. Allow at
 least 11 Docker CPUs and 22 GiB Docker RAM for independent traffic observers.
 Recommend 35 GiB free disk; the bounded fixture enforces a 25 GiB pre-boot minimum
 and a 10 GiB runtime floor. The follow-up started with 28.59 GiB after image
@@ -91,11 +91,16 @@ witnesses separately from historical `results/verified` measurements.
 ### Saved report
 
 `make report RESULTS_DIR=results/<fixture>` replays a saved fixture and prints
-JSON to stdout. It uses Cargo/Rust 1.98+ and the same Python native identity
-validator as the live controller. `make unit-test` includes the Rust report
-controls. Run `make check-report-native` for just those controls, formatting and
-Clippy with cached locked crates. Replay needs no running lab and leaves the
-saved evidence intact.
+JSON to stdout. The report and live controller use the same Rust guard for
+Ceph daemon counts, cluster/OSD identity and guest/process transitions.
+`make check-report-native` runs the nine Rust controls, formatting and Clippy
+with cached locked crates. It needs no running lab.
+
+Offline replay matched **12 retained native observations**, **five transitions**
+and both saved reports. All 17 input hashes remained unchanged. The transition
+replay covers guest reboot, empty-disk replacement, rebuilt-guest failure,
+gateway recovery and retained cold reopen. A fresh Docker/QEMU lifecycle remains
+unrun.
 
 The Rust report matched the previous Python output for both retained fixtures.
 The current fixture held **1,069 verified objects and 321 deep-scrubbed PGs**.
@@ -454,20 +459,14 @@ ceph/s3-cluster/
   docker-compose.yml
   vm/{Dockerfile,boot.py}    # pinned packages, cloud image and owned virtual disks
   native/{guest,bootstrap,observe,recovery,fault}.py
-  control.py                # live traffic, native barriers, histories and teardown
-  native_state.py           # cluster/OSD and survivor-process identity checks
-  capacity.py
-  traffic.py                # separate PUT and GET roles
-  witness.py
-  prefix_readback.py
-  cold_reopen.py
-  scripts/report-curator/   # Rust offline evidence replay
-  test_{capacity,native_state,reader,traffic,teardown}.py
-  prepare_build.py
+  scripts/control.py        # live traffic, native barriers and teardown
+  scripts/report-curator/   # Rust native identity guard and saved report
+  scripts/{capacity,traffic,witness,prefix_readback,cold_reopen,prepare_build}.py
+  tests/test_{capacity,reader,traffic,teardown}.py
   docker/Dockerfile.tools
   s3-workload -> ../../object-storage/client
-  benchmark.py -> ../../object-storage/benchmark.py
-  witness_archive.py -> ../../object-storage/client/run_state.py
+  scripts/benchmark.py -> ../../../object-storage/benchmark.py
+  scripts/witness_archive.py -> ../../../object-storage/client/run_state.py
   config/haproxy.cfg
   .build/tools/             # ignored materialized regular-file Docker context
   results/                  # ignored native logs and external journals
