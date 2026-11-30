@@ -305,6 +305,8 @@ def processor_environment():
 
 
 def configure():
+    _, reporter_sha = control.order_report.require_reporter()
+    _, retained_sha = control.retained_history.require_reporter()
     start_infrastructure()
     assert_no_live_workloads(owned(inventory()))
     build_workloads()
@@ -322,7 +324,10 @@ def configure():
     )
     lab.save(lab.STATE / "processor.json", processor_environment(), replace=True)
     remember_resources()
-    result = lab.wait(control.native, "native RF3/ISR3, CDC and lookup readiness", 300)
+    result = lab.wait(
+        lambda: control.native(expected_sha=reporter_sha, retained_sha=retained_sha),
+        "native RF3/ISR3, CDC and lookup readiness", 300,
+    )
     lab.save(lab.STATE / ("ready-" + str(time.time_ns()) + ".json"), result)
     if (lab.STATE / "cases").exists():
         lab.save(

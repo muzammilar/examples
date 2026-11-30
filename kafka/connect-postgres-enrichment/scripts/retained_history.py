@@ -9,7 +9,7 @@ import enrichment_lab as lab
 
 PROJECT = Path(__file__).resolve().parents[1]
 BINARY = PROJECT / ".build/retained-history/retained-history"
-INPUTS = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp")
+INPUTS = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp", "health.cpp")
 
 
 def digest(path):
@@ -36,20 +36,30 @@ def require_reporter():
     return source, binary
 
 
-def check(mode, root, *, expected_sha=None, **facts):
+def _invoke(arguments, facts, expected_sha, *, timeout=120):
     before = require_reporter()
     if expected_sha is not None and before[1] != expected_sha:
         raise RuntimeError("Retained-history reporter changed during the experiment")
     completed = subprocess.run(
-        [str(BINARY), mode, str(lab.STATE.absolute()), str(root.absolute())],
-        input=json.dumps(facts),
+        [str(BINARY), *arguments],
+        input=json.dumps(facts, allow_nan=False),
         text=True,
         capture_output=True,
         env={},
-        timeout=120,
+        timeout=timeout,
     )
     if completed.returncode:
         raise RuntimeError(completed.stderr.strip() or "Retained-history proof failed")
     if require_reporter() != before:
         raise RuntimeError("Retained-history tooling changed during validation")
     return json.loads(completed.stdout)
+
+
+def check(mode, root, *, expected_sha=None, **facts):
+    return _invoke(
+        [mode, str(lab.STATE.absolute()), str(root.absolute())], facts, expected_sha
+    )
+
+
+def health(mode, *, expected_sha=None, **facts):
+    return _invoke(["--health"], dict(mode=mode, **facts), expected_sha, timeout=30)

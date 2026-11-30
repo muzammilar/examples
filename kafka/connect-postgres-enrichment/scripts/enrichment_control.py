@@ -15,67 +15,51 @@ import enrichment_lab as lab
 import enrichment_metrics as metrics
 import enrichment_probes as probes
 import order_report
+import order_history
 import retained_history
 
 
-def partitions(text):
-    rows = []
-    for line in text.splitlines():
-        fields = dict(
-            re.findall(r"(Topic|Partition|Leader|Replicas|Isr):\s*(\S+)", line)
-        )
-        if "Partition" in fields:
-            rows.append(
-                {
-                    "topic": fields["Topic"],
-                    "partition": int(fields["Partition"]),
-                    "leader": int(fields["Leader"]),
-                    "replicas": set(map(int, fields["Replicas"].split(","))),
-                    "isr": set(map(int, fields.get("Isr", "").split(","))),
-                }
-            )
-    if not rows:
-        raise RuntimeError("native partition metadata missing")
-    return rows
+def partitions(text, *, expected_sha=None):
+    rows = order_history.native_topology(
+        "partitions", text=text, expected_sha=expected_sha
+    )
+    return [
+        dict(row, replicas=set(row["replicas"]), isr=set(row["isr"])) for row in rows
+    ]
 
 
-def native():
+def partition_facts(rows):
+    return [
+        dict(row, replicas=sorted(row["replicas"]), isr=sorted(row["isr"])) for row in rows
+    ]
+
+
+def native(*, expected_sha=None, retained_sha=None):
     states = {n: lab.service(n) for n in lab.BASE}
     if any(not s["State"]["Running"] for s in states.values()):
         return None
-    rows = partitions(lab.cli("kafka-topics.sh", "--describe"))
-    if any(
-        r["replicas"] != {4, 5, 6}
-        or r["isr"] != {4, 5, 6}
-        or r["leader"] not in {4, 5, 6}
-        for r in rows
+    rows = partitions(
+        lab.cli("kafka-topics.sh", "--describe"), expected_sha=expected_sha
+    )
+    captured_rows = partition_facts(rows)
+    if not retained_history.health(
+        "partitions", partitions=captured_rows, expected_sha=retained_sha
     ):
         return None
     quorum = lab.cli("kafka-metadata-quorum.sh", "describe", "--status")
-    voters = re.search(r"^CurrentVoters:\s*(.*)$", quorum, re.M)
-    if (
-        not voters
-        or set(map(int, re.findall(r'"id"\s*:\s*(\d+)', voters[1]))) != {1, 2, 3}
-        or not re.search(r"^MaxFollowerLag:\s*0$", quorum, re.M)
-    ):
+    if not retained_history.health("quorum", quorum=quorum, expected_sha=retained_sha):
         return None
     text = lab.cli("kafka-log-dirs.sh", "--describe", "--broker-list", "4,5,6")
     logs = next(
         (json.loads(line) for line in text.splitlines() if line.startswith("{")), None
     )
-    if logs is None or {b["broker"] for b in logs["brokers"]} != {4, 5, 6}:
-        return None
-    if any(
-        d["error"] is not None or any(p["offsetLag"] != 0 for p in d["partitions"])
-        for b in logs["brokers"]
-        for d in b["logDirs"]
+    if logs is None or not retained_history.health(
+        "logs", logs=logs, partitions=captured_rows, expected_sha=retained_sha
     ):
         return None
     connector = lab.connect_status()
-    if (
-        connector["connector"]["state"] != "RUNNING"
-        or len(connector["tasks"]) != 1
-        or connector["tasks"][0]["state"] != "RUNNING"
+    if not retained_history.health(
+        "connector", connector=connector, expected_sha=retained_sha
     ):
         return None
     pg = json.loads(
@@ -90,14 +74,8 @@ def native():
         "captured native CDC barrier",
         10,
     )
-    if (
-        pg["fsync"] != "on"
-        or pg["synchronous_commit"] != "on"
-        or pg["customers"] != 10000
-        or not pg["slot_active"]
-        or not status["ready"]
-        or status["customers"] != 10000
-        or status["cdc_probe"] < pg["probe"]
+    if not retained_history.health(
+        "cdc", postgres=pg, processor=status, expected_sha=retained_sha
     ):
         return None
     return {
@@ -246,7 +224,9 @@ class Experiment:
     def healthy(self):
         self.check()
         try:
-            snapshot = native()
+            snapshot = native(
+                expected_sha=self.reporter_sha, retained_sha=self.retained_sha
+            )
         except Exception as error:
             lab.save(
                 self.root / ("native-error-" + str(time.time_ns()) + ".json"),
@@ -357,7 +337,9 @@ class Experiment:
         broker = int(role.rsplit("-", 1)[1]) + 3
         rows = [
             r
-            for r in partitions(lab.cli("kafka-topics.sh", "--describe"))
+            for r in partitions(
+                lab.cli("kafka-topics.sh", "--describe"), expected_sha=self.reporter_sha
+            )
             if r["topic"] in {self.input, self.output}
         ]
         if len(rows) != 12:
@@ -417,7 +399,9 @@ class Experiment:
             self.observe()
             rows = [
                 r
-                for r in partitions(lab.cli("kafka-topics.sh", "--describe"))
+                for r in partitions(
+                    lab.cli("kafka-topics.sh", "--describe"), expected_sha=self.reporter_sha
+                )
                 if r["topic"] in {self.input, self.output}
             ]
             return len(rows) == 12 and all(

@@ -241,6 +241,20 @@ class RetainedHistory(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.run_native("setup", self.facts)
 
+    def test_raw_nul_metadata_and_sql_rows_are_rejected(self):
+        path = self.case / "experiment.json"
+        original = path.read_bytes()
+        path.write_bytes(original + b"\0invalid")
+        with self.assertRaisesRegex(RuntimeError, "raw NUL"):
+            self.run_native("setup-inputs", {**self.facts, "seal": True})
+        path.write_bytes(original)
+        facts, _ = self.sql_inputs()
+        path = self.case / "postgres-writer.jsonl.gz"
+        data = gzip.decompress(path.read_bytes()).replace(b"\n", b"\0invalid\n", 1)
+        path.write_bytes(gzip.compress(data))
+        with self.assertRaisesRegex(RuntimeError, "raw NUL"):
+            self.run_native("sql", facts)
+
     def test_sql_owner_history_acknowledgements_and_ambiguity_stay_separate(self):
         facts, _ = self.sql_inputs()
         report = self.run_native("sql", facts)

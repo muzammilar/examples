@@ -4,6 +4,8 @@
 #include <string_view>
 namespace retained {
 std::string_view source_sha256();
+std::string_view health_source_sha256();
+nlohmann::json native_health(const nlohmann::json &request);
 nlohmann::json check(std::string_view mode, const std::filesystem::path &state,
                      const std::filesystem::path &case_path,
                      const nlohmann::json &facts);

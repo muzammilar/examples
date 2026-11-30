@@ -3,16 +3,18 @@
 #include <stdexcept>
 int main(int argc, char **argv) {
   try {
-    if (retained::source_sha256() != RETAINED_SOURCE_SHA256)
+    if (retained::source_sha256() != RETAINED_SOURCE_SHA256 ||
+        retained::health_source_sha256() != RETAINED_SOURCE_SHA256)
       throw std::runtime_error("compiled retained-history objects differ");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
       if (!(std::cout << RETAINED_SOURCE_SHA256 << '\n' << std::flush))
         throw std::runtime_error("source receipt write failed");
       return 0;
     }
-    if (argc != 4)
+    const bool health = argc == 2 && std::string_view(argv[1]) == "--health";
+    if (argc != 4 && !health)
       throw std::runtime_error(
-          "usage: retained-history MODE STATE CASE < FACTS.json");
+          "usage: retained-history MODE STATE CASE | --health < FACTS.json");
     std::string body;
     for (char c; std::cin.get(c);) {
       if (body.size() >= 4 * 1024 * 1024)
@@ -21,8 +23,11 @@ int main(int argc, char **argv) {
     }
     if (!std::cin.eof())
       throw std::runtime_error("facts read failed");
-    auto result =
-        retained::check(argv[1], argv[2], argv[3], nlohmann::json::parse(body));
+    if (body.find('\0') != body.npos)
+      throw std::runtime_error("raw NUL in native facts");
+    const auto facts = nlohmann::json::parse(body);
+    auto result = health ? retained::native_health(facts)
+                         : retained::check(argv[1], argv[2], argv[3], facts);
     if (!(std::cout << result.dump(2) << '\n' << std::flush))
       throw std::runtime_error("proof write failed");
     return 0;

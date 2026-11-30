@@ -63,6 +63,9 @@ include order-history-report/build.mk
 override RETAINED_BUILD := .build/retained-history
 .PHONY: guard-retained-history build-retained-history check-retained-history
 guard-retained-history:
+	@test -d retained-history && test ! -L retained-history || { echo 'Expected owned retained-history source'; exit 1; }
+	@invalid=$$(find retained-history ! -type d ! -type f -print -quit) || exit 1; \
+	  test -z "$$invalid" || { echo 'Refuse non-regular retained-history source'; exit 1; }
 	@test ! -L .build && test ! -L "$(RETAINED_BUILD)" || { echo 'Refuse linked retained-history build ancestry'; exit 1; }
 	@if test -d "$(RETAINED_BUILD)"; then \
 	  links=$$(find "$(RETAINED_BUILD)" -type l -print -quit) || exit 1; \
@@ -75,3 +78,10 @@ check-retained-history: build-retained-history
 	python3 -m unittest -v test_retained_history
 check-controls: check-retained-history
 down docker-down verify-history: build-retained-history
+
+# Readiness collection stays Python; typed topology/CDC policy is read-only C++.
+up status: build-retained-history check-order-history-report
+.PHONY: check-native-health
+check-native-health: build-retained-history check-order-history-report
+	python3 -m unittest -v test_native_health
+check-controls: check-native-health

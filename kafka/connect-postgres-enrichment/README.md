@@ -407,3 +407,21 @@ were not saved. Independent fixtures exercise both applied and absent ambiguous
 writes, missing/wrong ACKs and different/missing/changed receipts. No Docker, live
 SQL/Kafka query, new recovery trial or benchmark ran for this migration. Existing
 curated results remain unchanged.
+
+## Native readiness policy
+
+The C++20 readiness check verifies the eight base topics, six contiguous
+partitions per observed workload topic, RF3/ISR3 on brokers 4–6, a leader among
+controllers 1–3 and each broker's expected log inventory. Python collects facts
+and runs the staged outage checks, CDC wait and lifecycle operations. The normal
+setup checks both native builds before changing infrastructure. Run
+`make check-native-health` for offline controls covering duplicate fields and
+voters, malformed CDC facts, pending replication and outage short-circuits.
+
+The offline replay matched **41 saved readiness snapshots** and **8,473 partition
+observations**. These snapshots contain parsed partition and log facts and raw
+quorum output. The replay reconstructed liveness and partition/log CLI inputs.
+Existing interrupted verdicts and the 12 retained SQL phase reductions were
+preserved, with simulated database responses for SQL reconciliation. Docker
+Compose configuration validation passed. A fresh workload, recovery run and
+benchmark remain unrun.

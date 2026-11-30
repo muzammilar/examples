@@ -54,6 +54,10 @@ std::string hash(const std::string &bytes) {
           "SHA failed");
   return encoded(result.data(), size);
 }
+json parse_json(const std::string &body) {
+  require(body.find('\0') == body.npos, "raw NUL in retained JSON evidence");
+  return json::parse(body);
+}
 class Evidence {
   fs::path root;
   std::map<fs::path, std::string> used;
@@ -130,7 +134,7 @@ public:
             "evidence changed before parsing");
     return body;
   }
-  json get(const fs::path &path) { return json::parse(bytes(path)); }
+  json get(const fs::path &path) { return parse_json(bytes(path)); }
   fs::path local(const fs::path &base, const std::string &name,
                  bool directory = false) const {
     const fs::path relative(name);
@@ -194,7 +198,7 @@ void events(const std::string &compressed,
             "incomplete or corrupt gzip journal");
     for (std::size_t i = 0; i < output.size() - stream.avail_out; ++i) {
       if (output[i] == '\n') {
-        consume(json::parse(line));
+        consume(parse_json(line));
         line.clear();
       } else {
         require(line.size() < 1024 * 1024, "journal record exceeds 1 MiB");
@@ -208,7 +212,7 @@ void events(const std::string &compressed,
   }
   require(member && complete, "incomplete or corrupt gzip journal");
   if (!line.empty())
-    consume(json::parse(line));
+    consume(parse_json(line));
 }
 struct Histogram {
   std::map<double, std::uint64_t> bins;
@@ -373,7 +377,7 @@ json interrupted(Evidence &files, const fs::path &state, const fs::path &root) {
     const auto body = files.bytes(report);
     require(hash(body) == proof.at("sha256").get<std::string>(),
             "post-interruption verification changed");
-    const auto result = json::parse(body);
+    const auto result = parse_json(body);
     require(proof.at("result").dump() == result.dump(),
             "embedded interrupted proof differs from its verified file");
     const auto acknowledged = integer(result.at("acknowledged"));
