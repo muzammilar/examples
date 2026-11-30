@@ -312,3 +312,57 @@ class KeyPathTests(unittest.TestCase):
                     ):
                         production.key_path_check()
                     self.assertEqual(foreign.read_text(), "foreign key")
+
+
+class HistoryImageAdmissionTests(unittest.TestCase):
+    def test_python_mode_does_not_add_a_runtime_probe(self):
+        with patch.dict(
+            production.os.environ, {"HISTORY_RUNTIME": "python"}
+        ), patch.object(production, "run") as run:
+            production.history_image_preflight()
+            run.assert_not_called()
+
+    def test_optional_mode_requires_current_image_source_before_any_guest_action(self):
+        import hashlib
+
+        receipt = {
+            "mode": "cpp",
+            "source_sha256": production.audit_source_sha256(),
+            "adapter_sha256": hashlib.sha256(
+                (production.ROOT / "app/history_native.py").read_bytes()
+            ).hexdigest(),
+        }
+        with patch.dict(
+            production.os.environ, {"HISTORY_RUNTIME": "cpp"}
+        ), patch.object(production, "run", return_value=json.dumps(receipt)) as run:
+            production.history_image_preflight("archive-controller", "sha256:pinned")
+            command = run.call_args.args[0]
+            self.assertEqual(command[: len(production.COMPOSE)], production.COMPOSE)
+            self.assertEqual(
+                command[len(production.COMPOSE) : len(production.COMPOSE) + 8],
+                [
+                    "run",
+                    "--rm",
+                    "--pull",
+                    "never",
+                    "--entrypoint",
+                    "/opt/venv/bin/python",
+                    "archive-controller",
+                    "-c",
+                ],
+            )
+            self.assertEqual(
+                run.call_args.kwargs["env"]["DUCKLAB_ARCHIVE_IMAGE_REF"],
+                "sha256:pinned",
+            )
+            self.assertIn("history.runtime_proof()", command[-1])
+        receipt["source_sha256"] = "0" * 64
+        with patch.dict(
+            production.os.environ, {"HISTORY_RUNTIME": "cpp"}
+        ), patch.object(production, "run", return_value=json.dumps(receipt)) as run:
+            for action in (production.crash, production.verify_archives, production.full_test):
+                with self.subTest(action=action.__name__), self.assertRaisesRegex(
+                    RuntimeError, "tools image"
+                ):
+                    action()
+            self.assertEqual(run.call_count, 3)

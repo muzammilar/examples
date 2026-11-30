@@ -1,5 +1,7 @@
 #include "history.hpp"
+#include "journal.hpp"
 #include <array>
+#include <charconv>
 #include <iostream>
 int main(int argc, char **argv) {
   try {
@@ -18,10 +20,22 @@ int main(int argc, char **argv) {
         throw std::runtime_error("source receipt write failed");
       return 0;
     }
+    const auto counter = [](std::string_view text) {
+      std::int64_t value{};
+      const auto result =
+          std::from_chars(text.data(), text.data() + text.size(), value);
+      if (result.ec != std::errc{} || result.ptr != text.data() + text.size() ||
+          value < 0)
+        throw std::runtime_error("expected nonnegative exact counter");
+      return value;
+    };
+    const bool live_reconcile = argc == 4 && (action == "reconcile-request" ||
+                                              action == "legacy-request");
     const bool publication = action == "live-publication" && argc == 4;
-    if (publication || (argc == 2 && (action == "resource-summary" ||
-                                      action == "availability" ||
-                                      action == "runtime-admission"))) {
+    if (live_reconcile || publication ||
+        (argc == 2 &&
+         (action == "resource-summary" || action == "availability" ||
+          action == "runtime-admission"))) {
       std::string body;
       std::array<char, 65536> block{};
       while (std::cin.read(block.data(), block.size()) || std::cin.gcount()) {
@@ -33,7 +47,11 @@ int main(int argc, char **argv) {
       if (!std::cin.eof() || std::cin.bad() || body.find('\0') != body.npos)
         throw std::runtime_error("audit input read failed");
       const auto request = ducklab::json::parse(body);
-      if (publication)
+      if (live_reconcile)
+        result = action == "reconcile-request"
+                     ? ducklab::reconcile(argv[2], argv[3], request)
+                     : ducklab::reconcile_legacy(argv[2], argv[3], request);
+      else if (publication)
         result = ducklab::live_publication(argv[2], argv[3], request);
       else if (action == "runtime-admission")
         result = ducklab::runtime_admission(request);
@@ -45,7 +63,12 @@ int main(int argc, char **argv) {
     else if (action == "legacy" && argc == 5)
       result =
           ducklab::reconcile_legacy(argv[2], argv[3], ducklab::load(argv[4]));
-    else if (action == "witness-hashes" && argc == 3)
+    else if (action == "phase-summary" && argc == 4)
+      result = ducklab::summaries(argv[2], counter(argv[3]));
+    else if (action == "replica-witnesses" && argc == 4) {
+      ducklab::verify_replica_witnesses(argv[2], counter(argv[3]));
+      result = nullptr;
+    } else if (action == "witness-hashes" && argc == 3)
       result = ducklab::witness_hashes(argv[2]);
     else if (action == "prepare-retirement" && argc == 4)
       result = ducklab::prepare_retirement(argv[2], argv[3]);
@@ -63,9 +86,16 @@ int main(int argc, char **argv) {
           "prepare-retirement OWNER SUITE | validate-retirement OWNER SUITE | "
           "verify-live-case OWNER CASE | "
           "live-publication OWNER CASE < OBJECT | "
+          "reconcile-request CSV HISTORY < CONFIG | legacy-request CSV HISTORY "
+          "< OPTIONS | "
+          "phase-summary HISTORY NOW_NS | replica-witnesses HISTORY ROWS | "
           "resource-summary < ARRAY | availability < OBJECT | "
           "runtime-admission < OBJECT | source-sha256");
-    if (!(std::cout << result.dump(2) << '\n' << std::flush))
+    const auto output = result.dump(2);
+    if ((live_reconcile || action == "phase-summary") &&
+        output.size() >= 4 * 1024 * 1024)
+      throw std::runtime_error("audit output exceeds 4 MiB");
+    if (!(std::cout << output << '\n' << std::flush))
       throw std::runtime_error("audit output failed");
     return 0;
   } catch (const std::exception &error) {

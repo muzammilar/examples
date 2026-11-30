@@ -238,7 +238,7 @@ std::map<LegacyRange, std::string> legacy_acknowledgements(const fs::path &root,
   return acknowledged;
 }
 
-void verify_replica_witnesses(const fs::path &root, std::int64_t rows) {
+void replica_witnesses(const fs::path &root, std::int64_t rows) {
   const auto replica = load(root / "replica-test.json");
   const auto batch = number(replica, "batch_rows");
   if (rows != number(replica, "configured_rows") || batch < 1 ||
@@ -272,6 +272,9 @@ void verify_replica_witnesses(const fs::path &root, std::int64_t rows) {
   coverage("promoted", rows, rows + 10 * batch, true);
 }
 } // namespace
+void verify_replica_witnesses(const fs::path &root, std::int64_t rows) {
+  replica_witnesses(root, rows);
+}
 json load(const fs::path &path) {
   auto stream = open(path);
   return json::parse(stream);
@@ -507,7 +510,7 @@ json replay_archive(const fs::path &root) {
   if (data.at("passed") != true || fs::exists(root / "failure.json") ||
       data.at("history_sha256") != witness_hashes(base))
     fail("stale or failed all-history archive; preserve native volumes");
-  verify_replica_witnesses(base, number(data.at("parameters"), "rows"));
+  replica_witnesses(base, number(data.at("parameters"), "rows"));
   // The retained witnesses, not the archive's self-declared result roster,
   // determine every historical body that must be exported and replayed.
   std::set<std::string> expected_cases;

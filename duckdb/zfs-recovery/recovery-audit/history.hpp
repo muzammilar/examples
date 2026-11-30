@@ -26,6 +26,7 @@ json reconcile(const fs::path &csv, const fs::path &root, const json &config);
 json reconcile_legacy(const fs::path &csv, const fs::path &root,
                       const json &options);
 json witness_hashes(const fs::path &root);
+void verify_replica_witnesses(const fs::path &root, std::int64_t rows);
 json replay_archive(const fs::path &root);
 json prepare_retirement(const fs::path &owner, const fs::path &suite);
 json validate_retirement(const fs::path &owner, const fs::path &suite);

@@ -15,6 +15,8 @@ RUN set -eu; \
     done < "$closure"; \
     ln -s "$output/bin/ducklab-vm-boot" /runtime/opt/lab/ducklab-vm-boot; \
     sha256sum "$output/bin/ducklab-vm-boot" > /runtime/opt/lab/native-boot.sha256; \
+    ln -s "$output/bin/ducklab-history" /runtime/opt/lab/ducklab-history; \
+    sha256sum "$output/bin/ducklab-history" > /runtime/opt/lab/native-history.sha256; \
     nix-store --gc
 
 FROM native-builder AS archive-builder
@@ -55,7 +57,9 @@ ENTRYPOINT ["python3", "/opt/lab/boot.py"]
 
 FROM python-runtime AS native-runtime
 COPY --from=boot-builder /runtime/ /
+COPY recovery-audit /opt/lab/recovery-audit/
 RUN sha256sum --check /opt/lab/native-boot.sha256 \
+ && sha256sum --check /opt/lab/native-history.sha256 \
  && NODE=ducklab-primary DISK_GIB=8 /opt/lab/ducklab-vm-boot --plan > /dev/null
 ENTRYPOINT ["/opt/lab/ducklab-vm-boot", "--run"]
 

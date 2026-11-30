@@ -11,6 +11,21 @@ import statistics
 import time
 
 
+def native_enabled():
+    mode = os.environ.get("HISTORY_RUNTIME", "python")
+    if mode not in ("python", "cpp"):
+        raise ValueError("HISTORY_RUNTIME must be python or cpp")
+    return mode == "cpp"
+
+
+def runtime_proof():
+    if native_enabled():
+        import history_native
+
+        return history_native.provenance()
+    return None
+
+
 def verify_arc(memory, effective, expected):
     match = re.search(r"^c_max\s+\d+\s+(\d+)\s*$", memory, re.M)
     if match is None or int(match.group(1)) != expected or effective != expected:
@@ -19,6 +34,10 @@ def verify_arc(memory, effective, expected):
 
 
 def witness_hashes(root):
+    if native_enabled():
+        import history_native
+
+        return history_native.invoke("witness-hashes", Path(root).absolute())
     root = Path(root)
     paths = [
         *root.glob("*.jsonl"),
@@ -56,6 +75,10 @@ def legacy_acknowledgements(root, labels):
 
 
 def verify_replica_witnesses(root, rows):
+    if native_enabled():
+        import history_native
+
+        return history_native.invoke("replica-witnesses", Path(root).absolute(), rows)
     replica = json.loads((Path(root) / "replica-test.json").read_text())
     batch = replica["batch_rows"]
     if (
@@ -80,13 +103,29 @@ def verify_replica_witnesses(root, rows):
     coverage("live", seed, live)
     fault = coverage("fault", live, rows, complete=False)
     if fault < 2 * batch or fault != replica["promoted"]["missing_by_phase"]["fault"]:
-        raise RuntimeError("replica fault acknowledgements differ from promotion witness")
+        raise RuntimeError(
+            "replica fault acknowledgements differ from promotion witness"
+        )
     coverage("promoted", rows, rows + 10 * batch)
 
 
 def reconcile_legacy(
     csv_path, root, labels, customers, missing_labels=(), error_labels=()
 ):
+    if native_enabled():
+        import history_native
+
+        return history_native.invoke(
+            "legacy-request",
+            Path(csv_path).absolute(),
+            Path(root).absolute(),
+            request={
+                "labels": list(labels),
+                "customers": customers,
+                "missing_labels": list(missing_labels),
+                "error_labels": list(error_labels),
+            },
+        )
     acknowledged = legacy_acknowledgements(root, labels)
     possible = {}
     for label in error_labels:
@@ -225,6 +264,15 @@ def write_intents(root, config):
 
 
 def reconcile(csv_path, root, config):
+    if native_enabled():
+        import history_native
+
+        return history_native.invoke(
+            "reconcile-request",
+            Path(csv_path).absolute(),
+            Path(root).absolute(),
+            request=config,
+        )
     intents, acknowledged = write_intents(root, config)
     counts = {first: 0 for first in intents}
     seed = config["rows"]
@@ -329,6 +377,12 @@ def reconcile(csv_path, root, config):
 
 
 def summaries(root):
+    if native_enabled():
+        import history_native
+
+        return history_native.invoke(
+            "phase-summary", Path(root).absolute(), time.monotonic_ns()
+        )
     phases = events(Path(root) / "phases.jsonl")
     output = {}
     for index, phase in enumerate(phases):
@@ -355,9 +409,11 @@ def summaries(root):
                     "count": len(durations),
                     "rate_per_second": len(durations) * 1e9 / (end - start),
                     "p50_ms": statistics.median(durations) if durations else None,
-                    "p99_ms": durations[math.ceil(len(durations) * 0.99) - 1]
-                    if durations
-                    else None,
+                    "p99_ms": (
+                        durations[math.ceil(len(durations) * 0.99) - 1]
+                        if durations
+                        else None
+                    ),
                 }
         output[phase["name"]] = {"seconds": (end - start) / 1e9, "operations": values}
     return output

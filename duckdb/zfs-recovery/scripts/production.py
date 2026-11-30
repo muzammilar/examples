@@ -322,8 +322,43 @@ def availability(root):
     )
 
 
+def history_image_preflight(service="controller", image=None):
+    if not history.native_enabled():
+        return
+    key_path_check()
+    env = None if image is None else dict(os.environ, DUCKLAB_ARCHIVE_IMAGE_REF=image)
+    receipt = json.loads(
+        run(
+            COMPOSE
+            + [
+                "run",
+                "--rm",
+                "--pull",
+                "never",
+                "--entrypoint",
+                "/opt/venv/bin/python",
+                service,
+                "-c",
+                "import json,sys;sys.path.insert(0,'/opt/lab/app');import history;print(json.dumps(history.runtime_proof()))",
+            ],
+            env=env,
+        )
+    )
+    if (
+        not isinstance(receipt, dict)
+        or receipt.get("mode") != "cpp"
+        or receipt.get("source_sha256") != audit_source_sha256()
+        or receipt.get("adapter_sha256")
+        != hashlib.sha256((ROOT / "app/history_native.py").read_bytes()).hexdigest()
+    ):
+        raise RuntimeError(
+            "tools image lacks the current native history reducer; rebuild it before opting in"
+        )
+
+
 def crash():
     key_path_check()
+    history_image_preflight("live-controller")
     host_started = time.monotonic()
     host_cpu_before = resource.getrusage(resource.RUSAGE_SELF)
     child_cpu_before = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -907,6 +942,7 @@ def verify_archives():
             raise RuntimeError(
                 "build the archive controller with make verify-archives ARCHIVE_RUNTIME=cpp"
             )
+    history_image_preflight(service, selected_image)
     base = (ROOT / os.environ.get("RESULTS_DIR", "results/manual")).resolve()
     if not base.is_relative_to(ROOT / "results"):
         raise RuntimeError("owned results directory required")
@@ -1012,6 +1048,7 @@ def verify_archives():
 
 def full_test():
     key_path_check()
+    history_image_preflight("live-controller")
     archive_mode = archive_runtime_mode()
     include_guest_archive = archive_mode == "cpp"
     base = (ROOT / os.environ.get("RESULTS_DIR", "results/manual")).resolve()

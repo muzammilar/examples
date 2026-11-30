@@ -40,6 +40,7 @@ services:
     entrypoint: [/opt/venv/bin/python, /opt/lab/app/lab.py]
     user: ${LOCAL_UID:-1000}:${LOCAL_GID:-1000}
     environment:
+      HISTORY_RUNTIME: ${HISTORY_RUNTIME:-python}
       QUERY_RUNS: ${QUERY_RUNS:-20}
       BENCH_ROWS: ${BENCH_ROWS:-200000}
       ROWS: ${ROWS:-2000000}

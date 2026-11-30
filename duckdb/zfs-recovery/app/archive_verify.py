@@ -343,6 +343,9 @@ def main():
         "lab.py",
     )
     started = {"utc_ns": time.time_ns()}
+    if history.native_enabled():
+        sources += ("history_native.py",)
+        started["history_runtime"] = "cpp"
     if archive_mode == "cpp":
         sources += ("archive_native.py", "archive_runtime.py")
         started["archive_runtime"] = archive_mode
@@ -352,6 +355,9 @@ def main():
     }
     history.save(root / "started.json", started)
     try:
+        runtime = history.runtime_proof()
+        if runtime is not None:
+            history.save(root / "history-runtime.json", runtime)
         for node in lab.NODES:
             observed = native_processes(node)
             history.save(root / (node + "-native-processes-before.json"), observed)

@@ -650,6 +650,33 @@ Guest workloads and default exports use Python. The default guest boot uses the
 packaged C++ supervisor. The legacy boot profile retains the Python supervisor,
 and historical results retain their original source identities.
 
+The controller's history reducer has a separate **staged opt-in**,
+`HISTORY_RUNTIME=cpp`. `make check-history-native` builds the existing host
+`recovery-audit/` executable and runs the application controls through its
+subprocess API without Docker. The default remains `python`; the new ARM64
+image packaging has not been built or run. Do not interpret this offline proof
+as a newly qualified live recovery. An older tools image cannot silently satisfy
+the opt-in: before guest changes, the host checks its native source/adapter pins.
+The legacy Python boot image does not yet package this optional executable.
+
+The staged native controller image exports the already-built audit executable
+from the pinned boot derivation, retaining its Nix closure and exact binary pin.
+Full-body live/legacy reconciliation, witness hashing, replica coverage and phase
+summaries use that source-bound helper. Python retains append/fsync publication,
+body generation, live ACK polling, workload commands and fencing. The helper uses
+bounded JSON requests (64 MiB), bounded responses (4 MiB), explicit phase cutoff
+timestamps, a 900-second subprocess deadline and no mutation retries. Each opted-in
+controller records the helper source/binary/adapter identities before guest work.
+Parent process CPU/RSS excludes the helper; whole-controller cgroup counters
+include it, so those measurement scopes differ.
+
+Offline replay matched the original Python output for eight full-body exports,
+eight phase folds, six legacy exports, two replica-coverage checks and two witness
+inventories. All 325 pinned raw/report/document hashes stayed unchanged, including
+the original configuration-drift failures. The 236-line Python reducer scope is
+still retained as the default pending genuine shipped ARM64 qualification; no
+Python retirement or new Linux lifecycle result is claimed.
+
 After standby promotion, `make verify-archives ARCHIVE_RUNTIME=cpp` selects the
 C++20 clone recovery and CSV exporter for the current `RESULTS_DIR`. The
 controller pins the native image, checks the former primary's boot and inactive

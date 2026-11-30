@@ -37,13 +37,16 @@ pkgs.llvmPackages_22.stdenv.mkDerivation {
     runHook preInstall
     mkdir -p "$out/bin"
     cp .build/vm-boot/ducklab-vm-boot "$out/bin/ducklab-vm-boot"
+    cp .build/vm-boot/host-control/recovery-audit/ducklab-history "$out/bin/ducklab-history"
     runHook postInstall
   '';
   postFixup = ''
-    LC_ALL=C readelf -h -l -d "$out/bin/ducklab-vm-boot" > elf-inspection.txt
-    grep -Eq 'Class:[[:space:]]+ELF64$' elf-inspection.txt
-    grep -Eq 'Machine:[[:space:]]+AArch64$' elf-inspection.txt
-    cat elf-inspection.txt
+    for executable in ducklab-vm-boot ducklab-history; do
+      LC_ALL=C readelf -h -l -d "$out/bin/$executable" > elf-inspection.txt
+      grep -Eq 'Class:[[:space:]]+ELF64$' elf-inspection.txt
+      grep -Eq 'Machine:[[:space:]]+AArch64$' elf-inspection.txt
+      cat elf-inspection.txt
+    done
   '';
   doCheck = true;
   meta.platforms = [ "aarch64-linux" ];

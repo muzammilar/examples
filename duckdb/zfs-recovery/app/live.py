@@ -321,6 +321,9 @@ def run(root):
     signal.signal(signal.SIGTERM, interrupted)
     signal.signal(signal.SIGINT, interrupted)
     try:
+        runtime = history.runtime_proof()
+        if runtime is not None:
+            history.save(root / "history-runtime.json", runtime)
         phase(root, "configuration")
         lab.configure_arc("primary")
         generation = lab.ssh("primary", "zfs get -Hp -o value guid ducklab/data")

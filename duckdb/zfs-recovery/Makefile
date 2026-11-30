@@ -21,6 +21,8 @@ LIVE_CASE ?=
 RESULTS_DIR ?= results/manual
 export ROWS CUSTOMERS BATCH_ROWS CLIENTS BATCH_DELAY_MS RESULTS_DIR
 export LIVE_BATCH_ROWS LIVE_WRITE_DELAY_S
+HISTORY_RUNTIME ?= python
+export HISTORY_RUNTIME
 ARCHIVE_RUNTIME ?= python
 export ARCHIVE_RUNTIME
 override export DUCKLAB_ARCHIVE_IMAGE_REF := duckdb-zfs-archive-controller:dev
@@ -172,3 +174,8 @@ native-boot-check:
 .PHONY: native-boot-linux-check
 native-boot-linux-check:
 	sh vm-boot/linux-check.sh
+
+# Optional controller reducer; this target contacts no guests or Docker.
+.PHONY: check-history-native
+check-history-native: native-build
+	HISTORY_RUNTIME=cpp python3 -m unittest discover -s app -p 'test_*.py'
