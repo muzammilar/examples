@@ -583,7 +583,16 @@ func verifyFault() {
 	save("fault-"+caseName+"-reconciliation", map[string]any{"acknowledged": len(acked), "observed_attempted": len(seen), "ambiguous_batches": ambiguous, "missing_acknowledged": 0, "duplicates": 0, "wrong_values": 0})
 }
 
-func drop() {
+func drop(owner resultOwner) {
+	_, err := checkResultsOwner(results, owner)
+	check(err)
+	if _, err := os.Lstat(filepath.Join(results, ownerPending)); err == nil {
+		panic("results owner initialization is pending; retry seed before cleanup")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		check(err)
+	}
+	path := filepath.Join(results, "cleanup.json")
+	check(checkCleanupOwner(path, owner))
 	for _, table := range []string{"fleet_load", "events", "recovery_events", "greptime_physical_table"} {
 		sql("DROP TABLE IF EXISTS " + table)
 	}
@@ -636,7 +645,7 @@ func drop() {
 		ID string `json:"task_id"`
 	}
 	check(json.Unmarshal(request("POST", logs+"/delete/run_task?filter=*", "", nil), &task))
-	if task.ID == "" {
+	if strings.TrimSpace(task.ID) == "" {
 		panic("missing log deletion task ID")
 	}
 	end := time.Now().Add(300 * time.Second)
@@ -652,12 +661,67 @@ func drop() {
 			}
 		}
 		if !found {
-			save("cleanup", map[string]any{"greptime_tables_dropped": true, "victoria_series_deleted": true, "victorialogs_task_completed": task.ID})
+			receipt := cleanupReceipt{
+				resultOwner:               owner,
+				GreptimeTablesDropped:     true,
+				VictoriaSeriesDeleted:     true,
+				VictoriaLogsTaskCompleted: task.ID,
+			}
+			check(writeCleanupReceipt(path, receipt))
+			fmt.Println("Saved", path)
 			return
 		}
 		time.Sleep(time.Second)
 	}
 	panic("log deletion timeout")
+}
+
+func seed(owner resultOwner) {
+	bound, err := checkResultsOwner(results, owner)
+	check(err)
+	previous, pending, err := pendingResultsOwner(results)
+	check(err)
+	if pending && (bound || owner == (resultOwner{}) || previous != (resultOwner{}) && previous != owner) {
+		panic("results owner initialization is pending under a different ownership state")
+	}
+	check(checkCleanupOwner(filepath.Join(results, "cleanup.json"), owner))
+	f := fixture{number("SERIES", 10000), number("POINTS", 100), number("LOGS", 1000000), time.Now().Add(-time.Hour).Truncate(time.Second).UnixMilli()}
+	_, err = os.Stat(filepath.Join(results, "fixture.json"))
+	retained := !errors.Is(err, os.ErrNotExist)
+	entries, err := os.ReadDir(results)
+	check(err)
+	if owner != (resultOwner{}) {
+		for _, entry := range entries {
+			name := entry.Name()
+			if name == ownerFile || name == ownerPending || entry.IsDir() && strings.HasPrefix(name, "archive-") {
+				continue
+			}
+			panic("retained evidence: use make test for the current workload, or run make down, make docker-down and make docker-up before reseeding")
+		}
+	} else if retained {
+		tables := sql("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('fleet_load','events')")
+		if len(tables) != 0 {
+			panic("existing workload: use make down before reseeding")
+		}
+		archive := filepath.Join(results, "archive-"+time.Now().UTC().Format("20060102T150405.000000000"))
+		check(os.Mkdir(archive, 0755))
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				check(os.Rename(filepath.Join(results, entry.Name()), filepath.Join(archive, entry.Name())))
+			}
+		}
+	}
+	if owner != (resultOwner{}) && !bound {
+		check(bindResultsOwner(results, owner))
+	}
+	save("fixture", f)
+	setup(f)
+	out := map[string]any{}
+	for _, system := range []string{"greptime", "victoria"} {
+		out[system+"/metrics"] = writeMetrics(system, f)
+		out[system+"/logs"] = writeLogs(system, f)
+	}
+	save("ingest-benchmark", out)
 }
 
 func main() {
@@ -669,8 +733,13 @@ func main() {
 		request("GET", os.Args[2], "", nil)
 		return
 	}
-	if len(os.Args) != 2 {
-		panic("usage: client seed|verify|benchmark|drop")
+	var owner resultOwner
+	if len(os.Args) == 4 && (os.Args[1] == "seed" || os.Args[1] == "drop") {
+		var err error
+		owner, err = parseResultOwner(os.Args[2], os.Args[3])
+		check(err)
+	} else if len(os.Args) != 2 {
+		panic("usage: client seed [COMPOSE_PROJECT DAEMON_ID] | verify | benchmark | drop [COMPOSE_PROJECT DAEMON_ID]")
 	}
 	check(os.MkdirAll(results, 0755))
 	switch os.Args[1] {
@@ -682,36 +751,13 @@ func main() {
 		verifyFault()
 		verifyRecoveryHistory()
 	case "seed":
-		if _, e := os.Stat(filepath.Join(results, "fixture.json")); !errors.Is(e, os.ErrNotExist) {
-			tables := sql("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('fleet_load','events')")
-			if len(tables) != 0 {
-				panic("existing workload: use make down before reseeding")
-			}
-			archive := filepath.Join(results, "archive-"+time.Now().UTC().Format("20060102T150405.000000000"))
-			check(os.Mkdir(archive, 0755))
-			entries, e := os.ReadDir(results)
-			check(e)
-			for _, entry := range entries {
-				if !entry.IsDir() {
-					check(os.Rename(filepath.Join(results, entry.Name()), filepath.Join(archive, entry.Name())))
-				}
-			}
-		}
-		f := fixture{number("SERIES", 10000), number("POINTS", 100), number("LOGS", 1000000), time.Now().Add(-time.Hour).Truncate(time.Second).UnixMilli()}
-		save("fixture", f)
-		setup(f)
-		out := map[string]any{}
-		for _, system := range []string{"greptime", "victoria"} {
-			out[system+"/metrics"] = writeMetrics(system, f)
-			out[system+"/logs"] = writeLogs(system, f)
-		}
-		save("ingest-benchmark", out)
+		seed(owner)
 	case "verify":
 		verify(load())
 	case "benchmark":
 		benchmark(load())
 	case "drop":
-		drop()
+		drop(owner)
 	default:
 		panic("unknown action")
 	}

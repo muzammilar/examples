@@ -6,6 +6,9 @@ use std::{
 };
 
 const MARKER: &[u8] = br#"{"greptime_tables_dropped":true,"victoria_series_deleted":true,"victorialogs_task_completed":"4"}"#;
+const OWNED_MARKER: &[u8] = br#"{"compose_project":"greptime-fixture","docker_daemon_id":"daemon-fixture","greptime_tables_dropped":true,"victoria_series_deleted":true,"victorialogs_task_completed":"4"}"#;
+const OWNER: &[u8] =
+    br#"{"compose_project":"greptime-fixture","docker_daemon_id":"daemon-fixture"}"#;
 const PROJECT: &str = "greptime-fixture";
 
 struct Lab {
@@ -23,6 +26,7 @@ impl Lab {
             r#"#!/bin/sh
 set -eu
 case "$*" in
+    'info --format {{.ID}}') response=$FAKE_DAEMON ;;
     'ps -aq --filter label=com.docker.compose.project=greptime-fixture') response=$FAKE_CONTAINERS ;;
     'volume ls -q --filter label=com.docker.compose.project=greptime-fixture') response=$FAKE_VOLUMES ;;
     "ps -aq --filter label=com.docker.compose.project.working_dir=$(pwd -P)") response=$FAKE_DIRECTORY_CONTAINERS ;;
@@ -57,22 +61,36 @@ printf ' %s\n' "$response"
         Ok(payload)
     }
 
-    fn run(&self, [containers, volumes, directory_containers]: [&str; 3]) -> io::Result<Output> {
+    fn run_with_daemon(&self, states: [&str; 3], daemon: &str) -> io::Result<Output> {
+        self.invoke(&[PROJECT], states, daemon)
+    }
+
+    fn invoke(
+        &self,
+        args: &[&str],
+        [containers, volumes, directory_containers]: [&str; 3],
+        daemon: &str,
+    ) -> io::Result<Output> {
         Command::new(env!("CARGO_BIN_EXE_archive-lifecycle"))
-            .arg(PROJECT)
+            .args(args)
             .current_dir(self.root.path())
             .env("PATH", self.root.path())
             .env("FAKE_CONTAINERS", containers)
             .env("FAKE_VOLUMES", volumes)
             .env("FAKE_DIRECTORY_CONTAINERS", directory_containers)
+            .env("FAKE_DAEMON", daemon)
             .output()
+    }
+
+    fn run(&self, states: [&str; 3]) -> io::Result<Output> {
+        self.run_with_daemon(states, "daemon-fixture")
     }
 
     fn check_no_docker(&self) {
         assert!(!self.root.path().join("docker.calls").exists());
     }
 
-    fn publish(&self) -> io::Result<PathBuf> {
+    fn publish(&self, expected_marker: &[u8]) -> io::Result<PathBuf> {
         let output = self.run([""; 3])?;
         assert!(output.status.success(), "{output:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
@@ -90,7 +108,7 @@ printf ' %s\n' "$response"
                 .starts_with("archive-")
         );
         assert!(!self.results.join(".archive-pending").exists());
-        assert_eq!(fs::read(destination.join("cleanup.json"))?, MARKER);
+        assert_eq!(fs::read(destination.join("cleanup.json"))?, expected_marker);
         Ok(destination)
     }
 }
@@ -117,7 +135,7 @@ fn successful_archive_leaves_previous_results_and_preserves_nested_files() -> io
     fs::write(previous.join("cleanup.json"), b"old snapshot")?;
     fs::create_dir(lab.results.join("readers"))?;
     fs::write(lab.results.join("readers/witness"), b"read evidence")?;
-    let archive = lab.publish()?;
+    let archive = lab.publish(MARKER)?;
     assert_eq!(fs::read(previous.join("cleanup.json"))?, b"old snapshot");
     assert_eq!(fs::read(archive.join("journal.jsonl"))?, b"journal\n");
     assert_eq!(fs::read(archive.join("readers/witness"))?, b"read evidence");
@@ -186,7 +204,7 @@ fn discovers_both_interrupted_move_cutpoints() -> io::Result<()> {
         );
         assert_eq!(fs::read(payload.join("journal.jsonl"))?, b"journal\n");
         fs::remove_file(lab.results.join("unexpected.txt"))?;
-        let archive = lab.publish()?;
+        let archive = lab.publish(MARKER)?;
         assert_eq!(archive, lab.results.join("archive-123"));
         assert_eq!(fs::read(archive.join("journal.jsonl"))?, b"journal\n");
     }
@@ -225,7 +243,7 @@ fn resumes_an_incomplete_plan_write_and_an_already_published_archive() -> io::Re
     fs::create_dir(&pending)?;
     fs::write(pending.join("inventory.tmp"), b"[\"interrupted")?;
     assert_eq!(
-        fs::read(lab.publish()?.join("journal.jsonl"))?,
+        fs::read(lab.publish(MARKER)?.join("journal.jsonl"))?,
         b"journal\n"
     );
 
@@ -237,7 +255,7 @@ fn resumes_an_incomplete_plan_write_and_an_already_published_archive() -> io::Re
     }
     let published = lab.results.join("archive-123");
     fs::rename(payload, &published)?;
-    assert_eq!(lab.publish()?, published);
+    assert_eq!(lab.publish(MARKER)?, published);
     assert_eq!(fs::read(published.join("journal.jsonl"))?, b"journal\n");
     assert_eq!(fs::read_dir(&lab.results)?.count(), 1);
     Ok(())
@@ -252,6 +270,11 @@ fn rejects_malformed_non_boolean_and_oversized_markers_without_touching_docker()
         b"{".as_slice(),
         br#"{"greptime_tables_dropped":1}"#,
         br#"{"greptime_tables_dropped":false}"#,
+        br#"{"greptime_tables_dropped":true,"compose_project":"greptime-fixture"}"#,
+        br#"{"greptime_tables_dropped":true,"docker_daemon_id":"daemon-fixture"}"#,
+        br#"{"greptime_tables_dropped":true,"compose_project":"greptime-fixture","docker_daemon_id":null}"#,
+        br#"{"greptime_tables_dropped":true,"compose_project":"greptime-fixture","docker_daemon_id":"bad id"}"#,
+        br#"{"greptime_tables_dropped":true,"compose_project":"greptime-fixture","docker_daemon_id":"daemon-fixture"}"#,
         &large,
     ] {
         fs::write(lab.results.join("cleanup.json"), invalid)?;
@@ -259,6 +282,156 @@ fn rejects_malformed_non_boolean_and_oversized_markers_without_touching_docker()
         assert_eq!(fs::read(lab.results.join("cleanup.json"))?, invalid);
         assert_eq!(fs::read_dir(&lab.results)?.count(), 2);
     }
+    lab.check_no_docker();
+    Ok(())
+}
+
+#[test]
+fn rejects_a_bound_marker_from_another_project_before_contacting_docker() -> io::Result<()> {
+    let lab = Lab::new()?;
+    lab.setup()?;
+    let marker = br#"{"compose_project":"different-project","docker_daemon_id":"daemon-fixture","greptime_tables_dropped":true,"victoria_series_deleted":true,"victorialogs_task_completed":"4"}"#;
+    fs::write(lab.results.join("cleanup.json"), marker)?;
+    let output = lab.run(["error"; 3])?;
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("different Compose project"));
+    assert_eq!(fs::read(lab.results.join("cleanup.json"))?, marker);
+    assert_eq!(fs::read_dir(&lab.results)?.count(), 2);
+    lab.check_no_docker();
+    Ok(())
+}
+
+#[test]
+fn checks_docker_identity_before_starting_resuming_or_finalizing_an_archive() -> io::Result<()> {
+    for phase in ["active", "staged", "published"] {
+        let lab = Lab::new()?;
+        lab.setup()?;
+        fs::write(lab.results.join("cleanup.json"), OWNED_MARKER)?;
+        let marker_dir = match phase {
+            "active" => lab.results.clone(),
+            "staged" | "published" => {
+                let payload = lab.start_pending()?;
+                for name in ["cleanup.json", "journal.jsonl"] {
+                    fs::rename(lab.results.join(name), payload.join(name))?;
+                }
+                if phase == "published" {
+                    let archive = lab.results.join("archive-123");
+                    fs::rename(payload, &archive)?;
+                    archive
+                } else {
+                    payload
+                }
+            }
+            _ => unreachable!(),
+        };
+        let output = lab.run_with_daemon(["error"; 3], "replacement-daemon")?;
+        assert!(!output.status.success(), "{phase}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("different Docker daemon"));
+        assert_eq!(
+            fs::read_to_string(lab.root.path().join("docker.calls"))?,
+            "info --format {{.ID}}\n"
+        );
+        assert_eq!(fs::read(marker_dir.join("cleanup.json"))?, OWNED_MARKER);
+        assert_eq!(fs::read(marker_dir.join("journal.jsonl"))?, b"journal\n");
+        let archive = lab.publish(OWNED_MARKER)?;
+        assert_eq!(fs::read(archive.join("journal.jsonl"))?, b"journal\n");
+    }
+    Ok(())
+}
+
+#[test]
+fn checks_results_owner_even_before_cleanup_exists() -> io::Result<()> {
+    let lab = Lab::new()?;
+    lab.setup()?;
+    fs::remove_file(lab.results.join("cleanup.json"))?;
+    let owner = lab.results.join("owner.json");
+    fs::write(
+        &owner,
+        br#"{"compose_project":"another-project","docker_daemon_id":"daemon-fixture"}"#,
+    )?;
+    let output = lab.run(["error"; 3])?;
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("different Compose project"));
+    lab.check_no_docker();
+    fs::write(&owner, OWNER)?;
+    let output = lab.run_with_daemon(["error"; 3], "other-daemon")?;
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("different Docker daemon"));
+    assert!(lab.run(["error"; 3])?.status.success());
+    assert_eq!(fs::read(owner)?, OWNER);
+    assert_eq!(fs::read_dir(&lab.results)?.count(), 2);
+    Ok(())
+}
+
+#[test]
+fn matches_owner_and_receipt_through_archive_transitions() -> io::Result<()> {
+    for phase in ["active", "staged", "published"] {
+        let lab = Lab::new()?;
+        lab.setup()?;
+        fs::write(lab.results.join("owner.json"), OWNER)?;
+        let output = lab.run(["error"; 3])?;
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("differs from the results owner"));
+        lab.check_no_docker();
+        fs::write(lab.results.join("cleanup.json"), OWNED_MARKER)?;
+        if phase != "active" {
+            let payload = lab.start_pending()?;
+            fs::write(
+                lab.results.join(".archive-pending/inventory.json"),
+                br#"["archive-123","greptime-fixture",["cleanup.json","journal.jsonl","owner.json"]]"#,
+            )?;
+            fs::rename(lab.results.join("owner.json"), payload.join("owner.json"))?;
+            if phase == "published" {
+                for name in ["cleanup.json", "journal.jsonl"] {
+                    fs::rename(lab.results.join(name), payload.join(name))?;
+                }
+                fs::rename(payload, lab.results.join("archive-123"))?;
+            }
+        }
+        let archive = lab.publish(OWNED_MARKER)?;
+        assert_eq!(fs::read(archive.join("owner.json"))?, OWNER);
+        assert!(!lab.results.join("owner.json").exists());
+        assert!(
+            lab.run_with_daemon(["error"; 3], "new-daemon")?
+                .status
+                .success()
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn ownership_only_guard_leaves_pending_and_active_evidence_untouched() -> io::Result<()> {
+    let lab = Lab::new()?;
+    lab.setup()?;
+    fs::write(lab.results.join("cleanup.json"), OWNED_MARKER)?;
+    let payload = lab.start_pending()?;
+    fs::rename(
+        lab.results.join("journal.jsonl"),
+        payload.join("journal.jsonl"),
+    )?;
+    let output = lab.invoke(&["--check-owner", PROJECT], ["error"; 3], "daemon-fixture")?;
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty());
+    assert_eq!(fs::read(lab.results.join("cleanup.json"))?, OWNED_MARKER);
+    assert_eq!(fs::read(payload.join("journal.jsonl"))?, b"journal\n");
+    assert!(!lab.results.join("archive-123").exists());
+    assert_eq!(
+        fs::read_to_string(lab.root.path().join("docker.calls"))?,
+        "info --format {{.ID}}\n"
+    );
+
+    let lab = Lab::new()?;
+    fs::create_dir(&lab.results)?;
+    let initializer = lab.results.join(".owner.pending");
+    fs::write(&initializer, OWNER)?;
+    let output = lab.invoke(
+        &["--check-owner", "other-project"],
+        ["error"; 3],
+        "daemon-fixture",
+    )?;
+    assert!(!output.status.success());
+    assert_eq!(fs::read(initializer)?, OWNER);
     lab.check_no_docker();
     Ok(())
 }

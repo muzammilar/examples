@@ -11,6 +11,8 @@ use std::{
 };
 
 const MARKER: &str = "cleanup.json";
+const OWNER: &str = "owner.json";
+const OWNER_PENDING: &str = ".owner.pending";
 const PENDING: &str = ".archive-pending";
 const PLAN: &str = "inventory.json";
 const PLAN_TMP: &str = "inventory.tmp";
@@ -60,9 +62,61 @@ fn read_json(path: &Path, limit: u64) -> io::Result<Option<Value>> {
         .map_err(io::Error::other)
 }
 
-fn cleanup_marker(path: &Path) -> io::Result<bool> {
+#[derive(PartialEq, Eq)]
+struct EvidenceOwner {
+    project: String,
+    daemon_id: String,
+}
+
+fn read_binding(value: &Value) -> io::Result<Option<EvidenceOwner>> {
+    match (value.get("compose_project"), value.get("docker_daemon_id")) {
+        (None, None) => Ok(None),
+        (Some(Value::String(project)), Some(Value::String(daemon_id)))
+            if [project, daemon_id]
+                .iter()
+                .all(|value| !value.is_empty() && !value.chars().any(char::is_whitespace)) =>
+        {
+            Ok(Some(EvidenceOwner {
+                project: project.clone(),
+                daemon_id: daemon_id.clone(),
+            }))
+        }
+        _ => Err(io::Error::other(
+            "Evidence marker has invalid ownership fields",
+        )),
+    }
+}
+
+fn evidence_owner(path: &Path) -> io::Result<Option<EvidenceOwner>> {
+    let Some(value) = read_json(path, MARKER_LIMIT)? else {
+        return Ok(None);
+    };
+    read_binding(&value)?
+        .map(Some)
+        .ok_or_else(|| io::Error::other("Results owner is missing its identity"))
+}
+
+fn pending_evidence_owner(path: &Path) -> io::Result<Option<EvidenceOwner>> {
+    match evidence_owner(path) {
+        Err(error)
+            if error
+                .get_ref()
+                .and_then(|cause| cause.downcast_ref::<serde_json::Error>())
+                .is_some_and(|parse| parse.is_eof() || parse.is_syntax()) =>
+        {
+            Ok(None)
+        }
+        result => result,
+    }
+}
+
+struct CleanupMarker {
+    owner: Option<EvidenceOwner>,
+}
+
+fn cleanup_marker(path: &Path) -> io::Result<Option<CleanupMarker>> {
     let Some(cleanup) = read_json(path, MARKER_LIMIT)? else {
-        return Ok(false);
+        return Ok(None);
     };
     let proved = [
         "workload_dropped",
@@ -76,7 +130,58 @@ fn cleanup_marker(path: &Path) -> io::Result<bool> {
             "Cleanup marker does not prove workload removal",
         ));
     }
-    Ok(true)
+    let owner = read_binding(&cleanup)?;
+    if owner.is_some()
+        && (cleanup
+            .get("greptime_tables_dropped")
+            .and_then(Value::as_bool)
+            != Some(true)
+            || cleanup
+                .get("victoria_series_deleted")
+                .and_then(Value::as_bool)
+                != Some(true)
+            || !cleanup
+                .get("victorialogs_task_completed")
+                .and_then(Value::as_str)
+                .is_some_and(|task| !task.trim().is_empty()))
+    {
+        return Err(io::Error::other(
+            "Owned cleanup marker does not prove all three backends were cleaned",
+        ));
+    }
+    Ok(Some(CleanupMarker { owner }))
+}
+
+fn docker_query(docker: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
+    let result = Command::new(docker).args(args).output()?;
+    if !result.status.success() {
+        return Err(io::Error::other(format!(
+            "Docker {args:?} failed ({}): {}",
+            result.status,
+            String::from_utf8_lossy(&result.stderr).trim()
+        )));
+    }
+    Ok(result.stdout)
+}
+
+fn verify_evidence_owner(
+    owner: &EvidenceOwner,
+    selected_project: &str,
+    docker: &Path,
+) -> io::Result<()> {
+    if owner.project != selected_project {
+        return Err(io::Error::other(
+            "Evidence belongs to a different Compose project",
+        ));
+    }
+    let actual = docker_query(docker, &["info", "--format", "{{.ID}}"])?;
+    let actual = std::str::from_utf8(&actual).map_err(io::Error::other)?;
+    if owner.daemon_id != actual.trim() {
+        return Err(io::Error::other(
+            "Evidence belongs to a different Docker daemon",
+        ));
+    }
+    Ok(())
 }
 
 fn project_has_state(docker: &Path, root: &Path, project: &str) -> io::Result<bool> {
@@ -91,15 +196,10 @@ fn project_has_state(docker: &Path, root: &Path, project: &str) -> io::Result<bo
         ["volume", "ls", "-q", "--filter", &project_label].as_slice(),
         ["ps", "-aq", "--filter", &directory_label].as_slice(),
     ] {
-        let result = Command::new(docker).args(args).output()?;
-        if !result.status.success() {
-            return Err(io::Error::other(format!(
-                "Docker {args:?} failed ({}): {}",
-                result.status,
-                String::from_utf8_lossy(&result.stderr).trim()
-            )));
-        }
-        if result.stdout.iter().any(|byte| !byte.is_ascii_whitespace()) {
+        if docker_query(docker, args)?
+            .iter()
+            .any(|byte| !byte.is_ascii_whitespace())
+        {
             return Ok(true);
         }
     }
@@ -194,7 +294,12 @@ fn reserve_inventory(
     Ok(inventory)
 }
 
-fn archive(root: &Path, project: &str, docker: &Path) -> io::Result<Option<PathBuf>> {
+fn archive(
+    root: &Path,
+    project: &str,
+    docker: &Path,
+    check_only: bool,
+) -> io::Result<Option<PathBuf>> {
     let alphanumeric = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
     if !project.bytes().next().is_some_and(alphanumeric)
         || !project
@@ -231,11 +336,65 @@ fn archive(root: &Path, project: &str, docker: &Path) -> io::Result<Option<PathB
             }
         }
     }
-    if inventory.is_none() && !cleanup_marker(&results.join(MARKER))? {
-        if has_pending {
-            // An empty pending directory can remain after removing the published plan.
-            fs::remove_dir(&pending)?;
+    let mut locations = vec![results.clone()];
+    if has_payload {
+        locations.push(payload.clone());
+    }
+    if let Some(inventory) = &inventory {
+        let destination = results.join(&inventory.target);
+        if directory_exists(&destination)? {
+            locations.push(destination);
         }
+    }
+    let mut owners = Vec::new();
+    let mut markers = Vec::new();
+    for location in &locations {
+        owners.extend(evidence_owner(&location.join(OWNER))?);
+        markers.extend(cleanup_marker(&location.join(MARKER))?);
+    }
+    if owners.len() > 1 || markers.len() > 1 {
+        return Err(io::Error::other(
+            "Ambiguous evidence ownership during archive",
+        ));
+    }
+    let owner = owners.first();
+    if owner.is_some()
+        && markers
+            .first()
+            .is_some_and(|marker| marker.owner.as_ref() != owner)
+    {
+        return Err(io::Error::other(
+            "Cleanup marker differs from the results owner",
+        ));
+    }
+    let initializer = results.join(OWNER_PENDING);
+    let pending_owner = if metadata(&initializer)?.is_some() {
+        if owner.is_some() || !markers.is_empty() || has_pending {
+            return Err(io::Error::other(
+                "Results owner initialization conflicts with existing evidence",
+            ));
+        }
+        pending_evidence_owner(&initializer)?
+    } else {
+        None
+    };
+    let selected_owner = owner.or_else(|| markers.first().and_then(|marker| marker.owner.as_ref()));
+    if let Some(owner) = selected_owner.or(pending_owner.as_ref()) {
+        verify_evidence_owner(owner, project, docker)?;
+    }
+    if markers.is_empty() {
+        if inventory.is_none() {
+            if has_pending && !check_only {
+                // An empty pending directory can remain after removing the published plan.
+                fs::remove_dir(&pending)?;
+            }
+            return Ok(None);
+        }
+        return Err(io::Error::other(
+            "Expected one cleanup marker for the archive",
+        ));
+    }
+    if check_only {
         return Ok(None);
     }
     if project_has_state(docker, root, project)? {
@@ -263,11 +422,7 @@ fn archive(root: &Path, project: &str, docker: &Path) -> io::Result<Option<PathB
     };
     let destination = results.join(target);
     if directory_exists(&destination)? {
-        if has_payload
-            || !active.is_empty()
-            || evidence_names(&destination, false)? != expected
-            || !cleanup_marker(&destination.join(MARKER))?
-        {
+        if has_payload || !active.is_empty() || evidence_names(&destination, false)? != expected {
             return Err(io::Error::other(
                 "Published archive differs from its pending inventory",
             ));
@@ -281,16 +436,6 @@ fn archive(root: &Path, project: &str, docker: &Path) -> io::Result<Option<PathB
         if !active.is_disjoint(&staged) || !active.union(&staged).eq(expected.iter()) {
             return Err(io::Error::other(
                 "Evidence differs from its pending inventory",
-            ));
-        }
-        let marker_parent = if active.contains(MARKER) {
-            &results
-        } else {
-            &payload
-        };
-        if !cleanup_marker(&marker_parent.join(MARKER))? {
-            return Err(io::Error::other(
-                "Pending archive is missing its cleanup marker",
             ));
         }
         if !has_payload {
@@ -319,12 +464,16 @@ fn archive(root: &Path, project: &str, docker: &Path) -> io::Result<Option<PathB
 
 fn main() -> io::Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
-    let [project] = args.as_slice() else {
-        return Err(io::Error::other(
-            "Usage: archive-lifecycle COMPOSE_PROJECT_NAME",
-        ));
+    let (project, check_only) = match args.as_slice() {
+        [project] => (project, false),
+        [flag, project] if flag == "--check-owner" => (project, true),
+        _ => {
+            return Err(io::Error::other(
+                "Usage: archive-lifecycle [--check-owner] COMPOSE_PROJECT_NAME",
+            ));
+        }
     };
-    if let Some(destination) = archive(Path::new("."), project, Path::new("docker"))? {
+    if let Some(destination) = archive(Path::new("."), project, Path::new("docker"), check_only)? {
         println!(
             "Previous completed lifecycle evidence preserved in {}",
             destination

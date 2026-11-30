@@ -64,7 +64,7 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **12,449 original Python lines**, with **6,946 to
+Validated removed source totals **12,500 original Python lines**, with **6,997 to
 Rust** and **5,503 to C++**. The ledger records partial owners separately from
 their original line counts. Pinot's migration retired its two shared-source
 aliases and the final 113 SlateDB helper lines they referenced.
@@ -83,7 +83,7 @@ only after the relevant original Python files can be removed.
 | CedarDB recovery and both projects | C++ | 5,264 | Complete: three independent reviews, strict LLVM 22 and ASan/UBSan, historical numeric replay, two fresh 10,000-row lifecycles, six append recovery cases, healthy/crash mutations and short four-cell reporting diagnostic; Go application unchanged |
 | SlateDB Kubernetes | Rust | 2,456 | 88 offline tests, three independent reviews, 115,736 exact ACK keys, native fencing and PVC/PV-bound restart, retained setup and repeated cleanup. The last shared helpers were removed with the Pinot port. |
 | Pinot Kubernetes | Rust | 2,112 | Three independent reviews, 83 offline tests, native lifecycle and repeated cleanup. 40,000 control ACKs and 400,000 fault-case ACKs with exact latest-state reconciliation. Three live queries timed out during the worker pause. Historical trials replayed separately. |
-| GreptimeDB single-node | Rust | 105 | Rust now materializes the Docker build context. Both preparers passed the isolated Go 1.27.4 lifecycle and verified 64 metric samples and 72 log events per backend. The opt-in Rust archiver matched all 18 retained evidence files. Default archival still uses Python pending ownership receipts from the active cleanup path. The canonical Go 1.25.4 build remains open. 54 Python lines retired. |
+| GreptimeDB single-node | Rust | 105 | Complete build-context and archive migration. Two canonical Go 1.25.4 lifecycles verified 64 metrics and 72 logs per backend. The Python and Rust archive paths matched six ownership-bound files and 18 historical files. Wrong-project attempts and a retained reseed were rejected. The Rust archiver is now the default. |
 | Rayforce/DuckDB saved snapshots | C++ | 516 | The opt-in C++ report reducer reproduces both historical profiles using the seven source files named in those results. It rejects incomplete recorded source rosters, mismatched results and linked executables. Fresh snapshot qualification and coverage of the transitive body verifier remain open. Zero Python lines retired. |
 | Iceberg manifest interoperability | C++ | 774 | Opt-in C++ replay matched all four saved lanes on a 2,790,000-row snapshot. It retained DuckDB 1.5.5's aborted run as failed and verified DuckDB 2.0.1's expected SQL error. Live launch, fault injection and source-case validation remain Python. Zero Python lines retired. |
 | DuckDB/ZFS recovery | C++ | 4,260 | Partial. The normal Compose lifecycle selects the [packaged C++ boot profile](../../duckdb/zfs-recovery/reports/NATIVE_VM_PACKAGED_RECOVERY.json). Disk replacement, guest crash, standby promotion, legacy boot handoff and teardown passed. Archive replay checked 1,038,000 rows. Guest operations and the explicit legacy boot path still use Python. Zero lines retired. |

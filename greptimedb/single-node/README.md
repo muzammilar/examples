@@ -78,7 +78,7 @@ for real continuous-load datanode failures, disk replacement and region migratio
 It materializes regular files under ignored `.build/telemetry-workload/`, the
 build context for the Go client and health probe. It checks the source link
 and build paths and restores the prior generated context after an interrupted
-publish. The Python lifecycle script still archives completed runs.
+publish.
 `make check-prepare-rust` checks formatting, tests and strict Clippy offline
 with cached dependencies. Five offline controls passed. The previous Python
 preparer and the Rust preparer produced the same seven files with matching
@@ -90,26 +90,49 @@ one CPU and 2 GiB per service, and an internal network. Each run verified
 64 metric samples and 72 log events per backend, with zero missing, duplicate
 or incorrect values. Client and VictoriaLogs OCI runtime manifests and image
 configurations matched. Both completed cleanup and archived their evidence
-under the fixture's ignored results. The fixture used a cached Go 1.27.4 builder
-to fit the Docker disk budget. Execution with the tracked Go 1.25.4 builder
-remains pending. The subsequent interrupted-publication fix reproduced the
-live fixture's seven input hashes in an offline check.
+under the fixture's ignored results. Those two runs used a cached Go 1.27.4
+builder to fit the Docker disk budget. The subsequent interrupted-publication
+fix reproduced the live fixture's seven input hashes offline.
 
-The staged Rust archive controller is available through `make archive-lifecycle-rust`.
-It checks the cleanup marker, the selected Compose project's containers and
+`make docker-up` uses the Rust archive controller. It checks the cleanup marker,
+the selected Compose project's containers and
 volumes, and containers labeled with this checkout's Compose working directory.
 An interrupted move keeps its original file list and staged files in
 `results/.archive-pending`. Resume with the same Compose project after its
 containers and volumes are gone. Keep the lifecycle serial and use the same local
-Docker daemon and project name throughout. Historical cleanup markers lack those
-identities, so a volume retained under another project name cannot be attributed
-to this evidence. The default `make docker-up` still uses the Python archiver.
+Docker daemon and project name throughout.
 
-Eight archive controls passed against a fake Docker CLI. Using read-only queries
+Single-node `make up` records the Compose project and Docker daemon in
+`results/owner.json` before seeding. `make down` checks that owner before any
+backend call and includes it in the successful `cleanup.json` receipt. If seed
+stops while writing the owner, retry `make up` with the same project and daemon.
+A process interruption before publication cannot leave a partly written active
+owner. Use `make test` for a retained workload. Before reseeding, run `make down`,
+`make docker-down`, then `make docker-up` to archive the previous run. The
+controller moves the owner with the completed evidence. The next seed can bind
+a different project or daemon after archival. Historical markers retain
+their earlier checks and lack independent project or daemon attribution. Cluster
+and kind workloads keep their argument-free seed and cleanup commands.
+The host checks ownership before `make test` or `make benchmark` rotates reports
+and before `make docker-down` removes resources.
+
+Thirteen archive controls passed against a fake Docker CLI. Using read-only queries
 against local Docker 29.5.3, Python and Rust archived copies of three retained
 result sets with matching paths, modes and SHA-256 hashes for all 18 files
 (499,037 bytes). Both preserved evidence when the daemon was unavailable. The
-qualification project remained empty before and after the check.
+qualification project remained empty before and after the check. Seven Go tests
+with mocked backend responses verified the old and bound formats, checked owner
+publication before a backend mutation, rejected foreign operations with zero
+backend requests and preserved prior evidence through a failed retry.
+
+Two additional isolated ARM64 lifecycles with the unchanged Go 1.25.4 Dockerfile
+each verified **64 metrics and 72 logs per backend** with zero missing, duplicate
+or wrong values. Python and Rust archived the first new ownership-bound run with
+identical modes and SHA-256 hashes across **six files / 2,349 bytes**. The Rust
+default then archived that evidence during startup and completed a fresh lifecycle.
+Retained reseed, wrong-project testing and wrong-project teardown were rejected,
+and all five checked evidence files kept their hashes. Both workloads and their
+infrastructure cleaned up successfully. These are lifecycle checks.
 
 ## Future work / TODO
 
@@ -123,7 +146,7 @@ a separately selected depth; this list does not restart paused experiments.
 
 ## File organization
 
-- [`scripts/`](scripts/): lifecycle, fault and report controllers.
+- [`context-preparer/`](context-preparer/): Rust build-context and result-archive controllers.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
