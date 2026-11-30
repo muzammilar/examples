@@ -1,7 +1,8 @@
 """Guard the native maintenance scope and the complete-body oracle."""
 
-import unittest
+import json
 import tempfile
+import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -68,6 +69,45 @@ class NativeMaintenance(unittest.TestCase):
         planned.assert_not_called()
         call.assert_not_called()
         sampler.close.assert_called_once()
+
+    def test_unsealed_launch_lists_and_preserves_candidates_without_stopping(self):
+        for observed in ([], ["a" * 64]):
+            with (
+                self.subTest(observed=observed),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                root = Path(directory)
+                sampler = Mock()
+                sampler.close.return_value = ([], {})
+                with (
+                    patch.object(
+                        maintenance.control, "call", return_value="\n".join(observed)
+                    ) as call,
+                    patch.object(maintenance.control, "owned") as owned,
+                ):
+                    errors = maintenance.finish_cli(
+                        root,
+                        lambda: maintenance.record_unsealed_launch(root, "probe"),
+                        sampler,
+                        [],
+                    )
+                call.assert_called_once_with(
+                    [
+                        "docker", "ps", "--all", "--no-trunc", "-q",
+                        "--filter", "name=^/probe$",
+                    ]
+                )
+                owned.assert_not_called()
+                sampler.close.assert_called_once()
+                self.assertEqual(
+                    json.loads((root / "unsealed-launch.json").read_text()),
+                    {"name": "probe", "observed_ids": observed},
+                )
+                if observed:
+                    self.assertEqual(len(errors), 1)
+                    self.assertIn("unsealed native maintenance launch", errors[0])
+                else:
+                    self.assertEqual(errors, [])
 
     def test_stale_rewrite_success_cannot_pass_a_conflict_rejection_test(self):
         with tempfile.TemporaryDirectory() as directory:

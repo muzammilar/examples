@@ -371,24 +371,28 @@ def authoritative_catalog(root, table, storage, checks):
     }
 
 
-def inspect_cli(name, image_id, identifier=None):
-    if identifier is None:
-        ids = control.call(
-            [
-                "docker",
-                "ps",
-                "--all",
-                "--no-trunc",
-                "-q",
-                "--filter",
-                "name=^/" + name + "$",
-            ]
-        ).split()
-        if not ids:
-            return None
-        if len(ids) != 1:
-            raise RuntimeError("ambiguous native maintenance owner")
-        identifier = ids[0]
+def planned_cli_ids(name):
+    return control.call(
+        [
+            "docker",
+            "ps",
+            "--all",
+            "--no-trunc",
+            "-q",
+            "--filter",
+            "name=^/" + name + "$",
+        ]
+    ).split()
+
+
+def record_unsealed_launch(root, name):
+    ids = planned_cli_ids(name)
+    control.save(root / "unsealed-launch.json", {"name": name, "observed_ids": ids})
+    if ids:
+        raise RuntimeError("unsealed native maintenance launch; preserve for inspection")
+
+
+def inspect_cli(name, image_id, identifier):
     if not re.fullmatch(r"[0-9a-f]{64}", identifier):
         raise RuntimeError("invalid native maintenance container ID")
     value = control.owned(identifier, "runner")
@@ -624,18 +628,20 @@ def run(mode="baseline"):
     failure, result, identifier = None, None, None
     creation_attempted = False
 
-    def planned():
+    def created():
+        if identifier is None:
+            return record_unsealed_launch(root, name)
         return inspect_cli(name, image["Id"], identifier)
 
     try:
-        if planned() is not None:
+        if planned_cli_ids(name):
             raise RuntimeError("planned native maintenance already exists")
         control.save(
             root / "planned.json",
             {"name": name, "project": control.PROJECT, "service": "runner"},
         )
         creation_attempted = True
-        identifier = control.call(
+        returned_id = control.call(
             (
                 control.COMPOSE + ["-f", "deploy/compose/docker-compose.http.yml"]
                 if mode.startswith("connector-http")
@@ -662,9 +668,10 @@ def run(mode="baseline"):
             ],
             env=env,
         ).strip()
-        value = planned()
-        if value is None or value["Id"] != identifier or value["Image"] != image["Id"]:
-            raise RuntimeError("created native workload identity differs")
+        if not re.fullmatch(r"[0-9a-f]{64}", returned_id):
+            raise RuntimeError("invalid native maintenance container ID")
+        identifier = returned_id
+        value = created()
         control.check_caps(value, "recovery-compactor")  # Same 2 CPU / 2 GiB budget.
         control.check_mounts(value, root)
         networks = {
@@ -715,14 +722,14 @@ def run(mode="baseline"):
             while not (root / "native-complete").exists():
                 if time.monotonic() >= deadline:
                     raise TimeoutError("native maintenance sequence timed out")
-                if not planned()["State"]["Running"]:
+                if not created()["State"]["Running"]:
                     break  # Retain the ordinary exit/log diagnostics below.
                 time.sleep(0.1)
             if (root / "native-complete").exists():
                 control.wait_coverage(sampler, ["duckdb-cli"], time.time_ns())
                 control.save_text(root / "native-finish", "finish\n")
         control.call(["docker", "wait", identifier], timeout=600)
-        value = planned()
+        value = created()
         control.save(root / "ended.json", control.state(value))
         logs = subprocess.run(
             ["docker", "logs", identifier],
@@ -772,7 +779,7 @@ def run(mode="baseline"):
     finally:
         cleanup_errors = finish_cli(
             root,
-            planned,
+            created,
             sampler,
             (storage, query),
             creation_attempted=creation_attempted,
