@@ -4,36 +4,36 @@ import tempfile
 from pathlib import Path
 import unittest
 
-from journal_corruption import choose_acknowledged_insert, frames
-from journal_header import (
-    compare_prefix_restore,
-    damage_header,
-    suffix_acknowledgements,
-)
-from test_journal_corruption import fixture
+from journal_header import compare_prefix_restore
+from test_journal_corruption import fixture, history
+from write_journal_results import apply_edit, fault_plan
 
 
 class HeaderFaultGuards(unittest.TestCase):
     def test_single_header_bit_changes_no_payload_or_suffix(self):
         data, acknowledged = fixture()
-        selected = choose_acknowledged_insert(data, acknowledged)
-        for mode in ("magic", "version"):
-            with self.subTest(mode=mode):
-                changed, fault = damage_header(data, selected, mode)
-                self.assertEqual(len(changed), len(data))
-                self.assertEqual(
-                    sum(a != b for a, b in zip(data, changed, strict=True)), 1
-                )
-                self.assertEqual((fault["old_byte"] ^ fault["new_byte"]).bit_count(), 1)
-                self.assertEqual(
-                    changed[selected["payload_offset"] :],
-                    data[selected["payload_offset"] :],
-                )
-                with self.assertRaises(ValueError):
-                    frames(changed)
-        self.assertEqual(
-            suffix_acknowledgements(data, selected["offset"], acknowledged), {3, 5}
-        )
+        with tempfile.TemporaryDirectory() as temporary:
+            witness = history(Path(temporary).resolve() / "history.jsonl", acknowledged)
+            plan = fault_plan(data, witness)
+            selected = plan["selected"]
+            for mode in ("magic", "version"):
+                with self.subTest(mode=mode):
+                    fault = plan["edits"][mode]
+                    changed = apply_edit(data, fault)
+                    self.assertEqual(len(changed), len(data))
+                    self.assertEqual(
+                        sum(a != b for a, b in zip(data, changed, strict=True)), 1
+                    )
+                    self.assertEqual(
+                        (fault["old_byte"] ^ fault["new_byte"]).bit_count(), 1
+                    )
+                    self.assertEqual(
+                        changed[selected["payload_offset"] :],
+                        data[selected["payload_offset"] :],
+                    )
+                    with self.assertRaisesRegex(ValueError, "unsupported pinned frame"):
+                        fault_plan(changed, witness)
+        self.assertEqual(plan["suffix_acknowledged_ids"], [3, 5])
 
     def test_loss_oracle_rejects_wrong_bodies_and_unpredicted_missing_rows(self):
         with tempfile.TemporaryDirectory() as directory:

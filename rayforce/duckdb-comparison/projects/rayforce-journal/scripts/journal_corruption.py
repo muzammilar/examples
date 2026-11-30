@@ -10,7 +10,6 @@ import os
 from pathlib import Path
 import re
 import resource
-import struct
 import time
 import uuid
 
@@ -24,114 +23,7 @@ from journal_tail import (
     require_empty_project,
 )
 from live_journal import reconcile
-
-
-# Pinned serde.h v3 layout, used only to locate a controlled fault. Native CLI
-# validation/replay remains authoritative; this is not a replacement decoder.
-HEADER = struct.Struct("<IBBBBq")
-INSERT = re.compile(
-    rb"\(insert 'trades \(list \[(\d+)\] \[(\d+)\] \[(\d+)\] \[(\d+)\] \[(\d+)\] \[(\d+)\]\)\)"
-)
-
-
-def frames(data):
-    if data[:8] != b"RAYJLG1\0" or len(data) < 16:
-        raise ValueError("expected pinned generation preamble")
-    offset, result = 16, []
-    while offset < len(data):
-        if offset + HEADER.size > len(data):
-            raise ValueError("incomplete frame header")
-        prefix, version, flags, endian, message, size = HEADER.unpack_from(data, offset)
-        if (
-            prefix != 0xCEFADEFA
-            or version != 3
-            or endian != 0
-            or not 0 < size <= 256 * 1024**2
-        ):
-            raise ValueError("unsupported pinned frame")
-        end = offset + HEADER.size + size
-        if end > len(data):
-            raise ValueError("incomplete frame payload")
-        result.append(
-            {
-                "offset": offset,
-                "payload_offset": offset + HEADER.size,
-                "end": end,
-                "flags": flags,
-                "message": message,
-            }
-        )
-        offset = end
-    return result
-
-
-def choose_acknowledged_insert(data, acknowledged):
-    candidates = []
-    all_frames = frames(data)
-    for index, frame in enumerate(all_frames):
-        payload = data[frame["payload_offset"] : frame["end"]]
-        if (
-            frame["flags"]
-            or frame["message"] != 1
-            or len(payload) < 10
-            or payload[:2] != b"\xf3\x00"
-        ):
-            continue
-        length = struct.unpack_from("<q", payload, 2)[0]
-        if length != len(payload) - 10:
-            continue
-        match = INSERT.fullmatch(payload[10:])
-        if match:
-            row = list(map(int, match.groups()))
-            if acknowledged.get(row[0]) == row:
-                candidates.append(
-                    dict(
-                        frame,
-                        index=index,
-                        row=row,
-                        price_digit_offset=frame["payload_offset"]
-                        + 10
-                        + match.end(6)
-                        - 1,
-                    )
-                )
-    if len(candidates) < 3:
-        raise ValueError("need at least three acknowledged active-log inserts")
-    selected = candidates[len(candidates) // 2]
-    if selected["index"] in (0, len(all_frames) - 1):
-        raise ValueError("fault must be interior, with frames on both sides")
-    return dict(
-        selected,
-        total_frames=len(all_frames),
-        acknowledged_insert_frames=len(candidates),
-    )
-
-
-def mutate(data, selected, mode):
-    changed = bytearray(data)
-    if mode == "invalid-type":
-        offset, value = selected["payload_offset"], 127
-    elif mode == "valid-literal":
-        offset = selected["price_digit_offset"]
-        if not ord("0") <= data[offset] <= ord("9"):
-            raise ValueError("price fault does not point at an ASCII digit")
-        value = data[offset] ^ 1  # 0↔1, 2↔3, …, 8↔9: valid syntax, one-bit change.
-    else:
-        raise ValueError("unknown payload fault")
-    before = changed[offset]
-    changed[offset] = value
-    if frames(data) != frames(changed) or before == value:
-        raise RuntimeError("fault changed framing or did not change payload")
-    details = {
-        "offset": offset,
-        "old_byte": before,
-        "new_byte": value,
-        "bits_changed": (before ^ value).bit_count(),
-    }
-    if mode == "valid-literal":
-        details["expected_mutated_row"] = list(selected["row"])
-        details["expected_mutated_row"][-1] += value - before
-    return bytes(changed), details
+import write_journal_results as native_evidence
 
 
 def compare_complete_exports(good, bad):
@@ -174,6 +66,7 @@ def validated(root, expected_frames, expected_bytes):
 
 
 def run(source):
+    native_evidence.preflight()
     started, cpu = time.monotonic_ns(), time.process_time_ns()
     source = source.resolve(strict=True)
     if not source.is_relative_to((bench.RESULTS / "journal-live").resolve()):
@@ -190,15 +83,10 @@ def run(source):
     events = [
         json.loads(line) for line in (source / "history.jsonl").read_text().splitlines()
     ]
-    intents = {e["id"]: e["row"] for e in events if e["kind"] == "intent"}
-    acknowledged = {
-        e["id"]: intents[e["id"]]
-        for e in events
-        if e["kind"] == "write" and e["status"] == "ok"
-    }
     original = fingerprint(sorted((source / "state").glob("journal*")))
     data = (source / "state/journal.log").read_bytes()
-    selected = choose_acknowledged_insert(data, acknowledged)
+    plan = native_evidence.fault_plan(data, source / "history.jsonl")
+    selected = plan["selected"]
     root = bench.RESULTS / "journal-corruption" / uuid.uuid4().hex
     root.mkdir(parents=True)
     ingestion.save(
@@ -221,6 +109,7 @@ def run(source):
                 ).hexdigest()
                 for p in [
                     Path(__file__),
+                    *native_evidence.SOURCES,
                     bench.ROOT / "projects/rayforce-journal/scripts/journal_tail.py",
                     bench.ROOT / "projects/rayforce-journal/scripts/journal_volume.py",
                     bench.ROOT / "projects/rayforce-journal/scripts/journal_restore.py",
@@ -236,7 +125,8 @@ def run(source):
     )
     fault_records, jobs, native_files = {}, {}, {}
     for mode in ("invalid-type", "valid-literal"):
-        changed, fault = mutate(data, selected, mode)
+        fault = plan["edits"][mode]
+        changed = native_evidence.apply_edit(data, fault)
         stage = root / mode
         clone_native(source / "state", stage / "state")
         with (stage / "state/journal.log").open("wb") as stream:

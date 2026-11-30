@@ -19,6 +19,7 @@ from journal import inspect_owned
 from journal_restore import archive_compressibility, fingerprint
 import journal_volume
 from live_journal import reconcile
+import write_journal_results as native_evidence
 
 
 VERIFY = """(println "BOOT_REACHED")
@@ -59,28 +60,15 @@ def clone_native(source, destination):
 
 def repair_known_tail(damaged, repaired, validated_bytes, known_log):
     """Only remove our exact synthetic trailer from a verified known prefix."""
-    log = damaged / "journal.log"
-    if (
-        log.is_symlink()
-        or validated_bytes != known_log["bytes"]
-        or log.stat().st_size != validated_bytes + 3
-    ):
+    if type(validated_bytes) is not int or validated_bytes != known_log["bytes"]:
         raise ValueError("repair is not the known three-byte tail")
-    digest = hashlib.sha256()
-    with log.open("rb") as stream:
-        remaining = validated_bytes
-        while remaining:
-            chunk = stream.read(min(1024 * 1024, remaining))
-            if not chunk:
-                raise ValueError("known prefix is incomplete")
-            digest.update(chunk)
-            remaining -= len(chunk)
-        if (
-            stream.read() != b"\x01\x02\x03"
-            or digest.hexdigest() != known_log["sha256"]
-        ):
-            raise ValueError("unknown trailer or altered prefix; do not truncate")
+    native_evidence.check_known_tail(
+        damaged / "journal.log", validated_bytes, known_log["sha256"]
+    )
     clone_native(damaged, repaired)
+    native_evidence.check_known_tail(
+        repaired / "journal.log", validated_bytes, known_log["sha256"]
+    )
     with (repaired / "journal.log").open("r+b") as stream:
         stream.truncate(validated_bytes)
         stream.flush()
@@ -256,6 +244,7 @@ def native_job(root, validate_only=False, aof_mode=None):
 
 
 def run(source):
+    native_evidence.preflight()
     started, cpu = time.monotonic_ns(), time.process_time_ns()
     source = source.resolve(strict=True)
     if not source.is_relative_to((bench.RESULTS / "journal-live").resolve()):
@@ -292,6 +281,7 @@ def run(source):
                 ).hexdigest()
                 for p in [
                     Path(__file__),
+                    *native_evidence.SOURCES,
                     bench.ROOT / "projects/rayforce-journal/scripts/journal_volume.py",
                     bench.ROOT / "projects/rayforce-journal/scripts/journal_restore.py",
                     bench.ROOT / "projects/rayforce-journal/scripts/live_journal.py",

@@ -14,7 +14,6 @@ import uuid
 
 import experiment as bench
 import ingestion
-from journal_corruption import INSERT, choose_acknowledged_insert, frames
 from journal_restore import fingerprint
 from journal_tail import (
     clone_native,
@@ -23,33 +22,7 @@ from journal_tail import (
     require_empty_project,
 )
 from live_journal import reconcile
-
-
-def damage_header(data, selected, mode):
-    offset = selected["offset"] + {"magic": 0, "version": 4}[mode]
-    changed = bytearray(data)
-    changed[offset] ^= 1 if mode == "magic" else 4
-    return bytes(changed), {
-        "offset": offset,
-        "old_byte": data[offset],
-        "new_byte": changed[offset],
-    }
-
-
-def suffix_acknowledgements(data, offset, acknowledged):
-    lost = set()
-    for frame in frames(data):
-        if frame["offset"] < offset or frame["flags"] or frame["message"] != 1:
-            continue
-        payload = data[frame["payload_offset"] : frame["end"]]
-        match = INSERT.fullmatch(payload[10:]) if payload[:2] == b"\xf3\0" else None
-        if match:
-            row = list(map(int, match.groups()))
-            if acknowledged.get(row[0]) == row:
-                lost.add(row[0])
-    if not lost:
-        raise ValueError("selected cut does not remove witnessed acknowledgements")
-    return lost
+import write_journal_results as native_evidence
 
 
 def compare_prefix_restore(good, truncated, expected_missing):
@@ -82,6 +55,7 @@ def compare_prefix_restore(good, truncated, expected_missing):
 
 
 def run(source):
+    native_evidence.preflight()
     started, cpu = time.monotonic_ns(), time.process_time_ns()
     source = source.resolve(strict=True)
     if not source.is_relative_to((bench.RESULTS / "journal-live").resolve()):
@@ -98,20 +72,16 @@ def run(source):
     events = [
         json.loads(line) for line in (source / "history.jsonl").read_text().splitlines()
     ]
-    intents = {e["id"]: e["row"] for e in events if e["kind"] == "intent"}
-    acknowledged = {
-        e["id"]: intents[e["id"]]
-        for e in events
-        if e["kind"] == "write" and e["status"] == "ok"
-    }
     original = fingerprint(sorted((source / "state").glob("journal*")))
     data = (source / "state/journal.log").read_bytes()
-    selected = choose_acknowledged_insert(data, acknowledged)
-    lost = suffix_acknowledgements(data, selected["offset"], acknowledged)
+    plan = native_evidence.fault_plan(data, source / "history.jsonl")
+    selected = plan["selected"]
+    lost = set(plan["suffix_acknowledged_ids"])
     root = bench.RESULTS / "journal-header" / uuid.uuid4().hex
     root.mkdir(parents=True)
     tracked = [
         Path(__file__),
+        *native_evidence.SOURCES,
         bench.ROOT / "projects/rayforce-journal/scripts/journal_corruption.py",
         bench.ROOT / "projects/rayforce-journal/scripts/journal_tail.py",
         bench.ROOT / "projects/rayforce-journal/scripts/journal_restore.py",
@@ -145,7 +115,8 @@ def run(source):
     for mode in ("magic", "version"):
         stage = root / mode
         clone_native(source / "state", stage / "state")
-        changed, details = damage_header(data, selected, mode)
+        details = plan["edits"][mode]
+        changed = native_evidence.apply_edit(data, details)
         with (stage / "state/journal.log").open("wb") as stream:
             stream.write(changed)
             stream.flush()

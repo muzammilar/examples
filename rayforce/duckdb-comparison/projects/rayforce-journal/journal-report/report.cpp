@@ -1,12 +1,8 @@
 #include "report.hpp"
+#include "evidence.hpp"
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <fstream>
-#include <iomanip>
 #include <map>
-#include <memory>
-#include <openssl/evp.h>
 #include <regex>
 #include <set>
 #include <sstream>
@@ -14,18 +10,7 @@
 namespace journal_report {
 std::string_view source_sha256() { return JOURNAL_SOURCE_SHA256; }
 namespace {
-namespace fs = std::filesystem;
-using nlohmann::json;
-void require(bool condition, const char *message) {
-  if (!condition)
-    throw std::runtime_error(message);
-}
-std::uint64_t integer(const json &v) {
-  require(v.is_number_integer() &&
-              (v.is_number_unsigned() || v.get<std::int64_t>() >= 0),
-          "invalid nonnegative counter");
-  return v.get<std::uint64_t>();
-}
+using namespace evidence;
 void add(std::uint64_t &a, std::uint64_t b) {
   require(b <= UINT64_MAX - a, "counter overflow");
   a += b;
@@ -41,112 +26,6 @@ std::uint64_t decimal(const std::string &text) {
           "invalid native integer");
   return std::stoull(text);
 }
-std::string encoded(const unsigned char *bytes, unsigned count) {
-  std::ostringstream out;
-  out << std::hex << std::setfill('0');
-  for (unsigned i = 0; i < count; ++i)
-    out << std::setw(2) << unsigned(bytes[i]);
-  return out.str();
-}
-std::string hash(const std::string &bytes) {
-  std::array<unsigned char, EVP_MAX_MD_SIZE> result{};
-  unsigned size = 0;
-  require(EVP_Digest(bytes.data(), bytes.size(), result.data(), &size,
-                     EVP_sha256(), nullptr) == 1,
-          "SHA failed");
-  return encoded(result.data(), size);
-}
-class Evidence {
-  fs::path root;
-  std::map<fs::path, std::string> used;
-
-public:
-  explicit Evidence(const fs::path &path) : root(fs::canonical(path)) {}
-  fs::path owned(const fs::path &path, bool directory = false) const {
-    const auto absolute = fs::absolute(path).lexically_normal(),
-               relative = absolute.lexically_relative(root);
-    require(!relative.empty() && *relative.begin() != "..",
-            "evidence escaped example");
-    for (auto p = absolute;; p = p.parent_path()) {
-      require(!fs::is_symlink(fs::symlink_status(p)), "linked evidence");
-      if (p == p.root_path())
-        break;
-    }
-    require(directory ? fs::is_directory(absolute)
-                      : fs::is_regular_file(absolute),
-            "missing/non-regular evidence");
-    return absolute;
-  }
-  std::string digest(const fs::path &path) const {
-    std::ifstream input(owned(path), std::ios::binary);
-    require(bool(input), "cannot hash evidence");
-    using Context = std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)>;
-    Context context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-    require(context &&
-                EVP_DigestInit_ex(context.get(), EVP_sha256(), nullptr) == 1,
-            "SHA initialization failed");
-    std::array<char, 65536> block{};
-    while (input.read(block.data(), block.size()) || input.gcount())
-      require(EVP_DigestUpdate(context.get(), block.data(), input.gcount()) ==
-                  1,
-              "SHA update failed");
-    require(input.eof() && !input.bad(), "evidence read failed");
-    std::array<unsigned char, EVP_MAX_MD_SIZE> output{};
-    unsigned size = 0;
-    require(EVP_DigestFinal_ex(context.get(), output.data(), &size) == 1,
-            "SHA finalization failed");
-    return encoded(output.data(), size);
-  }
-  std::string sha(const fs::path &path) {
-    const auto p = owned(path);
-    if (!used.contains(p))
-      used[p] = digest(p);
-    return used.at(p);
-  }
-  std::string bytes(const fs::path &path) {
-    const auto p = owned(path);
-    const auto expected = sha(p);
-    std::ifstream input(p, std::ios::binary);
-    require(bool(input), "cannot read evidence");
-    std::string body;
-    std::array<char, 65536> block{};
-    while (input.read(block.data(), block.size()) || input.gcount()) {
-      require(body.size() + input.gcount() <= 256 * 1024 * 1024,
-              "journal evidence exceeds 256 MiB");
-      body.append(block.data(), input.gcount());
-    }
-    require(input.eof() && !input.bad() && hash(body) == expected,
-            "evidence changed before parsing");
-    return body;
-  }
-  std::string text(const fs::path &path) {
-    const auto raw = bytes(path);
-    std::string result;
-    result.reserve(raw.size());
-    for (std::size_t i = 0; i < raw.size(); ++i) {
-      if (raw[i] == '\r') {
-        result += '\n';
-        if (i + 1 < raw.size() && raw[i + 1] == '\n')
-          ++i;
-      } else
-        result += raw[i];
-    }
-    return result;
-  }
-  json get(const fs::path &path) { return json::parse(bytes(path)); }
-  fs::path local(const fs::path &base, const std::string &name) const {
-    const fs::path relative(name);
-    require(!relative.empty() && !relative.is_absolute() &&
-                std::find(relative.begin(), relative.end(), "..") ==
-                    relative.end(),
-            "invalid relative evidence path");
-    return owned(base / relative);
-  }
-  void finish() const {
-    for (const auto &[p, expected] : used)
-      require(digest(p) == expected, "evidence changed during reduction");
-  }
-};
 json io_counters(const std::string &text) {
   if (text.find_first_not_of(" \r\n\t") != text.npos &&
       text.substr(text.find_first_not_of(" \r\n\t"),

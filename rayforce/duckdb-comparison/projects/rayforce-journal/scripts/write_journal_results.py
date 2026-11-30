@@ -11,7 +11,15 @@ import tempfile
 PROJECT = Path(__file__).resolve().parents[1]
 ROOT = PROJECT.parents[1]
 BINARY = PROJECT / ".build/journal-report/journal-report"
-INPUTS = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp")
+INPUTS = (
+    "CMakeLists.txt",
+    "main.cpp",
+    "report.cpp",
+    "report.hpp",
+    "evidence.hpp",
+    "faults.cpp",
+)
+SOURCES = (Path(__file__), *(PROJECT / "journal-report" / name for name in INPUTS))
 
 
 def digest(path):
@@ -27,24 +35,61 @@ def identity():
     ).hexdigest(), digest(BINARY)
 
 
-def reduce(root):
+def preflight():
     before = identity()
     compiled = subprocess.check_output(
         [str(BINARY), "--source-sha256"], text=True, env={}, timeout=30
     ).strip()
     if compiled != before[0] or identity() != before:
         raise RuntimeError("Journal reporter is stale; run make build-journal-report")
-    result = json.loads(
-        subprocess.check_output(
-            [str(BINARY), str(ROOT), str(root.absolute())],
-            text=True,
-            env={},
-            timeout=300,
-        )
+    return before
+
+
+def run_native(*arguments, data=None, rejection=None):
+    before = preflight()
+    finished = subprocess.run(
+        [BINARY, *map(str, arguments)],
+        input=data,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE if rejection else None,
+        env={},
+        timeout=300,
     )
-    if identity() != before or result["publisher_sha256"] != before[0]:
+    if identity() != before:
+        raise RuntimeError("Journal reporter changed during verification")
+    if finished.returncode and rejection:
+        raise rejection(finished.stderr.decode(errors="replace").strip())
+    finished.check_returncode()
+    return json.loads(finished.stdout), before[0]
+
+
+def reduce(root):
+    result, source = run_native(ROOT, root.absolute())
+    if result["publisher_sha256"] != source:
         raise RuntimeError("Journal reporter changed during reduction")
     return result
+
+
+def fault_plan(data, history):
+    result, _ = run_native(
+        "--fault-plan", history.absolute(), data=data, rejection=ValueError
+    )
+    return result
+
+
+def apply_edit(data, details):
+    offset = details["offset"]
+    if not 0 <= offset < len(data) or data[offset] != details["old_byte"]:
+        raise RuntimeError("Journal bytes do not match the planned edit")
+    changed = bytearray(data)
+    changed[offset] = details["new_byte"]
+    return changed
+
+
+def check_known_tail(path, validated_bytes, checksum):
+    run_native(
+        "--check-tail", path.absolute(), validated_bytes, checksum, rejection=ValueError
+    )
 
 
 def sync_directory(path):

@@ -22,6 +22,7 @@ are currently paused; these commands document the existing workflows.
 ## Files
 
 - `scripts/`: project controllers and report generation.
+- `journal-report/`: host C++ proof for report publication, fault placement and exact tail admission.
 - `tests/`: offline tests, when present; run the parent lab's controller checks.
 - `docs/`: detailed procedures and limitations, when present.
 - `reports/`: compact tracked measurements, when present.
@@ -56,3 +57,24 @@ volume crash and volume lock fixtures matched the previous Python calculations.
 The native report records its own compiled source identity. Historical raw
 inputs were unavailable, so replay against those runs and fresh engine
 validation remain pending. All nine existing reports retain their results.
+
+## Offline fault and tail controls
+
+`make check-controls` runs the native fault-planning and tail-admission checks.
+The tail verifier checks the known prefix and exact three-byte trailer on the
+damaged original and the new copy before truncating the copy. The interior
+fault planner finds a matching acknowledged insert and reports the predicted
+suffix loss. Rayforce still validates and replays the files, and the existing
+body oracle still checks full CSV exports.
+
+A nonnetworked Rayforce 3.0.2 arm64 fixture produced 11 frames and ten exported
+rows. The external ACKs in this fixture are projected. Framing accepted the
+invalid type, and replay rejected it. A valid literal change replayed with one
+incorrect body. Both header edits rejected replay. The truncated copy replayed
+and lost five acknowledged IDs. Repair of the torn trailer restored all
+11 frames. These checks used the local library and isolated copies. The Docker
+recovery cases and earlier failed reports stay as recorded.
+
+Host controller wall time includes the verifier. Parent-process CPU and memory
+counters exclude the verifier subprocess, so those values have a narrower
+scope than before this port. No fresh performance trial ran.

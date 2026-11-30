@@ -25,6 +25,8 @@ export JOURNAL_RESULT JOURNAL_REPORT_OUTPUT
 .PHONY: guard-journal-report build-journal-report check-journal-report report-native
 guard-journal-report:
 	@test ! -L .build && test ! -L "$(REPORT_BUILD)" || { echo 'Refuse linked journal report build ancestry'; exit 1; }
+	@links=$$(find journal-report -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Refuse linked journal report source'; exit 1; }
 	@if test -d "$(REPORT_BUILD)"; then \
 	  links=$$(find "$(REPORT_BUILD)" -type l -print -quit) || exit 1; \
 	  test -z "$$links" || { echo 'Refuse linked journal report build contents'; exit 1; }; \

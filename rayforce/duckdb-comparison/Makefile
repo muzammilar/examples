@@ -23,7 +23,7 @@ up:
 	python3 scripts/experiment.py prepare
 test: check-controls
 	python3 scripts/experiment.py test
-check-controls: native-snapshot-build build-aof-proof
+check-controls: native-snapshot-build build-aof-proof build-journal-report
 	python3 -m unittest test_controller test_ingestion test_persistence test_live_journal test_journal_tail test_journal_corruption test_journal_header test_aof test_duckdb_recovery
 benchmark:
 	python3 scripts/experiment.py benchmark
@@ -111,7 +111,10 @@ report-journal-tail:
 	@test -n "$(TAIL_RESULT)" || { echo 'Set TAIL_RESULT to an explicit journal-tail result directory'; exit 1; }
 	python3 projects/rayforce-journal/scripts/publish_tail_results.py "$(TAIL_RESULT)"
 
-.PHONY: test-journal-interior-corruption
+.PHONY: build-journal-report test-journal-interior-corruption
+build-journal-report:
+	$(MAKE) -C projects/rayforce-journal build-journal-report
+
 test-journal-interior-corruption: check-controls
 	@test -n "$(JOURNAL_SOURCE)" || { echo 'Set JOURNAL_SOURCE to a completed journal-live result directory'; exit 1; }
 	python3 projects/rayforce-journal/scripts/journal_corruption.py "$(JOURNAL_SOURCE)"
