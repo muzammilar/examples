@@ -236,144 +236,56 @@ def namespace():
         )
 
 
-def job(role, case_id, output=None, mode="verify"):
+def job(role, case_id, output=None, mode="verify", *, expected_sha=None):
+    import report
+
+    _, reporter_sha = report.require_reporter()
+    if expected_sha is not None and reporter_sha != expected_sha:
+        raise RuntimeError("order history reporter changed during the experiment")
     data = owner()
-    if mode not in ("verify", "diagnose"):
-        raise ValueError("invalid verification mode")
     if len(case_id) != 32 or any(c not in "0123456789abcdef" for c in case_id):
         raise ValueError("invalid case ID")
     plan = json.loads((WITNESS / case_id / "case.json").read_text())
-    if plan["run_id"] != case_id:
-        raise RuntimeError("witness identity changed")
-    if role not in ("producer", "reader", "verify"):
-        raise ValueError("invalid workload role")
-    if os.getuid() == 0:
-        raise RuntimeError("use a non-root host UID for the witness Pods")
-    image = (
-        "kafka-strimzi-producer:dev"
-        if role == "producer"
-        else "kafka-strimzi-consumer:dev"
-    )
-    binary = (
-        "/usr/local/bin/order-producer"
-        if role == "producer"
-        else "/usr/local/bin/order-consumer"
-    )
     suffix = uuid.uuid4().hex[:8] if role == "verify" else ""
     name = f"{role}-{case_id[:16]}" + ("-" + suffix if suffix else "")
-    case_path = "/var/lab/witness/" + case_id
+    relative = ""
     if role == "verify":
-        if output is None or not output.resolve().is_relative_to(
-            (RESULTS / "cases" / case_id).resolve()
-        ):
+        if output is None:
             raise ValueError("verifier output must belong to this case")
-        output.mkdir(parents=True, exist_ok=False)
-        # Result mounts are under the separately exposed example control tree.
+        output = Path(output).absolute()
+        if output.resolve() != output or not output.is_relative_to(
+            RESULTS / "cases" / case_id
+        ):
+            raise ValueError("verifier output must be unlinked and belong to this case")
         relative = str(output.relative_to(RESULTS))
-        volumes = [
-            {"name": "witness", "hostPath": {"path": case_path, "type": "Directory"}},
-            {
-                "name": "output",
-                "hostPath": {
-                    "path": "/var/lab/control/" + relative,
-                    "type": "Directory",
-                },
-            },
-        ]
-        mounts = [
-            {"name": "witness", "mountPath": "/witness", "readOnly": True},
-            {"name": "output", "mountPath": "/output"},
-        ]
-        gate = "/output/start"
-        environment = [
-            {"name": "MODE", "value": mode},
-            {"name": "OUTPUT_DIR", "value": "/output"},
-        ]
-    else:
-        volumes = [
-            {"name": "witness", "hostPath": {"path": case_path, "type": "Directory"}}
-        ]
-        mounts = [{"name": "witness", "mountPath": "/witness"}]
-        gate = "/witness/start-" + role
-        environment = []
-    environment.append({"name": "WITNESS_DIR", "value": "/witness"})
-    script = 'for i in $(seq 1 300); do if [ -f "$1" ]; then exec "$2"; fi; sleep 1; done; echo startup-gate-timeout >&2; exit 1'
-    spec = {
-        "apiVersion": "batch/v1",
-        "kind": "Job",
-        "metadata": {
-            "name": name,
-            "namespace": NAMESPACE,
-            "labels": {
-                LABEL: data["owner"],
-                "lab.example/case": case_id,
-                "lab.example/role": role,
-            },
-        },
-        "spec": {
-            "backoffLimit": 0,
-            "activeDeadlineSeconds": plan["duration_seconds"] + 300,
-            "template": {
-                "metadata": {
-                    "labels": {
-                        LABEL: data["owner"],
-                        "lab.example/case": case_id,
-                        "lab.example/role": role,
-                    }
-                },
-                "spec": {
-                    "nodeName": CLUSTER + "-control-plane",
-                    "tolerations": [
-                        {
-                            "key": "node-role.kubernetes.io/control-plane",
-                            "operator": "Exists",
-                            "effect": "NoSchedule",
-                        }
-                    ],
-                    "restartPolicy": "Never",
-                    "automountServiceAccountToken": False,
-                    "terminationGracePeriodSeconds": 30,
-                    "securityContext": {
-                        "runAsNonRoot": True,
-                        "runAsUser": os.getuid(),
-                        "runAsGroup": os.getgid(),
-                        "seccompProfile": {"type": "RuntimeDefault"},
-                    },
-                    "volumes": volumes,
-                    "containers": [
-                        {
-                            "name": role,
-                            "image": image,
-                            "imagePullPolicy": "IfNotPresent",
-                            "command": ["sh", "-ec", script, "gate", gate, binary],
-                            "env": environment,
-                            "volumeMounts": mounts,
-                            "resources": {
-                                "requests": {"cpu": "100m", "memory": "128Mi"},
-                                "limits": {
-                                    "cpu": "1" if role != "verify" else "2",
-                                    "memory": "512Mi"
-                                    if role == "producer"
-                                    else (
-                                        "2Gi"
-                                        if role == "verify"
-                                        and plan["minimum_messages"] > 1000000
-                                        else "1Gi"
-                                    ),
-                                },
-                            },
-                            "securityContext": {
-                                "allowPrivilegeEscalation": False,
-                                "readOnlyRootFilesystem": True,
-                                "capabilities": {"drop": ["ALL"]},
-                            },
-                        }
-                    ],
-                },
-            },
-        },
+    request = {
+        "role": role,
+        "run_id": case_id,
+        "job_name": name,
+        "owner": data["owner"],
+        "uid": os.getuid(),
+        "gid": os.getgid(),
+        "verification_mode": mode,
+        "output_relative": relative,
+        "plan": plan,
     }
-    call(KUBE + ["create", "-f", "-"], input_text=json.dumps(spec))
+    spec = report.native_topology(
+        "jbod-job-manifest", expected_sha=reporter_sha, **request
+    )
+    gate = (
+        output / "start" if role == "verify" else WITNESS / case_id / ("start-" + role)
+    )
+    try:
+        gate.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise RuntimeError("workload startup gate already exists")
+    if role == "verify":
+        output.mkdir(parents=True, exist_ok=False)
+    created = json.loads(
+        call(KUBE + ["create", "-f", "-", "-o", "json"], input_text=json.dumps(spec))
+    )
     pods = wait(
         lambda: json_kube("get", "pods", "-l", "job-name=" + name, "-o", "json")[
             "items"
@@ -382,29 +294,66 @@ def job(role, case_id, output=None, mode="verify"):
     )
     if len(pods) != 1:
         raise RuntimeError("ambiguous workload pod")
-    pod = pods[0]["metadata"]["name"]
+    identity = report.native_topology(
+        "jbod-job-identity",
+        expected_sha=reporter_sha,
+        job=created,
+        pod=pods[0],
+        require_ready=False,
+        **request,
+    )
+    pod = identity["pod"]
     call(
         KUBE + ["wait", "pod/" + pod, "--for=condition=Ready", "--timeout=180s"],
         timeout=200,
     )
+    container = spec["spec"]["template"]["spec"]["containers"][0]
+    binary = container["command"][-1]
+    image = container["image"]
     expected = call(
-        ["docker", "run", "--rm", "--entrypoint", "sha256sum", image, binary],
+        [
+            "docker",
+            "run",
+            "--rm",
+            "--pull=never",
+            "--network",
+            "none",
+            "--entrypoint",
+            "sha256sum",
+            image,
+            binary,
+        ],
         timeout=30,
     ).split()[0]
     actual = call(
         KUBE + ["exec", pod, "-c", role, "--", "sha256sum", binary], timeout=30
     ).split()[0]
-    if expected != actual:
+    if (
+        len(expected) != 64
+        or any(c not in "0123456789abcdef" for c in expected)
+        or expected != actual
+    ):
         raise RuntimeError("stale workload image; no application start authorized")
-    (
-        output / "start" if role == "verify" else WITNESS / case_id / ("start-" + role)
-    ).touch(exist_ok=False)
+    # Name-addressed wait/exec may race replacement. Re-read both immutable owners
+    # after these calls and validate their executable spec before releasing the gate.
+    report.native_topology(
+        "jbod-job-identity",
+        expected_sha=reporter_sha,
+        job=json_kube("get", "job", name, "-o", "json"),
+        pod=json_kube("get", "pod", pod, "-o", "json"),
+        expected_identity=identity,
+        require_ready=True,
+        **request,
+    )
+    gate.touch(exist_ok=False)
     return {
         "job": name,
         "pod": pod,
         "role": role,
         "binary_sha256": actual,
         "manifest": spec,
+        **{k: v for k, v in identity.items() if k != "pod"},
+        "manifest_reporter_sha256": reporter_sha,
     }
 
 

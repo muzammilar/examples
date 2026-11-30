@@ -144,9 +144,9 @@ def diagnostic_state(proof, case, *, expected_sha=None):
         raise RuntimeError(str(error)) from error
 
 
-def diagnose_history(case):
+def diagnose_history(case, *, expected_sha=None):
     output = lab.RESULTS / "cases" / case / "diagnoses" / uuid.uuid4().hex
-    actor = lab.job("verify", case, output, mode="diagnose")
+    actor = lab.job("verify", case, output, mode="diagnose", expected_sha=expected_sha)
     lab.save(output / "job.json", actor)
     complete_job(actor, output, 600)
     return output, json.loads((output / "diagnosis.json").read_text())
@@ -168,8 +168,8 @@ def freeze_failed_history(case):
             raise RuntimeError("failed-history workload has not terminated")
     if not healthy(native()):
         raise RuntimeError("native repair must finish before freezing a failed state")
-    first_path, first = diagnose_history(case)
-    second_path, second = diagnose_history(case)
+    first_path, first = diagnose_history(case, expected_sha=reporter_sha)
+    second_path, second = diagnose_history(case, expected_sha=reporter_sha)
     state = diagnostic_state(first, case, expected_sha=reporter_sha)
     if diagnostic_state(second, case, expected_sha=reporter_sha) != state:
         raise RuntimeError("independent full scans disagree on failed physical state")
@@ -606,6 +606,7 @@ class Experiment:
                 source.parent.name,
                 output,
                 mode="diagnose" if baseline else "verify",
+                expected_sha=reporter_sha,
             )
             lab.save(output / "job.json", actor)
             self.complete_job(actor, 600)
@@ -714,8 +715,8 @@ class Experiment:
             timeout=200,
         )
         self.repaired()
-        self.actors.append(lab.job("reader", self.id))
-        self.actors.append(lab.job("producer", self.id))
+        self.actors.append(lab.job("reader", self.id, expected_sha=self.reporter_sha))
+        self.actors.append(lab.job("producer", self.id, expected_sha=self.reporter_sha))
         lab.save(self.root / "actors.json", self.actors)
 
         def warm():

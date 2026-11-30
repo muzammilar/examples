@@ -9,7 +9,8 @@ int main(int argc, char **argv) {
         orders::topology_source_sha256() != ORDER_REPORT_SOURCE_SHA256 ||
         orders::physical_source_sha256() != ORDER_REPORT_SOURCE_SHA256 ||
         orders::disk_source_sha256() != ORDER_REPORT_SOURCE_SHA256 ||
-        orders::process_source_sha256() != ORDER_REPORT_SOURCE_SHA256)
+        orders::process_source_sha256() != ORDER_REPORT_SOURCE_SHA256 ||
+        orders::job_source_sha256() != ORDER_REPORT_SOURCE_SHA256)
       throw std::runtime_error("reporter library source identity differs");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
       if (!(std::cout << ORDER_REPORT_SOURCE_SHA256 << '\n' << std::flush))
@@ -83,9 +84,9 @@ int main(int argc, char **argv) {
             request.at("group").get<std::string>(),
             request.at("topic").get<std::string>());
       else if (mode == "mirror-zero-offsets")
-        result = orders::mirror_zero_offsets(
-            request.at("text").get<std::string>(),
-            request.at("topic").get<std::string>());
+        result =
+            orders::mirror_zero_offsets(request.at("text").get<std::string>(),
+                                        request.at("topic").get<std::string>());
       else if (mode == "mirror-recovery-receipt")
         result = orders::mirror_recovery_receipt(request);
       else if (mode == "jbod-diagnostic-state")
@@ -93,6 +94,8 @@ int main(int argc, char **argv) {
             request.at("proof"), request.at("run_id").get<std::string>());
       else if (mode.starts_with("jbod-disk-"))
         result = orders::jbod_disk(request);
+      else if (mode.starts_with("jbod-job-"))
+        result = orders::jbod_job(request);
       else if (mode.starts_with("jbod-process-"))
         result = orders::jbod_process(request);
       else

@@ -16,6 +16,11 @@ retain attempts, delivery outcomes and reads through each failure and repair.
 Prerequisites: Docker, Make, kind, kubectl, Helm and Python 3.12+ for controllers.
 The host order-history reporter uses CMake, a C++20 compiler, nlohmann JSON,
 Boost headers, zlib and OpenSSL 3 from the repository's `nix develop` shell.
+It also constructs workload Jobs and validates their owned Job/Pod UIDs and
+executable specification before releasing the startup gate; Python retains
+Kubernetes transport. `make check-controls` builds and tests that same native
+entry point. Its offline replay matched 171 retained manifests; new API identity
+and replacement controls use synthetic responses, with no fresh cluster run.
 C++, protoc and Rust compile inside Docker. Every kubectl/Helm call names
 `kind-kafka-strimzi-jbod`; Make exports `results/kubeconfig` before kind creation.
 The default user context is untouched. Workload Pods run on the control plane;

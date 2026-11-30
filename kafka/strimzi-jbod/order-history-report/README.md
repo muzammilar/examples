@@ -63,9 +63,29 @@ requests carry the CLI `text`. No cluster commands run in this reducer.
 The `jbod-disk-*` modes inspect typed topology evidence, metadata-log placement,
 directory modes and reassignment plans. `disk.cpp`, `topology.cpp` and
 `physical.cpp` embed source receipts, checked with the history library. The
-seven production inputs are `CMakeLists.txt`, `main.cpp`, `report.cpp`,
-`report.hpp`, `topology.cpp`, `physical.cpp` and `disk.cpp`. Each linked Kafka
+nine production inputs are `CMakeLists.txt`, `main.cpp`, `report.cpp`,
+`report.hpp`, `topology.cpp`, `physical.cpp`, `disk.cpp`, `process.cpp` and
+`job.cpp`. Each linked Kafka
 example verifies the same source inventory in its own build space.
+
+The `jbod-job-manifest` and `jbod-job-identity` modes construct Strimzi's
+producer, reader and verifier Jobs and check their startup identity. Python
+retains Kubernetes transport, private output creation and the filesystem gate.
+The create response pins the Job UID; the Pod must have that exact controller
+owner and the requested command, environment, mounts, limits and security settings.
+Effective Job defaults must select exactly one worker and completion, without
+suspension or indexed completion. Mount access must match the requested default
+as well as explicit read-only mounts. Existing start files are refused before
+creating a Job; terminal Job conditions cannot authorize the final gate.
+After the name-addressed wait and binary hash read, both objects are read again
+and their original UIDs and executable specification must still match before the
+gate is created. Native source and executable hashes are checked on each call.
+
+Offline replay matched all 171 retained requested manifests byte-for-byte after
+JSON parsing, with their input hashes unchanged. `make check-controls` includes
+synthetic Kubernetes responses for UID replacement, altered execution inputs,
+default Pod tolerations, stale binaries and gate ordering. Those controls do not
+establish a fresh Kubernetes deployment or immutable OCI image qualification.
 
 The JBOD metadata guard recognizes the Java Properties whitespace, `=`/`:`
 separators and CR/LF/CRLF natural lines documented by the
