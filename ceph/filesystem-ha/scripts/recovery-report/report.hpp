@@ -16,6 +16,8 @@ nlohmann::json history(const std::filesystem::path &root,
                        const std::filesystem::path &path,
                        const std::string &run);
 std::string_view fault_source_sha256();
+nlohmann::json mds_admission(std::string_view mode,
+                             const nlohmann::json &input);
 std::string_view kernel_source_sha256();
 std::string_view placement_source_sha256();
 nlohmann::json placement(const std::filesystem::path &root,

@@ -22,7 +22,7 @@ def status(node, unit):
         node,
         "systemctl show "
         + unit
-        + " -p MainPID -p ActiveState -p SubState -p ExecMainCode -p ExecMainStatus -p CPUUsageNSec -p MemoryPeak -p IOReadBytes -p IOWriteBytes",
+        + " -p MainPID -p ExecMainStartTimestampMonotonic -p ActiveState -p SubState -p ExecMainCode -p ExecMainStatus -p CPUUsageNSec -p MemoryPeak -p IOReadBytes -p IOWriteBytes",
         True,
     )
     return dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
@@ -85,7 +85,7 @@ def main():
     elif action == "status":
         print(json.dumps(status(node, unit)))
     elif action == "logs":
-        print(
+        sys.stdout.write(
             ssh(node, "cat /var/log/cephfs-files/" + role + "-" + run + ".jsonl", True)
         )
     elif action == "phase":

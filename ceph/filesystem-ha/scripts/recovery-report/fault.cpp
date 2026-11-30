@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <sstream>
+#include <tuple>
 #include <vector>
 namespace recovery_report {
 std::string_view fault_source_sha256() { return REPORT_SOURCE_SHA256; }
@@ -14,6 +16,92 @@ std::uint64_t decimal(const std::string &value) {
               value.find_first_not_of("0123456789") == std::string::npos,
           "invalid diskstats integer");
   return std::stoull(value);
+}
+
+json active_mds(const json &observed) {
+  const auto &filesystems = observed.at("filesystems");
+  require(filesystems.is_array(), "invalid Ceph filesystem roster");
+  const json *selected = nullptr;
+  for (const auto &fs : filesystems) {
+    const auto &mds = fs.at("mdsmap");
+    if (mds.at("fs_name") != "labfs")
+      continue;
+    require(!selected, "duplicate labfs MDS map");
+    selected = &mds;
+  }
+  require(selected && selected->at("info").is_object(),
+          "labfs MDS map unavailable");
+  json active = json::array();
+  for (const auto &[key, daemon] : selected->at("info").items())
+    if (daemon.at("state") == "up:active") {
+      const auto gid = count(daemon.at("gid"));
+      const auto &ranks = selected->at("in");
+      require(gid > 0 && count(daemon.at("rank")) == 0 &&
+                  key == "gid_" + std::to_string(gid) &&
+                  count(selected->at("up").at("mds_0")) == gid &&
+                  ranks.is_array() && ranks.size() == 1 &&
+                  count(ranks[0]) == 0 && daemon.at("name").is_string() &&
+                  !daemon.at("name").get_ref<const std::string &>().empty() &&
+                  active.empty(),
+              "invalid active MDS name/GID");
+      active.push_back(daemon);
+    }
+  require(active.size() <= 1, "unexpected active MDS count");
+  return active;
+}
+
+std::uint64_t recent_operations(const json &input) {
+  const auto &status = input.at("status");
+  const auto &after = input.at("after");
+  const auto pid = decimal(status.at("MainPID").get<std::string>());
+  const auto start =
+      decimal(status.at("ExecMainStartTimestampMonotonic").get<std::string>());
+  require(pid > 1 && start > 0 && status.at("SubState") == "running" &&
+              status.at("ActiveState") == "active" &&
+              after.at("MainPID") == status.at("MainPID") &&
+              after.at("ExecMainStartTimestampMonotonic") ==
+                  status.at("ExecMainStartTimestampMonotonic") &&
+              after.at("SubState") == "running" &&
+              after.at("ActiveState") == "active",
+          "workload actor exited or changed during log capture");
+  const auto role = input.at("role").get<std::string>();
+  const auto run = input.at("run").get<std::string>();
+  require(role == "writer" || role == "reader", "unknown workload actor role");
+  const auto &phase = input.at("phase");
+  require(phase.is_null() || phase.is_string(), "invalid workload phase");
+  const auto &raw = input.at("log").get_ref<const std::string &>();
+  require(raw.find('\0') == raw.npos, "NUL in workload log");
+  std::istringstream log(raw);
+  std::uint64_t operations = 0;
+  std::set<std::uint64_t> acknowledged;
+  std::set<std::tuple<std::string, std::uint64_t, std::uint64_t>>
+      successful_reads;
+  for (std::string line; detail::read_line(log, line);) {
+    if (log.eof())
+      break;
+    if (!line.starts_with('{'))
+      continue;
+    const auto event = json::parse(line);
+    if (!phase.is_null() && event.value("phase_start", json()) != phase)
+      continue;
+    if (role == "writer" && event.value("event", json()) == "ack") {
+      require(event.at("run") == run &&
+                  acknowledged.insert(count(event.at("sequence"))).second,
+              "foreign or duplicate writer acknowledgement");
+      ++operations;
+    } else if (role == "reader" && event.value("event", json()) == "read" &&
+               event.value("result", json()) == "ok") {
+      const auto path = event.at("path").get<std::string>();
+      const auto start_ms = count(event.at("utc_start_ms"));
+      const auto end_ms = count(event.at("utc_end_ms"));
+      require(!path.empty() && end_ms >= start_ms &&
+                  successful_reads.emplace(path, start_ms, end_ms).second,
+              "invalid or duplicate independent read");
+      ++operations;
+    }
+  }
+  require(log.eof() && !log.bad(), "workload log read failed");
+  return operations;
 }
 json operations(const fs::path &path, const fs::path &root,
                 const std::string &role) {
@@ -73,6 +161,24 @@ json operations(const fs::path &path, const fs::path &root,
            load(path.parent_path() / (role + "-resources.json"), root)}};
 }
 } // namespace
+json mds_admission(std::string_view mode, const json &input) {
+  if (mode == "roles")
+    return active_mds(input);
+  if (mode == "progress")
+    return recent_operations(input);
+  if (mode == "stop") {
+    if (input.at("ActiveState") == "failed")
+      return "failed";
+    if (input.at("ActiveState") == "active" &&
+        input.at("SubState") == "exited" &&
+        decimal(input.at("ExecMainCode").get<std::string>()) == 1 &&
+        decimal(input.at("ExecMainStatus").get<std::string>()) == 0 &&
+        decimal(input.at("MainPID").get<std::string>()) == 0)
+      return "clean";
+    return "pending";
+  }
+  throw std::runtime_error("unknown MDS admission mode");
+}
 json fault(const std::filesystem::path &root,
            const std::filesystem::path &case_label,
            const std::filesystem::path &resource,

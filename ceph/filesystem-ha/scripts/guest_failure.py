@@ -99,7 +99,7 @@ def main():
             status = json.loads(failover.actor("status", role, run).stdout)
             if int(status["MainPID"]) > 1:
                 failover.finish_actor(role, run, directory)
-            elif status["ExecMainStatus"] != "0":
+            elif failover.actor_disposition(status) != "clean":
                 raise RuntimeError("Actor failed during recovery: " + str(status))
             (directory / (role + ".log")).write_text(
                 failover.actor("logs", role, run).stdout

@@ -5,6 +5,7 @@ import time
 import uuid
 
 import lab
+import offline_report
 import test as checks
 
 
@@ -14,34 +15,35 @@ def actor(action, role, run, *args):
 
 def roles():
     observed = json.loads(checks.ssh(0, "ceph fs dump -f json").stdout)
-    fs = next(f for f in observed["filesystems"] if f["mdsmap"]["fs_name"] == "labfs")
-    active = [m for m in fs["mdsmap"]["info"].values() if m["state"] == "up:active"]
-    if len(active) > 1:
-        raise RuntimeError("Unexpected active MDS count")
-    return observed, active
+    return observed, offline_report.run("mds-admission", "roles", envelope=observed)
+
+def has_standby(observed, name):
+    return any(
+        m["name"] == name and m["state"] == "up:standby" for m in observed["standbys"]
+    )
 
 
 def progress(writer, reader, phase=None, timeout=60):
     end = time.monotonic() + timeout
     while time.monotonic() < end:
-        values = []
+        captures = []
         for role, run in (("writer", writer), ("reader", reader)):
             status = json.loads(actor("status", role, run).stdout)
-            if int(status["MainPID"]) <= 1 or status["SubState"] != "running":
-                raise RuntimeError("Workload actor exited early: " + str(status))
-            rows = checks.events(actor("logs", role, run).stdout)
-            predicate = (
-                (lambda r: r.get("phase_start") == phase) if phase else (lambda r: True)
-            )
+            captures.append((role, run, status, actor("logs", role, run).stdout))
+        values = []
+        for role, run, status, log in captures:
             values.append(
-                sum(
-                    predicate(r)
-                    and (
-                        r.get("event") == "ack"
-                        if role == "writer"
-                        else r.get("result") == "ok"
-                    )
-                    for r in rows
+                offline_report.run(
+                    "mds-admission",
+                    "progress",
+                    envelope={
+                        "status": status,
+                        "after": json.loads(actor("status", role, run).stdout),
+                        "role": role,
+                        "run": run,
+                        "phase": phase,
+                        "log": log,
+                    },
                 )
             )
         if values[0] >= 5 and values[1] >= 3:
@@ -50,16 +52,21 @@ def progress(writer, reader, phase=None, timeout=60):
     raise TimeoutError("No independent read/write progress in " + str(phase))
 
 
+def actor_disposition(status):
+    return offline_report.run("mds-admission", "stop", envelope=status)
+
+
 def finish_actor(role, run, directory):
     actor("stop", role, run)
     end = time.monotonic() + 35
     while time.monotonic() < end:
         status = json.loads(actor("status", role, run).stdout)
-        if status["SubState"] == "exited" and status["ExecMainStatus"] == "0":
+        disposition = actor_disposition(status)
+        if disposition == "clean":
             (directory / (role + ".log")).write_text(actor("logs", role, run).stdout)
             checks.save(directory / (role + "-resources.json"), status)
             return
-        if status["ActiveState"] == "failed":
+        if disposition == "failed":
             raise RuntimeError("Actor failed: " + str(status))
         time.sleep(0.5)
     raise TimeoutError("Actor did not stop cooperatively")
@@ -101,10 +108,13 @@ def main():
         # Capture the durable witness outside the guest disks before injection.
         checks.export(1, run)
         before, active = roles()
-        if len(active) != 1 or not before["standbys"]:
+        if len(active) != 1 or active[0]["name"] not in {"fs0", "fs1"}:
             raise RuntimeError("Active/standby topology is not ready")
         old = active[0]["name"]
         old_gid = active[0]["gid"]
+        target = "fs0" if old == "fs1" else "fs1"
+        if not has_standby(before, target):
+            raise RuntimeError("Owned standby is unavailable")
         checks.save(directory / "before.json", before)
         for role, key in started_roles:
             actor("phase", role, key, "injection")
@@ -129,8 +139,9 @@ def main():
                 stream.flush()
                 if (
                     len(active) == 1
-                    and active[0]["name"] != old
+                    and active[0]["name"] == target
                     and active[0]["gid"] != old_gid
+                    and observed["epoch"] > before["epoch"]
                 ):
                     new = active[0]
                     break
@@ -143,7 +154,12 @@ def main():
         end = time.monotonic() + 90
         while time.monotonic() < end:
             observed, active = roles()
-            if any(m["name"] == old for m in observed["standbys"]):
+            if (
+                active
+                and active[0]["name"] == new["name"]
+                and active[0]["gid"] == new["gid"]
+                and has_standby(observed, old)
+            ):
                 break
             time.sleep(1)
         else:

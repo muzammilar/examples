@@ -377,3 +377,16 @@ from 11 runs, covering 17,897,413 journal bytes and 29,419 ACK observations
 across repeated exports. Raw journals and historical reports stayed unchanged.
 A fresh guest run remains unrun. Already-fenced `make docker-down` uses its
 existing teardown receipt.
+
+### Live MDS admission
+
+The C++ checker verifies the active rank, GID and owned standby before fault
+admission, and the controller requires a newer FSMap epoch for promotion.
+Actor progress uses complete role-specific records between matching systemd
+process observations. Terminal evidence requires a normal cooperative exit.
+
+Offline checks matched 17 phase counts, five FSMaps and ten stopped-actor
+receipts while preserving 25 raw inputs. Running systemd statuses were
+projected for the archived log replay. Controls rejected inconsistent ranks,
+duplicate ACKs, changed process identity and abnormal exits. The changed
+admission path has not run against fresh guests.

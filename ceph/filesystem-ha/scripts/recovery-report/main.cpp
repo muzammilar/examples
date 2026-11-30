@@ -1,4 +1,5 @@
 #include "report.hpp"
+#include <array>
 #include <iostream>
 #include <stdexcept>
 int main(int argc, char **argv) {
@@ -18,7 +19,19 @@ int main(int argc, char **argv) {
     nlohmann::json result;
     if (argc == 5 && std::string_view(argv[1]) == "history")
       result = recovery_report::history(argv[2], argv[3], argv[4]);
-    else if (argc == 4 && std::string_view(argv[1]) == "resources")
+    else if (argc == 4 && std::string_view(argv[1]) == "mds-admission") {
+      std::string body;
+      std::array<char, 65536> block{};
+      while (std::cin.read(block.data(), block.size()) || std::cin.gcount()) {
+        if (body.size() + std::size_t(std::cin.gcount()) > 16 * 1024 * 1024)
+          throw std::runtime_error("MDS evidence request exceeds 16 MiB");
+        body.append(block.data(), std::size_t(std::cin.gcount()));
+      }
+      if (!std::cin.eof() || std::cin.bad() || body.find('\0') != body.npos)
+        throw std::runtime_error("cannot read MDS evidence request");
+      result =
+          recovery_report::mds_admission(argv[3], nlohmann::json::parse(body));
+    } else if (argc == 4 && std::string_view(argv[1]) == "resources")
       result = recovery_report::resources(argv[2], argv[3]);
     else if (argc == 4 && std::string_view(argv[1]) == "placement")
       result = recovery_report::placement(argv[2], argv[3]);
@@ -36,7 +49,8 @@ int main(int argc, char **argv) {
     else
       throw std::runtime_error(
           "usage: recovery-report history ROOT JOURNAL RUN | resources ROOT "
-          "WINDOW | placement ROOT INPUT | blocked-publication ROOT LOG RUN | "
+          "WINDOW | mds-admission ROOT MODE < JSON | placement ROOT INPUT | "
+          "blocked-publication ROOT LOG RUN | "
           "fault ROOT CASE WINDOW NATIVE | "
           "kernel-comparison ROOT CASE BEFORE AFTER WINDOW MOUNTS REMOUNT | "
           "kernel-recovery ROOT CASE BEFORE AFTER WINDOW NAMESPACE");

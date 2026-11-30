@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
+
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / ".build/recovery-report/cephfs-recovery-report"
 
@@ -131,7 +132,9 @@ class ResourceCounters(unittest.TestCase):
         actual = self.summarize([header, sentinel, first, middle, stale, last])
         self.assertEqual(actual.pop("rejected_stale_samples"), 2)
         self.assertEqual(actual, expected)
-        self.assertNotEqual(self.summarize([header, first, header], False).returncode, 0)
+        self.assertNotEqual(
+            self.summarize([header, first, header], False).returncode, 0
+        )
 
     def test_crlf_and_cr_resource_records(self):
         rows = [
@@ -385,6 +388,119 @@ class ResourceCounters(unittest.TestCase):
         invalid = replay()
         self.assertNotEqual(invalid.returncode, 0)
         self.assertIn("out-of-range", invalid.stderr)
+
+
+class MdsAdmission(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not BINARY.is_file():
+            raise unittest.SkipTest("Build the native recovery report first")
+
+    def check(self, mode, **envelope):
+        result = subprocess.run(
+            [BINARY, "mds-admission", ROOT, mode],
+            input=json.dumps(envelope),
+            text=True,
+            env={},
+            capture_output=True,
+            timeout=5,
+        )
+        if result.returncode:
+            raise RuntimeError(result.stderr.strip())
+        return json.loads(result.stdout)
+
+    def test_roles_use_the_exact_filesystem_and_at_most_one_active_daemon(self):
+        active = {"state": "up:active", "gid": 101, "name": "a", "rank": 0}
+        standby = {"state": "up:standby", "gid": 102, "name": "b", "rank": 0}
+        mds = {
+            "fs_name": "labfs",
+            "info": {"gid_101": active, "gid_102": standby},
+            "in": [0],
+            "up": {"mds_0": 101},
+        }
+        fs = {"mdsmap": mds}
+        self.assertEqual(self.check("roles", filesystems=[fs]), [active])
+        with self.assertRaisesRegex(RuntimeError, "duplicate labfs"):
+            self.check("roles", filesystems=[fs, fs])
+        with self.assertRaisesRegex(RuntimeError, "active MDS"):
+            self.check("roles", filesystems=[{"mdsmap": mds | {"up": {"mds_0": 9}}}])
+        mds["info"]["gid_102"] = standby | {"state": "up:active"}
+        with self.assertRaisesRegex(RuntimeError, "active MDS"):
+            self.check("roles", filesystems=[fs])
+
+    def test_only_live_role_specific_operations_count_in_the_phase(self):
+        status = {
+            "MainPID": "59",
+            "ActiveState": "active",
+            "SubState": "running",
+            "ExecMainStartTimestampMonotonic": "103000",
+        }
+        read = {
+            "event": "read",
+            "result": "ok",
+            "utc_start_ms": 10,
+            "utc_end_ms": 11,
+            "path": "/case/x",
+        }
+        ack = {
+            "event": "ack",
+            "phase_start": "after",
+            "run": "writer-run",
+            "sequence": 1,
+        }
+        log = (
+            "\n".join(
+                json.dumps(r)
+                for r in (
+                    ack,
+                    read | {"phase_start": "before"},
+                    {"event": "diagnosis", "result": "ok", "phase_start": "after"},
+                    read | {"phase_start": "after"},
+                )
+            )
+            + "\n"
+        )
+
+        def progress(role, **fields):
+            request = dict(
+                status=status,
+                after=status,
+                run="writer-run",
+                role=role,
+                phase="after",
+                log=log,
+            )
+            return self.check("progress", **(request | fields))
+
+        self.assertEqual(progress("writer"), 1)
+        self.assertEqual(
+            progress("reader"),
+            1,
+        )
+        with self.assertRaisesRegex(RuntimeError, "changed during log capture"):
+            progress(
+                "reader", after=status | {"ExecMainStartTimestampMonotonic": "104000"}
+            )
+        with self.assertRaisesRegex(RuntimeError, "duplicate writer acknowledgement"):
+            progress("writer", log=log + json.dumps(ack) + "\n")
+        self.assertEqual(progress("writer", log=log + json.dumps(ack)), 1)
+
+    def test_cooperative_exit_requires_zero_pid_and_rejects_failed_state(self):
+        status = {
+            "MainPID": "0",
+            "ExecMainStatus": "0",
+            "ExecMainCode": "1",
+            "ActiveState": "active",
+            "SubState": "exited",
+        }
+        self.assertEqual(self.check("stop", **status), "clean")
+        self.assertEqual(self.check("stop", **(status | {"MainPID": "59"})), "pending")
+        self.assertEqual(
+            self.check("stop", **(status | {"ExecMainCode": "2"})), "pending"
+        )
+        self.assertEqual(
+            self.check("stop", **(status | {"ActiveState": "failed"})), "failed"
+        )
 
 
 if __name__ == "__main__":

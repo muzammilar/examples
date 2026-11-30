@@ -49,10 +49,11 @@ def preflight():
     return before
 
 
-def run(mode, *paths, root=None):
+def run(mode, *paths, root=None, envelope=None):
     before = preflight()
     completed = subprocess.run(
         [str(BINARY), mode, str(ROOT if root is None else root), *map(str, paths)],
+        input=None if envelope is None else json.dumps(envelope, allow_nan=False),
         text=True,
         env={},
         timeout=300,
@@ -63,6 +64,11 @@ def run(mode, *paths, root=None):
             raise ValueError(completed.stderr.strip())
         if completed.returncode:
             raise RuntimeError(completed.stderr.strip() or "Native history failed")
+    elif mode == "mds-admission":
+        if completed.returncode:
+            raise RuntimeError(
+                completed.stderr.strip() or "Native MDS admission failed"
+            )
     else:
         completed.check_returncode()
     value = completed.stdout
