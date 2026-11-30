@@ -3,14 +3,14 @@ cedardb/backup-recovery,5,2038,1930,C++,complete,2038
 cedardb/backup-recovery/projects/analytical-contention,4,1014,964,C++,complete,1014
 cedardb/backup-recovery/projects/transactional-mutations,6,2212,2114,C++,complete,2212
 ceph/filesystem-ha,40,4619,4282,Rust,partial,966
-ceph/s3-cluster,21,2699,2460,Rust,partial,361
+ceph/s3-cluster,21,2699,2460,Rust,partial,424
 clickhouse/iceberg,4,1543,1410,Python,planned,0
 clickhouse/s3-tiered-storage,4,702,645,Python,planned,0
 datasets/esci,7,1372,1262,Python,planned,0
 doris/docker-compose-cluster,4,340,307,Python,planned,0
 doris/kubernetes-operator,12,1185,1106,Python,planned,0
 doris/single-node,1,63,59,Python,planned,0
-duckdb/zfs-recovery,13,4260,4006,C++,partial,371
+duckdb/zfs-recovery,13,4260,4006,C++,partial,398
 flink/docker-compose-cluster,4,212,193,Python,planned,0
 flink/kubernetes-operator,5,368,332,Python,planned,0
 flink/single-node,2,96,87,Python,planned,0
@@ -21,7 +21,7 @@ greptimedb/single-node,2,105,97,Rust,complete,105
 greptimedb/wal-bootstrap-reproducer,1,194,182,Rust,partial,0
 hadoop/metadata-ha,10,1212,1127,Python,planned,0
 hadoop/single-node,3,120,113,Python,planned,0
-iceberg/multi-system,16,7803,7318,C++,partial,963
+iceberg/multi-system,16,7803,7318,C++,partial,968
 iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,partial,308
 iceberg/multi-system/projects/compactor-recovery,4,2109,2005,C++,partial,546
 iceberg/multi-system/projects/duckdb-clickhouse,1,414,373,C++,partial,39
@@ -40,7 +40,7 @@ mysql/ndb-cluster-docker-compose-cluster,4,1204,1123,Python,planned,0
 mysql/vitess-docker-compose-cluster,4,1117,1037,Python,planned,0
 object-storage,13,1800,1659,Rust,partial,0
 observability/clickstack-multi-instance,9,1584,1477,Rust,partial,291
-observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,932
+observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,1012
 observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,345
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,planned,0
 observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,373
@@ -70,7 +70,7 @@ qdrant/turboquant,5,685,635,Python,planned,0
 rayforce/duckdb-comparison,8,1816,1707,C++,partial,55
 rayforce/duckdb-comparison/projects/duckdb-recovery,4,1157,1100,C++,planned,0
 rayforce/duckdb-comparison/projects/ingestion,3,859,813,C++,planned,0
-rayforce/duckdb-comparison/projects/rayforce-aof,5,1182,1126,C++,planned,0
+rayforce/duckdb-comparison/projects/rayforce-aof,5,1182,1126,C++,partial,90
 rayforce/duckdb-comparison/projects/rayforce-journal,16,3663,3475,C++,partial,217
 rayforce/duckdb-comparison/projects/snapshots,3,516,493,C++,partial,136
 rust/embedded-databases,2,202,179,Python,planned,0
@@ -89,4 +89,4 @@ starrocks/single-node,4,344,331,Python,planned,0
 tools,1,121,118,Python,planned,0
 typesense/product-search,13,2996,2759,Python,planned,0
 vespa/phased-product-search,13,3163,2955,Python,planned,0
-zfs/storage-lab,13,2581,2374,Rust,partial,684
+zfs/storage-lab,13,2581,2374,Rust,partial,768
