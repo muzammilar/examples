@@ -21,8 +21,8 @@ greptimedb/single-node,2,105,97,Rust,complete,105
 greptimedb/wal-bootstrap-reproducer,1,194,182,Rust,partial,0
 hadoop/metadata-ha,10,1212,1127,Python,planned,0
 hadoop/single-node,3,120,113,Python,planned,0
-iceberg/multi-system,16,7803,7318,C++,partial,1168
-iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,partial,308
+iceberg/multi-system,16,7803,7318,C++,partial,1288
+iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,partial,483
 iceberg/multi-system/projects/compactor-recovery,4,2109,2005,C++,partial,596
 iceberg/multi-system/projects/duckdb-clickhouse,1,414,373,C++,partial,39
 iceberg/multi-system/projects/duckdb-clickhouse/clickhouse-scanner,9,2776,2623,C++,partial,99
@@ -32,7 +32,7 @@ iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,177
 iceberg/trino-minio,2,269,240,C++,planned,0
 juicefs/dependency-recovery,11,1716,1607,Rust,partial,565
 kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,407
-kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,475
+kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,560
 kafka/strimzi-jbod,6,2684,2530,C++,partial,582
 lancedb/versioned-product-search,9,2380,2206,Python,planned,0
 mysql/customer-sharding,4,1160,1078,Python,planned,0
@@ -44,7 +44,7 @@ observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,1034
 observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,345
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,partial,100
 observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,445
-observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,planned,0
+observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,partial,70
 observability/three-signal-incident/docker-compose,12,2010,1870,Rust,partial,393
 ozone/s3-recovery,12,1702,1579,Rust,complete,1702
 ozone/single-node,4,352,325,Rust,complete,352
@@ -70,7 +70,7 @@ qdrant/turboquant,5,685,635,Python,planned,0
 rayforce/duckdb-comparison,8,1816,1707,C++,partial,55
 rayforce/duckdb-comparison/projects/duckdb-recovery,4,1157,1100,C++,planned,0
 rayforce/duckdb-comparison/projects/ingestion,3,859,813,C++,partial,165
-rayforce/duckdb-comparison/projects/rayforce-aof,5,1182,1126,C++,partial,90
+rayforce/duckdb-comparison/projects/rayforce-aof,5,1182,1126,C++,partial,170
 rayforce/duckdb-comparison/projects/rayforce-journal,16,3663,3475,C++,partial,350
 rayforce/duckdb-comparison/projects/snapshots,3,516,493,C++,partial,136
 rust/embedded-databases,2,202,179,Python,planned,0
