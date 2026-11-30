@@ -8,7 +8,7 @@ listener fails. It is not a production topology or a capacity benchmark.
 
 ## Quick start
 
-Requires Docker Compose, Make and Python 3; allow 5 GiB Docker RAM. Images are
+Requires Docker Compose, Make and Rust 1.98+ with Cargo. Allow 5 GiB Docker RAM. Images are
 pinned: GreptimeDB 1.3.1, Redpanda 26.2.3 and etcd 3.6.16. No ports are published.
 The Go application uses only the standard library and is built by its Dockerfile.
 
@@ -78,8 +78,45 @@ no HA, independent-host durability, S3 recovery or live-throughput claim is made
 
 ## File organization
 
-- [`scripts/`](scripts/): lifecycle, fault and report controllers.
+- [`scripts/`](scripts/): Python controller for existing legacy fixtures.
 - [`config/`](config/): contracts and configuration.
+- [`controller/`](controller/): Rust lifecycle controller and fake-Docker checks.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+## Rust controller
+
+The Makefile uses Rust for the five lifecycle commands and for `make reproduce`,
+`make bootstrap-check` and `make repair`. Use `WAL_CONTROLLER=python` with an
+existing fixture created by the Python controller. For a fresh copied fixture,
+choose an empty Compose project with
+`WAL_PROJECT=greptime-wal-bootstrap-<case>`. The default project name remains
+`greptime-wal-bootstrap`. `WAL_DOCKER_HOST` selects an absolute local Unix socket
+and defaults to `unix:///var/run/docker.sock`. Set `WAL_DOCKER_CONFIG` to a
+private Docker CLI config if required. Use the same `CONTROL` and `ROWS` on each
+command.
+
+The controller records bootstrap, seed and restart intent before each operation.
+Restart uses the exact inspected datanode ID, verifies exit 137 and restarts that
+ID with the same mounted volume. It checks replay timestamps against the new
+container start and obtains each verification result from a new workload process.
+`make test` creates separate `verify-*.json` receipts. The restart report keeps
+the original fields and returns nonzero for acknowledged-row loss. Manual repair
+preserves the loss report and original ACK journal. A retry after an interrupted
+restart refuses another injection while the intent exists. Preserve that fixture
+and inspect its recorded ID, volume and exit evidence before further recovery.
+
+Six fake-Docker checks passed through `make check-controller`, covering both
+outcomes, changed `ROWS`, old replay/readback, replaced storage, an ambiguous kill
+reply, exact-name collisions and process-group interruption. Process-group
+interruption stops the local CLI and its subprocesses while its leader remains
+owned. A daemon operation already accepted may continue.
+
+On 2026-11-29, both Rust fixtures used the pinned native ARM64 images and
+verified 100 acknowledged rows before stopping the datanode. Both proved exit
+137, reused the same container and volume, and observed fresh WAL replay. The
+unsafe fixture recovered zero rows and exited nonzero. Manual repair restored
+all 100 rows with the four original loss evidence hashes intact. The healthy
+fixture recovered all 100 rows and verified the offset-zero no-op. Both
+rejected a verification attempt with `ROWS=1` and removed every owned resource.

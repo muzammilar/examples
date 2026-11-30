@@ -56,7 +56,7 @@ services:
       timeout: 3s
       retries: 60
   wal-workload:
-    image: greptime-wal-bootstrap-workload:dev
+    image: ${WAL_PROJECT:-greptime-wal-bootstrap}-workload:dev
     build: ./wal-workload
     profiles: [tools]
     environment:

@@ -45,6 +45,9 @@ func sql(statement string) [][]any {
 	if len(result.Output) == 1 && result.Output[0].Records != nil {
 		return result.Output[0].Records.Rows
 	}
+	if strings.HasPrefix(statement, "SELECT ") {
+		panic("SQL readback did not return records")
+	}
 	return nil
 }
 func save(name string, value any) {
@@ -106,7 +109,7 @@ func main() {
 		panic("ROWS must be 1..10000 for the minimal reproducer")
 	}
 	if len(os.Args) != 2 {
-		panic("expected seed, verify or repair")
+		panic("expected seed, verify, verify-stdout or repair")
 	}
 	switch os.Args[1] {
 	case "seed":
@@ -122,9 +125,11 @@ func main() {
 		insert(ids)
 		journal("ack", n)
 		save("seed", map[string]any{"acked_rows": n})
-	case "verify":
+	case "verify", "verify-stdout":
 		result, missing := read(n)
-		save("readback", result)
+		if os.Args[1] == "verify" {
+			save("readback", result)
+		}
 		check(json.NewEncoder(os.Stdout).Encode(result))
 		if len(missing) > 0 || result["wrong"].(int) > 0 || result["duplicates"].(int) > 0 {
 			os.Exit(1)
