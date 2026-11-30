@@ -20,7 +20,10 @@ and 25 GiB free Docker disk **after image building**. Runtime refuses growth
 below 10 GiB free. The measured engine had 11 CPUs / 26,216,296,448 bytes RAM;
 the guests container has an 8-CPU / 16-GiB cap, each guest 3 vCPUs / 5 GiB.
 The control service has 1 CPU / 512 MiB. TCG emulation oversubscribes guest CPU
-relative to the outer cap. Run heavy labs serially. No host compiler is needed.
+relative to the outer cap. Run heavy labs serially. Normal Make commands build
+the host evidence checker with C++20, CMake, OpenSSL 3, nlohmann JSON 3.12+ and
+Boost 1.87+ headers. Backup and restore also use LibArchive 3.8+. These libraries
+are available in `nix develop`.
 If the default `python3` is older, select an installed supported interpreter with
 `make PYTHON=python3.13 <target>` (or put it first in `PATH`).
 
@@ -54,7 +57,7 @@ kernel-client results below remain separate.
 - `files-workload/`: C++ application, CMake/Ninja and Docker build. Native
   `libcephfs`, OpenSSL and nlohmann/json handle storage, hashing and JSON.
 - `native/`: allowlisted guest provisioning, workload actors, fault and recovery.
-- `scripts/`: host lifecycle, independent Python payload oracle, resource collector
+- `scripts/`: host lifecycle, independent native payload oracle, resource collector
   and report generation. This extends the existing standard-library Ceph/QEMU
   controller rather than introducing a second controller implementation.
 - `docker/`, `docker-compose.yml`: owned infrastructure; no host ports, real
@@ -268,10 +271,14 @@ make report-backup \
   BACKUP_REPORT_OUTPUT=results/file-restore-replay.json
 ```
 
-The [native publisher](scripts/backup-report/README.md) requires host CMake 3.25+,
-a C++20 compiler, nlohmann JSON 3.12+ and OpenSSL 3. `make check-backup-report`
-runs its offline controls. Publication reads retained files only; it starts no
-Docker or guest commands. A fresh output path leaves the curated historical
+The [native archive checks and publisher](scripts/backup-report/README.md)
+require host CMake 3.25+, a C++20 compiler, nlohmann JSON 3.12+, LibArchive 3.8+
+and OpenSSL 3. `make backup` checks each TAR against the external ACK cut.
+`make restore` checks the whole manifest before creating the destination fixture.
+`make check-backup-report` runs the offline controls, which include linked and
+corrupt archives. The three retained TARs matched the original receipts for
+119,214,080 archive bytes and 1,788 ACKs. Publication reads only retained files.
+A fresh output path leaves the curated historical
 report untouched. With no output override, an identical existing report is
 preserved and different content is refused. The shared resource command uses the
 native recovery-report reducer. The backup publisher validates the restore proof
@@ -345,3 +352,17 @@ All 42 retained resource windows and both current storage reports matched the
 Python recomputation. Both publishers reject the two older MDS snapshots because
 they lack guest boot IDs. Use a fresh `REPORT_OUTPUT` to replay evidence while
 preserving the historical reports.
+
+### Host witness validation
+
+The C++ checker accepts canonical journals under `results/exports`. It
+regenerates each attempt's SHAKE256 body, checks its digest and reconciles
+outcomes by sequence. Native verification pins the SHA-256 and file identity
+across guest readback. The guest checks its received copy against the source.
+An altered body, duplicate outcome, raw NUL or replaced file rejects the proof.
+
+`make check-history` runs the offline controls. Replay matched all 72 exports
+from 11 runs, covering 17,897,413 journal bytes and 29,419 ACK observations
+across repeated exports. Raw journals and historical reports stayed unchanged.
+A fresh guest run remains unrun. Already-fenced `make docker-down` uses its
+existing teardown receipt.

@@ -30,6 +30,7 @@
             boost
             nlohmann_json
             openssl
+            libarchive
             zlib
             pkg-config
 

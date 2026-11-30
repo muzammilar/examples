@@ -71,11 +71,13 @@ containers, the original state volume and guest disks are still destroyed.
 Default final cleanup removes the image too.
 
 Backup reads **actual CephFS bodies**, copies them with their external journals,
-and validates every byte against the independent SHAKE/SHA256 oracle. Archive
-validation rejects missing bodies, unexpected names, duplicates and links. A
-manifest records checksums, exact ACK/byte totals and a quiescent cut. Restore
-requires a different cluster FSID and no existing fixture; it writes archived
+and verifies the TAR bodies against the independent SHAKE/SHA256 oracle. The
+host checker uses LibArchive and rejects missing bodies, unexpected names,
+duplicates and links. A manifest records checksums, exact ACK/byte totals and a
+quiescent cut. Restore validates its entire manifest before creating a fixture.
+It requires a different cluster FSID and no existing fixture, writes archived
 bytes into exclusive new paths and reruns fresh-client/native-placement checks.
+The controller checks the archived files for changes around guest transfer.
 It never substitutes deterministic data generation for restoration.
 
 The guarantee is the immutable application ACK set at the saved cut. This is not

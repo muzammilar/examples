@@ -4,7 +4,8 @@
 #include <string>
 int main(int argc, char **argv) {
   try {
-    if (backup::source_sha256() != REPORT_SOURCE_SHA256)
+    if (backup::source_sha256() != REPORT_SOURCE_SHA256 ||
+        backup::archive_source_sha256() != REPORT_SOURCE_SHA256)
       throw std::runtime_error(
           "compiled reporter objects have different source identities");
     nlohmann::json result;
@@ -13,14 +14,14 @@ int main(int argc, char **argv) {
         throw std::runtime_error("source receipt write failed");
       return 0;
     }
-    if (argc != 6)
-      throw std::runtime_error("usage: cephfs-backup-report --inputs|--report "
-                               "ROOT MANIFEST CREATE RESTORE");
-    const backup::Inputs inputs{argv[2], argv[3], argv[4], argv[5]};
-    const std::string mode = argv[1];
-    if (mode == "--inputs")
-      result = backup::observations(inputs);
-    else if (mode == "--report") {
+    const std::string_view mode = argc > 1 ? argv[1] : "";
+    if (argc == 6 && mode == "--validate-archive")
+      result = backup::validate_archive(argv[2], argv[3], argv[4], argv[5]);
+    else if (argc == 4 && mode == "--validate-manifest")
+      result = backup::validate_manifest(argv[2], argv[3]);
+    else if (argc == 6 && mode == "--inputs")
+      result = backup::observations({argv[2], argv[3], argv[4], argv[5]});
+    else if (argc == 6 && mode == "--report") {
       std::string body;
       char c;
       while (std::cin.get(c)) {
@@ -30,9 +31,13 @@ int main(int argc, char **argv) {
       }
       if (std::cin.bad())
         throw std::runtime_error("resource envelope read failed");
-      result = backup::report(inputs, nlohmann::json::parse(body));
+      result = backup::report({argv[2], argv[3], argv[4], argv[5]},
+                              nlohmann::json::parse(body));
     } else
-      throw std::runtime_error("unknown report mode");
+      throw std::runtime_error(
+          "Usage: --inputs|--report ROOT MANIFEST CREATE RESTORE; "
+          "--validate-archive ROOT ARCHIVE RUN WITNESS; "
+          "--validate-manifest ROOT MANIFEST");
     if (!(std::cout << result.dump(2) << '\n' << std::flush))
       throw std::runtime_error("report write failed");
     return 0;

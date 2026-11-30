@@ -10,6 +10,7 @@ import time
 import uuid
 
 import lab
+import offline_report
 
 
 def save(path, value):
@@ -33,6 +34,7 @@ def configuration():
 
 
 def fixture():
+    offline_report.preflight()
     value = json.loads((lab.ROOT / "results/fixture.json").read_text())
     fsid = ssh(0, "ceph fsid").stdout.strip()
     if fsid != value["fsid"]:
@@ -71,60 +73,56 @@ def export(node, run):
         / Path(value["export"]).relative_to("/results")
         / "journal.jsonl"
     )
-    if hashlib.sha256(path.read_bytes()).hexdigest() != value["sha256"]:
+    path = owned_export(path)
+    if offline_report.digest(path) != value["sha256"]:
         raise RuntimeError("Export differs from copied witness")
     return path
 
 
-def history(path, run):
-    raw = path.read_bytes()
-    if not raw or not raw.endswith(b"\n"):
-        raise RuntimeError("Incomplete or absent witness")
-    attempts = {}
-    outcomes = {}
-    for row in map(json.loads, raw.splitlines()):
-        sequence = row["sequence"]
-        if type(sequence) is not int or sequence < 0:
-            raise ValueError("Invalid sequence")
-        expected_path = "/objects/" + run + "/" + str(sequence)
-        if row["path"] != expected_path or row["run"] != run:
-            raise ValueError("Witness path/identity mismatch")
-        size = row["bytes"]
-        if type(size) is not int or not 1 <= size <= 16777216:
-            raise ValueError("Invalid payload size")
-        expected = hashlib.sha256(
-            hashlib.shake_256(f"42193:{run}:{sequence}".encode()).digest(size)
-        ).hexdigest()
-        if row["sha256"] != expected:
-            raise RuntimeError(
-                "Payload differs from independent Python SHAKE/SHA256 oracle"
-            )
-        if row["event"] == "attempt":
-            if sequence in attempts:
-                raise ValueError("Duplicate attempt")
-            attempts[sequence] = row
-        elif row["event"] in ("ack", "ambiguous"):
-            if sequence not in attempts or sequence in outcomes:
-                raise ValueError("Outcome without unique prior attempt")
-            for key in ("path", "bytes", "sha256", "run"):
-                if row[key] != attempts[sequence][key]:
-                    raise ValueError("Outcome differs from attempt")
-            outcomes[sequence] = row["event"]
-        else:
-            raise ValueError("Unknown publication event")
-    return {
-        "attempts": len(attempts),
-        "acks": sum(v == "ack" for v in outcomes.values()),
-        "ambiguous_or_incomplete": len(attempts)
-        - sum(v == "ack" for v in outcomes.values()),
-        "acknowledged_bytes": sum(
-            attempts[k]["bytes"] for k, v in outcomes.items() if v == "ack"
-        ),
+def owned_export(path):
+    path = Path(path).absolute()
+    exports = lab.ROOT / "results/exports"
+    if (
+        not path.is_relative_to(exports)
+        or ".." in path.parts
+        or path.name != "journal.jsonl"
+        or path.resolve(strict=True) != path
+        or not path.is_file()
+    ):
+        raise RuntimeError("Witness must be an unlinked owned export")
+    return path
+
+
+def check_witness(path, proof):
+    path = owned_export(path)
+    value = path.stat()
+    identity = {
+        "device": value.st_dev,
+        "inode": value.st_ino,
+        "size": value.st_size,
+        "mtime": list(divmod(value.st_mtime_ns, 10**9)),
+        "ctime": list(divmod(value.st_ctime_ns, 10**9)),
     }
+    if (
+        identity != proof["identity"]
+        or offline_report.digest(path) != proof["journal_sha256"]
+    ):
+        raise RuntimeError("Witness changed after independent history validation")
+
+
+def history_proof(path, run):
+    path = owned_export(path)
+    return offline_report.run("history", path, run, root=lab.ROOT / "results/exports")
+
+
+def history(path, run):
+    return history_proof(path, run)["summary"]
 
 
 def verify_export(path, run, directory):
-    metadata = history(path, run)
+    proof = history_proof(path, run)
+    metadata = proof["summary"]
+    check_witness(path, proof)
     # Move the verified external witness to a different guest/native client.
     result = lab.native(
         "workload.py", "verify", "2", run, str(path.relative_to(lab.ROOT / "results"))
@@ -132,6 +130,10 @@ def verify_export(path, run, directory):
     (
         directory / ("fresh-verify-" + run + "-" + str(time.time_ns()) + ".log")
     ).write_text(result.stdout + result.stderr)
+    try:
+        check_witness(path, proof)
+    except RuntimeError as error:
+        raise RuntimeError("Witness changed during guest readback") from error
     rows = events(result.stdout)
     source = hashlib.sha256(
         (lab.ROOT / "files-workload/main.cpp").read_bytes()
@@ -227,6 +229,7 @@ def audit(directory):
 
 
 def main():
+    offline_report.preflight()
     mode = sys.argv[1]
     if mode not in ("baseline", "verify"):
         raise ValueError(mode)

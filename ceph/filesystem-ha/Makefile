@@ -60,7 +60,7 @@ docker-down:
 	$(PYTHON) scripts/cleanup.py docker-down
 
 .PHONY: unit-test
-unit-test: build-recovery-report
+unit-test: build-recovery-report build-backup-report
 	$(PYTHON) -m unittest discover -s tests -v
 
 .PHONY: recover-keyrings
@@ -107,13 +107,13 @@ disk-failure:
 	$(PYTHON) scripts/guest_failure.py disk
 
 .PHONY: backup restore
-backup:
+backup: build-backup-report build-recovery-report
 	$(PYTHON) scripts/backup.py create
-restore:
+restore: build-backup-report build-recovery-report
 	@test -n "$(BACKUP_MANIFEST)" || { echo 'Set BACKUP_MANIFEST=results/backups/<id>/manifest.json'; exit 1; }
 	BACKUP_MANIFEST="$(BACKUP_MANIFEST)" $(PYTHON) scripts/backup.py restore
 
-# Read-only independent-restore publication; never invokes the live lab.
+# Host archive preflight and read-only report publication.
 CMAKE ?= cmake
 override BACKUP_REPORT_BUILD := .build/backup-report
 BACKUP_CREATE ?=
@@ -121,17 +121,19 @@ BACKUP_RESTORE ?=
 BACKUP_REPORT_OUTPUT ?=
 .PHONY: guard-backup-report-build build-backup-report check-backup-report report-backup
 guard-backup-report-build:
-	@test ! -L .build && test ! -L "$(BACKUP_REPORT_BUILD)" || { echo 'Refuse linked backup-report build ancestry'; exit 1; }
-	@if test -d "$(BACKUP_REPORT_BUILD)"; then \
-	  links=$$(find "$(BACKUP_REPORT_BUILD)" -type l -print -quit) || exit 1; \
-	  test -z "$$links" || { echo 'Refuse linked backup-report build contents'; exit 1; }; \
-	fi
+	@test ! -L scripts && test ! -L scripts/backup-report && test ! -L .build && test ! -L "$(BACKUP_REPORT_BUILD)" || { echo 'Refuse linked backup-report paths'; exit 1; }
+	@for folder in scripts/backup-report "$(BACKUP_REPORT_BUILD)"; do \
+	  if test -d "$$folder"; then \
+	    links=$$(find "$$folder" -type l -print -quit) || exit 1; \
+	    test -z "$$links" || { echo 'Refuse linked backup-report inputs'; exit 1; }; \
+	  fi; \
+	done
 build-backup-report: guard-backup-report-build
 	$(CMAKE) -S scripts/backup-report -B "$(BACKUP_REPORT_BUILD)" -DBUILD_TESTING=ON
 	$(CMAKE) --build "$(BACKUP_REPORT_BUILD)" --parallel 1
 check-backup-report: build-backup-report build-recovery-report
 	ctest --test-dir "$(BACKUP_REPORT_BUILD)" --output-on-failure
-	$(PYTHON) -m unittest discover -s tests -p test_backup_metrics.py -v
+	$(PYTHON) -m unittest discover -s tests -p 'test_backup*.py' -v
 report-backup: build-backup-report build-recovery-report
 	@test -n "$(BACKUP_MANIFEST)" && test -n "$(BACKUP_CREATE)" && test -n "$(BACKUP_RESTORE)" || { echo 'Set BACKUP_MANIFEST, BACKUP_CREATE and BACKUP_RESTORE'; exit 1; }
 	$(PYTHON) scripts/backup_report.py "$(BACKUP_MANIFEST)" "$(BACKUP_CREATE)" "$(BACKUP_RESTORE)" $(if $(BACKUP_REPORT_OUTPUT),--output "$(BACKUP_REPORT_OUTPUT)",)
@@ -177,3 +179,9 @@ report-kernel-recovery: build-recovery-report
 	  "$${KERNEL_REPORT_OBSERVER:?}" "$${KERNEL_REPORT_NAMESPACE:?}"; \
 	  if test -n "$${KERNEL_REPORT_OUTPUT:-}"; then set -- "$$@" --output "$$KERNEL_REPORT_OUTPUT"; fi; \
 	  $(PYTHON) projects/kernel-client/report.py "$$@"
+
+# The host witness oracle must be current before these existing lifecycle callers.
+test verify failover guest-failure disk-failure down recover-keyrings kernel-up kernel-test kernel-verify kernel-reopen kernel-compare kernel-mds-failure: build-recovery-report
+.PHONY: check-history
+check-history: build-recovery-report
+	$(PYTHON) -m unittest discover -s tests -p test_history.py -v

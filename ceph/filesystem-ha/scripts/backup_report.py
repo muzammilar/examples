@@ -13,7 +13,7 @@ import lab
 
 SOURCE = lab.ROOT / "scripts/backup-report"
 BINARY = lab.ROOT / ".build/backup-report/cephfs-backup-report"
-INPUTS = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp")
+INPUTS = ("CMakeLists.txt", "archive.cpp", "main.cpp", "report.cpp", "report.hpp")
 
 
 def digest(path):
@@ -22,13 +22,44 @@ def digest(path):
 
 
 def native(mode, paths, envelope=None):
-    return subprocess.check_output(
+    completed = subprocess.run(
         [str(BINARY), mode, str(lab.ROOT), *map(str, paths)],
         input=None if envelope is None else json.dumps(envelope),
         text=True,
         timeout=300,
         env={},
+        capture_output=True,
     )
+    if completed.returncode:
+        raise RuntimeError(completed.stderr.strip() or "Native backup checker failed")
+    return json.loads(completed.stdout)
+
+
+def reporter_identity():
+    binary = digest(BINARY)
+    source = hashlib.sha256(
+        "".join(digest(SOURCE / name) for name in INPUTS).encode("ascii")
+    ).hexdigest()
+    return binary, source
+
+
+def require_reporter():
+    if BINARY.resolve() != BINARY or not BINARY.is_file():
+        raise RuntimeError("Run make build-backup-report before verification")
+    identity = reporter_identity()
+    if (
+        subprocess.check_output(
+            [str(BINARY), "--source-sha256"], text=True, env={}, timeout=30
+        ).strip()
+        != identity[1]
+    ):
+        raise RuntimeError("Native backup reporter is stale; rebuild it")
+    return identity
+
+
+def check_reporter(identity):
+    if BINARY.resolve() != BINARY or reporter_identity() != identity:
+        raise RuntimeError("Native backup tooling changed during verification")
 
 
 def existing_report(target, result):
@@ -76,21 +107,9 @@ def main():
     parser.add_argument("restore", type=Path)
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    if BINARY.resolve() != BINARY or not BINARY.is_file():
-        raise RuntimeError("Run make build-backup-report before publication")
-    binary_sha = digest(BINARY)
-    source_sha = hashlib.sha256(
-        "".join(digest(SOURCE / name) for name in INPUTS).encode("ascii")
-    ).hexdigest()
-    if (
-        subprocess.check_output(
-            [str(BINARY), "--source-sha256"], text=True, env={}, timeout=30
-        ).strip()
-        != source_sha
-    ):
-        raise RuntimeError("Native backup reporter is stale; rebuild it")
+    identity = require_reporter()
     paths = [args.manifest.absolute(), args.create.absolute(), args.restore.absolute()]
-    selected = json.loads(native("--inputs", paths))
+    selected = native("--inputs", paths)
     helper = lab.ROOT / "scripts/resource_report.py"
     helper_sha = digest(helper)
     for value in selected.values():
@@ -104,16 +123,10 @@ def main():
         )
         if digest(path) != value["sha256"]:
             raise RuntimeError("Resource evidence changed during reduction")
-    result = json.loads(native("--report", paths, selected))
-    if digest(BINARY) != binary_sha or digest(helper) != helper_sha:
+    result = native("--report", paths, selected)
+    if digest(helper) != helper_sha:
         raise RuntimeError("Report tooling changed during publication")
-    if (
-        hashlib.sha256(
-            "".join(digest(SOURCE / name) for name in INPUTS).encode("ascii")
-        ).hexdigest()
-        != source_sha
-    ):
-        raise RuntimeError("Native report sources changed during publication")
+    check_reporter(identity)
     target = args.output or (
         lab.ROOT
         / "reports"

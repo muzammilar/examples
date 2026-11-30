@@ -9,8 +9,37 @@ Fresh output is written and fsynced to a private temporary sibling, then linked
 without replacement and directory-synced; an interrupted write never occupies
 the final report path. Concurrent publication accepts only identical content.
 `make check-backup-report` runs native epoch/I/O controls and disposable-copy
-publication/proof negatives. Build dependencies are CMake 3.25+, nlohmann JSON
-3.12+ and OpenSSL 3; use `CMAKE_PREFIX_PATH` for nonstandard dependency prefixes.
+publication and archive controls. Build dependencies are CMake 3.25+, nlohmann
+JSON 3.12+, LibArchive 3.8+ and OpenSSL 3. Use `CMAKE_PREFIX_PATH` for nonstandard
+dependency prefixes.
+
+## Backup and restore preflight
+
+The same build serves `make backup` and `make restore`. During backup,
+`--validate-archive ROOT ARCHIVE RUN WITNESS` compares the archived journal
+with the independent exported witness and checks every body in the exact ACK
+set. During restore, `--validate-manifest ROOT MANIFEST` checks all archive and
+journal hashes, case identities and aggregate counts before the controller
+creates the destination fixture. Acknowledged bodies are compared by length
+and SHA-256 with the deterministic SHAKE-256 corpus. Ambiguous or incomplete
+attempts are recorded separately and have no body in the archive.
+
+LibArchive traverses each uncompressed TAR once after the archive SHA-256
+passes over the same open file descriptor. Regular files are required.
+Body paths, duplicate members, links and unsupported sparse layouts are checked
+before any guest transfer. The controller rechecks each archive's device,
+inode, size and timestamps around transfer. The separate guest workflow
+continues comparison of transferred bytes and fresh-client ACK readback.
+
+Offline replay checked three original TARs (119,214,080 bytes) and their external
+journals with exact parity for the saved checksums and totals (1,788 ACKs,
+117,178,368 acknowledged bytes). Controls reject corruption, links,
+missing or duplicate members, evidence replacement and restore before a full
+preflight. No new guest restore or performance run was conducted. The current
+workflow wall time includes preflight and the controller's self-CPU and RSS
+measurements exclude the C++ child.
+
+## Retained report
 
 The executable reads manifests, status/cleanup receipts, archive bytes and both
 resource windows. It requires a quiescent file-only manifest, different source
@@ -36,7 +65,7 @@ JSON envelope on stdin to `--report` with the same four paths. Native code repea
 selection and checks exact path/hash/summary-evidence binding before constructing
 the complete report. External untrusted summaries are not an alternate public
 publication path. Both executable and library must carry the same compiled source
-aggregate, and the transport compares it with the current four production inputs.
+aggregate, and the transport compares it with the current production inputs.
 
 Only the small JSON resource envelope is materialized by the transport; archives
 are streamed through SHA-256 in 64-KiB blocks. This is a read-only report of an
@@ -51,10 +80,10 @@ current files occupy 119,218,176 allocated bytes. Both implementations observe
 the latter through current `st_blocks`; replay cannot reconstruct historical
 physical allocation. All other curated fields matched. No new restore was run.
 
-The source receipt covers the explicit CMake/main/report/header production inputs.
-Each aggregate uses distinct build-only compiler input paths, avoiding coarse
-Make timestamp reuse; both main and the library carry and compare the aggregate
-before reading inputs or emitting a receipt. Offline controls changed source
+The source receipt covers CMake, main, archive, report and header inputs.
+Each aggregate uses distinct build-only compiler input paths to avoid coarse
+Make timestamp reuse. Main, the archive verifier and the report compare the
+aggregate before reading inputs or emitting a receipt. Offline controls changed source
 bytes while preserving mtime, explicitly reconfigured, compared the emitted
 aggregate with independent `shasum`, and deliberately linked a stale library.
 The fresh binary matched current sources and the mixed binary refused even

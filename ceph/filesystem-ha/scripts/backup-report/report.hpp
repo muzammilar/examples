@@ -11,4 +11,11 @@ nlohmann::json observations(const Inputs &inputs);
 nlohmann::json guest_io(const nlohmann::json &before,
                         const nlohmann::json &after);
 nlohmann::json report(const Inputs &inputs, const nlohmann::json &resources);
+std::string_view archive_source_sha256();
+nlohmann::json validate_archive(const std::filesystem::path &root,
+                                const std::filesystem::path &archive,
+                                std::string_view run,
+                                const std::filesystem::path &witness);
+nlohmann::json validate_manifest(const std::filesystem::path &root,
+                                 const std::filesystem::path &manifest);
 } // namespace backup

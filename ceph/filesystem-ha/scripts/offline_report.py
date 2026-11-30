@@ -17,6 +17,7 @@ INPUTS = (
     "evidence.hpp",
     "kernel.cpp",
     "resources.hpp",
+    "history.cpp",
 )
 
 
@@ -33,7 +34,7 @@ def identity():
     ).hexdigest(), digest(BINARY)
 
 
-def run(mode, *paths):
+def preflight():
     before = identity()
     receipt = subprocess.check_output(
         [str(BINARY), "--source-sha256"], text=True, env={}, timeout=30
@@ -42,9 +43,28 @@ def run(mode, *paths):
         raise RuntimeError(
             "Native report reducer is stale; run make build-recovery-report"
         )
-    value = subprocess.check_output(
-        [str(BINARY), mode, str(ROOT), *map(str, paths)], text=True, env={}, timeout=300
+    if identity() != before:
+        raise RuntimeError("Native report tooling changed during preflight")
+    return before
+
+
+def run(mode, *paths, root=None):
+    before = preflight()
+    completed = subprocess.run(
+        [str(BINARY), mode, str(ROOT if root is None else root), *map(str, paths)],
+        text=True,
+        env={},
+        timeout=300,
+        capture_output=True,
     )
+    if mode == "history":
+        if completed.returncode == 3:
+            raise ValueError(completed.stderr.strip())
+        if completed.returncode:
+            raise RuntimeError(completed.stderr.strip() or "Native history failed")
+    else:
+        completed.check_returncode()
+    value = completed.stdout
     if identity() != before:
         raise RuntimeError("Native report tooling changed during reduction")
     return json.loads(value)

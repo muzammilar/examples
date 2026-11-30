@@ -2,9 +2,19 @@
 #include "resources.hpp"
 #include <filesystem>
 #include <nlohmann/json.hpp>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 namespace recovery_report {
+class InvalidHistory : public std::invalid_argument {
+public:
+  using std::invalid_argument::invalid_argument;
+};
+std::string_view history_source_sha256();
+nlohmann::json history(const std::filesystem::path &root,
+                       const std::filesystem::path &path,
+                       const std::string &run);
 std::string_view fault_source_sha256();
 std::string_view kernel_source_sha256();
 nlohmann::json fault(const std::filesystem::path &root,

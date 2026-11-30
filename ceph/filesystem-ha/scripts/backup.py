@@ -1,64 +1,58 @@
 """Freeze an ACK cut, export bodies, and restore only into a different fresh FSID."""
 
-import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import resource
+import stat
 import sys
-import tarfile
 import time
 import uuid
+import backup_report
 import lab
 import test as checks
 
 
-def digest_file(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+def check_archive_identity(path, expected):
+    file = path.stat(follow_symlinks=False)
+    if (
+        path.resolve(strict=True) != path
+        or not stat.S_ISREG(file.st_mode)
+        or expected
+        != {
+            "device": file.st_dev,
+            "inode": file.st_ino,
+            "size": file.st_size,
+            "mtime": list(divmod(file.st_mtime_ns, 10**9)),
+            "ctime": list(divmod(file.st_ctime_ns, 10**9)),
+        }
+    ):
+        raise RuntimeError("Archive changed after native validation")
 
 
-def validate_archive(path, run, expected_journal):
-    with tarfile.open(path, "r:") as archive:
-        members = archive.getmembers()
-        names = [m.name.rstrip("/") for m in members]
-        if len(names) != len(set(names)):
-            raise ValueError("Duplicate archive member")
-        if any(
-            not (m.isfile() or (m.isdir() and m.name.rstrip("/") == "bodies"))
-            or not re.fullmatch(r"journal\.jsonl|bodies/?|bodies/[0-9]+", m.name)
-            for m in members
-        ):
-            raise ValueError("Unexpected archive entry or link")
-        witness = archive.extractfile("journal.jsonl").read()
-        if witness != expected_journal:
-            raise RuntimeError("Backup witness differs from external ACK cut")
-        records = [json.loads(line) for line in witness.splitlines()]
-        acks = [r for r in records if r["event"] == "ack"]
-        if set(names) - {"bodies", "journal.jsonl"} != {
-            "bodies/" + str(r["sequence"]) for r in acks
-        }:
-            raise RuntimeError("Backup bodies do not cover exactly the ACK set")
-        for row in acks:
-            data = archive.extractfile("bodies/" + str(row["sequence"])).read()
-            expected = hashlib.shake_256(
-                f"42193:{run}:{row['sequence']}".encode()
-            ).digest(row["bytes"])
-            if data != expected or hashlib.sha256(data).hexdigest() != row["sha256"]:
-                raise RuntimeError("Actual backup bytes fail independent oracle")
-    return {"acks": len(acks), "bytes": sum(row["bytes"] for row in acks)}
+def verify_manifest(path, identity):
+    result = backup_report.native("--validate-manifest", (path,))
+    backup_report.check_reporter(identity)
+    return result
 
 
 def main():
     mode = sys.argv[1]
-    directory = lab.ROOT / "results" / ("backup-" + mode + "-" + str(time.time_ns()))
-    directory.mkdir()
+    if mode not in ("create", "restore"):
+        raise ValueError(mode)
     started = time.monotonic()
     usage_before = resource.getrusage(resource.RUSAGE_SELF)
+    identity = backup_report.require_reporter()
+    fixture_path = lab.ROOT / "results/fixture.json"
+    if mode == "restore":
+        if fixture_path.exists():
+            raise RuntimeError("Restore requires a fresh lab without a data fixture")
+        verified = verify_manifest(
+            Path(os.environ["BACKUP_MANIFEST"]).absolute(), identity
+        )
+        manifest = verified["manifest"]
+    directory = lab.ROOT / "results" / ("backup-" + mode + "-" + str(time.time_ns()))
+    directory.mkdir()
     checks.save(
         directory / "resources-before.json",
         json.loads(lab.native("resources.py").stdout),
@@ -77,7 +71,6 @@ def main():
             ):
                 continue
             witness = checks.export(case["node"], case["run"])
-            history = checks.history(witness, case["run"])
             result = lab.native(
                 "backup.py",
                 "create",
@@ -94,21 +87,24 @@ def main():
                 for r in checks.events(result.stdout)
                 if r.get("event") == "backup_archive"
             )
+            expected_path = f"backups/{backup}/{case['run']}.tar"
+            if row["path"] != expected_path:
+                raise RuntimeError("Guest archive path differs from backup case")
             path = lab.ROOT / "results" / row["path"]
-            bodies = validate_archive(path, case["run"], witness.read_bytes())
-            again = checks.export(case["node"], case["run"])
-            if again.read_bytes() != witness.read_bytes():
-                raise RuntimeError("ACK cut changed while backing up")
-            entries.append(
-                row
-                | bodies
-                | {
-                    "run": case["run"],
-                    "journal_sha256": hashlib.sha256(witness.read_bytes()).hexdigest(),
-                    "ambiguous_or_incomplete": history["ambiguous_or_incomplete"],
-                }
+            bodies = backup_report.native(
+                "--validate-archive", (path, case["run"], witness)
             )
-        if sum(row["acks"] for row in entries) != audit["total_acks"]:
+            backup_report.check_reporter(identity)
+            if any(bodies[name] != row[name] for name in ("sha256", "archive_bytes")):
+                raise RuntimeError("Archive differs from guest transfer receipt")
+            again = checks.export(case["node"], case["run"])
+            if backup_report.digest(again) != bodies["journal_sha256"]:
+                raise RuntimeError("ACK cut changed while backing up")
+            entries.append(row | bodies | {"run": case["run"]})
+        if (
+            sum(row["acks"] for row in entries) != audit["total_acks"]
+            or sum(row["bytes"] for row in entries) != audit["acknowledged_bytes"]
+        ):
             raise RuntimeError("Backup is missing an acknowledged case")
         manifest = {
             "backup": backup,
@@ -125,14 +121,7 @@ def main():
             stream.flush()
             os.fsync(stream.fileno())
         status = {"passed": True, "manifest": str(target.relative_to(lab.ROOT))}
-    elif mode == "restore":
-        path = Path(os.environ["BACKUP_MANIFEST"]).resolve()
-        path.relative_to((lab.ROOT / "results/backups").resolve())
-        manifest = json.loads(path.read_text())
-        if path.parent.name != manifest["backup"] or path.name != "manifest.json":
-            raise RuntimeError("Manifest path identity differs")
-        if (lab.ROOT / "results/fixture.json").exists():
-            raise RuntimeError("Restore requires a fresh lab without a data fixture")
+    else:
         fsid = checks.ssh(0, "ceph fsid").stdout.strip()
         source = manifest["source_fixture"]
         if fsid == source["fsid"]:
@@ -143,21 +132,17 @@ def main():
             "stage": "restoring",
             "restored_from": manifest["backup"],
         }
-        checks.save(lab.ROOT / "results/fixture.json", fixture)
+        for path, archive_identity in verified["archives"].items():
+            check_archive_identity(lab.ROOT / "results" / path, archive_identity)
+        with fixture_path.open("x") as stream:
+            json.dump(fixture, stream, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
         for row in manifest["entries"]:
             archive = lab.ROOT / "results" / row["path"]
-            archive.resolve().relative_to(path.parent)
-            if digest_file(archive) != row["sha256"]:
-                raise RuntimeError("Archive changed since backup")
-            with tarfile.open(archive, "r:") as stream:
-                witness = stream.extractfile("journal.jsonl").read()
-            if hashlib.sha256(witness).hexdigest() != row["journal_sha256"]:
-                raise RuntimeError("Witness differs from manifest")
-            if validate_archive(archive, row["run"], witness) != {
-                "acks": row["acks"],
-                "bytes": row["bytes"],
-            }:
-                raise RuntimeError("Archive counts differ")
+            archive_identity = verified["archives"][row["path"]]
+            check_archive_identity(archive, archive_identity)
             case = lab.ROOT / "results/cases" / (fixture["id"] + "-" + row["run"])
             case.mkdir()
             checks.save(
@@ -177,6 +162,7 @@ def main():
                 row["path"],
                 timeout=900,
             )
+            check_archive_identity(archive, archive_identity)
             (directory / (row["run"] + ".log")).write_text(
                 result.stdout + result.stderr
             )
@@ -187,7 +173,7 @@ def main():
         ):
             raise RuntimeError("Restored ACK cut is incomplete")
         fixture["stage"] = "ready"
-        checks.save(lab.ROOT / "results/fixture.json", fixture)
+        checks.save(fixture_path, fixture)
         status = {
             "passed": True,
             "source_fsid": source["fsid"],
@@ -196,8 +182,6 @@ def main():
             "regenerated": False,
             **result,
         }
-    else:
-        raise ValueError(mode)
     checks.save(
         directory / "resources-after.json",
         json.loads(lab.native("resources.py").stdout),
