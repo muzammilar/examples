@@ -1,11 +1,15 @@
 """Controller safety boundaries; native S3/Spark execution is a separate gate."""
 
+from copy import deepcopy
+import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+import uuid
 
 import compactor_control as compactor
 
@@ -98,6 +102,148 @@ class ControllerSafety(unittest.TestCase):
         ):
             with self.assertRaisesRegex(RuntimeError, "survivor restarted"):
                 compactor.survivors(original, original, {})
+
+
+@unittest.skipUnless(os.environ.get("COMPACTOR_NATIVE_TEST") == "1", "native checker")
+class HeldUploadAdmission(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        run, invocation = str(uuid.uuid4()), uuid.uuid4().hex
+        self.case = Path(temporary.name).resolve() / run
+        helper = self.case / "maintenance" / invocation
+        self.gate = SimpleNamespace(invocation=invocation)
+        run_directory = Path("upload-gate-" + run)
+        prefix = "s3://warehouse/lab/recovery-example/data/"
+        uri = prefix + "candidate.parquet"
+        relative = run_directory / "requests/request-103/backend-complete.json"
+        self.journal = helper / "gate" / relative
+        self.journal.parent.mkdir(parents=True)
+        (helper / "launch.json").write_text(json.dumps({
+            "run_id": run, "invocation": invocation,
+            "service": "compaction-upload-gate",
+            "extra": {
+                "GATE_RUN_ID": run,
+                "GATE_HOLD_FINAL_ACKS": "true",
+                "GATE_OBJECT_PREFIX": prefix,
+                "GATE_RESULTS_DIR": f"/results/maintenance/{invocation}/gate",
+            },
+        }))
+        config_bytes = json.dumps({
+            "run_id": run, "object_prefix": prefix, "hold_final_acks": True,
+        }).encode()
+        self.config = helper / "gate" / run_directory / "config.json"
+        self.config.write_bytes(config_bytes)
+        context = {
+            "version": 1, "run_id": run, "object_prefix": prefix,
+            "config_sha256": hashlib.sha256(config_bytes).hexdigest(),
+        }
+        self.record = context | {
+            "record_id": "request-103", "object_uri": uri,
+            "journal_file": relative.as_posix(), "operation": "put-object",
+            "method": "PUT", "backend_status": 200, "ack_held": True,
+            "event": "backend-complete-ack-held", "backend_completed_ns": 11,
+        }
+        self.status = context | {
+            "active_holds": [deepcopy(self.record)], "fatal_error": "",
+            "hold_final_acks": True, "stopping": False,
+        }
+        self.candidate = {
+            "run_id": run, "passed": True, "phase": "candidate",
+            "candidate": {"uri": uri}, "started_ns": 12,
+        }
+        self.journal.write_text(json.dumps(self.record))
+        self.checker = compactor.require_checker()
+
+    def signal(self):
+        return compactor.kill_held_compactor(
+            self.case, self.gate, self.record, self.candidate, "fault-container",
+            self.checker,
+        )
+
+    def admit(self, status, record):
+        compactor.check_held_upload(
+            self.case, self.gate.invocation, status, record, self.candidate,
+            self.checker,
+        )
+
+    def test_exact_durable_hold_is_required_before_the_signal(self):
+        saved = self.case / "gate-status.json"
+        self.journal.write_text(json.dumps(self.record | {"backend_completed_ns": 10}))
+        with (
+            patch.object(compactor, "gate_status", return_value=self.status),
+            patch.object(compactor.control, "call") as call,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "durable held-upload journal differs"):
+                self.signal()
+            self.assertFalse(saved.exists())
+            call.assert_not_called()
+
+            def deliver(argv):
+                self.assertEqual(
+                    argv, ["docker", "kill", "--signal", "SIGKILL", "fault-container"]
+                )
+                self.assertEqual(
+                    json.loads(saved.read_text())["active_holds"], [self.record]
+                )
+
+            self.journal.write_text(json.dumps(self.record))
+            call.side_effect = deliver
+            self.assertGreater(self.signal(), 0)
+            call.assert_called_once()
+
+    def test_outdated_admission_is_refused_before_the_signal(self):
+        self.checker = ("0" * 64, "0" * 64)
+        with (
+            patch.object(compactor, "gate_status", return_value=self.status),
+            patch.object(compactor.control, "call") as call,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "changed since case startup"):
+                self.signal()
+            call.assert_not_called()
+
+    def test_cancelled_wrongly_shaped_and_replacement_holds_fail_closed(self):
+        replacement = self.record | {"record_id": "request-5"}
+        for holds in ([], {"row": self.record}, [replacement]):
+            status = self.status | {"active_holds": holds}
+            with (
+                self.subTest(holds=holds),
+                self.assertRaisesRegex(RuntimeError, "hold is not proved"),
+            ):
+                self.admit(status, self.record)
+
+    def test_referenced_journal_and_config_stay_with_the_exact_launch(self):
+        with self.assertRaisesRegex(RuntimeError, "journal path differs"):
+            self.admit(self.status, self.record | {"journal_file": "../../foreign.json"})
+        original = self.config.read_bytes()
+        self.config.write_bytes(original + b"\n")
+        with self.assertRaisesRegex(RuntimeError, "evidence bytes changed"):
+            self.admit(self.status, self.record)
+        self.config.write_bytes(original)
+        replacement = self.journal.with_name("other.json")
+        self.journal.rename(replacement)
+        self.journal.symlink_to(replacement)
+        with self.assertRaisesRegex(RuntimeError, "symlinked evidence"):
+            self.admit(self.status, self.record)
+
+    def test_hold_identity_keeps_integral_nanosecond_stamps(self):
+        stamp = 2**53 + 1
+        record = self.record | {"backend_completed_ns": stamp}
+        rounded = record | {"backend_completed_ns": float(stamp)}
+        self.candidate["started_ns"] = stamp + 1
+        self.journal.write_text(json.dumps(record))
+        status = self.status | {"active_holds": [record]}
+        self.admit(status, record)
+        with self.assertRaisesRegex(RuntimeError, "journal differs"):
+            self.admit(status, rounded)
+        for holds in ([rounded], [record, record]):
+            with self.assertRaisesRegex(RuntimeError, "hold is not proved"):
+                self.admit(status | {"active_holds": holds}, record)
+
+    def test_torn_raw_journal_tail_refuses_the_fault(self):
+        self.journal.write_bytes(json.dumps(self.record).encode() + b"\0garbage")
+        with self.assertRaisesRegex(RuntimeError, "NUL in JSON evidence"):
+            self.admit(self.status, self.record)
 
 
 if __name__ == "__main__":

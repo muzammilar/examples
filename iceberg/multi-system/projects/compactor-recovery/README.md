@@ -47,7 +47,16 @@ binaries fail closed. The parent builds this gate before compactor execution,
 history verification and history-gated teardown; unrelated direct Python paths
 remain independent of it.
 
+The same checker now admits the held upload immediately before `SIGKILL`. The
+fresh status must still contain the inspected request, and the immutable
+backend-complete journal and gate configuration must match that exact
+invocation. A missing or changed journal blocks the signal. The controller
+records status before delivering the signal and treats the two operations as
+separate observations. Gate polling and signal delivery stay in Python.
+
 The retained `566da3e3-9683-47db-81e7-13d66657df2d` current-profile case is the
-real offline parity reference: the original evidence and all 72 artifact hashes
-must remain exact. Offline replay does not rerun the upload hold, SIGKILL, live
-actors or physical storage experiment, and establishes no new performance result.
+offline parity reference. Both retained gate observations pass admission, and
+the original case result and all 72 artifact hashes remain exact. The offline
+controls exercise cancelled and substituted holds, missing or changed journals,
+and foreign invocations. Their signal checks use a mock. The original live run
+remains the source for fault, recovery and performance evidence.

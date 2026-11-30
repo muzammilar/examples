@@ -137,6 +137,7 @@ public:
       bytes.append(block.data(), static_cast<std::size_t>(input.gcount()));
     }
     require(input.eof() && !input.bad(), "JSON evidence read failed");
+    require(bytes.find('\0') == bytes.npos, "NUL in JSON evidence");
     return bytes;
   }
   json load(const fs::path &path) const { return json::parse(read_json(path)); }
@@ -247,6 +248,53 @@ std::set<std::int64_t> snapshots(const json &report,
       out.insert(id);
   }
   return out;
+}
+
+bool final_upload(const json &record) {
+  return (record.at("method") == "PUT" &&
+          record.at("operation") == "put-object") ||
+         (record.at("method") == "POST" &&
+          record.at("operation") == "complete-multipart-upload");
+}
+
+bool owned_parquet(const std::string &uri, const std::string &prefix) {
+  return !prefix.empty() && uri.starts_with(prefix) &&
+         uri.ends_with(".parquet") && uri.find_first_of("?#") == uri.npos &&
+         uri.find('\0') == uri.npos && uri.find("/../") == uri.npos;
+}
+
+void check_hold(const json &gate_config, const json &status, const json &gate,
+                const std::string &run, const std::string &prefix,
+                const std::string &config_sha, const std::string &uri,
+                const json &inspection_started) {
+  const auto &holds = status.at("active_holds");
+  // Serialized JSON keeps integer nanosecond stamps distinct from floats.
+  const auto held_record = gate.dump();
+  require(gate_config.at("hold_final_acks") == true &&
+              gate_config.at("run_id") == run &&
+              gate_config.at("object_prefix") == prefix &&
+              number(gate.at("version")) == 1 && gate.at("run_id") == run &&
+              gate.at("config_sha256") == config_sha &&
+              gate.at("object_prefix") == prefix &&
+              gate.at("object_uri") == uri &&
+              gate.at("event") == "backend-complete-ack-held" &&
+              gate.at("ack_held") == true &&
+              number(gate.at("backend_status")) >= 200 &&
+              number(gate.at("backend_status")) < 300 && final_upload(gate) &&
+              positive(gate.at("backend_completed_ns")) &&
+              number(gate.at("backend_completed_ns")) <=
+                  number(inspection_started) &&
+              number(status.at("version")) == 1 &&
+              status.at("hold_final_acks") == true &&
+              !truth(status.at("fatal_error")) &&
+              status.at("stopping") == false && status.at("run_id") == run &&
+              status.at("config_sha256") == config_sha &&
+              status.at("object_prefix") == prefix && holds.is_array() &&
+              std::count_if(holds.begin(), holds.end(),
+                            [&](const json &hold) {
+                              return hold.dump() == held_record;
+                            }) == 1,
+          "durable successful upload acknowledgement hold is not proved");
 }
 
 json observations(Evidence &files, const fs::path &case_path,
@@ -360,6 +408,55 @@ json observations(Evidence &files, const fs::path &case_path,
   return reports;
 }
 } // namespace
+void admit_held_upload(const fs::path &path, const json &request) {
+  const auto case_path = fs::absolute(path).lexically_normal();
+  Evidence files(case_path);
+  const auto run = uuid(case_path.filename().string());
+  const auto invocation = uuid(request.at("invocation"), false);
+  const auto helper = case_path / "maintenance" / invocation;
+  const auto launch = files.load(helper / "launch.json");
+  const auto &extra = launch.at("extra");
+  const auto prefix = text(extra.at("GATE_OBJECT_PREFIX"));
+  require(launch.at("run_id") == run && launch.at("invocation") == invocation &&
+              launch.at("service") == "compaction-upload-gate" &&
+              extra.at("GATE_RUN_ID") == run &&
+              extra.at("GATE_HOLD_FINAL_ACKS") == "true" &&
+              extra.at("GATE_RESULTS_DIR") ==
+                  "/results/maintenance/" + invocation + "/gate",
+          "unexpected held-upload helper invocation");
+  const auto &candidate = request.at("inspection");
+  const auto uri = text(candidate.at("candidate").at("uri"));
+  require(candidate.at("passed") == true &&
+              candidate.at("phase") == "candidate" &&
+              candidate.at("run_id") == run && owned_parquet(uri, prefix),
+          "candidate inspection differs from the held-upload case");
+  const auto &expected = request.at("record"), &status = request.at("status");
+  const auto run_directory = fs::path("upload-gate-" + run);
+  const auto gate_root = helper / "gate";
+  const auto config_path = gate_root / run_directory / "config.json";
+  const auto config_sha = text(status.at("config_sha256"));
+  const auto config =
+      files
+          .reference({
+              {"file",
+               config_path.lexically_relative(case_path).generic_string()},
+              {"sha256", config_sha},
+          })
+          .second;
+  const auto request_id = text(expected.at("record_id"));
+  require(std::regex_match(request_id, std::regex("request-[0-9]+")),
+          "invalid held-upload journal request ID");
+  const auto journal =
+      run_directory / "requests" / request_id / "backend-complete.json";
+  require(expected.at("journal_file") == journal.generic_string(),
+          "held-upload journal path differs");
+  const auto record = files.load(gate_root / journal);
+  require(record.dump() == expected.dump(),
+          "durable held-upload journal differs from the inspected request");
+  check_hold(config, status, record, run, prefix, config_sha, uri,
+             candidate.at("started_ns"));
+}
+
 json check(const fs::path &path, const json &metadata, const json &result) {
   const auto case_path = fs::absolute(path).lexically_normal();
   Evidence files(case_path);
@@ -402,9 +499,7 @@ json check(const fs::path &path, const json &metadata, const json &result) {
   body(candidate.at("proof"));
   const auto uri = text(candidate.at("uri"));
   const auto &parquet = candidate.at("parquet");
-  require(uri.starts_with(prefix) && uri.ends_with(".parquet") &&
-              uri.find_first_of("?#") == uri.npos &&
-              uri.find("/../") == uri.npos && parquet.at("path") == uri &&
+  require(owned_parquet(uri, prefix) && parquet.at("path") == uri &&
               parquet.at("rows") == candidate.at("proof").at("rows") &&
               parquet.at("manifest_record_count") == parquet.at("rows") &&
               positive(parquet.at("file_bytes")) &&
@@ -437,40 +532,13 @@ json check(const fs::path &path, const json &metadata, const json &result) {
                       text(evidence.at("baseline_gate_config").at("file")) ==
                   expected_baseline,
           "gate configuration belongs to another invocation");
-  require(gate_config.at("hold_final_acks") == true &&
-              baseline_config.at("hold_final_acks") == false &&
+  require(baseline_config.at("hold_final_acks") == false &&
               baseline_config.at("run_id") == case_path.filename().string() &&
               baseline_config.at("object_prefix") == prefix,
           "baseline/fault gate mode differs");
-  const auto operation = [](const json &v) {
-    return (v.at("method") == "PUT" && v.at("operation") == "put-object") ||
-           (v.at("method") == "POST" &&
-            v.at("operation") == "complete-multipart-upload");
-  };
-  bool held = false;
-  for (const auto &hold : status.at("active_holds"))
-    if (hold == gate)
-      held = true;
-  require(
-      gate_config.at("run_id") == case_path.filename().string() &&
-          gate_config.at("object_prefix") == prefix &&
-          gate.at("version") == 1 &&
-          gate.at("run_id") == case_path.filename().string() &&
-          gate.at("config_sha256") == files.digest(config_path) &&
-          gate.at("object_prefix") == prefix && gate.at("object_uri") == uri &&
-          gate.at("event") == "backend-complete-ack-held" &&
-          gate.at("ack_held") == true &&
-          number(gate.at("backend_status")) >= 200 &&
-          number(gate.at("backend_status")) < 300 && operation(gate) &&
-          positive(gate.at("backend_completed_ns")) &&
-          number(gate.at("backend_completed_ns")) <=
-              number(reports.at("candidate").at("started_ns")) &&
-          status.at("version") == 1 && status.at("hold_final_acks") == true &&
-          !truth(status.at("fatal_error")) && status.at("stopping") == false &&
-          status.at("run_id") == case_path.filename().string() &&
-          status.at("config_sha256") == files.digest(config_path) &&
-          status.at("object_prefix") == prefix && held,
-      "durable successful upload acknowledgement hold is not proved");
+  check_hold(gate_config, status, gate, case_path.filename().string(), prefix,
+             text(evidence.at("gate_config").at("sha256")), uri,
+             reports.at("candidate").at("started_ns"));
   const auto journal_path = [&](const fs::path &base, const json &value) {
     const fs::path relative(text(value));
     require(!relative.is_absolute() &&
@@ -482,7 +550,6 @@ json check(const fs::path &path, const json &metadata, const json &result) {
   require(journal_path(config_path.parent_path().parent_path(),
                        gate.at("journal_file")) == gate_path,
           "gate journal path differs");
-  files.add(config_path);
   const auto [forwarded_path, forwarded] =
       files.reference(evidence.at("baseline_gate_record"));
   require(forwarded.at("version") == 1 &&
@@ -495,7 +562,7 @@ json check(const fs::path &path, const json &metadata, const json &result) {
               forwarded.at("ack_held") == false &&
               number(forwarded.at("backend_status")) >= 200 &&
               number(forwarded.at("backend_status")) < 300 &&
-              operation(forwarded) &&
+              final_upload(forwarded) &&
               positive(forwarded.at("backend_completed_ns")) &&
               number(forwarded.at("backend_completed_ns")) <
                   number(reports.at("before").at("started_ns")) &&

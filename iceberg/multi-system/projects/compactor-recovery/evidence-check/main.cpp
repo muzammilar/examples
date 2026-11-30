@@ -12,12 +12,16 @@ int main(int argc, char **argv) {
         throw std::runtime_error("receipt output failed");
       return 0;
     }
-    if (argc != 2)
-      throw std::runtime_error(
-          "usage: compactor-evidence CASE < metadata-and-result.json");
+    const bool admit =
+        argc == 3 && std::string_view(argv[2]) == "--admit-held-upload";
+    if (argc != 2 && !admit)
+      throw std::runtime_error("usage: compactor-evidence CASE "
+                               "[--admit-held-upload] < request.json");
     std::string input;
     char c;
     while (std::cin.get(c)) {
+      if (c == '\0')
+        throw std::runtime_error("NUL in evidence request");
       if (input.size() >= 16 * 1024 * 1024)
         throw std::runtime_error("input exceeds 16 MiB");
       input += c;
@@ -25,8 +29,12 @@ int main(int argc, char **argv) {
     if (std::cin.bad())
       throw std::runtime_error("input read failed");
     const auto envelope = nlohmann::json::parse(input);
-    const auto result = compactor::check(argv[1], envelope.at("metadata"),
-                                         envelope.at("result"));
+    nlohmann::json result;
+    if (admit)
+      compactor::admit_held_upload(argv[1], envelope);
+    else
+      result = compactor::check(argv[1], envelope.at("metadata"),
+                                envelope.at("result"));
     if (!(std::cout << result.dump(2) << '\n' << std::flush))
       throw std::runtime_error("result output failed");
     return 0;

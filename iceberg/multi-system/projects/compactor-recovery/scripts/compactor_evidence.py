@@ -40,11 +40,13 @@ def require_checker():
     return before
 
 
-def check_compactor_case(case, metadata, result, manifest):
+def run_checker(arguments, request, *, expected=None):
     before = require_checker()
+    if expected is not None and before != expected:
+        raise RuntimeError("Compactor evidence checker changed since case startup")
     completed = subprocess.run(
-        [str(BINARY), str(case)],
-        input=json.dumps({"metadata": metadata, "result": result}),
+        [str(BINARY), *arguments],
+        input=json.dumps(request),
         text=True,
         capture_output=True,
         env={},
@@ -54,7 +56,26 @@ def check_compactor_case(case, metadata, result, manifest):
         raise RuntimeError(completed.stderr.strip() or "Compactor evidence check failed")
     if identity() != before:
         raise RuntimeError("Compactor evidence checker changed during validation")
-    checked = json.loads(completed.stdout)
+    return json.loads(completed.stdout)
+
+
+def check_held_upload(case, invocation, status, record, inspection, checker):
+    result = run_checker(
+        [str(case), "--admit-held-upload"],
+        {
+            "invocation": invocation,
+            "status": status,
+            "record": record,
+            "inspection": inspection,
+        },
+        expected=checker,
+    )
+    if result is not None:
+        raise RuntimeError("Invalid held-upload admission result")
+
+
+def check_compactor_case(case, metadata, result, manifest):
+    checked = run_checker([str(case)], {"metadata": metadata, "result": result})
     artifacts = checked["artifacts"]
     if not isinstance(checked["evidence"], dict) or not isinstance(artifacts, dict):
         raise RuntimeError("Invalid compactor evidence checker result")

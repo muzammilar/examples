@@ -17,6 +17,11 @@ import uuid
 import recovery_control as control
 import recovery_cleanup as cleanup
 from recovery_resources import ResourceSampler
+from compactor_evidence import (
+    check_compactor_case,
+    check_held_upload,
+    require_checker,
+)
 
 SPARK = [
     "/opt/spark/bin/spark-submit",
@@ -239,6 +244,18 @@ def gate_file(case, client, relative):
     return cleanup.regular(root / path, case)
 
 
+def kill_held_compactor(case, gate, record, candidate, container_id, checker):
+    # Inspection may outlast an upload attempt. Recheck the same held request
+    # against the durable journal before delivering the signal.
+    status = gate_status(gate)
+    observed = time.time_ns()
+    check_held_upload(case, gate.invocation, status, record, candidate, checker)
+    control.save(case / "gate-status.json", status | {"observed_host_ns": observed})
+    started = time.time_ns()
+    control.call(["docker", "kill", "--signal", "SIGKILL", container_id])
+    return started
+
+
 def spark_report(case, client):
     path = client.directory / "spark"
     reports = list(path.glob("compaction-*-resources.json"))
@@ -307,6 +324,7 @@ def replacement_ids(observation):
 
 
 def compactor_crash():
+    checker = require_checker()
     reporter = control.require_operation_report()
     context = control.local_docker()
     results = cleanup.results_root()
@@ -514,19 +532,9 @@ def compactor_crash():
                 "intended fault compactor is not its original live process"
             )
         control.save(case / "compactor-before-kill.json", control.state(value))
-        # A timeout/retry may cancel the original upload while inspection runs.
-        # Do not substitute a different held request or assume the old one lives.
-        latest_status = gate_status(gate)
-        if record not in latest_status["active_holds"]:
-            raise RuntimeError(
-                "the inspected upload is no longer actively held before SIGKILL"
-            )
-        control.save(
-            case / "gate-status.json",
-            latest_status | {"observed_host_ns": time.time_ns()},
+        fault_started = kill_held_compactor(
+            case, gate, record, candidate, value["Id"], checker
         )
-        fault_started = time.time_ns()
-        control.call(["docker", "kill", "--signal", "SIGKILL", value["Id"]])
         fault.forced = True
         after = end_helper(
             fault, sampler, expected_kill=True, timeout=30, actors=actors
@@ -675,8 +683,6 @@ def compactor_crash():
         "compactor_evidence": reference(case, case / "compactor-evidence.json"),
         "completed_ns": time.time_ns(),
     }
-    from compactor_evidence import check_compactor_case
-
     try:
         check_compactor_case(case, metadata, result, {})
     except BaseException as error:
