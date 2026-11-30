@@ -15,6 +15,8 @@ nlohmann::json native_checkpoints(const std::string &text,
                                   const std::string &diagnostics,
                                   std::string_view group,
                                   std::string_view topic);
+bool mirror_zero_offsets(const std::string &text, std::string_view topic);
+std::string mirror_recovery_receipt(const nlohmann::json &request);
 bool native_healthy(const nlohmann::json &snapshot,
                     const nlohmann::json &topics, const std::string &cluster);
 bool jbod_healthy(const nlohmann::json &snapshot, const nlohmann::json &topics,

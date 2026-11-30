@@ -5,7 +5,9 @@ import fcntl
 import hashlib
 import json
 import os
+from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -160,19 +162,51 @@ def data_volume(inspection, uid):
     return mounts[0]["source"]
 
 
+def owned_file(path):
+    if path.resolve() != path.absolute():
+        raise RuntimeError("linked history evidence refused: " + str(path))
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise RuntimeError("history evidence is not a regular file: " + str(path))
+    return path
+
+
+def witness_digest(path):
+    def identity(info):
+        return (
+            info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+        )
+
+    digest = hashlib.sha256()
+    with owned_file(path).open("rb") as stream:
+        before = identity(os.fstat(stream.fileno()))
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+        if (
+            identity(os.fstat(stream.fileno())) != before
+            or identity(owned_file(path).stat()) != before
+        ):
+            raise RuntimeError(
+                "producer witness changed during SHA-256 read: " + str(path)
+            )
+    return digest.hexdigest()
+
+
 def empty_history(case, record=False):
     if len(case) != 32 or any(char not in "0123456789abcdef" for char in case):
         raise ValueError("invalid empty-history case ID")
     lab.owner()
     root = lab.DATA / "cases" / case
-    experiment = json.loads((root / "experiment.json").read_text())
-    if experiment["id"] != case or not (root / "failure.json").exists():
+    experiment = json.loads(owned_file(root / "experiment.json").read_text())
+    if experiment["id"] != case or not os.path.lexists(root / "failure.json"):
+        raise RuntimeError("only a failed setup can be sealed as never started")
+    if json.loads(owned_file(root / "failure.json").read_text())["passed"] is not False:
         raise RuntimeError("only a failed setup can be sealed as never started")
     if not record:
-        baseline = json.loads((root / "no-workload-started.json").read_text())
+        baseline = json.loads(owned_file(root / "no-workload-started.json").read_text())
         if (
             baseline["case"] != case
             or baseline["original_status"] != "failed"
+            or type(baseline["acknowledged"]) is not int
             or baseline["acknowledged"] != 0
         ):
             raise RuntimeError("invalid original failed-state receipt")
@@ -182,8 +216,8 @@ def empty_history(case, record=False):
     if jobs:
         raise RuntimeError("cannot establish never-started status: workload Jobs exist")
     for side in ("east", "west"):
-        if any(
-            (root / side / name).exists()
+        if (root / side).is_symlink() or any(
+            os.path.lexists(root / side / name)
             for name in (
                 "start-producer",
                 "start-reader",
@@ -206,14 +240,8 @@ def empty_history(case, record=False):
                 "--time",
                 boundary,
             )
-            rows = [line.split(":") for line in text.splitlines()]
-            if (
-                len(rows) != 6
-                or {int(row[1]) for row in rows} != set(range(6))
-                or any(
-                    len(row) != 3 or row[0] != experiment["topic"] or int(row[2]) != 0
-                    for row in rows
-                )
+            if not native_topology(
+                "mirror-zero-offsets", text=text, topic=experiment["topic"]
             ):
                 raise RuntimeError("failed setup is not provably empty on " + side)
             offsets[side][boundary] = text
@@ -233,40 +261,37 @@ def empty_history(case, record=False):
 
 def recovered_failure(root):
     receipt_path = root / "post-crash-reconciliation.json"
-    if not (root / "failure.json").exists() or not receipt_path.exists():
+    failure_path = root / "failure.json"
+    if not os.path.lexists(failure_path) or not os.path.lexists(receipt_path):
         return False
-    receipt = json.loads(receipt_path.read_text())
-    recovery = (lab.DATA / receipt["recovery"]).resolve()
-    if not recovery.is_relative_to((lab.DATA / "recoveries").resolve()):
-        raise RuntimeError("recovery receipt points outside owned recovery evidence")
-    result = json.loads((recovery / "result.json").read_text())
-    owner = json.loads((lab.STATE / "replication-owner.json").read_text())["owner"]
+    if json.loads(owned_file(failure_path).read_text())["passed"] is not False:
+        raise RuntimeError("original failure receipt does not record a failed case")
+    receipt = json.loads(owned_file(receipt_path).read_text())
+    recovery = Path(receipt["recovery"])
     if (
-        receipt["original_status"] != "failed"
-        or result["owner"] != owner
-        or result["proofs"][root.name] != receipt["proofs"]
+        recovery.parts[:1] != ("recoveries",)
+        or len(recovery.parts) < 2
+        or ".." in recovery.parts
     ):
-        raise RuntimeError(
-            "failed-history recovery receipt does not match its sealed proof"
+        raise RuntimeError("recovery receipt points outside owned recovery evidence")
+    result = json.loads(owned_file(lab.DATA / recovery / "result.json").read_text())
+    owner_path = owned_file(lab.STATE / "replication-owner.json")
+    owner = json.loads(owner_path.read_text())["owner"]
+    try:
+        expected_digest = native_topology(
+            "mirror-recovery-receipt",
+            case_id=root.name,
+            owner=owner,
+            receipt=receipt,
+            sealed={
+                "owner": result["owner"],
+                "proof": result["proofs"].get(root.name),
+            },
         )
-    digest = hashlib.sha256(
-        (root / "east" / "producer.jsonl.gz").read_bytes()
-    ).hexdigest()
-    if digest != receipt["producer_witness_sha256"]:
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
+    if witness_digest(root / "east" / "producer.jsonl.gz") != expected_digest:
         raise RuntimeError("recovered producer witness changed")
-    for side in ("east", "west"):
-        proof = receipt["proofs"][side]["result"]
-        if (
-            proof["strict_verification"] is not True
-            or proof["acknowledged_loss"] != 0
-            or proof["corruption"] != 0
-            or proof["observed_acknowledged"] != proof["acknowledged"]
-            or proof["run_id"] != root.name
-            or proof["mirrored_offset_policy"] != (side == "west")
-        ):
-            raise RuntimeError(
-                "recovery did not establish a strict preserved-data baseline"
-            )
     return True
 
 
@@ -1169,9 +1194,9 @@ def reconcile_history():
                     "original_status": "failed",
                     "recovery": str(root.relative_to(lab.DATA)),
                     "proofs": proofs[path.parent.name],
-                    "producer_witness_sha256": hashlib.sha256(
-                        (path.parent / "east" / "producer.jsonl.gz").read_bytes()
-                    ).hexdigest(),
+                    "producer_witness_sha256": witness_digest(
+                        path.parent / "east" / "producer.jsonl.gz"
+                    ),
                 },
                 replace=True,
             )

@@ -172,7 +172,7 @@ logs-mm2:
 cli:
 	$(KUBECTL) exec -it $(SOURCE_ALIAS)-$(SOURCE_ALIAS)-brokers-3 -c kafka -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server $(SOURCE_ALIAS)-kafka-bootstrap:9092 --list
 
-down:
+down: check-order-history-report
 	python3 scripts/replication_control.py down
 
 kind-down:

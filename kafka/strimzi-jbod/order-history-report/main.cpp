@@ -44,6 +44,8 @@ int main(int argc, char **argv) {
     }
     if (std::cin.bad())
       throw std::runtime_error("request read failed");
+    if (body.find('\0') != std::string::npos)
+      throw std::runtime_error("request contains a raw NUL byte");
     const auto request = nlohmann::json::parse(body);
     if (physical) {
       const bool diagnostic = std::string_view(argv[1]) == "--physical-replay";
@@ -78,6 +80,12 @@ int main(int argc, char **argv) {
             request.at("diagnostics").get<std::string>(),
             request.at("group").get<std::string>(),
             request.at("topic").get<std::string>());
+      else if (mode == "mirror-zero-offsets")
+        result = orders::mirror_zero_offsets(
+            request.at("text").get<std::string>(),
+            request.at("topic").get<std::string>());
+      else if (mode == "mirror-recovery-receipt")
+        result = orders::mirror_recovery_receipt(request);
       else
         throw std::runtime_error("unknown native topology mode");
       if (!(std::cout << result.dump() << '\n' << std::flush))

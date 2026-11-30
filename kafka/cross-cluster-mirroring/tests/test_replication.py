@@ -496,19 +496,103 @@ class ResourceTests(unittest.TestCase):
             )
 
 
+class EmptyHistoryTests(unittest.TestCase):
+    def test_requires_six_unique_canonical_zero_offsets_for_topic(self):
+        topic = "orders-123"
+        rows = [f"{topic}:{partition}:0" for partition in range(6)]
+        accepted = ["\n".join(rows), "\r\n".join(reversed(rows)) + "\r\n"]
+        rejected = [
+            rows[:-1],
+            rows[:-1] + rows[:1],
+            rows[:-1] + [f"{topic}:6:0"],
+            rows[:-1] + [f"{topic}:5:1"],
+            rows[:-1] + [f"{topic}:5:0:0"],
+            rows[:-1] + [f"{topic}:5:0\x00"],
+            rows[:-1] + [f"{topic}:5"],
+            rows[:-1] + ["orders-321:5:0"],
+            rows + [""],
+        ]
+        for stdout in accepted:
+            with self.subTest(stdout=stdout):
+                self.assertIs(
+                    order_history.native_topology(
+                        "mirror-zero-offsets", text=stdout, topic=topic
+                    ),
+                    True,
+                )
+        for lines in rejected:
+            stdout = "\n".join(lines) + "\n"
+            with self.subTest(stdout=stdout):
+                self.assertIs(
+                    order_history.native_topology(
+                        "mirror-zero-offsets", text=stdout, topic=topic
+                    ),
+                    False,
+                )
+
+    def test_rechecks_all_boundaries_and_never_seals_a_failed_probe(self):
+        case = "b" * 32
+        topic = "orders-123"
+        zero = "".join(f"{topic}:{partition}:0\n" for partition in range(6))
+        with tempfile.TemporaryDirectory() as temporary:
+            data = Path(temporary).resolve()
+            root = data / "cases" / case
+            root.mkdir(parents=True)
+            receipt = root / "no-workload-started.json"
+            (root / "experiment.json").write_text(
+                json.dumps({"id": case, "topic": topic})
+            )
+            failure = root / "failure.json"
+            failure.write_text('{"passed":false}')
+            with (
+                patch.object(lab, "DATA", data),
+                patch.object(lab, "owner"),
+                patch.object(lab, "kube", return_value={"items": []}) as jobs,
+                patch.object(
+                    control, "cli", side_effect=[zero, zero, zero, "short"]
+                ) as cli,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "not provably empty on west"):
+                    control.empty_history(case, record=True)
+                self.assertFalse(receipt.exists())
+                cli.side_effect = None
+                cli.return_value = zero
+                saved = control.empty_history(case, record=True)
+                self.assertEqual(json.loads(receipt.read_text()), saved)
+                expected = [
+                    ("east", "earliest"), ("east", "latest"),
+                    ("west", "earliest"), ("west", "latest"),
+                ]
+                self.assertEqual(
+                    [(call.args[0], call.args[-1]) for call in cli.call_args_list],
+                    expected * 2,
+                )
+                self.assertFalse(json.loads(failure.read_text())["passed"])
+                jobs.return_value = {"items": [{"metadata": {"name": "a-reader"}}]}
+                with self.assertRaisesRegex(RuntimeError, "workload Jobs exist"):
+                    control.empty_history(case)
+                jobs.return_value = {"items": []}
+                east = root / "east"
+                east.mkdir()
+                (east / "start-producer").symlink_to(root / "missing")
+                with self.assertRaisesRegex(RuntimeError, "workload state exists"):
+                    control.empty_history(case)
+                self.assertEqual(cli.call_count, 8)
+
+
 class RecoveryReceiptTests(unittest.TestCase):
     def test_requires_matching_owner_strict_proofs_and_unchanged_witness(self):
         import hashlib
-        from unittest.mock import patch
 
+        original_witness = gzip.compress(b"immutable-witness", mtime=0)
         with tempfile.TemporaryDirectory() as temporary:
-            state = Path(temporary)
+            state = Path(temporary).resolve()
             data = state / "production"
             case = "a" * 32
             root = data / "cases" / case
             (root / "east").mkdir(parents=True)
             witness = root / "east" / "producer.jsonl.gz"
-            witness.write_bytes(b"immutable-witness")
+            witness.write_bytes(original_witness)
             (root / "failure.json").write_text('{"passed":false}')
             (state / "replication-owner.json").write_text('{"owner":"owned-cluster"}')
             proofs = {
@@ -536,17 +620,71 @@ class RecoveryReceiptTests(unittest.TestCase):
                     witness.read_bytes()
                 ).hexdigest(),
             }
-            (recovery / "result.json").write_text(json.dumps(result))
-            (root / "post-crash-reconciliation.json").write_text(json.dumps(receipt))
+            result_path = recovery / "result.json"
+            receipt_path = root / "post-crash-reconciliation.json"
+
+            def save_proofs(current):
+                receipt_path.write_text(json.dumps(receipt | {"proofs": current}))
+                result_path.write_text(json.dumps(result | {"proofs": {case: current}}))
+
+            save_proofs(proofs)
             with patch.object(lab, "DATA", data), patch.object(lab, "STATE", state):
                 self.assertTrue(control.recovered_failure(root))
                 witness.write_bytes(b"changed")
-                with self.assertRaises(RuntimeError):
+                with self.assertRaisesRegex(
+                    RuntimeError, "recovered producer witness changed"
+                ):
                     control.recovered_failure(root)
-                witness.write_bytes(b"immutable-witness")
+                witness.unlink()
+                with self.assertRaises(FileNotFoundError):
+                    control.recovered_failure(root)
+                moved = witness.with_name("outside-witness")
+                moved.write_bytes(original_witness)
+                witness.symlink_to(moved)
+                with self.assertRaisesRegex(
+                    RuntimeError, "linked history evidence refused"
+                ):
+                    control.recovered_failure(root)
+                witness.unlink()
+                moved.rename(witness)
                 result["owner"] = "different-cluster"
-                (recovery / "result.json").write_text(json.dumps(result))
-                with self.assertRaises(RuntimeError):
+                result_path.write_text(json.dumps(result))
+                with self.assertRaisesRegex(
+                    RuntimeError, "does not match its sealed proof"
+                ):
+                    control.recovered_failure(root)
+                result["owner"] = "owned-cluster"
+                result_path.write_text(json.dumps(result))
+                for field, value in (
+                    ("strict_verification", 1),
+                    ("mirrored_offset_policy", 1),
+                    ("acknowledged_loss", False),
+                    ("corruption", 0.0),
+                    ("run_id", "c" * 32),
+                ):
+                    with self.subTest(field=field):
+                        altered = copy.deepcopy(proofs)
+                        altered["west"]["result"][field] = value
+                        save_proofs(altered)
+                        with self.assertRaisesRegex(
+                            RuntimeError, "strict preserved-data baseline"
+                        ):
+                            control.recovered_failure(root)
+                altered = copy.deepcopy(proofs)
+                altered["west"]["result"].update(
+                    acknowledged=2, observed_acknowledged=2
+                )
+                save_proofs(altered)
+                with self.assertRaisesRegex(
+                    RuntimeError, "strict preserved-data baseline"
+                ):
+                    control.recovered_failure(root)
+                receipt_path.write_text(
+                    json.dumps(receipt | {"recovery": "recoveries/../readback"})
+                )
+                with self.assertRaisesRegex(
+                    RuntimeError, "outside owned recovery evidence"
+                ):
                     control.recovered_failure(root)
 
 

@@ -7,7 +7,7 @@ Two independent Strimzi-managed KRaft Kafka clusters run in one local kind clust
 1. `make kind-up` — create the kind cluster.
 2. `make up` — install Strimzi and start both Kafka clusters; MirrorMaker 2 is not started yet.
 3. `make test` — send 2,000,000 protobuf orders to `east`, then start MM2, validate all 2,000,000 mirrored orders on `west`, wait for the `dr-*` consumer checkpoint, switch that consumer group to `west`, and send and validate 2,000,000 new orders on `west`.
-4. `make down` — remove both Kafka clusters, MirrorMaker 2, the operator, and the namespace.
+4. `make down` — build the host history verifier, qualify retained history, and remove both Kafka clusters, MirrorMaker 2, the operator, and the namespace.
 5. `make kind-down` — delete kind and the example's local client images.
 
 Use Docker, Make, kind, kubectl, Helm, Python 3.9+, `envsubst` and `grep`.
@@ -73,6 +73,12 @@ read-only full-history verification and seals a separate recovery receipt; it do
 not turn failed experiments into passes. `make kind-down` moves the retired lab's
 histories into `results/production/archives/<owner>/`, with a SHA-256 manifest,
 so a recreated cluster cannot accidentally claim to retain its predecessor's data.
+
+For a failed setup that stopped before starting any workloads, run `CASE_ID=<case>
+python3 scripts/replication_control.py seal-empty-setup` after building the host
+reporter. The seal requires no case Jobs, start gates or journals, plus zero
+earliest and latest offsets for all six partitions on each cluster. Cleanup
+repeats those checks before retiring the case.
 
 `kind-config.json` is the tracked topology template. `make kind-up` substitutes the
 owned host witness path into ignored `results/kind-replication.json`; it records
@@ -243,6 +249,15 @@ identities, and incomplete east/west placement; these could previously be
 hidden by set comparisons. Empty ISR fields followed by Kafka Elr fields parse
 as an empty ISR and fail health without accepting the next field as a replica.
 Fresh MirrorMaker recovery with this topology evaluator is pending.
+
+The C++ reporter also checks failed-history receipts against their sealed owner,
+case and strict readback on both sides. Admission then requires a streaming SHA-256
+match against the original producer gzip. Offline replay reproduced one archived
+never-started receipt using all **four six-partition offset responses** and checked
+matching recovery counts of **2,001,024 ACKs per side** against the saved recovery
+result. The archived producer gzip is missing, so full admission of that recovery
+receipt fails closed. Full admission was exercised separately with a synthetic
+witness. These replays leave the original failed cases intact.
 
 
 Two earlier cutover attempts remain invalidated: an excluded custom topic

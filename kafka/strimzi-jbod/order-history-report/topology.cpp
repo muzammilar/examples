@@ -1,4 +1,5 @@
 #include "report.hpp"
+#include <bitset>
 #include <charconv>
 #include <map>
 #include <regex>
@@ -207,7 +208,7 @@ bool digits(std::string_view value) {
   return !value.empty() && value.find_first_not_of("0123456789") == value.npos;
 }
 
-bool checkpoint_line(std::istream &input, std::string &line) {
+bool read_line(std::istream &input, std::string &line) {
   if (!std::getline(input, line))
     return false;
   if (line.ends_with('\r'))
@@ -215,6 +216,66 @@ bool checkpoint_line(std::istream &input, std::string &line) {
   return true;
 }
 } // namespace
+
+bool mirror_zero_offsets(const std::string &text, std::string_view topic) {
+  if (topic.empty() || topic.find_first_not_of(
+                           "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                           "0123456789._-") != std::string_view::npos)
+    return false;
+  const auto prefix = std::string(topic) + ':';
+  std::bitset<6> seen;
+  std::istringstream input(text);
+  for (std::string line; read_line(input, line);) {
+    if (!line.starts_with(prefix))
+      return false;
+    const auto fields = std::string_view(line).substr(prefix.size());
+    if (fields.size() != 3 || fields[0] < '0' || fields[0] > '5' ||
+        fields.substr(1) != ":0")
+      return false;
+    const auto partition = static_cast<std::size_t>(fields[0] - '0');
+    if (seen.test(partition))
+      return false;
+    seen.set(partition);
+  }
+  return seen.all();
+}
+
+std::string mirror_recovery_receipt(const json &request) {
+  const auto case_id = request.at("case_id").get<std::string>();
+  const auto owner = request.at("owner").get<std::string>();
+  const auto &receipt = request.at("receipt");
+  const auto &sealed = request.at("sealed");
+  const auto &proofs = receipt.at("proofs");
+  const auto digest = receipt.at("producer_witness_sha256").get<std::string>();
+  constexpr std::string_view hex = "0123456789abcdef";
+  if (case_id.size() != 32 || case_id.find_first_not_of(hex) != case_id.npos ||
+      owner.empty() || receipt.at("original_status") != "failed" ||
+      sealed.at("owner") != owner || !proofs.is_object() || proofs.size() != 2 ||
+      digest.size() != 64 || digest.find_first_not_of(hex) != digest.npos ||
+      sealed.at("proof").dump() != proofs.dump())
+    throw std::runtime_error(
+        "failed-history recovery receipt does not match its sealed proof");
+  const auto valid = [&](const char *side, bool mirrored) {
+    const auto &proof = proofs.at(side).at("result");
+    const auto &observed = proof.at("observed_acknowledged");
+    const auto &expected = proof.at("acknowledged");
+    const auto &lost = proof.at("acknowledged_loss");
+    const auto &corrupt = proof.at("corruption");
+    return proof.at("strict_verification") == true &&
+           proof.at("run_id") == case_id &&
+           proof.at("mirrored_offset_policy") == mirrored &&
+           expected.is_number_unsigned() &&
+           observed.is_number_unsigned() && observed == expected &&
+           lost.is_number_unsigned() && lost == 0 &&
+           corrupt.is_number_unsigned() && corrupt == 0;
+  };
+  if (!valid("east", false) || !valid("west", true) ||
+      proofs.at("east").at("result").at("acknowledged") !=
+          proofs.at("west").at("result").at("acknowledged"))
+    throw std::runtime_error(
+        "recovery did not establish a strict preserved-data baseline");
+  return digest;
+}
 
 json native_checkpoints(const std::string &text, const std::string &diagnostics,
                         std::string_view group, std::string_view topic) {
@@ -226,7 +287,7 @@ json native_checkpoints(const std::string &text, const std::string &diagnostics,
       "org.apache.kafka.common.errors.TimeoutException";
   std::istringstream errors(diagnostics);
   bool idle_timeout = false;
-  for (std::string line; checkpoint_line(errors, line);) {
+  for (std::string line; read_line(errors, line);) {
     if (line.find("ERROR") == std::string::npos)
       continue;
     const auto timestamp_end = line.find("] ");
@@ -235,7 +296,7 @@ json native_checkpoints(const std::string &text, const std::string &diagnostics,
       message.remove_prefix(timestamp_end + 2);
     std::string cause;
     if (idle_timeout || message != timeout_message ||
-        !checkpoint_line(errors, cause) || cause != timeout_error)
+        !read_line(errors, cause) || cause != timeout_error)
       throw std::runtime_error(
           "native checkpoint consumer logged an unexpected error");
     idle_timeout = true;
@@ -243,7 +304,7 @@ json native_checkpoints(const std::string &text, const std::string &diagnostics,
   std::istringstream input(text);
   json latest = json::object();
   constexpr std::string_view prefix = "Checkpoint{consumerGroupId=";
-  for (std::string line; checkpoint_line(input, line);) {
+  for (std::string line; read_line(input, line);) {
     std::string_view fields = line;
     if (!fields.starts_with(prefix) || !fields.ends_with('}'))
       invalid_checkpoint();
