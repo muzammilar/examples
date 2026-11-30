@@ -186,6 +186,21 @@ static_assert(sizeof(Entry) == 48);
 } // namespace
 std::string_view source_sha256() noexcept { return ORDER_REPORT_SOURCE_SHA256; }
 
+json capture_intents(const std::filesystem::path &path) {
+  json expected = json::object();
+  events(path, [&](const json &row) {
+    if (row.at("stage") != "intent")
+      return;
+    const auto identity = row.at("id").get<std::string>();
+    digest(row.at("sha256"));
+    require(!expected.contains(identity) ||
+                expected.at(identity) == row.at("sha256"),
+            "conflicting durable intents");
+    expected[identity] = row.at("sha256");
+  });
+  return expected;
+}
+
 json summarize_cri(const std::filesystem::path &path) {
   std::set<std::string> nodes;
   std::map<std::string, std::size_t> index;

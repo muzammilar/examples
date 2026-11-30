@@ -12,7 +12,8 @@ Two independent Strimzi-managed KRaft Kafka clusters run in one local kind clust
 
 Use Docker, Make, kind, kubectl, Helm, Python 3.9+, `envsubst` and `grep`.
 Producer and consumer images build in Docker. The host history reporter uses
-CMake, a C++20 compiler, nlohmann JSON, Boost headers and zlib from `nix develop`.
+CMake, a C++20 compiler, nlohmann JSON, Boost headers, zlib and OpenSSL 3 from
+`nix develop`.
 
 Every run uses a unique topic such as `orders-20261114070120` and run ID, so it does not need to erase existing topic data. Override `COUNT`, `TOPIC`, or `RUN_ID` with Make variables. `TOPIC` must match `^orders-[0-9]+$`, the configured MM2 filter; setup rejects excluded names before creating a topic or producing records. The C++ producer accepts counts up to 2,000,000. The default test validates 4,000,000 unique orders across the initial source batch and producer cutover batch, and also validates the mirrored copy of the initial batch.
 

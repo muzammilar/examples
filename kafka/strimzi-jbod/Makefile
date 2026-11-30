@@ -58,7 +58,7 @@ chaos-controller: check-controls images
 	$(CONTROL) controller-crash
 chaos-disk: check-controls images
 	$(CONTROL) disk-failure
-capture-failed-history:
+capture-failed-history: check-order-history-report
 	python3 scripts/capture_failed_topic.py
 freeze-failed-history: check-controls images
 	$(CONTROL) freeze-failed-history

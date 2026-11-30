@@ -1,10 +1,115 @@
 """Fail-closed native recovery parsing; no Kubernetes dependencies."""
 
 import copy
+import gzip
+import hashlib
+import json
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
 import control
+import report
+
+
+class PhysicalCaptureTests(unittest.TestCase):
+    def test_binary_frames_and_contract_negatives(self):
+        case = "a" * 32
+        payloads = [(7, b"binary\x00\xff\tvalue\n"), (7, b"binary\x00\xff\tvalue\n"), (8, b"")]
+        raw = b""
+        digest = hashlib.sha256()
+        expected = {}
+        for offset, (sequence, payload) in enumerate(payloads):
+            identity = f"{case}-order-{sequence}"
+            body_hash = hashlib.sha256(payload).hexdigest()
+            expected[identity] = body_hash
+            raw += f"Offset:{offset}\t{identity}\t".encode() + payload + b"__KAFKA_RECORD_END__"
+            digest.update(offset.to_bytes(8, "big", signed=True))
+            digest.update(sequence.to_bytes(8, "big"))
+            digest.update(body_hash.encode())
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "partition.raw"
+            path.write_bytes(raw)
+            journal = root / "producer.jsonl.gz"
+
+            def write_intents(values):
+                rows = [dict(stage="intent", id=key, sha256=value)
+                        for key, value in values.items()]
+                journal.write_bytes(gzip.compress(
+                    b"".join(json.dumps(row).encode() + b"\n" for row in rows)
+                ))
+
+            write_intents(expected)
+            intent_proof = report.validate_capture_intents(root, journal, case)
+            arguments = (
+                root, path, case, 3, digest.hexdigest(), journal,
+                intent_proof["intent_sha256"],
+            )
+            result = report.physical_capture(*arguments)
+            self.assertEqual(result, dict(
+                records=3, physical_sha256=digest.hexdigest(),
+                raw_bytes=len(raw), raw_sha256=hashlib.sha256(raw).hexdigest(),
+            ))
+            for changed in (
+                raw[:-1], raw.replace(b"Offset:1", b"Offset:9"),
+                raw.replace(b"-order-7", b"-order-0"),
+                raw.replace(b"binary", b"broken", 1), raw + b"trailing",
+            ):
+                with self.subTest(changed=changed[:60]):
+                    path.write_bytes(changed)
+                    with self.assertRaises(ValueError):
+                        report.physical_capture(*arguments)
+            path.write_bytes(raw)
+            for count, proof, intents in (
+                (2, digest.hexdigest(), expected), (3.0, digest.hexdigest(), expected),
+                (3, "0" * 64, expected), (3, digest.hexdigest(), {}),
+                (3, digest.hexdigest(), None),
+            ):
+                with self.subTest(count=count, proof=proof, intents=intents):
+                    if intents is None:
+                        journal.unlink()
+                    else:
+                        write_intents(intents)
+                    with self.assertRaises(ValueError):
+                        report.physical_capture(
+                            root, path, case, count, proof, journal,
+                            intent_proof["intent_sha256"],
+                        )
+            write_intents(expected)
+            linked = root / "linked.raw"
+            linked.symlink_to(path)
+            with self.assertRaises(ValueError):
+                report.physical_capture(
+                    root, linked, case, 3, digest.hexdigest(), journal,
+                    intent_proof["intent_sha256"],
+                )
+            complete = journal.read_bytes()
+            journal.write_bytes(complete[:-3])
+            with self.assertRaises(ValueError):
+                report.validate_capture_intents(root, journal, case)
+            write_intents({})
+            with self.assertRaisesRegex(ValueError, "journal is empty"):
+                report.validate_capture_intents(root, journal, case)
+            write_intents({case + "-order-7": "0" * 64})
+            with gzip.open(journal, "ab") as stream:
+                stream.write(json.dumps(dict(
+                    stage="intent", id=case + "-order-7", sha256="1" * 64,
+                )).encode() + b"\n")
+            with self.assertRaisesRegex(ValueError, "conflicting"):
+                report.validate_capture_intents(root, journal, case)
+
+    def test_capture_preflight_precedes_runtime(self):
+        import capture_failed_topic as capture
+        with (
+            patch.object(capture.report, "require_reporter",
+                         side_effect=RuntimeError("stale")),
+            patch.object(capture.lab, "owner") as owner,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "stale"):
+                capture.main()
+            owner.assert_not_called()
 
 
 class NativeTests(unittest.TestCase):

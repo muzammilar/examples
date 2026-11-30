@@ -14,7 +14,8 @@ Kafka Connect connector plugins implement JVM APIs, so a Go program cannot run a
 
 Use Docker with Compose, Make and Python 3.11+. The application C++, Go, Rust
 and `protoc` toolchains run in Docker. The host history reporter uses CMake,
-a C++20 compiler, nlohmann JSON, zlib and Boost headers from `nix develop`.
+a C++20 compiler, nlohmann JSON, zlib, Boost headers and OpenSSL 3 from
+`nix develop`.
 
 Use `make status`, `make logs`, and `make cli` for inspection and database access. `make demo` reruns the producer/consumer flow without rebuilding the infrastructure.
 
@@ -349,7 +350,7 @@ ignored directories; the tracked reports do not replace those raw histories.
 
 `make check-controls` builds and tests the C++20 reporter. Run the local binary
 with `--docker-resources <gzip-path>` to replay one saved cgroup stream. The build
-uses Boost 1.87+ headers, nlohmann JSON and zlib. Set `CMAKE_PREFIX_PATH` for
+uses Boost 1.87+ headers, nlohmann JSON, zlib and OpenSSL 3. Set `CMAKE_PREFIX_PATH` for
 nonstandard dependency prefixes.
 
 All 12 saved streams and 9,070 samples matched the Python reducer, including

@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import subprocess
 
-REPORT_SOURCES = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp", "topology.cpp")
+REPORT_SOURCES = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp", "topology.cpp", "physical.cpp")
 EXAMPLE = Path(__file__).absolute().parents[1]
 
 
@@ -128,5 +128,35 @@ def native_topology(mode, *, expected_sha=None, **fields):
     return _run_reporter(
         ["--native-topology"],
         body=json.dumps({"mode": mode, **fields}, allow_nan=False),
+        expected_sha=expected_sha,
+    )
+
+
+def physical_capture(
+    root, path, case_id, records, physical_sha256, journal, intent_sha256,
+    *, expected_sha=None,
+):
+    return _run_reporter(
+        ["--physical-capture"],
+        body=json.dumps(
+            dict(
+                root=str(root.absolute()), path=str(path.absolute()),
+                case_id=case_id, records=records, physical_sha256=physical_sha256,
+                journal=str(journal.absolute()), intent_sha256=intent_sha256,
+            ),
+            allow_nan=False,
+        ),
+        expected_sha=expected_sha,
+    )
+
+
+def validate_capture_intents(root, journal, case_id, *, expected_sha=None):
+    return _run_reporter(
+        ["--physical-capture"],
+        body=json.dumps(
+            dict(root=str(root.absolute()), journal=str(journal.absolute()),
+                 case_id=case_id, intents_only=True),
+            allow_nan=False,
+        ),
         expected_sha=expected_sha,
     )

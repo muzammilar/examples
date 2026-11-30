@@ -17,6 +17,7 @@ SEPARATOR = b"__KAFKA_RECORD_END__"
 
 
 def main():
+    _, reporter_sha = report.require_reporter()
     lab.owner()
     case = os.environ["CASE_ID"]
     if not re.fullmatch("[0-9a-f]{32}", case):
@@ -27,10 +28,10 @@ def main():
     if baseline["original_status"] != "failed" or state["run_id"] != case:
         raise RuntimeError("expected the explicit failed-history baseline")
     plan = json.loads((lab.WITNESS / case / "case.json").read_text())
-    expected = {}
-    for row in report.events(lab.WITNESS / case / "producer.jsonl.gz"):
-        if row["stage"] == "intent":
-            expected[row["id"]] = row["sha256"]
+    journal = lab.WITNESS / case / "producer.jsonl.gz"
+    intent_proof = report.validate_capture_intents(
+        lab.ROOT, journal, case, expected_sha=reporter_sha
+    )
     pod = sorted(
         n
         for n, info in control.identities().items()
@@ -38,7 +39,14 @@ def main():
     )[-1]
     output = root / "binary-record-captures" / uuid.uuid4().hex
     output.mkdir(parents=True)
-    manifest = {"original_status": "failed", "topic": plan["topic"], "partitions": {}}
+    manifest = {
+        "original_status": "failed", "topic": plan["topic"], "partitions": {},
+        "physical_verifier": {
+            "source_hashes": report.source_hashes(),
+            "binary_sha256": reporter_sha,
+            "intent_sha256": intent_proof["intent_sha256"],
+        },
+    }
     for partition in range(plan["partitions"]):
         end = state["end_offsets"][str(partition)]
         args = lab.KUBE + [
@@ -88,30 +96,14 @@ def main():
             raise RuntimeError(
                 "native capture failed; raw output retained: " + str(output)
             )
+        proof = report.physical_capture(
+            lab.ROOT, raw, case, end, state["partition_sha256"][partition],
+            journal, intent_proof["intent_sha256"], expected_sha=reporter_sha,
+        )
         content = raw.read_bytes()
-        frames = content.split(SEPARATOR)
-        if frames[-1] != b"":
-            raise ValueError("incomplete native record framing")
-        digest = hashlib.sha256()
-        count = 0
-        for frame in frames[:-1]:
-            header, key, payload = frame.split(b"\t", 2)
-            if header != ("Offset:" + str(count)).encode():
-                raise ValueError("unexpected native offset, gap or contaminated stdout")
-            identity = key.decode("ascii")
-            seq = int(identity.removeprefix(case + "-order-"))
-            payload_hash = hashlib.sha256(payload).hexdigest()
-            if (
-                identity != case + "-order-" + str(seq)
-                or expected.get(identity) != payload_hash
-            ):
-                raise ValueError("native body differs from durable intent")
-            digest.update(count.to_bytes(8, "big", signed=True))
-            digest.update(seq.to_bytes(8, "big"))
-            digest.update(payload_hash.encode())
-            count += 1
-        if count != end or digest.hexdigest() != state["partition_sha256"][partition]:
-            raise ValueError("independent Java/Rust physical record proofs disagree")
+        if hashlib.sha256(content).hexdigest() != proof["raw_sha256"]:
+            raise ValueError("raw evidence changed after native validation")
+        count = proof["records"]
         packed = raw.with_suffix(".raw.gz")
         with packed.open("xb") as destination:
             with gzip.GzipFile(
@@ -125,14 +117,16 @@ def main():
         raw.unlink()
         manifest["partitions"][str(partition)] = {
             "records": count,
-            "physical_sha256": digest.hexdigest(),
-            "raw_bytes": len(content),
-            "raw_sha256": hashlib.sha256(content).hexdigest(),
+            "physical_sha256": proof["physical_sha256"],
+            "raw_bytes": proof["raw_bytes"],
+            "raw_sha256": proof["raw_sha256"],
             "compressed_bytes": packed.stat().st_size,
         }
         print(
             "Preserved partition", partition, count, "full native records", flush=True
         )
+    if report.require_reporter()[1] != reporter_sha:
+        raise RuntimeError("physical verifier changed during capture")
     lab.save(output / "manifest.json", manifest)
     print("Original test remains FAILED. Complete binary capture:", output, flush=True)
 

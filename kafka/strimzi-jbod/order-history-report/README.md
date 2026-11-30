@@ -5,7 +5,7 @@ oracle used by Strimzi's controller. It reads saved journals and emits the repor
 independently of Kafka and deployment tooling.
 
 From the Strimzi example root, run `make check-order-history-report` with CMake
-3.25+, nlohmann JSON 3.11+, zlib and Boost 1.87+ headers. Set `CMAKE_PREFIX_PATH`
+3.25+, nlohmann JSON 3.11+, zlib, Boost 1.87+ headers and OpenSSL 3. Set `CMAKE_PREFIX_PATH`
 when dependencies are outside the toolchain's search path. Generated build files
 and controls live in `.build/order-history-report`.
 `--source-sha256` prints the compiled source identifier. The controller checks

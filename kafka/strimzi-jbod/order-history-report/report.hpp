@@ -6,6 +6,9 @@
 namespace orders {
 std::string_view source_sha256() noexcept;
 std::string_view topology_source_sha256() noexcept;
+std::string_view physical_source_sha256() noexcept;
+nlohmann::json capture_intents(const std::filesystem::path &path);
+nlohmann::json physical_capture(const nlohmann::json &request, bool diagnostic);
 nlohmann::json native_partitions(const std::string &text);
 nlohmann::json native_embedded_json(const std::string &text);
 nlohmann::json native_checkpoints(const std::string &text,

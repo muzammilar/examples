@@ -6,7 +6,8 @@
 int main(int argc, char **argv) {
   try {
     if (orders::source_sha256() != ORDER_REPORT_SOURCE_SHA256 ||
-        orders::topology_source_sha256() != ORDER_REPORT_SOURCE_SHA256)
+        orders::topology_source_sha256() != ORDER_REPORT_SOURCE_SHA256 ||
+        orders::physical_source_sha256() != ORDER_REPORT_SOURCE_SHA256)
       throw std::runtime_error("reporter library source identity differs");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
       if (!(std::cout << ORDER_REPORT_SOURCE_SHA256 << '\n' << std::flush))
@@ -27,7 +28,10 @@ int main(int argc, char **argv) {
     }
     const bool topology =
         argc == 2 && std::string_view(argv[1]) == "--native-topology";
-    if (argc != 1 && !topology)
+    const bool physical =
+        argc == 2 && (std::string_view(argv[1]) == "--physical-capture" ||
+                      std::string_view(argv[1]) == "--physical-replay");
+    if (argc != 1 && !topology && !physical)
       throw std::runtime_error("unexpected arguments");
     std::string body;
     char c;
@@ -41,6 +45,16 @@ int main(int argc, char **argv) {
     if (std::cin.bad())
       throw std::runtime_error("request read failed");
     const auto request = nlohmann::json::parse(body);
+    if (physical) {
+      const bool diagnostic = std::string_view(argv[1]) == "--physical-replay";
+      auto result = orders::physical_capture(request, diagnostic);
+      if (diagnostic)
+        result["scope"] = "physical replay only; durable intents unavailable; "
+                          "original remains failed";
+      if (!(std::cout << result.dump() << '\n' << std::flush))
+        throw std::runtime_error("physical capture result write failed");
+      return 0;
+    }
     if (topology) {
       const auto mode = request.at("mode").get<std::string>();
       nlohmann::json result;

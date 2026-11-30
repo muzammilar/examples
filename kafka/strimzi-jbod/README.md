@@ -14,8 +14,8 @@ retain attempts, delivery outcomes and reads through each failure and repair.
 5. `make kind-down` — remove kind, its private kubeconfig and example-built images; archive witnesses/results.
 
 Prerequisites: Docker, Make, kind, kubectl, Helm and Python 3.12+ for controllers.
-The host order-history reporter uses CMake, a C++20 compiler, nlohmann JSON and
-zlib from the repository's `nix develop` shell.
+The host order-history reporter uses CMake, a C++20 compiler, nlohmann JSON,
+Boost headers, zlib and OpenSSL 3 from the repository's `nix develop` shell.
 C++, protoc and Rust compile inside Docker. Every kubectl/Helm call names
 `kind-kafka-strimzi-jbod`; Make exports `results/kubeconfig` before kind creation.
 The default user context is untouched. Workload Pods run on the control plane;
@@ -361,3 +361,22 @@ unhealthy) and their topic descriptions with unchanged inputs. The shared
 MirrorMaker evaluator also matched all 30 retained topology verdicts and 138
 CLI parser results. Live topology and fault validation for this port remains
 unrun.
+
+### Native physical capture checker
+
+`make capture-failed-history CASE_ID=<failed-case>` builds the source-bound C++
+checker before the controller runs. Collection, compression and lifecycle remain
+in Python. The checker validates binary framing, every sequential native offset,
+full payload SHA-256 against the durable producer intent journal, and the frozen
+per-partition physical digest. Its preflight freezes the parsed intent map; later
+partitions must use the same map. Raw evidence remains on any validation failure.
+New manifests include checker source/binary hashes and the intent-map digest.
+
+Offline migration replay matched all six retained compressed partitions of the
+original failed case: 593,266 physical records and 87,517,418 uncompressed bytes.
+The old producer intent journal is absent, so this proves physical framing/count/
+digest parity only. The explicit native `--physical-replay` diagnostic mode labels
+that missing contract and preserves the failed disposition; normal capture has
+no intent-validation bypass. Synthetic controls exercise the full intent contract,
+wrong bodies, gaps, truncated frames, changed intents and unsafe paths. No fresh
+capture or live recovery was run for this migration.
