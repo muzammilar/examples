@@ -25,6 +25,15 @@ are placed one per node; compute, pageserver and workload remain on the control
 plane, with the branch on the second worker. Results/witness files are mounted
 outside the database PVCs. Imported images match this fixed placement.
 
+The recovery targets build a Rust phase reporter before starting the fault
+controller. The tracked `scripts/observation-report` link points to the shared
+writer/reader journal code, and Neon builds its own binary under
+`.build/observation-report`. `make check-observation-report` validates it without
+a cluster and requires Rust 1.98+ with Cargo. The native path matched 24 archived
+reports covering 9,876 read observations and 574,000 acknowledged rows. All 82
+checked hashes, including ten failed records, stayed unchanged. No new kind
+fault ran for this migration.
+
 ## Components and comparison
 
 | Component | Version / configuration |

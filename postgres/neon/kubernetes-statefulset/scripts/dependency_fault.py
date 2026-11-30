@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from production_observations import summarize, timestamp
+from production_observations import require_reporter, summarize, timestamp
 from fencing import prove_stopped
 
 root = Path("results")
@@ -18,6 +18,7 @@ kube = ["kubectl", "--context", "kind-neon-storage", "-n", "neon-lab"]
 mode = sys.argv[1]
 if mode not in ("pageserver-outage", "pageserver-cache", "s3", "wal-quorum", "backup"):
     raise ValueError(mode)
+reporter_sha = require_reporter()
 case = mode + "-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
 ids = json.loads((root / "ids.json").read_text())
 markers = [("before", datetime.now(timezone.utc))]
@@ -545,6 +546,7 @@ try:
         root / ("reads-" + case + ".jsonl"),
         markers,
         now(),
+        reporter_sha=reporter_sha,
     )
     if observations["contract_failures"]:
         raise RuntimeError(str(observations["contract_failures"]))

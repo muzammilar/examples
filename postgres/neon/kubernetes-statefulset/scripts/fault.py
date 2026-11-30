@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from production_observations import summarize, timestamp
+from production_observations import require_reporter, summarize, timestamp
 from fencing import prove_stopped
 
 ROOT = Path("results")
@@ -17,6 +17,7 @@ KUBE = ["kubectl", "--context", "kind-neon-storage", "-n", "neon-lab"]
 mode = sys.argv[1]
 if mode not in ("wal-process", "wal-disk", "compute-process", "compute-cache", "node"):
     raise ValueError(mode)
+reporter_sha = require_reporter()
 target = "compute" if mode.startswith("compute") else "sk0"
 if mode == "node":
     target = "sk1"
@@ -268,6 +269,7 @@ try:
         ROOT / ("reads-" + case + ".jsonl"),
         markers,
         now(),
+        reporter_sha=reporter_sha,
     )
     (ROOT / (case + "-observations.json")).write_text(
         json.dumps(observations, indent=2) + "\n"
