@@ -8,12 +8,12 @@ import json
 import os
 from pathlib import Path
 import resource
-import struct
 import time
 import uuid
 
 import experiment as bench
 import ingestion
+import header_oracle
 
 
 VERIFIER_SOURCE = "projects/ingestion/scripts/ingestion.py"
@@ -36,6 +36,8 @@ def snapshot_sources():
         root / "docker-compose.yml",
         root / "config/persistence-contract.json",
         root / VERIFIER_SOURCE,
+        Path(__file__).parent / "header_oracle.py",
+        *[header_oracle.SOURCE / name for name in header_oracle.INPUTS],
     ]
     sources = {}
     for path in paths:
@@ -58,11 +60,14 @@ def snapshot_sources():
         "docker-compose.yml",
         "config/persistence-contract.json",
         VERIFIER_SOURCE,
+        "projects/snapshots/scripts/header_oracle.py",
+        *["projects/snapshots/persistence-report/" + name for name in header_oracle.INPUTS],
     }
     if set(sources) != expected:
         raise RuntimeError("unexpected snapshot source inventory")
     return {
-        "source_manifest_version": 2,
+        "source_manifest_version": 3,
+        "physical_header_verifier": header_oracle.identity(),
         "body_verifier_source": {
             "callable": "ingestion.verify_export", "path": VERIFIER_SOURCE
         },
@@ -74,11 +79,20 @@ def validate_snapshot_sources(case, receipt=None):
     if "source_manifest_version" not in case:
         if (
             "body_verifier_source" in case
+            or "physical_header_verifier" in case
             or VERIFIER_SOURCE in case.get("source_sha256", {})
         ):
             raise RuntimeError("snapshot verifier binding lacks its manifest version")
         return  # Historical seven-file evidence has no imported-verifier binding.
     expected = snapshot_sources()
+    if type(case["source_manifest_version"]) is int and case["source_manifest_version"] == 2:
+        if "physical_header_verifier" in case:
+            raise RuntimeError("version-2 result has an unbound physical header verifier")
+        expected = {"source_manifest_version": 2,
+                    "body_verifier_source": expected["body_verifier_source"],
+                    "source_sha256": {name: value for name, value in expected["source_sha256"].items()
+                                      if name != "projects/snapshots/scripts/header_oracle.py"
+                                      and not name.startswith("projects/snapshots/persistence-report/")}}
     if type(case["source_manifest_version"]) is not int or any(
         case.get(key) != value for key, value in expected.items()
     ):
@@ -91,39 +105,8 @@ def validate_snapshot_sources(case, receipt=None):
             raise RuntimeError("snapshot preflight source receipt differs from result")
 
 
-def encoded_headers(storage, rows):
-    """Inspect pinned col.h/encfmt.h metadata; the engine verifies actual data."""
-    output = []
-    for table, columns, count in [
-        ("trades", ["id", "customer", "symbol", "day", "qty", "price"], rows),
-        ("customers", ["customer", "region", "factor"], 10000),
-    ]:
-        for column in columns:
-            path = storage / table / column
-            with path.open("rb") as stream:
-                header = stream.read(96)
-            if (
-                len(header) < 96
-                or header[17] != 2
-                or header[18] != 5
-                or header[32:36] != b"RENC"
-                or struct.unpack_from("<q", header, 24)[0] != count
-            ):
-                raise RuntimeError(
-                    "unexpected pinned encoded I64 column header: " + str(path)
-                )
-            output.append(
-                {
-                    "table": table,
-                    "column": column,
-                    "rows": count,
-                    "format_generation": 2,
-                    "payload_magic": "RENC",
-                    "raw_i64_value_bytes": count * 8,
-                    "file_bytes": path.stat().st_size,
-                }
-            )
-    return output
+def encoded_headers(storage, rows, expected_verifier=None, program=None):
+    return header_oracle.check(bench.ROOT, storage, rows, expected_verifier, program)
 
 
 def run_probe(full_snapshot=False, engine="duckdb"):
@@ -139,6 +122,7 @@ def run_probe(full_snapshot=False, engine="duckdb"):
         storage.mkdir(parents=True)
         source_receipt = root / "source-manifest.json"
         ingestion.save(source_receipt, source_evidence)
+        header_program = header_oracle.preserve(root, source_evidence["physical_header_verifier"])
         plans = bench.RESULTS / "plans"
         plans.mkdir(exist_ok=True)
         plan = plans / (engine + "-" + root.name + ".tsv")
@@ -330,7 +314,7 @@ def run_probe(full_snapshot=False, engine="duckdb"):
                 },
             )
         headers = (
-            encoded_headers(storage, fixture["rows"])
+            encoded_headers(storage, fixture["rows"], source_evidence["physical_header_verifier"], header_program)
             if engine == "rayforce" and full_snapshot
             else []
         )

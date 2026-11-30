@@ -23,7 +23,7 @@ up:
 	python3 scripts/experiment.py prepare
 test: check-controls
 	python3 scripts/experiment.py test
-check-controls:
+check-controls: native-snapshot-build
 	python3 -m unittest test_controller test_ingestion test_persistence test_live_journal test_journal_tail test_journal_corruption test_journal_header test_aof test_duckdb_recovery
 benchmark:
 	python3 scripts/experiment.py benchmark
@@ -39,11 +39,11 @@ ingestion-benchmark: check-controls
 	python3 projects/ingestion/scripts/ingestion.py benchmark
 
 .PHONY: test-persistence-capability test-duckdb-snapshot test-rayforce-snapshot
-test-persistence-capability: check-controls
+test-persistence-capability: native-snapshot-build check-controls
 	python3 projects/snapshots/scripts/persistence.py capability
-test-duckdb-snapshot: check-controls
+test-duckdb-snapshot: native-snapshot-build check-controls
 	python3 projects/snapshots/scripts/persistence.py duckdb-snapshot
-test-rayforce-snapshot: check-controls
+test-rayforce-snapshot: native-snapshot-build check-controls
 	python3 projects/snapshots/scripts/persistence.py rayforce-snapshot
 
 RAY_RESULT ?=
@@ -189,3 +189,7 @@ report-json: build-benchmark-report
 	@set -- --json-only "$${JSON_RUN_ONE:?Set JSON_RUN_ONE to an owned run path}" "$${JSON_RUN_TWO:?Set JSON_RUN_TWO to an owned run path}"; \
 	  if test -n "$${JSON_OUTPUT:-}"; then set -- "$$@" --output "$$JSON_OUTPUT"; fi; \
 	  $(PYTHON) scripts/write_results.py "$$@"
+
+.PHONY: native-snapshot-build
+native-snapshot-build:
+	$(MAKE) -C projects/snapshots native-report-build

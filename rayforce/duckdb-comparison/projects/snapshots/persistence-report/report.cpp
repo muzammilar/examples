@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
+#include <fcntl.h>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -11,6 +13,9 @@
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <vector>
 
 namespace snapshots {
 namespace {
@@ -50,8 +55,8 @@ json read_result(const fs::path &path) {
   return json::parse(body);
 }
 
-std::string sha256_file(const fs::path &path) {
-  constexpr std::size_t limit = 4 * 1024 * 1024;
+std::string sha256_file(const fs::path &path,
+                        std::size_t limit = 4 * 1024 * 1024) {
   std::ifstream input(path, std::ios::binary);
   require(input.is_open(), "Cannot open tested source: " + path.string());
   std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> digest(
@@ -105,6 +110,19 @@ void require_body(const json &body, const json &fixture, std::string_view file,
               std::string(file) + " fixture");
 }
 
+std::string hash_text(const std::string &text) {
+  std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
+  unsigned length = 0;
+  require(EVP_Digest(text.data(), text.size(), digest.data(), &length,
+                     EVP_sha256(), nullptr) == 1,
+          "Cannot hash verifier source receipt");
+  std::ostringstream output;
+  output << std::hex << std::setfill('0');
+  for (unsigned i = 0; i < length; ++i)
+    output << std::setw(2) << unsigned(digest[i]);
+  return output.str();
+}
+
 void require_source_inventory(const json &sources, const json &result) {
   constexpr std::array<std::string_view, 4> common{
       "analytics-workload/native/bridge.c",
@@ -121,18 +139,46 @@ void require_source_inventory(const json &sources, const json &result) {
   constexpr std::string_view verifier =
       "projects/ingestion/scripts/ingestion.py";
   if (result.contains("source_manifest_version")) {
-    require(result.at("source_manifest_version").is_number_integer() &&
-                result.at("source_manifest_version") == 2 &&
+    const auto version = unsigned_value(result.at("source_manifest_version"));
+    require((version == 2 || version == 3) &&
                 result.value("body_verifier_source", json{}) ==
                     json{{"callable", "ingestion.verify_export"},
                          {"path", verifier}},
             "Invalid imported body-verifier source binding");
-    require(sources.is_object() && sources.size() == 8 &&
+    const std::array<std::string_view, 5> native{
+        "projects/snapshots/persistence-report/CMakeLists.txt",
+        "projects/snapshots/persistence-report/main.cpp",
+        "projects/snapshots/persistence-report/report.cpp",
+        "projects/snapshots/persistence-report/report.hpp",
+        "projects/snapshots/scripts/header_oracle.py"};
+    require(sources.is_object() && sources.size() == (version == 3 ? 13 : 8) &&
                 std::ranges::all_of(common, present) &&
-                std::ranges::all_of(current, present) && present(verifier),
-            "Incomplete version-2 snapshot source inventory");
+                std::ranges::all_of(current, present) && present(verifier) &&
+                (version == 2 || std::ranges::all_of(native, present)),
+            "Incomplete versioned snapshot source inventory");
+    if (version == 2) {
+      require(!result.contains("physical_header_verifier"),
+              "Unbound physical header verifier");
+    } else {
+      const auto &binding = result.at("physical_header_verifier");
+      std::string manifest;
+      for (std::size_t i = 0; i < 4; ++i)
+        manifest += fs::path(native[i]).filename().string() + ":" +
+                    sources.at(native[i]).get<std::string>() + "\n";
+      const auto binary = binding.at("binary_sha256").get<std::string>();
+      require(binding.size() == 4 &&
+                  binding.at("binary_artifact") == "header-verifier.bin" &&
+                  binding.at("program") ==
+                      "snapshot-report --encoded-headers" &&
+                  binding.at("build_input_sha256") == hash_text(manifest) &&
+                  binary.size() == 64 &&
+                  binary.find_first_not_of("0123456789abcdef") == binary.npos,
+              "Invalid physical header verifier binding");
+    }
   } else {
-    require(!result.contains("body_verifier_source") && sources.is_object() &&
+    require(!result.contains("body_verifier_source") &&
+                !result.contains("physical_header_verifier") &&
+                sources.is_object() &&
                 sources.size() == common.size() + current.size() &&
                 std::ranges::all_of(common, present) &&
                 (std::ranges::all_of(current, present) ||
@@ -201,11 +247,22 @@ json snapshot_case(const fs::path &lab, const fs::path &path) {
   if (result.contains("source_manifest_version")) {
     const auto receipt =
         owned_file(lab, path.parent_path() / "source-manifest.json");
-    require(read_result(receipt) == json{{"source_manifest_version",
-                                          result.at("source_manifest_version")},
-                                         {"body_verifier_source",
-                                          result.at("body_verifier_source")},
-                                         {"source_sha256", sources}},
+    json expected{
+        {"source_manifest_version", result.at("source_manifest_version")},
+        {"body_verifier_source", result.at("body_verifier_source")},
+        {"source_sha256", sources}};
+    if (result.at("source_manifest_version") == 3) {
+      expected["physical_header_verifier"] =
+          result.at("physical_header_verifier");
+      const auto artifact =
+          owned_file(lab, path.parent_path() / "header-verifier.bin");
+      require(sha256_file(artifact, 64 * 1024 * 1024) ==
+                  result.at("physical_header_verifier")
+                      .at("binary_sha256")
+                      .get<std::string>(),
+              "Preserved physical header verifier bytes differ");
+    }
+    require(read_result(receipt) == expected,
             "Snapshot preflight source receipt differs from result");
   }
   for (const auto &[name, hash] : sources.items()) {
@@ -223,6 +280,19 @@ json snapshot_case(const fs::path &lab, const fs::path &path) {
   const auto engine = records.at(0).at("engine").get<std::string>();
   require(engine == "rayforce" || engine == "duckdb",
           "Unknown snapshot engine");
+  if (result.value("source_manifest_version", json{}) == 3 &&
+      engine == "rayforce") {
+    const auto &headers = result.at("native_column_headers");
+    require(headers.is_array() && headers.size() == 9,
+            "Missing physical column header proof");
+    for (const auto &header : headers)
+      for (const auto key :
+           {"rows", "format_generation", "raw_i64_value_bytes", "file_bytes"})
+        (void)unsigned_value(header.at(key));
+    require(headers == encoded_headers(lab, path.parent_path() / "storage",
+                                       unsigned_value(fixture.at("rows"))),
+            "Physical encoded column headers differ from the recorded proof");
+  }
   constexpr std::uint64_t memory_limit = 4ULL * 1024 * 1024 * 1024;
   const auto image = records.at(0).at("image").get<std::string>();
   require(!image.empty(), "Missing workload image identity");
@@ -266,6 +336,81 @@ json snapshot_case(const fs::path &lab, const fs::path &path) {
   return result;
 }
 } // namespace
+
+std::string_view source_sha256() noexcept { return SNAPSHOT_PUBLISHER_SHA256; }
+
+json encoded_headers(const fs::path &lab, const fs::path &storage,
+                     std::uint64_t rows) {
+  require(rows > 0 && rows <= static_cast<std::uint64_t>(INT64_MAX) / 8,
+          "Invalid encoded column header row count");
+  const auto root = fs::absolute(lab).lexically_normal();
+  require(fs::canonical(root) == root, "Linked snapshot owner");
+  json result = json::array();
+  const auto same = [](const struct stat &a, const struct stat &b) {
+#if defined(__APPLE__)
+    const auto am = a.st_mtimespec, bm = b.st_mtimespec;
+    const auto ac = a.st_ctimespec, bc = b.st_ctimespec;
+#else
+    const auto am = a.st_mtim, bm = b.st_mtim;
+    const auto ac = a.st_ctim, bc = b.st_ctim;
+#endif
+    return a.st_dev == b.st_dev && a.st_ino == b.st_ino &&
+           a.st_size == b.st_size && a.st_mode == b.st_mode &&
+           am.tv_sec == bm.tv_sec && am.tv_nsec == bm.tv_nsec &&
+           ac.tv_sec == bc.tv_sec && ac.tv_nsec == bc.tv_nsec;
+  };
+  for (const std::string table : {"trades", "customers"}) {
+    const auto columns =
+        table == "trades"
+            ? std::vector<std::string>{"id",  "customer", "symbol",
+                                       "day", "qty",      "price"}
+            : std::vector<std::string>{"customer", "region", "factor"};
+    const auto count = table == "trades" ? rows : 10000;
+    for (const auto &column : columns) {
+      const auto path = owned_file(root, storage / table / column);
+      const int descriptor =
+          ::open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+      require(descriptor >= 0,
+              "Cannot open encoded column header: " + path.string());
+      auto *stream = ::fdopen(descriptor, "rb");
+      if (!stream) {
+        ::close(descriptor);
+        throw std::runtime_error("Cannot read encoded column header");
+      }
+      std::unique_ptr<FILE, decltype(&std::fclose)> input(stream, std::fclose);
+      struct stat before{}, after{}, current{};
+      require(::fstat(descriptor, &before) == 0 && S_ISREG(before.st_mode) &&
+                  before.st_size >= 96,
+              "Unexpected encoded column header file: " + path.string());
+      std::array<unsigned char, 96> header{};
+      require(std::fread(header.data(), 1, header.size(), stream) ==
+                      header.size() &&
+                  !std::ferror(stream),
+              "Incomplete encoded column header: " + path.string());
+      std::uint64_t recorded_rows = 0;
+      for (unsigned i = 0; i < 8; ++i)
+        recorded_rows |= std::uint64_t(header[24 + i]) << (8 * i);
+      require(header[17] == 2 && header[18] == 5 && header[32] == 'R' &&
+                  header[33] == 'E' && header[34] == 'N' && header[35] == 'C' &&
+                  recorded_rows == count,
+              "Unexpected pinned encoded I64 column header: " + path.string());
+      require(::fstat(descriptor, &after) == 0 &&
+                  ::lstat(path.c_str(), &current) == 0 &&
+                  S_ISREG(current.st_mode) && same(before, after) &&
+                  same(after, current) && owned_file(root, path) == path,
+              "Encoded column header changed during inspection");
+      result.push_back(
+          {{"table", table},
+           {"column", column},
+           {"rows", count},
+           {"format_generation", 2},
+           {"payload_magic", "RENC"},
+           {"raw_i64_value_bytes", count * 8},
+           {"file_bytes", static_cast<std::uint64_t>(before.st_size)}});
+    }
+  }
+  return result;
+}
 
 json report(const fs::path &lab, const std::array<fs::path, 2> &inputs) {
   const auto root = fs::canonical(lab);

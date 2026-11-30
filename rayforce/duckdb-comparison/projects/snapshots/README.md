@@ -47,14 +47,33 @@ including matched pairs with the same missing source file. A separate
 replay also matched all recorded case fields using the seven source files
 named in the original evidence, including 2,000,000 trade and 10,000 customer
 checks per engine. That recorded roster omits the imported Python body verifier.
-Future probes record a version-2 eight-file source manifest before actors start,
+The historical fresh pair used the version-2 eight-file source manifest,
 including the actual imported `ingestion.verify_export` source path and SHA-256.
-An fsynced `source-manifest.json` is saved before the first native command and
-remains available on failure; version-2 results must agree with this receipt.
-They reject a shadowed verifier import and recheck the complete source manifest
-before saving success. The C++ publisher validates that binding for version-2 runs;
-missing or changed verifier evidence fails. Historical unversioned seven-file
-cases replay unchanged and do not gain an inferred verifier identity.
+An fsynced `source-manifest.json` is saved before the first native command.
+Version-2 results must agree with that receipt and reject a shadowed verifier
+import. Historical unversioned seven-file and version-2 artifacts remain supported
+without backfilling a new verifier identity.
+
+Version-3 probes record thirteen source inputs. These include the eight existing
+inputs, four C++ build inputs and the Python adapter. Preflight
+requires the current native build before runtime actions. It preserves the exact
+host verifier binary as `header-verifier.bin`, fsyncs it before actors start and
+executes that frozen copy for physical header inspection. The final source check
+and publisher validate the recorded source and binary hashes. The publisher
+only reads retained binaries.
+
+`encoded_headers` now delegates to the same C++20 executable's read-only
+`--encoded-headers` mode. It checks the nine pinned I64/RENC column headers,
+expected row counts and actual file sizes, rejects linked or incomplete files,
+and checks that the inspected descriptor still names the same file. Version-3
+Rayforce reports recheck those physical headers against their recorded proof.
+Complete body verification uses the independent reopen and CSV oracle.
+
+Offline migration replay matched all nine real columns retained from the native
+version-2 pair, totalling 13,031,304 column bytes, without changing them. Old
+seven-file and version-2 report case fields also replayed exactly. Version-3
+protocol controls use the retained column files and a synthetic source receipt.
+Fresh version-3 engine runs remain pending.
 
 On 2026-11-29, a fresh native ARM64 run verified **2,000,000 trades and 10,000
 customers per engine** after close and reopen. The Python and C++ publishers

@@ -25,7 +25,11 @@ DUCK_RESULT ?=
 export RAY_RESULT DUCK_RESULT
 .PHONY: guard-native-report-path native-report-build check-native-report report-native
 guard-native-report-path:
-	@test ! -L .build && test ! -L "$(REPORT_BUILD)" && test ! -L "$(REPORT_BUILD)/snapshot-report" || { echo 'Refuse a symlinked report build path'; exit 1; }
+	@test ! -L .build && test ! -L "$(REPORT_BUILD)" && test ! -L persistence-report || { echo 'Refuse a symlinked report build path'; exit 1; }
+	@for directory in persistence-report "$(REPORT_BUILD)"; do \
+	  if test -d "$$directory"; then links=$$(find "$$directory" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Refuse linked snapshot report inputs'; exit 1; }; fi; \
+	done
 native-report-build: guard-native-report-path
 	@mkdir -p "$(REPORT_BUILD)"
 	@test "$$(cd "$(REPORT_BUILD)" && pwd -P)" = "$$(pwd -P)/.build/persistence-report" || { echo 'Report build path escaped the project'; exit 1; }
