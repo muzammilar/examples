@@ -1,4 +1,4 @@
-"""Publish native filesystem qualification; retain the shared cgroup parser."""
+"""Publish native filesystem qualification using retained observations."""
 
 import argparse
 import hashlib
@@ -6,14 +6,21 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 
 import control as c
 
 SOURCE = c.ROOT / "scripts/qualification-report"
 BINARY = c.ROOT / ".build/qualification-report/seaweedfs-qualification-report"
-INPUTS = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp")
+INPUTS = (
+    "CMakeLists.txt",
+    "main.cpp",
+    "report.cpp",
+    "report.hpp",
+    "docker-counter-source/resources.cpp",
+    "docker-counter-source/resources.hpp",
+    "docker-counter-source/evidence.hpp",
+)
 
 
 def digest(path):
@@ -85,14 +92,13 @@ def publish(target, result):
         sync_directory(target.parent)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("case", "resources", "native", "locks"):
-        parser.add_argument(name, type=Path)
-    parser.add_argument("--output", type=Path)
-    args = parser.parse_args()
+def reporter_identity():
     if BINARY.resolve() != BINARY or not BINARY.is_file():
         raise RuntimeError("Run make build-qualification-report before publication")
+    source_link = SOURCE / "docker-counter-source"
+    expected = c.ROOT.parents[1] / "ceph/filesystem-ha/scripts/recovery-report"
+    if not source_link.is_symlink() or source_link.resolve() != expected:
+        raise RuntimeError("Expected the tracked Docker counter source")
     binary_sha = digest(BINARY)
     source_sha = hashlib.sha256(
         "".join(digest(SOURCE / name) for name in INPUTS).encode("ascii")
@@ -104,6 +110,30 @@ def main():
         != source_sha
     ):
         raise RuntimeError("Native qualification reporter is stale; rebuild it")
+    return source_sha, binary_sha
+
+
+def resource_window(window):
+    identity = reporter_identity()
+    result = subprocess.check_output(
+        [str(BINARY), "--resources", str(c.ROOT), str(window)],
+        cwd=c.ROOT,
+        text=True,
+        env={},
+        timeout=300,
+    )
+    if reporter_identity() != identity:
+        raise RuntimeError("Report tooling changed while summarizing Docker counters")
+    return json.loads(result)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("case", "resources", "native", "locks"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    identity = reporter_identity()
     paths = [
         path.absolute() for path in (args.case, args.resources, args.native, args.locks)
     ]
@@ -120,17 +150,8 @@ def main():
     ):
         raise RuntimeError("Invalid report input types")
     resources, native = paths[1:3]
-    helper = c.ROOT / "scripts/resource_report.py"
-    helper_sha = digest(helper)
     raw_resources_sha, raw_native_sha = digest(resources), digest(native)
-    metrics = json.loads(
-        subprocess.check_output(
-            [sys.executable, str(helper), str(resources.relative_to(c.ROOT))],
-            cwd=c.ROOT,
-            text=True,
-            timeout=300,
-        )
-    )
+    metrics = resource_window(resources.relative_to(c.ROOT))
     storage = json.loads(native.read_text())
     envelope = {
         "resources": {"sha256": raw_resources_sha, "summary": metrics},
@@ -153,14 +174,7 @@ def main():
             timeout=300,
         )
     )
-    if (
-        digest(BINARY) != binary_sha
-        or digest(helper) != helper_sha
-        or hashlib.sha256(
-            "".join(digest(SOURCE / name) for name in INPUTS).encode("ascii")
-        ).hexdigest()
-        != source_sha
-    ):
+    if reporter_identity() != identity:
         raise RuntimeError("Report tooling changed during publication")
     target = args.output or c.ROOT / "reports/QUALIFICATION.json"
     publish(target, result)

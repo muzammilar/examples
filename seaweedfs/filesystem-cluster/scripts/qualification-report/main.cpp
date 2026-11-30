@@ -1,9 +1,11 @@
+#include "docker-counter-source/resources.hpp"
 #include "report.hpp"
 #include <iostream>
 #include <stdexcept>
 int main(int argc, char **argv) {
   try {
-    if (qualification::source_sha256() != REPORT_SOURCE_SHA256)
+    if (qualification::source_sha256() != REPORT_SOURCE_SHA256 ||
+        recovery_report::resource_source_sha256() != REPORT_SOURCE_SHA256)
       throw std::runtime_error(
           "compiled reporter objects have different source identities");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
@@ -11,9 +13,17 @@ int main(int argc, char **argv) {
         throw std::runtime_error("source receipt write failed");
       return 0;
     }
+    if (argc == 4 && std::string_view(argv[1]) == "--resources") {
+      if (!(std::cout << recovery_report::resources(argv[2], argv[3]).dump(2)
+                      << '\n'
+                      << std::flush))
+        throw std::runtime_error("resource report write failed");
+      return 0;
+    }
     if (argc != 6)
-      throw std::runtime_error("usage: seaweedfs-qualification-report ROOT "
-                               "CASE RESOURCES NATIVE LOCKS");
+      throw std::runtime_error(
+          "usage: seaweedfs-qualification-report ROOT "
+          "CASE RESOURCES NATIVE LOCKS | --resources ROOT WINDOW");
     std::string body;
     char c;
     while (std::cin.get(c)) {

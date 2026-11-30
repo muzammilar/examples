@@ -85,9 +85,17 @@ QUALIFICATION_RESOURCES ?=
 QUALIFICATION_NATIVE ?=
 QUALIFICATION_LOCKS ?=
 QUALIFICATION_OUTPUT ?=
-.PHONY: guard-qualification-build build-qualification-report check-qualification-report report-qualification
+export QUALIFICATION_RESOURCES
+.PHONY: guard-qualification-build build-qualification-report check-qualification-report report-qualification resource-report
 guard-qualification-build:
 	@test ! -L .build && test ! -L "$(QUALIFICATION_BUILD)" || { echo 'Refuse linked qualification build ancestry'; exit 1; }
+	@test ! -L scripts && test ! -L scripts/qualification-report || { echo 'Refuse linked qualification source ancestry'; exit 1; }
+	@test -L scripts/qualification-report/docker-counter-source && \
+	  test "$$(readlink scripts/qualification-report/docker-counter-source)" = ../../../../ceph/filesystem-ha/scripts/recovery-report && \
+	  test "$$(cd scripts/qualification-report/docker-counter-source && pwd -P)" = "$$(cd ../.. && pwd -P)/ceph/filesystem-ha/scripts/recovery-report" || \
+	  { echo 'Expected tracked Docker counter source'; exit 1; }
+	@links=$$(find -H scripts/qualification-report/docker-counter-source -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Refuse linked Docker counter input files'; exit 1; }
 	@if test -d "$(QUALIFICATION_BUILD)"; then \
 	  links=$$(find "$(QUALIFICATION_BUILD)" -type l -print -quit) || exit 1; \
 	  test -z "$$links" || { echo 'Refuse linked qualification build contents'; exit 1; }; \
@@ -98,6 +106,9 @@ build-qualification-report: guard-qualification-build
 check-qualification-report: build-qualification-report
 	ctest --test-dir "$(QUALIFICATION_BUILD)" --output-on-failure
 	$(PYTHON) -m unittest discover -s tests -p test_qualification_report.py -v
+resource-report: build-qualification-report
+	@test -n "$$QUALIFICATION_RESOURCES" || { echo 'Set QUALIFICATION_RESOURCES to a retained Docker counter window'; exit 1; }
+	$(PYTHON) scripts/resource_report.py "$$QUALIFICATION_RESOURCES"
 report-qualification: build-qualification-report
 	@test -n "$(QUALIFICATION_CASE)" && test -n "$(QUALIFICATION_RESOURCES)" && test -n "$(QUALIFICATION_NATIVE)" && test -n "$(QUALIFICATION_LOCKS)" || { echo 'Set QUALIFICATION_CASE, QUALIFICATION_RESOURCES, QUALIFICATION_NATIVE and QUALIFICATION_LOCKS'; exit 1; }
 	$(PYTHON) scripts/report.py "$(QUALIFICATION_CASE)" "$(QUALIFICATION_RESOURCES)" "$(QUALIFICATION_NATIVE)" "$(QUALIFICATION_LOCKS)" $(if $(QUALIFICATION_OUTPUT),--output "$(QUALIFICATION_OUTPUT)",)

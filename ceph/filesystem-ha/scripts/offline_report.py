@@ -16,6 +16,7 @@ INPUTS = (
     "report.hpp",
     "evidence.hpp",
     "kernel.cpp",
+    "resources.hpp",
 )
 
 

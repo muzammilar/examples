@@ -20,20 +20,21 @@ line are ignored. Complete malformed JSON fails. Counts describe complete record
 events; they do not enumerate every potentially interrupted attempt. JSON records
 are limited to 1 MiB. Journals and eight-input SHA-256 calculations are streamed.
 
-Python retains the exact shared `native_cgroup` function used by other filesystem
-projects and invokes the unchanged `resource_report.py`. Their reductions enter
-through a bounded 8-MiB envelope with original raw hashes and resource-evidence
-path. Native code validates path/hash/role bindings and rehashes all eight primary
-inputs before returning. The shared reducer's statistics and limitations are
-carried through unchanged; no second implementation of Docker counters is added.
-The envelope is transport between these local tools, not an untrusted alternate
-publication API.
+The same executable reduces Docker resource windows using the
+`docker-counter-source` link to the tracked CephFS C++ source. CMake copies the
+three required files into the local build directory. Run
+`make resource-report QUALIFICATION_RESOURCES=results/<window>.jsonl` for a
+standalone replay. The FUSE and HTTP curators use that reducer through the
+existing Python entry point. Run `make build-qualification-report` before
+invoking either curator directly. The existing Python `native_cgroup` function
+covers native volume snapshots. The main publisher verifies the resource
+observations and all eight primary input hashes.
 
-Source identity includes four explicit production inputs. Both compiled units
+Source identity includes seven explicit production inputs. The compiled units
 carry the aggregate and refuse a mismatched link before reporting a receipt or
 reading inputs. Content-named build-only compiler inputs prevent coarse Make
 mtimes from reusing old objects after explicit configure. The Python entrypoint
-checks current source, binary and resource-helper identity across reduction.
+checks current source and binary identity across reduction.
 
 Choose a fresh `QUALIFICATION_OUTPUT` for replay. With no override, the historical
 `reports/QUALIFICATION.json` is reused only when its decoded content matches.
@@ -42,8 +43,8 @@ private sibling, linked without replacement and directory-synced. A failed write
 cannot leave incomplete JSON at the final path; concurrent publication accepts
 only equal content. Raw evidence, retired fixtures and prior reports are untouched.
 
-`make check-qualification-report` runs native parser/reduction controls and Python
-controls on disposable inputs. The saved FUSE trial reproduced the original
-publisher and curated JSON exactly, including all three failed trials. This is
-saved-input qualification of the publisher, not a new failure/recovery experiment
-or comparative performance result.
+`make check-qualification-report` runs native and Python controls. The shared
+reducer matched all 39 SeaweedFS and 42 CephFS resource windows field for field.
+The FUSE qualification matched its published measurements and retained three
+failed trials. The HTTP and FUSE stall curators matched their old reducers.
+The FUSE stall archive also retains its separately recorded cleanup receipt.

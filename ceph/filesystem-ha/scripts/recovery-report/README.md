@@ -45,7 +45,7 @@ input hashes and left repeated output byte-identical. The native checks reject
 an observer from the other workload, incomplete disk inventories, duplicate
 or out-of-range acknowledgements and incomplete namespace coverage.
 
-The seven native production inputs form one compiled identity. Main, resource,
+The eight native production inputs form one compiled identity. Main, resource,
 fault and kernel translation units each carry it and reject mixed objects
 before a source receipt or input read. Content-named build inputs prevent coarse
 Make timestamps from reusing a prior compiled unit after explicit configure;
