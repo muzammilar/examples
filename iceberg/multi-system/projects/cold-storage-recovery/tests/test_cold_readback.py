@@ -284,6 +284,31 @@ class RestoreDecisions(unittest.TestCase):
         ):
             readback.planned_verifier("exact-name", "project")
 
+    def test_fencing_refuses_replacement_even_with_matching_project_labels(self):
+        owner = "a" * 64
+        replacement = {"Id": "b" * 64, "State": {"Running": True, "Pid": 7}}
+        with (
+            patch.object(readback, "observed", return_value=replacement) as observe,
+            patch.object(readback.control, "call") as call,
+            self.assertRaisesRegex(RuntimeError, "sealed restore container identity"),
+        ):
+            readback.fence_container(owner, "owned-project", "verifier", 20)
+        observe.assert_called_once_with(owner, "owned-project", "verifier")
+        call.assert_not_called()
+
+    def test_fencing_stops_and_checks_only_the_sealed_container_id(self):
+        owner = "a" * 64
+        running = {"Id": owner, "State": {"Running": True, "Pid": 7}}
+        stopped = {"Id": owner, "State": {"Running": False, "Pid": 0}}
+        with (
+            patch.object(readback, "observed", side_effect=[running, stopped]) as observe,
+            patch.object(readback.control, "call") as call,
+        ):
+            result = readback.fence_container(owner, "owned-project", "storage", 30)
+        self.assertEqual(result, stopped)
+        self.assertEqual([args.args[0] for args in observe.call_args_list], [owner] * 2)
+        call.assert_called_once_with(["docker", "stop", "--timeout", "30", owner], timeout=40)
+
     def test_network_must_be_internal_and_owned(self):
         value = {"NetworkSettings": {"Networks": {"one": {"NetworkID": "network-id"}}}}
         for internal, project in ((False, "owned"), (True, "foreign")):

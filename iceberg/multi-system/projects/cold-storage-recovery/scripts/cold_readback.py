@@ -169,6 +169,25 @@ def service(compose, env, project, role):
     return observed(identifiers[0], project, role)
 
 
+def sealed_container(identifier, project, role):
+    value = observed(identifier, project, role)
+    if value["Id"] != identifier:
+        raise RuntimeError("sealed restore container identity changed")
+    return value
+
+
+def fence_container(identifier, project, role, grace):
+    value = sealed_container(identifier, project, role)
+    if value["State"]["Running"]:
+        control.call(
+            ["docker", "stop", "--timeout", str(grace), identifier], timeout=grace + 10
+        )
+        value = sealed_container(identifier, project, role)
+    if value["State"]["Running"] or value["State"]["Pid"] != 0:
+        raise RuntimeError("restore container fencing is unknown")
+    return value
+
+
 def planned_verifier(name, project):
     identifiers = control.call(
         [
@@ -379,6 +398,8 @@ def run(
     sampler = ResourceSampler(root, env=control.DOCKER_ENV)
     sampler.start()
     failure, errors, client, result = None, [], None, None
+    started = {}
+    verifier_requested = False
     body_verified = False
     try:
         control.call(
@@ -387,32 +408,34 @@ def run(
             env=env,
             timeout=120,
         )
-        networks = internal_network(service(compose, env, project, "storage"), project)
         for role, disk, cap in (
             ("storage", "/data", "storage"),
             ("clickhouse", "/var/lib/clickhouse", "clickhouse"),
         ):
             value = service(compose, env, project, role)
+            if role == "storage":
+                networks = internal_network(value, project)
             control.check_caps(value, cap)
             control.check_mounts(value)
             control.check_networks(value, networks)
             control.save(root / (role + "-started.json"), control.state(value))
+            started[role] = value["Id"]
             sampler.bind(role, value["Id"], disk)
         if control.lab.PROFILE == "current":
             control.save(
                 root / "native-settings.json",
                 control.current_settings(
-                    service(compose, env, project, "storage"),
-                    service(compose, env, project, "clickhouse"),
+                    sealed_container(started["storage"], project, "storage"),
+                    sealed_container(started["clickhouse"], project, "clickhouse"),
                 ),
             )
-        if cold.volume_users(name) != {service(compose, env, project, "storage")["Id"]}:
+        if cold.volume_users(name) != {started["storage"]}:
             raise RuntimeError("restore volume ownership changed")
         control.call(
             [
                 "docker",
                 "exec",
-                service(compose, env, project, "clickhouse")["Id"],
+                started["clickhouse"],
                 "clickhouse-client",
                 "--password",
                 "local-reader",
@@ -436,14 +459,14 @@ def run(
                 "image": image["Id"],
             },
         )
-        client = planned_name
+        verifier_requested = True
         returned_id = control.call(
             compose
             + [
                 "run",
                 "-d",
                 "--name",
-                client,
+                planned_name,
                 "--no-deps",
                 "--entrypoint",
                 "/bin/sh",
@@ -459,8 +482,8 @@ def run(
             ],
             env=env,
         ).strip()
-        value = planned_verifier(client, project)
-        if value is None or value["Id"] != returned_id:
+        value = planned_verifier(planned_name, project)
+        if value is None or value["Id"] != returned_id or value["Image"] != image["Id"]:
             raise RuntimeError("created verifier differs from registered identity")
         client = value["Id"]
         control.check_caps(value, "recovery-tools")
@@ -474,7 +497,7 @@ def run(
         )
         control.save_text(root / "release", "release\n")
         control.call(["docker", "wait", client], timeout=360)
-        value = observed(client, project, "verifier")
+        value = sealed_container(client, project, "verifier")
         control.save(root / "verifier-ended.json", control.state(value))
         save_logs(root, client, "verifier")
         state = value["State"]
@@ -511,10 +534,12 @@ def run(
     except BaseException as error:
         failure = error
     finally:
-        if client:
+        if verifier_requested:
             try:
-                value = planned_verifier(project + "-verifier", project)
-                if value is None:
+                if client is not None:
+                    value = fence_container(client, project, "verifier", 20)
+                    control.save(root / "verifier-final.json", control.state(value))
+                elif planned_verifier(project + "-verifier", project) is None:
                     control.save(
                         root / "verifier-absent.json",
                         {
@@ -523,25 +548,15 @@ def run(
                         },
                     )
                 else:
-                    if value["State"]["Running"]:
-                        control.call(
-                            ["docker", "stop", "--timeout", "20", value["Id"]],
-                            timeout=30,
-                        )
-                    value = observed(value["Id"], project, "verifier")
-                    control.save(root / "verifier-final.json", control.state(value))
-                    if value["State"]["Running"] or value["State"]["Pid"] != 0:
-                        raise RuntimeError("native verifier fencing is unknown")
+                    raise RuntimeError("unsealed verifier launch; preserve for inspection")
             except BaseException as error:
                 errors.append(repr(error))
                 failure = failure or error
         for role in ("clickhouse", "storage"):
+            if role not in started:
+                continue
             try:
-                value = service(compose, env, project, role)
-                control.call(
-                    ["docker", "stop", "--timeout", "30", value["Id"]], timeout=40
-                )
-                value = observed(value["Id"], project, role)
+                value = fence_container(started[role], project, role, 30)
                 control.save(root / (role + "-stopped.json"), control.state(value))
                 cold.stopped(value)
             except BaseException as error:

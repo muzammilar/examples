@@ -53,6 +53,10 @@ compares its creation identity, driver, labels and options to the preflight
 receipt. An offline control replaces the volume between those checks and
 verifies that cleanup does not issue a removal. Docker still removes volumes
 by name, so avoid external modifications during cleanup.
+Cold readback records the storage, query and verifier container IDs and uses those
+same IDs for later stops. An unresolved verifier launch stays unresolved even if
+a container appears under the planned name. Offline checks cover replacement
+refusal and the successful stop of the recorded ID.
 
 This is offline same-host recovery of three witnessed tables. It does not qualify
 online backup, host/disk loss or every catalog table. **All-history preservation
