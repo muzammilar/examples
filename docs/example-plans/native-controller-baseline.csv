@@ -24,9 +24,9 @@ hadoop/single-node,3,120,113,Python,planned,0
 iceberg/multi-system,16,7803,7318,C++,partial,0
 iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,planned,0
 iceberg/multi-system/projects/compactor-recovery,4,2109,2005,C++,planned,0
-iceberg/multi-system/projects/duckdb-clickhouse,1,414,373,C++,planned,0
+iceberg/multi-system/projects/duckdb-clickhouse,1,414,373,C++,partial,39
 iceberg/multi-system/projects/duckdb-clickhouse/clickhouse-scanner,9,2776,2623,C++,planned,0
-iceberg/multi-system/projects/duckdb-clickhouse/http,2,297,265,C++,planned,0
+iceberg/multi-system/projects/duckdb-clickhouse/http,2,297,265,C++,partial,48
 iceberg/multi-system/projects/duckdb-iceberg,7,1966,1849,C++,planned,0
 iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,0
 iceberg/trino-minio,2,269,240,C++,planned,0

@@ -350,16 +350,19 @@ cold-memory-blocks: config recovery-unit-test ## Isolate bounded Parquet output 
 connector-read-isolation: config recovery-unit-test ## Preserve streamed predicate flags and compare full locally materialized bodies
 	python3 projects/duckdb-iceberg/scripts/duckdb_maintenance.py --connector-read-isolation
 
-.PHONY: build-http duckdb-clickhouse-http-read duckdb-clickhouse-http
+.PHONY: build-http check-http-verifier duckdb-clickhouse-http-read duckdb-clickhouse-http
 build-http: config ## Build the separate signed HTTP application image; keeps legacy images
 	python3 projects/duckdb-clickhouse/http/scripts/build_http.py
+
+check-http-verifier:
+	$(MAKE) -C projects/duckdb-clickhouse/http check-verifier
 
 duckdb-clickhouse-http-read: config recovery-unit-test build-http ## Check full generated bodies through core httpfs with one and two threads
 	python3 projects/duckdb-iceberg/scripts/duckdb_maintenance.py --connector-http-read
 
-duckdb-clickhouse-http: config recovery-unit-test build-http ## HTTP writes and complete hot/cold/restored readback through DuckDB
+duckdb-clickhouse-http: check-http-verifier config recovery-unit-test build-http ## HTTP writes and complete hot/cold/restored readback through DuckDB
 	python3 projects/duckdb-iceberg/scripts/duckdb_maintenance.py --connector-http
 
 .PHONY: duckdb-clickhouse-http-hot
-duckdb-clickhouse-http-hot: config recovery-unit-test build-http ## Two-million-row HTTP writes/reads plus independent native readback; no Iceberg mutations
+duckdb-clickhouse-http-hot: check-http-verifier config recovery-unit-test build-http ## Two-million-row HTTP writes/reads plus independent native readback; no Iceberg mutations
 	python3 projects/duckdb-iceberg/scripts/duckdb_maintenance.py --connector-http-hot

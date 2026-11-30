@@ -2,7 +2,9 @@
 
 import os
 import json
+from pathlib import Path
 import re
+import subprocess
 import uuid
 
 import recovery_cleanup as cleanup
@@ -13,6 +15,7 @@ import duckdb_maintenance as maintenance
 import recovery_control as control
 
 IMAGE = "iceberg-multi-current-runner-duckdb2-http:dev"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 HEADERS = "MAP{'X-ClickHouse-User':'default','X-ClickHouse-Key':'local-reader'}"
 COLUMNS = "{'event_id':'BIGINT','customer_id':'INTEGER','amount_cents':'BIGINT','payload_sha256':'VARCHAR'}"
 LIMITS = " SETTINGS max_execution_time=30,max_threads=2,max_memory_usage=805306368,max_rows_to_read=30000000,max_bytes_to_read=4294967296,max_result_rows=3000000,max_result_bytes=536870912,result_overflow_mode='throw',timeout_before_checking_execution_speed=0,use_iceberg_metadata_files_cache=0,iceberg_metadata_staleness_ms=0"
@@ -189,54 +192,39 @@ def verify_read(root, rows):
 
 
 def verify(root, rows):
-    mode = cleanup.load(root / "invocation.json", root)["mode"]
-    if mode not in {"connector-http", "connector-http-hot"}:
-        raise RuntimeError("unexpected HTTP verification mode")
-    loaded = {
-        v["extension_name"]: v["extension_version"]
-        for v in cleanup.load(root / "loaded-extensions.json", root)
-    }
-    if (
-        loaded.get("http_client") != "9bf6584a9d"
-        or loaded.get("httpfs") != "f71cfdb4bf"
-        or "clickhouse_scanner" in loaded
-    ):
-        raise RuntimeError("HTTP extension versions or forbidden scanner differ")
-    expected_responses = {"create-response.json"} | {
-        f"insert-{first}-response.json" for first in range(0, rows, 100000)
-    }
-    if mode == "connector-http":
-        expected_responses |= {
-            "catalog-response.json",
-            "publish-response.json",
-            "create-restored-response.json",
-            "restore-response.json",
-        }
-    if {p.name for p in root.glob("*-response.json")} != expected_responses:
-        raise RuntimeError("HTTP response witness is incomplete")
-    for response in root.glob("*-response.json"):
-        value = maintenance.single(root, response.name.removesuffix(".json"))["value"]
-        if value.get("status") != 200 or value.get("body") != "":
-            raise RuntimeError("HTTP mutation not acknowledged cleanly")
-    stages = ("hot",) if mode == "connector-http-hot" else ("hot", "cold", "restored")
-    for stage in stages:
-        maintenance.check_rows(maintenance.single(root, stage + "-rows"), rows)
-    for first in range(0, rows, 100000):
-        if maintenance.single(root, f"ack-{first}") != {
-            "first_id": first,
-            "end_id": first + 100000,
-        }:
-            raise RuntimeError("HTTP acknowledged interval differs")
-        with (root / f"ack-{first}.json").open("rb") as witness:
-            os.fsync(witness.fileno())
-    control.sync_directory(root)
-    return {
-        "rows_per_stage": rows,
-        "stages_verified": list(stages),
-        "hot_cold_restored_bodies_correct": len(stages) == 3,
-        "application_path": "DuckDB http_client POST and core httpfs JSONEachRow reads; no clickhouse_scanner",
-        "production_qualified": False,
-    }
+    binary = verifier_path()
+    expected = cleanup.load(root / "invocation.json", root).get("http_verifier_sha256")
+    if expected is not None and cleanup.digest(binary) != expected:
+        raise RuntimeError("HTTP verifier differs from its invocation digest")
+    result = subprocess.run(
+        [binary, root, str(rows)], capture_output=True, text=True, timeout=30
+    )
+    if result.returncode:
+        raise RuntimeError("HTTP verification failed: " + result.stderr.strip())
+    return json.loads(result.stdout)
+
+
+def verifier_path():
+    binary = cleanup.regular(
+        PROJECT_ROOT / ".build/http-verifier/verify-duckdb-http",
+        control.ROOT,
+    )
+    if not binary.is_file() or not os.access(binary, os.X_OK):
+        raise RuntimeError("Run make check-verifier in the HTTP project first")
+    return binary
+
+
+def verifier_digest():
+    return cleanup.digest(verifier_path())
+
+
+def verifier_sources():
+    directory = PROJECT_ROOT / "scripts/http-verifier"
+    sources = {}
+    for name in ("CMakeLists.txt", "main.cpp", "verify.cpp", "verify.hpp", "tests.cpp"):
+        source = cleanup.regular(directory / name, control.ROOT)
+        sources[str(source.relative_to(control.ROOT))] = cleanup.digest(source)
+    return sources
 
 
 def independent_hot(root, table, rows, query):

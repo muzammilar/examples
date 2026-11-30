@@ -481,6 +481,18 @@ def run(mode="baseline"):
         raise RuntimeError("DuckDB-native maintenance requires the current profile")
     if control.lab.VARIANT == "http" and not mode.startswith("connector-http"):
         raise RuntimeError("HTTP variant only runs the HTTP application scenarios")
+    http_verifier_sha256 = (
+        duckdb_http.verifier_digest()
+        if mode in {"connector-http", "connector-http-hot"}
+        else None
+    )
+
+    def evidence_sources():
+        sources = control.sources()
+        if http_verifier_sha256:
+            sources.update(duckdb_http.verifier_sources())
+        return sources
+
     context = control.local_docker()
     cold_readback.original_plane()  # Reject overlapping example workloads.
     if shutil.disk_usage(control.ROOT).free < 8 * control.GIB:
@@ -493,6 +505,8 @@ def run(mode="baseline"):
             ("BATCH_ROWS", "100000"),
         )
     ]
+    if http_verifier_sha256 and (customers, batch) != (10_000, 100_000):
+        raise ValueError("HTTP mutation uses 10,000 customers and 100,000-row batches")
     if mode == "rejections":
         rows, customers, batch = 10, 10, 2
     elif mode == "conflicts":
@@ -595,7 +609,7 @@ def run(mode="baseline"):
                 "failed_response_does_not_imply_rollback": True,
             },
         )
-    frozen = control.sources()
+    frozen = evidence_sources()
     for relative, expected_sha in frozen.items():
         data = (control.ROOT / relative).read_bytes()
         if hashlib.sha256(data).hexdigest() != expected_sha:
@@ -613,6 +627,11 @@ def run(mode="baseline"):
             "customers": customers,
             "batch_rows": batch,
             "source_sha256": frozen,
+            **(
+                {"http_verifier_sha256": http_verifier_sha256}
+                if http_verifier_sha256
+                else {}
+            ),
             "native_settings": settings,
             "image_id": image["Id"],
             "docker_df": docker_df,
@@ -772,8 +791,13 @@ def run(mode="baseline"):
             result["authoritative_catalog"] = authoritative_catalog(
                 root, table, storage, result
             )
-        if control.sources() != frozen:
+        if evidence_sources() != frozen:
             raise RuntimeError("native-maintenance source changed during execution")
+        if (
+            http_verifier_sha256
+            and duckdb_http.verifier_digest() != http_verifier_sha256
+        ):
+            raise RuntimeError("HTTP verifier changed during execution")
     except BaseException as error:
         failure = error
     finally:

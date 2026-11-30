@@ -21,9 +21,28 @@ Run these separately from this directory when experiments are authorized:
 Read the [interface and limitations](docs/DUCKDB_HTTP.md) and
 [full healthy-run results](reports/DUCKDB_HTTP_FULL_RESULTS.json).
 
+## Mutation evidence checks
+
+`make check-verifier` builds the C++20 receipt verifier and runs its offline
+controls. It requires CMake 3.25+ and nlohmann JSON 3.12+. The hot and full HTTP
+mutation targets run this check before contacting Docker. The Python controller
+uses the verifier to check pinned extensions, 10,000 customers, 100,000-row
+batches, each stage's body counters, and the exact response and ACK sets. It
+checks the binary digest recorded in new runs before launch. A success receipt
+requires syncing the accepted ACK files and their directory.
+
+Offline replay through the normal Python entry point matched the former
+verifier and saved results for the two-million-row hot and full runs. Each
+replay checked all 20 ACK intervals. Disposable receipt copies rejected
+missing and extra ACKs, altered body counters, wrong workload settings,
+changed extension versions or binary digests, and unsuccessful responses.
+The retained witness bytes matched their pre-replay hashes. A fresh live run
+with the new verifier remains open.
+
 ## Files
 
 - `scripts/`: this route's controllers and report helpers.
+- `scripts/http-verifier/`: the C++ verifier and its focused controls.
 - `docs/`: its findings, procedures and limitations.
 - `reports/`: its compact, tracked results.
 - [Shared regression tests](../tests/test_duckdb_clickhouse.py) cover both routes.
