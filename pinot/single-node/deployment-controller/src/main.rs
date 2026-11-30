@@ -292,6 +292,14 @@ impl Lab {
     }
 
     fn verify(&self) -> Result<()> {
+        let original: evidence::SetupIntent =
+            evidence::read(&self.path("results/setup-intent.json"))?;
+        if original != self.setup_intent()? {
+            return Err(
+                "verification source/ownership changed since setup; preserve original witnesses"
+                    .into(),
+            );
+        }
         self.owner()?;
         let expected = evidence::expected_rows(&self.path("deploy/orders.csv"))?;
         let start = Instant::now();
@@ -367,15 +375,8 @@ impl Lab {
         })
     }
 
-    fn setup(&self) -> Result<()> {
-        self.owner()?;
-        let tables = self.http("controller:9000/tables", None, "GET")?;
-        let table = tables["tables"]
-            .as_array()
-            .ok_or("missing native table inventory")?
-            .contains(&json!("orders"));
-        let intent_path = self.path("results/setup-intent.json");
-        let intent = evidence::SetupIntent {
+    fn setup_intent(&self) -> Result<evidence::SetupIntent> {
+        Ok(evidence::SetupIntent {
             sources: [
                 "deploy/orders.csv",
                 "deploy/schema.json",
@@ -386,7 +387,18 @@ impl Lab {
             .map(|name| Ok(((*name).to_owned(), evidence::digest(&self.path(name))?)))
             .collect::<Result<_>>()?,
             ownership_sha256: evidence::digest(&self.path("results/owner"))?,
-        };
+        })
+    }
+
+    fn setup(&self) -> Result<()> {
+        self.owner()?;
+        let tables = self.http("controller:9000/tables", None, "GET")?;
+        let table = tables["tables"]
+            .as_array()
+            .ok_or("missing native table inventory")?
+            .contains(&json!("orders"));
+        let intent_path = self.path("results/setup-intent.json");
+        let intent = self.setup_intent()?;
         let owned_setup = intent_path.exists();
         if owned_setup && evidence::read::<evidence::SetupIntent>(&intent_path)? != intent {
             return Err(
@@ -506,6 +518,7 @@ impl Lab {
             return Err("final source proof differs from teardown intent".into());
         }
         let archive = self.path(&format!("results/retired/{}", intent.archive));
+        evidence::real_tree(&archive, true)?;
         fs::create_dir_all(self.path("results/retired"))?;
         let reservation = evidence::reserve_archive(&archive, &intent, &self.path("results"))?;
         let remaining = self.remaining(&intent.resources)?;
@@ -540,7 +553,7 @@ impl Lab {
             evidence::archive_file(&source, &destination, expected)?;
         }
         evidence::replace_report(
-            &self.path("reports/SMOKE.json"),
+            &self.path(&format!("results/smoke-{}.json", intent.archive)),
             &serde_json::to_vec_pretty(&json!({
                 "pinot":"1.6.0", "rows":3, "columns":3, "exact_fields":true,
                 "benchmarked":false, "controller":"Rust deployment-controller",
@@ -606,6 +619,11 @@ fn controller_sources() -> BTreeMap<&'static str, String> {
         ("src/process.rs", include_bytes!("process.rs").as_slice()),
         ("Cargo.toml", include_bytes!("../Cargo.toml").as_slice()),
         ("Cargo.lock", include_bytes!("../Cargo.lock").as_slice()),
+        ("../Makefile", include_bytes!("../../Makefile").as_slice()),
+        (
+            "scripts/build-guard.sh",
+            include_bytes!("../scripts/build-guard.sh").as_slice(),
+        ),
     ]
     .into_iter()
     .map(|(name, bytes)| (name, evidence::digest_bytes(bytes)))
@@ -640,6 +658,7 @@ fn main() -> Result<()> {
         .parent()
         .ok_or("controller has no example root")?
         .canonicalize()?;
+    evidence::real_tree(&root.join("results"), true)?;
     fs::create_dir_all(root.join("results"))?;
     let _lock = process::lock(&root.join("results/controller.lock"))?;
     let action = std::env::args().nth(1).ok_or("expected lifecycle action")?;
@@ -702,10 +721,58 @@ fn main() -> Result<()> {
 mod tests {
     use super::*;
     #[test]
+    fn verification_refuses_changed_setup_sources_before_native_queries() {
+        use std::sync::{Arc, atomic::AtomicBool};
+        let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
+            "pinot-verification-source-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(root.join("deploy")).unwrap();
+        fs::create_dir(root.join("results")).unwrap();
+        let files = [
+            "deploy/orders.csv",
+            "deploy/schema.json",
+            "deploy/table.json",
+            "deploy/job.yaml",
+            "results/owner",
+        ];
+        for file in files {
+            fs::write(root.join(file), b"original").unwrap();
+        }
+        let lab = Lab {
+            root: root.clone(),
+            project: "fixture".into(),
+            docker_executable: root.join("must-not-be-executed"),
+            runner: Runner {
+                captures: root.join("captures"),
+                directory: root.clone(),
+                endpoint: Some("unix:///fixture".into()),
+                interrupted: Arc::new(AtomicBool::new(false)),
+            },
+        };
+        evidence::seal(
+            &root.join("results/setup-intent.json"),
+            &lab.setup_intent().unwrap(),
+        )
+        .unwrap();
+        for file in files {
+            fs::write(root.join(file), b"changed").unwrap();
+            let error = lab.verify().unwrap_err().to_string();
+            assert!(error.contains("changed since setup"), "{file}: {error}");
+            assert!(!root.join("captures").exists());
+            fs::write(root.join(file), b"original").unwrap();
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
     fn unlabelled_volume_blocks_cleanup_and_fresh_creation() {
         use std::os::unix::fs::PermissionsExt;
         use std::sync::{Arc, atomic::AtomicBool};
-        let root = std::env::temp_dir().join(format!(
+        let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
             "pinot-replacement-{}-{}",
             std::process::id(),
             SystemTime::now()
@@ -846,8 +913,8 @@ esac
         };
         let flag = Arc::new(AtomicBool::new(false));
         let runner = Runner {
-            captures: std::env::temp_dir(),
-            directory: std::env::temp_dir(),
+            captures: std::env::temp_dir().canonicalize().unwrap(),
+            directory: std::env::temp_dir().canonicalize().unwrap(),
             endpoint: None,
             interrupted: flag.clone(),
         };
@@ -875,7 +942,7 @@ esac
     #[test]
     fn namespace_is_canonical_stable_and_checkout_scoped() {
         use std::os::unix::fs::symlink;
-        let root = std::env::temp_dir().join(format!(
+        let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
             "pinot-names-{}-{}",
             std::process::id(),
             SystemTime::now()
@@ -915,7 +982,7 @@ esac
 
     #[test]
     fn interrupted_archive_retains_access_to_final_source_proof() {
-        let root = std::env::temp_dir().join(format!(
+        let root = std::env::temp_dir().canonicalize().unwrap().join(format!(
             "pinot-archive-{}-{}",
             std::process::id(),
             SystemTime::now()

@@ -42,7 +42,7 @@ This is one **Pinot data server**, not one process: Pinot also needs its control
 and query services. Each runs in its own small container; replication is **one**.
 There is no Kafka dependency, cluster HA or power-loss qualification. The
 [delivery-status cluster](../delivery-status/) demonstrates streaming upserts;
-The [Kubernetes example](../kubernetes-helm/) has separate measured results.
+the [Kubernetes example](../kubernetes-helm/) has separate measured results.
 
 `compose.yaml` owns the services and one-shot native admin tool. `deploy/` holds
 the CSV, schema, table and local batch-ingestion job; `deployment-controller/`
@@ -76,6 +76,9 @@ completion receipt allows only exact readback reconciliation: ingestion is never
 silently replayed. A correct complete table seals completion; a mismatch remains
 failed and requires diagnosis. Every successful verification retains its own
 `results/verified-<timestamp>.json`; `verified.json` is only the latest copy.
+Standalone verification also checks the original setup's input/configuration and
+ownership hashes before querying Pinot, so changing the CSV cannot redefine an
+existing ingestion's correctness oracle.
 
 For an interrupted ingestion, inspect `.build/controller-captures/`, native table
 and segment state, and `docker inspect "$(make -s project)-ingestion"`. An extra
@@ -89,6 +92,13 @@ target or claim of idempotent batch replay. `down` still requires correct data.
 Cleanup reserves an archive with a matching immutable ownership/intent and
 per-file hashes before removing infrastructure or moving evidence. Existing
 unowned directories, changed contents and destination collisions are rejected.
+Evidence, lock and capture access rejects symlinks throughout each path's
+ancestry, including a linked `results/retired` parent. Make performs the same
+check for configured Cargo cache/build directories before starting Cargo.
+The audit passed **18 offline checks** and a fresh local run of the five commands,
+including a separate retained `make up`. Readback matched **three rows with three
+fields each**. Cleanup wrote a new ignored report, and the tracked report hash stayed
+the same.
 Evidence moves use no-clobber hard links followed by unlink, so an interrupted
 move can resume without overwriting a previous file.
 Cleanup also checks every expected resource name/ID globally, independently of
@@ -118,11 +128,14 @@ requires completing cleanup first, because its canonical path is part of its
 identity. Never use bare `docker compose` here: the file's historical default name
 does not include this override.
 
-The final `SMOKE.json` generated during verified cleanup records the actual
-Compose project, input hash, immutable verification-response hashes, archive path
+The ignored `results/smoke-<generation>.json` generated during cleanup records the
+actual Compose project, input hash, immutable verification-response hashes, archive path
 and `reporting_controller_source_sha256` hashes embedded at compilation. Those
 hashes identify the publishing binary only; if rebuilt mid-lifecycle they do not
 establish which revision ran earlier commands. No Git revision is inferred.
+The tracked `reports/SMOKE.json` preserves the original result.
+Cleanup consumes the active teardown receipt. A second `make docker-down`
+without a new lifecycle is rejected because that receipt has been archived.
 
 All endpoints and data stay on the example's internal Compose network; no ports
 or host cloud credentials are exposed. Explicit native host flags avoid outbound

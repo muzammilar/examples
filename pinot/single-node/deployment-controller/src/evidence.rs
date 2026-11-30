@@ -10,6 +10,27 @@ use sha2::{Digest, Sha256};
 
 use crate::Result;
 
+/// Example paths are absolute under the canonical checkout. Refuse linked or
+/// non-directory ancestors before reads, publication, or cleanup can escape it.
+pub fn real_tree(path: &Path, allow_missing: bool) -> Result<()> {
+    let mut current = std::path::PathBuf::new();
+    for component in path.components() {
+        current.push(component);
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(format!("symlink in owned path: {}", current.display()).into());
+            }
+            Ok(metadata) if !metadata.is_dir() && current != path => {
+                return Err("owned path ancestor is not a directory".into());
+            }
+            Ok(_) => {}
+            Err(error) if allow_missing && error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(())
+}
+
 pub const ROLES: [&str; 4] = ["zookeeper", "controller", "broker", "server"];
 pub const SERVICES: [&str; 5] = ["zookeeper", "controller", "broker", "server", "admin"];
 
@@ -112,6 +133,8 @@ pub struct ArchiveOwner {
 }
 
 pub fn reserve_archive(archive: &Path, intent: &Teardown, active: &Path) -> Result<ArchiveOwner> {
+    real_tree(archive, true)?;
+    real_tree(active, false)?;
     let owner = archive.join("archive-owner.json");
     if !archive.exists() {
         let mut files = BTreeMap::new();
@@ -235,6 +258,8 @@ fn archive_evidence(name: &str) -> bool {
 }
 
 pub fn record_verification(results: &Path, response: &Value) -> Result<()> {
+    real_tree(results, false)?;
+    real_tree(&results.join("verified.json"), true)?;
     let capture = results.join(format!(
         "verified-{}.json",
         SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
@@ -248,6 +273,8 @@ pub fn record_verification(results: &Path, response: &Value) -> Result<()> {
 }
 
 pub fn archive_file(source: &Path, destination: &Path, expected: &str) -> Result<()> {
+    real_tree(source, true)?;
+    real_tree(destination, true)?;
     use std::os::unix::fs::MetadataExt;
     let source_meta = fs::symlink_metadata(source);
     let destination_meta = fs::symlink_metadata(destination);
@@ -281,6 +308,7 @@ pub fn archive_file(source: &Path, destination: &Path, expected: &str) -> Result
 }
 
 pub fn digest(path: &Path) -> Result<String> {
+    real_tree(path, false)?;
     Ok(digest_bytes(&fs::read(path)?))
 }
 
@@ -292,10 +320,12 @@ pub fn digest_bytes(bytes: &[u8]) -> String {
 }
 
 pub fn read<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T> {
+    real_tree(path, false)?;
     Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
 pub fn replace_report(path: &Path, body: &[u8]) -> Result<()> {
+    real_tree(path, true)?;
     let parent = path.parent().ok_or("report has no parent")?;
     let temporary = parent.join(format!(
         ".controller-report-{}-{}",
@@ -319,6 +349,7 @@ pub fn replace_report(path: &Path, body: &[u8]) -> Result<()> {
 // Immutable receipts are never replaced by a later invocation. fsync the parent
 // as well as the content so cleanup can resume after an interrupted operation.
 pub fn seal<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    real_tree(path, true)?;
     let temporary = path.with_extension(format!(
         "pending-{}-{}",
         std::process::id(),
@@ -381,7 +412,7 @@ mod tests {
     fn directory() -> std::path::PathBuf {
         static NEXT_DIRECTORY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let sequence = NEXT_DIRECTORY.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
+        let path = std::env::temp_dir().canonicalize().unwrap().join(format!(
             "pinot-evidence-{}-{}-{sequence}",
             std::process::id(),
             SystemTime::now()
@@ -487,6 +518,15 @@ mod tests {
             fs::read_to_string(unrelated.join("sentinel")).unwrap(),
             "keep"
         );
+        // Checking only the final archive directory misses a linked parent.
+        let retired = root.join("retired");
+        std::os::unix::fs::symlink(&unrelated, &retired).unwrap();
+        assert!(reserve_archive(&retired.join("123"), &intent, &active).is_err());
+        assert!(!unrelated.join("123").exists());
+        assert_eq!(
+            fs::read_to_string(unrelated.join("sentinel")).unwrap(),
+            "keep"
+        );
         let archive = root.join("archive");
         let reserved = reserve_archive(&archive, &intent, &active).unwrap();
         // Simulate interruption after no-clobber publication but before unlink.
@@ -582,7 +622,7 @@ mod tests {
 
     #[test]
     fn immutable_receipt_cannot_be_overwritten() {
-        let directory = std::env::temp_dir().join(format!(
+        let directory = std::env::temp_dir().canonicalize().unwrap().join(format!(
             "pinot-seal-{}-{}",
             std::process::id(),
             SystemTime::now()
@@ -596,5 +636,38 @@ mod tests {
         assert!(seal(&path, &"replacement").is_err());
         assert_eq!(read::<String>(&path).unwrap(), "original");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn linked_evidence_and_build_ancestors_are_refused_without_foreign_writes() {
+        let root = directory();
+        let foreign = root.join("foreign");
+        fs::create_dir(&foreign).unwrap();
+        fs::write(foreign.join("sentinel"), b"preserve").unwrap();
+        let linked = root.join("linked");
+        std::os::unix::fs::symlink(&foreign, &linked).unwrap();
+        assert!(seal(&linked.join("receipt"), &true).is_err());
+        assert!(replace_report(&linked.join("report"), b"replacement").is_err());
+        assert!(crate::process::lock(&linked.join("lock")).is_err());
+        assert!(digest(&linked.join("sentinel")).is_err());
+        let results = root.join("results");
+        fs::create_dir(&results).unwrap();
+        std::os::unix::fs::symlink(foreign.join("sentinel"), results.join("verified.json"))
+            .unwrap();
+        assert!(record_verification(&results, &json!({"passed":true})).is_err());
+        assert_eq!(fs::read_dir(&results).unwrap().count(), 1);
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let outcome = std::process::Command::new("sh")
+            .arg("deployment-controller/scripts/build-guard.sh")
+            .current_dir(example)
+            .env("CARGO_HOME", root.join("cargo-home"))
+            .env("CARGO_TARGET_DIR", linked.join("target"))
+            .output()
+            .unwrap();
+        assert!(!outcome.status.success());
+        assert!(String::from_utf8_lossy(&outcome.stderr).contains("Cargo ancestry"));
+        assert_eq!(fs::read_dir(&foreign).unwrap().count(), 1);
+        assert_eq!(fs::read(foreign.join("sentinel")).unwrap(), b"preserve");
+        fs::remove_dir_all(root).unwrap();
     }
 }

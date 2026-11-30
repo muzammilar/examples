@@ -36,6 +36,7 @@ impl Runner {
 
     pub fn run(&self, program: &str, args: &[&str], timeout: Duration) -> Result<String> {
         self.check_interruption()?;
+        crate::evidence::real_tree(&self.captures, true)?;
         fs::create_dir_all(&self.captures)?;
         let id = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
         let output = self
@@ -203,6 +204,7 @@ fn group_has_no_live_members(leader: i32) -> Result<bool> {
 }
 
 pub fn lock(path: &std::path::Path) -> Result<File> {
+    crate::evidence::real_tree(path, true)?;
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -224,7 +226,7 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        std::env::temp_dir().join(format!(
+        std::env::temp_dir().canonicalize().unwrap().join(format!(
             "pinot-controller-{}-{id}-{sequence}",
             std::process::id()
         ))
@@ -236,7 +238,7 @@ mod tests {
         let runner = Runner {
             captures: dir.clone(),
             endpoint: None,
-            directory: std::env::temp_dir(),
+            directory: std::env::temp_dir().canonicalize().unwrap(),
             interrupted: Arc::new(AtomicBool::new(false)),
         };
         let failure = runner.run(
@@ -263,7 +265,7 @@ mod tests {
         let runner = Runner {
             captures: dir.join("captures"),
             endpoint: None,
-            directory: std::env::temp_dir(),
+            directory: std::env::temp_dir().canonicalize().unwrap(),
             interrupted: Arc::new(AtomicBool::new(false)),
         };
         let escaped = dir.join("escaped");

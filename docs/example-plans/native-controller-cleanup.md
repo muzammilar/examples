@@ -100,3 +100,14 @@ from the checkout. First-cycle reports remain bound to that source; the final
 standalone reporter replays four fresh functional cases and four short diagnostic
 cells, retaining both historical negative outcomes. No new sustained comparison
 was authorized or run by this port.
+
+## Independent follow-up audit
+
+After migration, audit each example through its Make entry points, native
+ownership checks, correctness oracle, archive and cleanup. Cross-check the
+README against the retained witnesses before changing a reported result.
+
+| Example | Confirmed defect and verification |
+|---|---|
+| Ozone S3 recovery | A Docker CLI interruption could leave an unnamed image-source probe without an ownership receipt. Both probe paths now reserve a task before launch and seal its exact ID. The 56 offline checks and fresh 32-object lifecycle passed. Docker confirmed both probes and all owned resources were removed. The earlier replica-check failures remain recorded. |
+| Pinot minimal | Cleanup could follow a linked archive parent, verification could accept changed fixture files, and generated cleanup output replaced the historical report. Path and source checks now reject both drift cases. All 18 offline checks and a fresh three-row lifecycle with retained setup passed. The new output stays ignored and the historical report hash is preserved. |
