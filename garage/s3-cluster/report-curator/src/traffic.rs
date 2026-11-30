@@ -4,10 +4,11 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::{self, OpenOptions},
-    io::{self, BufRead, BufReader, Read},
+    fs::{self, File, OpenOptions},
+    io::{self, BufRead, BufReader, Read, Write},
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
 const MAX_RECORD: u64 = 1024 * 1024;
@@ -163,6 +164,72 @@ fn fold_writer(
 
 fn attempts(path: &Path, optional: bool) -> Result<Vec<Attempt>> {
     Ok(fold_writer(path, false, optional, |_| Ok(()))?.0)
+}
+
+fn capture_prefix(source: &Path, output: &Path, recorded_time: Option<f64>) -> Result<Value> {
+    for path in [source, output] {
+        if !path.is_absolute() || fs::canonicalize(path)?.as_os_str() != path.as_os_str() {
+            return Err(invalid("Prefix paths must be canonical absolute paths"));
+        }
+        recovery::unlinked(path)?;
+    }
+    if !fs::symlink_metadata(output)?.is_dir() {
+        return Err(invalid("Expected real prefix output directory"));
+    }
+    if recorded_time.is_some_and(|value| !value.is_finite() || value <= 0.0) {
+        return Err(invalid("Invalid historical prefix timestamp"));
+    }
+    for name in ["churn.jsonl", "prefix.json", "prefix.tmp"] {
+        match fs::symlink_metadata(output.join(name)) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+            Ok(_) => return Err(invalid("Prefix evidence already exists; preserve it")),
+        }
+    }
+    // Keep the original ordering: publish exact complete raw rows before parsing.
+    // read_rows fixes the initial byte frame while allowing a live append-only tail.
+    let journal = output.join("churn.jsonl");
+    let mut stream = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&journal)?;
+    read_rows(source, true, false, |row| stream.write_all(row))?;
+    stream.sync_all()?;
+    drop(stream);
+    let acknowledgements = attempts(&journal, false)?
+        .iter()
+        .filter(|row| row.acked)
+        .count();
+    if acknowledgements < 5 {
+        return Err(invalid("No live ACK prefix to repair"));
+    }
+    let captured_at = match recorded_time {
+        Some(value) => value,
+        None => SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(io::Error::other)?
+            .as_secs_f64(),
+    };
+    let receipt = json!({"ack_objects": acknowledgements, "captured_at": captured_at});
+    let temporary = output.join("prefix.tmp");
+    let mut stream = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    serde_json::to_writer_pretty(&mut stream, &receipt)?;
+    stream.write_all(b"\n")?;
+    stream.sync_all()?;
+    drop(stream);
+    fs::hard_link(&temporary, output.join("prefix.json"))?;
+    fs::remove_file(&temporary)?;
+    File::open(output)?.sync_all()?;
+    File::open(
+        output
+            .parent()
+            .ok_or_else(|| invalid("Missing prefix parent"))?,
+    )?
+    .sync_all()?;
+    Ok(receipt)
 }
 
 fn optional_capture(path: PathBuf) -> Result<Option<recovery::Capture>> {
@@ -418,11 +485,27 @@ fn report(case: &Path) -> Result<Value> {
 #[derive(Deserialize)]
 #[serde(tag = "mode", rename_all = "kebab-case", deny_unknown_fields)]
 enum Request {
-    History { root: PathBuf },
-    Attempts { path: PathBuf },
-    Prefix { path: PathBuf },
-    Progress { case: PathBuf, since: f64 },
-    Report { case: PathBuf },
+    History {
+        root: PathBuf,
+    },
+    Attempts {
+        path: PathBuf,
+    },
+    Prefix {
+        path: PathBuf,
+    },
+    CapturePrefix {
+        source: PathBuf,
+        output: PathBuf,
+        captured_at: Option<f64>,
+    },
+    Progress {
+        case: PathBuf,
+        since: f64,
+    },
+    Report {
+        case: PathBuf,
+    },
 }
 
 pub fn request(raw: &[u8]) -> Result<Value> {
@@ -439,6 +522,11 @@ pub fn request(raw: &[u8]) -> Result<Value> {
             }
             Ok(json!(acknowledgements))
         }
+        Request::CapturePrefix {
+            source,
+            output,
+            captured_at,
+        } => capture_prefix(&source, &output, captured_at),
         Request::Progress { case, since } => Ok(json!(progress(&case, since)?)),
         Request::Report { case } => report(&case),
     }

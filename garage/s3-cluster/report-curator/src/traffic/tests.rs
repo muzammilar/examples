@@ -192,3 +192,101 @@ fn report_preserves_phase_boundaries_and_rejects_corrupted_chronology() -> Resul
     assert!(call(mode).is_err());
     Ok(())
 }
+
+fn prefix_rows(count: usize) -> Vec<u8> {
+    let mut raw = Vec::new();
+    for key in 0..count {
+        writeln!(
+            raw,
+            "{{\"stage\":\"attempt\",\"object\":{{\"key\":\"{key}\"}}}} "
+        )
+        .unwrap();
+        writeln!(raw, "{{\"stage\":\"ack\",\"key\":\"{key}\"}}").unwrap();
+    }
+    raw
+}
+
+#[test]
+fn capture_prefix_keeps_exact_complete_rows_and_durable_receipt() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    let source = root.join("source.jsonl");
+    let output = root.join("prefix");
+    fs::create_dir(&output)?;
+    let mut complete = prefix_rows(5);
+    complete.extend_from_slice(b"{\"stage\":\"attempt\",\"object\":{\"key\":\"ambiguous\"}}\n{\"stage\":\"ambiguous\",\"key\":\"ambiguous\"}\n");
+    let mut raw = complete.clone();
+    raw.extend_from_slice(b"{\"stage\":\"attempt\"");
+    fs::write(&source, &raw)?;
+    let request =
+        json!({"mode":"capture-prefix","source":source,"output":output,"captured_at":123.25});
+    assert_eq!(
+        call(request.clone())?,
+        json!({"ack_objects":5,"captured_at":123.25})
+    );
+    assert_eq!(fs::read(output.join("churn.jsonl"))?, complete);
+    assert_eq!(fs::read(&source)?, raw);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(output.join("prefix.json"))?)?,
+        json!({"ack_objects":5,"captured_at":123.25})
+    );
+    assert!(!output.join("prefix.tmp").exists());
+    assert!(call(request).is_err());
+    Ok(())
+}
+
+#[test]
+fn capture_prefix_failure_retains_raw_without_success_or_overwrite() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    let source = root.join("source.jsonl");
+    for (name, raw) in [
+        ("short", prefix_rows(4)),
+        ("duplicate", [prefix_rows(5), prefix_rows(1)].concat()),
+        ("invalid", b"not-json\n".to_vec()),
+    ] {
+        let output = root.join(name);
+        fs::create_dir(&output)?;
+        fs::write(&source, &raw)?;
+        assert!(call(json!({"mode":"capture-prefix","source":source,"output":output})).is_err());
+        assert_eq!(fs::read(output.join("churn.jsonl"))?, raw);
+        assert!(!output.join("prefix.json").exists());
+    }
+    let output = root.join("existing");
+    fs::create_dir(&output)?;
+    fs::write(output.join("prefix.json"), "failed evidence")?;
+    assert!(capture_prefix(&source, &output, None).is_err());
+    assert_eq!(
+        fs::read_to_string(output.join("prefix.json"))?,
+        "failed evidence"
+    );
+    assert!(!output.join("churn.jsonl").exists());
+    Ok(())
+}
+
+#[test]
+fn capture_prefix_rejects_linked_and_noncanonical_paths_before_publication() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().canonicalize()?;
+    let source = root.join("source.jsonl");
+    fs::write(&source, prefix_rows(5))?;
+    let output = root.join("output");
+    fs::create_dir(&output)?;
+    let alias = root.join("alias");
+    symlink(&output, &alias)?;
+    for path in [
+        alias.clone(),
+        alias.join("."),
+        alias.join("..").join("output"),
+    ] {
+        assert!(capture_prefix(&source, &path, None).is_err());
+    }
+    let source_alias = root.join("source-alias");
+    symlink(&source, &source_alias)?;
+    assert!(capture_prefix(&source_alias, &output, None).is_err());
+    for timestamp in [-1.0, f64::NAN, f64::INFINITY] {
+        assert!(capture_prefix(&source, &output, Some(timestamp)).is_err());
+    }
+    assert!(!output.join("churn.jsonl").exists());
+    Ok(())
+}

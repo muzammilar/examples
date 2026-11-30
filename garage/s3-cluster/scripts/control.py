@@ -1095,17 +1095,8 @@ def live_prefix(directory, processes):
         path = directory / (name + ".json")
         if path.exists():
             shutil.copy2(path, prefix / path.name)
-    data = (directory / "churn.jsonl").read_bytes()
-    data = data[: data.rfind(b"\n") + 1]
-    journal = prefix / "churn.jsonl"
-    with journal.open("xb") as stream:
-        stream.write(data)
-        stream.flush()
-        os.fsync(stream.fileno())
-    acknowledgements = recovery_evidence.traffic("prefix", path=str(journal))
-    save(
-        prefix / "prefix.json",
-        {"ack_objects": acknowledgements, "captured_at": time.time()},
+    recovery_evidence.traffic(
+        "capture-prefix", source=str(directory / "churn.jsonl"), output=str(prefix)
     )
     native(prefix, "snapshot", processes)
     live(processes)

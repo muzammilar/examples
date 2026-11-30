@@ -892,3 +892,36 @@ missing/duplicate roles or volumes, wrong storage destinations, unrelated resour
 replacement, mismatched daemon/network receipts and stale native tooling.
 No fresh Docker shutdown, disk replacement, SDK workload or performance trial was
 run for this port; the existing live collection/deletion policy remains Python.
+
+### Native live repair-prefix capture
+
+`control.live_prefix` delegates byte capture and publication to the source-bound
+local `report-curator` traffic `capture-prefix` request. Python retains its first
+actor liveness check, metadata copies, native snapshot hook and final liveness
+check in that order. The existing `prefix` request remains the read-only saved
+journal checker.
+
+The native capture uses the existing append-aware journal reader: it fixes the
+initial byte frame, streams complete original rows into a fresh exclusive
+`churn.jsonl`, and leaves an incomplete final row ambiguous. The existing per-row
+bound and inode/path checks apply; there is no new whole-journal size limit.
+After syncing the raw file, it parses once with the existing attempt/outcome
+validator and requires five ACKs. Only then does it sample the host clock, write
+and sync the receipt temporary, publish `prefix.json` through an atomic
+no-overwrite hard link, and sync the output directory and parent. The filesystem
+must support hard links and directory sync. Errors propagate with raw/partial
+evidence preserved; repeated calls cannot replace existing artifacts. Paths must
+already be canonical, absolute and unlinked. This is local publication discipline,
+not an independent power-loss qualification.
+
+The typed request accepts `source`, `output` and optional positive `captured_at`
+for deterministic historical receipt replay; the live bridge omits the timestamp.
+Offline controls cover exact bytes, incomplete tails, ambiguous outcomes, duplicate
+records, insufficient ACKs, existing evidence, linked paths and the Python
+snapshot/liveness ordering. No new live recovery run or driver qualification is
+implied by this host evidence port.
+
+Offline replay matched all 13 retained raw prefixes and original typed receipts
+exactly (5,079 ACK objects), and exercised the current controller entry path for
+each. All 65 frozen raw/disposition hashes remained unchanged; archived case
+outcomes were preserved.

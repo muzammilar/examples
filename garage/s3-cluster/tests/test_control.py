@@ -1,5 +1,6 @@
 """Native recovery must account for table sync, not just queue lengths."""
 
+import json
 import tempfile
 import unittest
 from copy import deepcopy
@@ -81,3 +82,55 @@ class BootstrapRecovery(unittest.TestCase):
             self.assertEqual(
                 (root / "manifest.json").read_text(), "external ACK witness"
             )
+
+
+class LivePrefix(unittest.TestCase):
+    def test_native_capture_keeps_snapshot_and_liveness_order(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary).resolve()
+            raw = b"".join(
+                (
+                    json.dumps({"stage": "attempt", "object": {"key": str(key)}})
+                    + "\n"
+                    + json.dumps({"stage": "ack", "key": str(key)})
+                    + "\n"
+                ).encode()
+                for key in range(5)
+            )
+            (directory / "churn.jsonl").write_bytes(raw + b'{"stage":')
+            (directory / "fixture.json").write_text('{"fixture":"preserved"}')
+            events = []
+
+            def snapshot(prefix, mode, processes):
+                self.assertEqual(mode, "snapshot")
+                self.assertEqual((prefix / "churn.jsonl").read_bytes(), raw)
+                self.assertEqual(
+                    json.loads((prefix / "prefix.json").read_text())["ack_objects"], 5
+                )
+                events.append("snapshot")
+            with (
+                patch.object(control, "live", side_effect=lambda _: events.append("live")),
+                patch.object(control, "native", side_effect=snapshot),
+            ):
+                output = control.live_prefix(directory, {})
+            self.assertEqual(events, ["live", "snapshot", "live"])
+            self.assertEqual(
+                (output / "fixture.json").read_bytes(),
+                (directory / "fixture.json").read_bytes(),
+            )
+            self.assertEqual((directory / "churn.jsonl").read_bytes(), raw + b'{"stage":')
+
+    def test_failed_capture_retains_raw_and_skips_snapshot(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary).resolve()
+            (directory / "churn.jsonl").write_bytes(b'bad-json\n')
+            with (
+                patch.object(control, "live"),
+                patch.object(control, "native") as snapshot,
+            ):
+                with self.assertRaises(RuntimeError):
+                    control.live_prefix(directory, {})
+            snapshot.assert_not_called()
+            output = directory / "live-repair-prefix"
+            self.assertEqual((output / "churn.jsonl").read_bytes(), b'bad-json\n')
+            self.assertFalse((output / "prefix.json").exists())
