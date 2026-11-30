@@ -329,6 +329,9 @@ def sources():
         ROOT / "app/go.duckdb2.sum",
         ROOT / "projects/compactor-recovery/scripts/compactor_control.py",
         ROOT / "projects/compactor-recovery/scripts/compactor_evidence.py",
+        *[ROOT / "projects/compactor-recovery/evidence-check" / name for name in (
+            "CMakeLists.txt", "main.cpp", "check.cpp", "check.hpp"
+        )],
         ROOT / "config/contracts/compactor.json",
     ]
     gate = ROOT / "workloads/compaction-upload-gate"

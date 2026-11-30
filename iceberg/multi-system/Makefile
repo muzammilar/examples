@@ -136,7 +136,7 @@ duckdb-clickhouse-read-repro: config recovery-unit-test ## Read-only generated-r
 storage-crash: build-recovery-operation-report config recovery-unit-test
 	python3 scripts/recovery_control.py storage-crash
 
-compactor-crash: build-recovery-operation-report config recovery-unit-test
+compactor-crash: build-compactor-evidence build-recovery-operation-report config recovery-unit-test
 	python3 projects/compactor-recovery/scripts/compactor_control.py
 
 CMAKE ?= cmake
@@ -170,7 +170,7 @@ manifest-io: build-manifest-assessor config recovery-unit-test
 build-manifest-assessor:
 	$(MAKE) -C projects/manifest-interop build-probe-replay
 
-verify-history: config recovery-unit-test
+verify-history: build-compactor-evidence config recovery-unit-test
 	python3 scripts/recovery_cleanup.py verify-history
 
 retire-failed-case: config recovery-unit-test
@@ -258,10 +258,10 @@ status:
 cli:
 	$(COMPOSE) exec clickhouse clickhouse-client --password local-reader
 
-down:
+down: build-compactor-evidence
 	python3 scripts/recovery_cleanup.py down
 
-docker-down:
+docker-down: build-compactor-evidence
 	python3 scripts/recovery_cleanup.py docker-down
 
 .PHONY: benchmark benchmark-case
@@ -370,3 +370,7 @@ duckdb-clickhouse-http: check-http-verifier config recovery-unit-test build-http
 .PHONY: duckdb-clickhouse-http-hot
 duckdb-clickhouse-http-hot: check-http-verifier config recovery-unit-test build-http ## Two-million-row HTTP writes/reads plus independent native readback; no Iceberg mutations
 	python3 projects/duckdb-iceberg/scripts/duckdb_maintenance.py --connector-http-hot
+
+.PHONY: build-compactor-evidence
+build-compactor-evidence:
+	$(MAKE) -C projects/compactor-recovery build-evidence-check

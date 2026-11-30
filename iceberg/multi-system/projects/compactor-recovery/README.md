@@ -26,3 +26,28 @@ are currently paused; these commands document the existing workflows.
 - `docs/`: detailed procedures and limitations, when present.
 - `reports/`: compact tracked measurements, when present.
 - Raw run histories remain in the parent's ignored `results/`, at their original paths.
+
+## Offline compactor proof gate
+
+`make build-evidence-check` builds the C++20 checker with CMake 3.25+,
+nlohmann JSON 3.12 and OpenSSL 3. `make check-evidence-check` runs the existing
+synthetic cleanup/inspection/fault controls against that executable, including
+changed references, malformed JSON, missing/stale binaries and missing JVM
+resource evidence. The general Python suite keeps unrelated controller controls
+available without a host C++ build; this dedicated target runs the native cases.
+
+The Python `check_compactor_case(case, metadata, result, manifest)` entry point
+now delegates its complete offline proof validation to `evidence-check/`. It
+returns the original evidence JSON and merges case-relative artifact hashes only
+after a successful check. The checker never invokes Docker or modifies evidence.
+References are hashed and decoded from the same bounded JSON bytes; large log
+artifacts are hashed incrementally. The library and executable carry matching
+source receipts built from content-named inputs. Missing, stale or changed
+binaries fail closed. The parent builds this gate before compactor execution,
+history verification and history-gated teardown; unrelated direct Python paths
+remain independent of it.
+
+The retained `566da3e3-9683-47db-81e7-13d66657df2d` current-profile case is the
+real offline parity reference: the original evidence and all 72 artifact hashes
+must remain exact. Offline replay does not rerun the upload hold, SIGKILL, live
+actors or physical storage experiment, and establishes no new performance result.

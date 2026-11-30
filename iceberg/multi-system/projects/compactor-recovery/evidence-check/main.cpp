@@ -1,0 +1,37 @@
+#include "check.hpp"
+#include <iostream>
+#include <nlohmann/json.hpp>
+#include <stdexcept>
+#include <string>
+int main(int argc, char **argv) {
+  try {
+    if (compactor::source_sha256() != EVIDENCE_SOURCE_SHA256)
+      throw std::runtime_error("compiled checker objects differ");
+    if (argc == 2 && std::string(argv[1]) == "--source-sha256") {
+      if (!(std::cout << EVIDENCE_SOURCE_SHA256 << '\n' << std::flush))
+        throw std::runtime_error("receipt output failed");
+      return 0;
+    }
+    if (argc != 2)
+      throw std::runtime_error(
+          "usage: compactor-evidence CASE < metadata-and-result.json");
+    std::string input;
+    char c;
+    while (std::cin.get(c)) {
+      if (input.size() >= 16 * 1024 * 1024)
+        throw std::runtime_error("input exceeds 16 MiB");
+      input += c;
+    }
+    if (std::cin.bad())
+      throw std::runtime_error("input read failed");
+    const auto envelope = nlohmann::json::parse(input);
+    const auto result = compactor::check(argv[1], envelope.at("metadata"),
+                                         envelope.at("result"));
+    if (!(std::cout << result.dump(2) << '\n' << std::flush))
+      throw std::runtime_error("result output failed");
+    return 0;
+  } catch (const std::exception &e) {
+    std::cerr << "compactor-evidence: " << e.what() << '\n';
+    return 2;
+  }
+}

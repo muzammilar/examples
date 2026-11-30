@@ -3,6 +3,7 @@
 from contextlib import ExitStack
 import copy
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -395,6 +396,10 @@ def complete_fixture(root):
     return case, metadata
 
 
+@unittest.skipUnless(
+    os.environ.get("COMPACTOR_NATIVE_TEST") == "1",
+    "Native compactor proof controls run through make check-evidence-check",
+)
 class CompactorEvidence(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -448,6 +453,117 @@ class CompactorEvidence(unittest.TestCase):
             self.case, self.case / "compactor-evidence.json"
         )
         write(self.case / "result.json", result)
+
+    def test_empty_errors_are_valid_but_actual_gate_error_is_rejected(self):
+        self.check()
+        self.mutate("gate_status", lambda value: value.update(fatal_error="disk error"))
+        with self.assertRaisesRegex(RuntimeError, "acknowledgement hold"):
+            self.check()
+
+    def test_resource_report_requires_observed_jvm_generations(self):
+        self.mutate(
+            "recovered_report",
+            lambda value: value["resources"]["jvm"].update(generations=[]),
+        )
+        with self.assertRaisesRegex(RuntimeError, "resource report"):
+            self.check()
+
+    def test_reference_bytes_and_json_are_required(self):
+        envelope = json.loads((self.case / "compactor-evidence.json").read_text())
+        target = self.case / envelope["gate_status"]["file"]
+        original = target.read_bytes()
+        target.write_bytes(original.replace(b"false", b" true", 1))
+        with self.assertRaisesRegex(RuntimeError, "evidence bytes changed"):
+            self.check()
+        target.write_bytes(b"{broken")
+        envelope["gate_status"] = ref(self.case, target)
+        write(self.case / "compactor-evidence.json", envelope)
+        result = json.loads((self.case / "result.json").read_text())
+        result["compactor_evidence"] = ref(self.case, self.case / "compactor-evidence.json")
+        write(self.case / "result.json", result)
+        with self.assertRaises(RuntimeError):
+            self.check()
+
+    def test_missing_and_stale_checker_refuse_without_updating_manifest(self):
+        result = json.loads((self.case / "result.json").read_text())
+        manifest = {"prior": "unchanged"}
+        with patch.object(evidence, "BINARY", self.root / "absent"):
+            with self.assertRaises(RuntimeError):
+                evidence.check_compactor_case(self.case, self.metadata, result, manifest)
+        self.assertEqual(manifest, {"prior": "unchanged"})
+        with patch.object(evidence, "identity", return_value=("wrong-source", "binary")):
+            with self.assertRaisesRegex(RuntimeError, "stale"):
+                evidence.check_compactor_case(self.case, self.metadata, result, manifest)
+        self.assertEqual(manifest, {"prior": "unchanged"})
+
+    def test_large_snapshot_ids_remain_integral_at_every_proof_boundary(self):
+        offset = 9007199254740993 - 10
+
+        def promote(value):
+            if isinstance(value, dict):
+                return {
+                    key: item + offset
+                    if key in {"snapshot_id", "snapshot-id", "current-snapshot-id", "snapshot"}
+                    and type(item) is int
+                    else promote(item)
+                    for key, item in value.items()
+                }
+            if isinstance(value, list):
+                return [promote(item) for item in value]
+            return value
+
+        for path in self.case.rglob("*.json"):
+            value = json.loads(path.read_text())
+            write(path, promote(value))
+
+        def check():
+            envelope_path = self.case / "compactor-evidence.json"
+            envelope = json.loads(envelope_path.read_text())
+
+            def refresh(value):
+                if isinstance(value, dict):
+                    if "file" in value and "sha256" in value:
+                        value["sha256"] = sha(self.case / value["file"])
+                    for child in value.values():
+                        refresh(child)
+                elif isinstance(value, list):
+                    for child in value:
+                        refresh(child)
+
+            refresh(envelope)
+            write(envelope_path, envelope)
+            result = json.loads((self.case / "result.json").read_text())
+            result["compactor_evidence"] = ref(self.case, envelope_path)
+            return evidence.check_compactor_case(self.case, self.metadata, result, {})
+
+        envelope = check()
+        observation = self.case / envelope["inspections"]["before"]["file"]
+        final = self.case / ("recovery-" + RUN) / "verifications"
+        final = next(final.glob("*/verified.json"))
+        report = self.case / envelope["baseline_report"]["file"]
+        boundaries = [
+            (observation, ("catalog", "snapshot_id")),
+            (observation, ("pin", "snapshot", "snapshot_id")),
+            (observation, ("operations", 1, "snapshot_id")),
+            (final, ("snapshot", "snapshot_id")),
+            (report, ("compaction_result", "before", "snapshot")),
+            (report, ("compaction_result", "after", "snapshot")),
+        ]
+        stored = json.loads(observation.read_text())
+        self.assertEqual(stored["catalog"]["snapshot_id"], 9007199254740993)
+        for path, parts in boundaries:
+            with self.subTest(parts=parts):
+                original = path.read_bytes()
+                value = json.loads(original)
+                item = value
+                for key in parts[:-1]:
+                    item = item[key]
+                item[parts[-1]] = float(item[parts[-1]])
+                write(path, value)
+                with self.assertRaisesRegex(RuntimeError, "snapshot|integer"):
+                    check()
+                path.write_bytes(original)
+        check()
 
     def test_pinned_body_change_fails_even_with_well_formed_inspection(self):
         self.observation(
@@ -582,7 +698,7 @@ class CompactorEvidence(unittest.TestCase):
             cleanup.fixture_stamp([(self.case, self.metadata)])["fingerprint"],
         )
         next((self.case / "maintenance").glob("*/ended.json")).unlink()
-        with self.assertRaises(FileNotFoundError):
+        with self.assertRaises((FileNotFoundError, RuntimeError)):
             self.check()
 
 
