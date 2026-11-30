@@ -21,8 +21,8 @@ greptimedb/single-node,2,105,97,Rust,complete,105
 greptimedb/wal-bootstrap-reproducer,1,194,182,Rust,partial,0
 hadoop/metadata-ha,10,1212,1127,Python,planned,0
 hadoop/single-node,3,120,113,Python,planned,0
-iceberg/multi-system,16,7803,7318,C++,partial,1288
-iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,partial,483
+iceberg/multi-system,16,7803,7318,C++,partial,1323
+iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,partial,603
 iceberg/multi-system/projects/compactor-recovery,4,2109,2005,C++,partial,596
 iceberg/multi-system/projects/duckdb-clickhouse,1,414,373,C++,partial,39
 iceberg/multi-system/projects/duckdb-clickhouse/clickhouse-scanner,9,2776,2623,C++,partial,99
@@ -52,7 +52,7 @@ pinot/delivery-status,2,660,614,Rust,partial,189
 pinot/kubernetes-helm,9,2112,1974,Rust,complete,2112
 pinot/single-node,1,270,252,Rust,complete,270
 pipelines/hdfs-spark-doris,16,1828,1692,Python,planned,0
-pipelines/mysql-flink-clickhouse-airflow,13,2430,2233,Python,planned,0
+pipelines/mysql-flink-clickhouse-airflow,13,2430,2233,Python,partial,126
 pipelines/orders-cdc-analytics,14,1732,1604,Python,planned,0
 pipelines/orders-cdc-analytics/projects/clickhouse-control,5,1222,1161,Python,planned,0
 pipelines/orders-cdc-analytics/projects/historical-replay,5,595,560,Python,planned,0
