@@ -11,6 +11,16 @@ import production_observations as observations
 
 
 class PhaseReporter(unittest.TestCase):
+    def test_workload_time_keeps_microseconds_across_python_versions(self):
+        self.assertEqual(
+            observations.timestamp("2026-11-15T22:33:48.765107464Z"),
+            datetime(2026, 11, 15, 22, 33, 48, 765107, timezone.utc),
+        )
+        self.assertEqual(
+            observations.timestamp("2026-11-15T22:33:48.2+00:00"),
+            datetime(2026, 11, 15, 22, 33, 48, 200000, timezone.utc),
+        )
+
     def test_default_reporter_keeps_wrong_and_stale_reads(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

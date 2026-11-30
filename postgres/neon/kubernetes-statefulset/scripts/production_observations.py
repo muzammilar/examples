@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 
@@ -12,6 +13,7 @@ BINARY = (
     Path(__file__).absolute().parents[1]
     / ".build/observation-report/debug/greptime-observation-report"
 )
+FRACTION = re.compile(r"(\d{2}:\d{2}:\d{2})\.(\d+)")
 
 
 def reporter_checksum():
@@ -23,8 +25,11 @@ def reporter_checksum():
         raise RuntimeError(
             "Run make build-observation-report before collecting observations"
         )
+    checksum = hashlib.sha256()
     with BINARY.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        for block in iter(lambda: stream.read(2**20), b""):
+            checksum.update(block)
+    return checksum.hexdigest()
 
 
 def require_reporter():
@@ -44,7 +49,12 @@ def require_reporter():
 def timestamp(value):
     if isinstance(value, (int, float)):
         return datetime.fromtimestamp(value, timezone.utc)
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    # Go emits fractional seconds with up to nine digits. Older Python versions
+    # require a fixed width and datetime itself has microsecond precision.
+    normalized = FRACTION.sub(
+        lambda part: f"{part[1]}.{part[2].ljust(6, '0')[:6]}", value, count=1
+    )
+    return datetime.fromisoformat(normalized.replace("Z", "+00:00"))
 
 
 def summarize(writer_path, reader_path, markers, finished_at, *, reporter_sha=None):
