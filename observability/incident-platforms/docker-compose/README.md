@@ -43,6 +43,20 @@ tests cover the refusal path. See [lifecycle evidence](reports/LIFECYCLE.json).
   per query; requires healthy and recovery gates first.
 - `make status`: owned service states.
 
+### Replay retained reports
+
+`make report CASE=<case-id> RESOURCES='results/resources-<run>.jsonl'` uses Cargo
+and the existing Python resource reducer. Supply the capture from that case, or
+omit `RESOURCES` for a replay without resource observations. The offline result
+goes to ignored `results/reports/<case-id>.json`. The report checks shared fixture
+identity, fenced journals and independent readback before preserving a passing
+verdict. `make check-report` runs the Rust checks.
+
+The replay matched all 16 current Python reports, including four failed cases
+and a driver control without a final verdict. The historical reports retain their
+original verdicts, reader samples and readbacks. Later readbacks and reader
+summaries appear in the corresponding ignored replays.
+
 Use `OPENOBSERVE_SERVICE=openobserve` on **every** command to select the retained
 [buffered configuration](deploy/openobserve/default-buffered/). Its failed
 recovery is separate from the [synchronous reference](deploy/openobserve/synchronous-wal/).
