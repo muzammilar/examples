@@ -346,7 +346,7 @@ def verify_read(root, rows):
     for threads in (1, 2):
         try:
             maintenance.check_rows(maintenance.single(root, f"threads-{threads}"), rows)
-        except RuntimeError as error:
+        except maintenance.BodyMismatchError as error:
             raise RuntimeError(
                 f"wrong-answer regression: {threads} DuckDB scan threads"
             ) from error

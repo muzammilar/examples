@@ -10,12 +10,14 @@ import shutil
 import subprocess
 import time
 import uuid
+from pathlib import Path
 
 import cold_readback
 import cold_storage
 import recovery_cleanup as cleanup
 import recovery_control as control
 from recovery_resources import ResourceSampler
+from body_oracle import evaluate as native_oracle, BodyMismatchError
 
 
 def oracle_query(source, rows, customers):
@@ -140,125 +142,15 @@ def single(root, name):
 
 
 def check_rows(value, rows):
-    expected_sum = rows // 10000 * 50005000 + (rows % 10000) * (rows % 10000 + 1) // 2
-    if value != {
-        "rows": rows,
-        "unique_ids": rows,
-        "first_id": 0,
-        "last_id": rows - 1,
-        "amount_total_cents": expected_sum,
-        "invalid_bodies": 0,
-    }:
-        raise RuntimeError("complete deterministic body oracle failed")
+    return native_oracle("check-rows", value=value, rows=rows)
 
 
 def live_files(entries):
-    if any(v["status"] not in {"ADDED", "EXISTING", "DELETED"} for v in entries):
-        raise RuntimeError("unknown manifest entry status")
-    live = [v for v in entries if v["status"] != "DELETED"]
-    if (
-        not live
-        or any(
-            v["content"] != "DATA"
-            or v["manifest_content"] != "DATA"
-            or v["file_format"].casefold() != "parquet"
-            for v in live
-        )
-        or len({v["file_path"] for v in live}) != len(live)
-    ):
-        raise RuntimeError("invalid or duplicated live-file metadata")
-    return live
+    return native_oracle("live-files", entries=entries)
 
 
 def verify(root, rows):
-    states = {}
-    for stage in ("before", "rolled-back", "committed", "noop", "negative-rolled-back"):
-        check_rows(single(root, stage + "-rows"), rows)
-        states[stage] = single(root, stage + "-catalog")["metadata"]
-    for name in ("inside-transaction", "retained-snapshot"):
-        check_rows(single(root, name + "-rows"), rows)
-    snapshots = {
-        stage: metadata["current-snapshot-id"] for stage, metadata in states.items()
-    }
-    if (
-        snapshots["before"] != snapshots["rolled-back"]
-        or snapshots["committed"] == snapshots["before"]
-        or snapshots["noop"] != snapshots["committed"]
-        or snapshots["negative-rolled-back"] != snapshots["committed"]
-        or len({v["table-uuid"] for v in states.values()}) != 1
-    ):
-        raise RuntimeError(
-            "rollback, replace or no-op changed the wrong catalog identity"
-        )
-    storage = {}
-    if any(v["format-version"] != 2 for v in states.values()):
-        raise RuntimeError("native maintenance fixture is not Iceberg v2")
-    for stage in ("before", "committed"):
-        entries = cleanup.load(root / (stage + "-files.json"), root)
-        live = live_files(entries)
-        parquet = single(root, stage + "-parquet")
-        chunks = single(root, stage + "-compression")
-        if (
-            sum(v["record_count"] for v in live) != rows
-            or parquet["rows"] != rows
-            or chunks["compressed_bytes"] <= 0
-        ):
-            raise RuntimeError("native Parquet rows/chunks differ from body oracle")
-        storage[stage] = {
-            "files": len(live),
-            "parquet": parquet,
-            "chunks": chunks,
-            "encoded_chunk_compression_ratio": chunks["uncompressed_bytes"]
-            / chunks["compressed_bytes"],
-        }
-    if storage["committed"]["files"] >= storage["before"]["files"]:
-        raise RuntimeError("native rewrite did not compact the small-file fixture")
-    negative = single(root, "negative-body-rows")
-    if negative["invalid_bodies"] != 1:
-        raise RuntimeError("wrong-body negative control did not exercise the oracle")
-    check_rows(negative | {"invalid_bodies": 0}, rows)
-    # The CLI emits one JSON array per result; COPY also emits row counts.
-    decoder = json.JSONDecoder()
-    remaining = (root / "cli-stdout.jsonstream").read_text().strip()
-    rewrites = []
-    while remaining:
-        values, end = decoder.raw_decode(remaining)
-        rewrites.extend(v for v in values if "rewritten_data_files_count" in v)
-        remaining = remaining[end:].lstrip()
-    if len(rewrites) != 3:
-        raise RuntimeError("missing native rollback/commit/no-op rewrite results")
-    for value in rewrites[:2]:
-        if (
-            value["rewritten_data_files_count"] != storage["before"]["files"]
-            or value["added_data_files_count"] != storage["committed"]["files"]
-            or value["failed_data_files_count"]
-            or value["removed_delete_files_count"]
-            or value["rewritten_bytes_count"] <= 0
-        ):
-            raise RuntimeError("native rewrite counters differ from committed files")
-    if any(rewrites[2].values()):
-        raise RuntimeError("repeated maintenance unexpectedly rewrote files")
-    if single(root, "native")["engine"] != "v2.0.1":
-        raise RuntimeError("unexpected actual CLI engine")
-    extensions = cleanup.load(root / "extensions.json", root)
-    if {v["extension_name"]: v["extension_version"] for v in extensions} != {
-        "avro": "4176191c96",
-        "httpfs": "f71cfdb4bf",
-        "iceberg": "f979b5b28a",
-    } or not all(v["loaded"] for v in extensions):
-        raise RuntimeError("loaded native extensions differ")
-    profiles = {
-        stage: cleanup.load(root / (stage + "-profile.json"), root)
-        for stage in ("rollback", "committed", "noop")
-    }
-    return {
-        "snapshots": snapshots,
-        "storage": storage,
-        "rewrites": rewrites,
-        "query_latency_seconds": {
-            stage: v["query"]["total_time"] for stage, v in profiles.items()
-        },
-    }
+    return native_oracle("verify", root=str(Path(root).absolute()), rows=rows)
 
 
 def independent_readback(root, table, rows, customers, query):

@@ -52,7 +52,7 @@ def verify_read(root, rows):
             checks[name] = value
             try:
                 maintenance.check_rows(value, rows)
-            except RuntimeError:
+            except maintenance.BodyMismatchError:
                 failures.append(name)
         flags = maintenance.single(root, f"flags-{threads}")
         checks[f"flags-{threads}"] = flags

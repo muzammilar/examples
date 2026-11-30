@@ -282,6 +282,10 @@ def sources():
         *[ROOT / name for name in lab.CURRENT_FILES],
         ROOT / "projects/duckdb-iceberg/scripts/maintenance_control.py",
         ROOT / "projects/duckdb-iceberg/scripts/duckdb_maintenance.py",
+        ROOT / "projects/duckdb-iceberg/scripts/body_oracle.py",
+        *[ROOT / "projects/duckdb-iceberg/body-oracle" / name for name in (
+            "CMakeLists.txt", "main.cpp", "oracle.cpp", "oracle.hpp",
+        )],
         ROOT / "projects/duckdb-iceberg/scripts/duckdb_rejections.py",
         ROOT / "projects/duckdb-iceberg/scripts/duckdb_conflicts.py",
         ROOT / "projects/duckdb-clickhouse/clickhouse-scanner/scripts/duckdb_clickhouse.py",
@@ -304,6 +308,7 @@ def sources():
         ROOT / "config/failed-preservation-plans.json",
         ROOT / "tests/test_failed_preservation.py",
         ROOT / "projects/duckdb-iceberg/tests/test_duckdb_maintenance.py",
+        ROOT / "projects/duckdb-iceberg/tests/test_body_oracle.py",
         ROOT / "projects/duckdb-iceberg/scripts/maintenance_smoke.py",
         ROOT / "projects/duckdb-iceberg/tests/test_maintenance_control.py",
         ROOT / "projects/cold-storage-recovery/scripts/prefault_archive.py",

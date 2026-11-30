@@ -50,3 +50,29 @@ the recorded historical runs used optimization or returned wrong data.
 - [Duckdb Maintenance](docs/DUCKDB_MAINTENANCE.md)
 - [Duckdb Rejections](docs/DUCKDB_REJECTIONS.md)
 - [Duckdb Versions](docs/DUCKDB_VERSIONS.md)
+
+## Native body and version oracle
+
+`make build-body-oracle` builds the project's C++20 read-only checker under
+`.build/body-oracle/`. `make check-body-oracle` runs focused controls offline.
+It requires CMake 3.25+, nlohmann JSON 3.12, OpenSSL 3 and Python 3.11+.
+`duckdb_maintenance.check_rows`, `live_files` and `verify` keep their Python APIs
+and delegate to this source-bound executable. The executable and its library
+carry separate compiled receipts. The adapter checks all four production inputs
+and the binary before and after validation. The checker bounds evidence file
+sizes, rejects linked ancestry and rechecks the hashes of the parsed bytes.
+
+The checker evaluates the saved native SQL body aggregates and maintenance
+artifacts. The existing SQL drives the body checks. The checker verifies rollback,
+commit, retained/no-op snapshot identities, file and row counts, rewrite counters
+and the pinned engine and extension records. It keeps snapshot IDs and counters
+integral and rejects duplicate extensions, incomplete no-op counters and empty
+table identities.
+
+Offline replay preserved the three successful maintenance verifier outputs and
+two failed verifier outcomes across all five retained directories. Replay of 15
+retained HTTP and scanner checks also matched 12 passing results and three wrong
+answers. All original reports kept their recorded verdicts and bytes. A decoded
+SQL row that violates the deterministic body contract raises `BodyMismatchError`.
+Reporter, request, framing and transport errors stop the check with their own
+diagnostics. Fresh Docker and performance runs remain pending for this port.

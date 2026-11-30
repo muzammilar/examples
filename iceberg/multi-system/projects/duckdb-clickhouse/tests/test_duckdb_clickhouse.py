@@ -56,7 +56,18 @@ class ConnectorRoundTrip(unittest.TestCase):
             row = self.fixture(root)
             for threads in (1, 2):
                 for stage in ("local", "stream", "stored"):
-                    value = row | {"invalid_bodies": 42} if stage == "stream" else row
+                    value = row
+                    if stage == "stream" and threads == 1:
+                        value = row | {"invalid_bodies": 42}
+                    if stage == "stream" and threads == 2:
+                        value = {
+                            "rows": 0,
+                            "unique_ids": 0,
+                            "first_id": None,
+                            "last_id": None,
+                            "amount_total_cents": None,
+                            "invalid_bodies": 0,
+                        }
                     (root / f"{stage}-{threads}.json").write_text(json.dumps([value]))
                 (root / f"flags-{threads}.json").write_text(
                     json.dumps(
@@ -82,6 +93,22 @@ class ConnectorRoundTrip(unittest.TestCase):
             )
             with self.assertRaisesRegex(RuntimeError, "wrong-answer regression: 2"):
                 connector.verify_read(root, 10000)
+
+    def test_body_oracle_failure_is_not_a_connector_wrong_answer(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            value = json.dumps([self.fixture(root)])
+            (root / "threads-1.json").write_text(value)
+            (root / "local-1.json").write_text(value)
+            with mock.patch.object(
+                connector.maintenance,
+                "check_rows",
+                side_effect=RuntimeError("stale oracle"),
+            ):
+                for check in (connector.verify_read, isolation.verify_read):
+                    with self.assertRaisesRegex(RuntimeError, "^stale oracle$"):
+                        check(root, 10000)
+            self.assertFalse((root / "isolation-checks.json").exists())
 
     def test_identifier_and_count_limits_apply_before_any_runtime_action(self):
         for table, rows, customers, batch in [

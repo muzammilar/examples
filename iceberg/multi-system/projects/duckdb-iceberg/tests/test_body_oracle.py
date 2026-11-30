@@ -1,0 +1,177 @@
+"""Offline body/version oracle controls; synthetic artifacts and no database."""
+import importlib.util
+import sys
+from types import SimpleNamespace
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import body_oracle as oracle
+
+
+def body(rows=10):
+    return {"rows": rows, "unique_ids": rows, "first_id": 0,
+            "last_id": rows - 1, "amount_total_cents": rows * (rows + 1) // 2,
+            "invalid_bodies": 0}
+
+
+def artifacts(root):
+    def save(name, value):
+        (root / (name + ".json")).write_text(json.dumps(value))
+    for stage in ("before", "rolled-back", "committed", "noop", "negative-rolled-back"):
+        save(stage + "-rows", [body()])
+        save(stage + "-catalog", [{"metadata": {
+            "current-snapshot-id": 9007199254740993 if stage in ("before", "rolled-back") else 9007199254740995,
+            "table-uuid": "68d62776-a759-43ab-aa7c-13f624f49521", "format-version": 2,
+        }}])
+    for name in ("inside-transaction", "retained-snapshot"):
+        save(name + "-rows", [body()])
+    save("negative-body-rows", [body() | {"invalid_bodies": 1}])
+    for stage, count in (("before", 2), ("committed", 1)):
+        save(stage + "-files", [{"status": "ADDED", "content": "DATA",
+             "manifest_content": "DATA", "file_format": "PARQUET",
+             "file_path": f"s3://warehouse/{stage}/{i}.parquet", "record_count": 10 // count}
+            for i in range(count)])
+        save(stage + "-parquet", [{"rows": 10}])
+        save(stage + "-compression", [{"compressed_bytes": 500, "uncompressed_bytes": 1000}])
+    rewrite = {"rewritten_data_files_count": 2, "added_data_files_count": 1,
+               "rewritten_bytes_count": 1000, "failed_data_files_count": 0,
+               "removed_delete_files_count": 0}
+    values = [[rewrite], [], [rewrite], [], [{key: 0 for key in rewrite}]]
+    (root / "cli-stdout.jsonstream").write_text("\n".join(json.dumps(v) for v in values))
+    save("native", [{"engine": "v2.0.1"}])
+    save("extensions", [{"extension_name": name, "extension_version": version, "loaded": True}
+         for name, version in (("avro", "4176191c96"), ("httpfs", "f71cfdb4bf"), ("iceberg", "f979b5b28a"))])
+    for stage in ("rollback", "committed", "noop"):
+        save(stage + "-profile", {"query": {"total_time": 1.25}})
+
+
+class BodyOracle(unittest.TestCase):
+    def test_exact_body_and_typed_mismatch_are_distinct_from_bad_evidence(self):
+        self.assertIsNone(oracle.evaluate("check-rows", rows=10, value=body()))
+        for change in ({"invalid_bodies": 1}, {"unique_ids": 9}, {"amount_total_cents": 54}):
+            with self.subTest(change=change), self.assertRaises(oracle.BodyMismatchError):
+                oracle.evaluate("check-rows", rows=10, value=body() | change)
+        for value in (body() | {"rows": 10.0}, body() | {"rows": True}, {"rows": 10},
+                      body() | {"rows": 0, "first_id": None, "last_id": None,
+                                "amount_total_cents": None}):
+            with self.subTest(value=value), self.assertRaises(oracle.BodyMismatchError):
+                oracle.evaluate("check-rows", rows=10, value=value)
+        for value in ([], "invalid row", None):
+            with self.assertRaises(RuntimeError) as error:
+                oracle.evaluate("check-rows", rows=10, value=value)
+            self.assertNotIsInstance(error.exception, oracle.BodyMismatchError)
+
+    def test_zero_row_null_aggregate_preserves_all_scanner_failure_phases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            for threads in (1, 2):
+                for stage in ("local", "stream", "stored"):
+                    value = body()
+                    if threads == 1 and stage == "local":
+                        value = {"rows": 0, "unique_ids": 0, "first_id": None,
+                                 "last_id": None, "amount_total_cents": None,
+                                 "invalid_bodies": 0}
+                    (root / f"{stage}-{threads}.json").write_text(json.dumps([value]))
+                (root / f"flags-{threads}.json").write_text(json.dumps([
+                    {"rows": 10, "ingress_bad_rows": 0, "null_flags": 0}
+                ]))
+            maintenance = SimpleNamespace(
+                single=lambda path, name: json.loads((path / (name + ".json")).read_text())[0],
+                check_rows=lambda value, rows: oracle.evaluate("check-rows", value=value, rows=rows),
+                BodyMismatchError=oracle.BodyMismatchError,
+            )
+            control = SimpleNamespace(save=lambda path, value: path.write_text(json.dumps(value)))
+            scanner = Path(__file__).resolve().parents[2] / "duckdb-clickhouse/clickhouse-scanner/scripts/connector_read_isolation.py"
+            with patch.dict(sys.modules, {"duckdb_maintenance": maintenance,
+                                          "duckdb_clickhouse": SimpleNamespace(),
+                                          "recovery_control": control}):
+                spec = importlib.util.spec_from_file_location("scanner_body_control", scanner)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                with self.assertRaisesRegex(RuntimeError, "wrong-answer isolation failed"):
+                    module.verify_read(root, 10)
+            saved = json.loads((root / "isolation-checks.json").read_text())
+            self.assertEqual(saved["failed_stages"], ["local-1"])
+            self.assertEqual(len(saved["checks"]), 8)
+            self.assertIsNone(saved["checks"]["local-1"]["first_id"])
+
+    def test_stale_or_missing_reporter_is_not_body_mismatch(self):
+        with patch.object(oracle, "identity", return_value=("0" * 64, "pinned")):
+            with self.assertRaisesRegex(RuntimeError, "stale") as error:
+                oracle.evaluate("check-rows", rows=10, value=body())
+            self.assertNotIsInstance(error.exception, oracle.BodyMismatchError)
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(oracle, "BINARY", Path(directory) / "missing"):
+                with self.assertRaises(RuntimeError) as error:
+                    oracle.evaluate("check-rows", rows=10, value=body())
+                self.assertNotIsInstance(error.exception, oracle.BodyMismatchError)
+
+    def test_complete_native_maintenance_and_large_exact_snapshots(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            artifacts(root)
+            result = oracle.evaluate("verify", root=str(root), rows=10)
+            self.assertEqual(result["snapshots"]["before"], 9007199254740993)
+            self.assertEqual(result["storage"]["before"]["files"], 2)
+            self.assertEqual(result["storage"]["committed"]["files"], 1)
+            self.assertEqual(result["storage"]["committed"]["encoded_chunk_compression_ratio"], 2.0)
+
+    def test_native_negative_cases_cannot_pass_the_fixture(self):
+        for name in ("rounded-snapshot", "empty-table", "wrong-version", "wrong-extension",
+                     "missing-noop-counters", "noop-rewrite", "wrong-body", "linked-evidence",
+                     "missing-evidence", "truncated-json-stream", "object-for-array"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                artifacts(root)
+                if name in ("rounded-snapshot", "empty-table"):
+                    path = root / "rolled-back-catalog.json"
+                    value = json.loads(path.read_text())
+                    if name == "rounded-snapshot": value[0]["metadata"]["current-snapshot-id"] = 9007199254740992.0
+                    else:
+                        for catalog in root.glob("*-catalog.json"):
+                            rows = json.loads(catalog.read_text())
+                            rows[0]["metadata"]["table-uuid"] = ""
+                            catalog.write_text(json.dumps(rows))
+                    if name == "rounded-snapshot": path.write_text(json.dumps(value))
+                elif name == "wrong-version":
+                    (root / "native.json").write_text('[{"engine":"v1.5.5"}]')
+                elif name == "wrong-extension":
+                    path = root / "extensions.json"
+                    value = json.loads(path.read_text()); value[0]["loaded"] = False
+                    path.write_text(json.dumps(value))
+                elif name in ("missing-noop-counters", "noop-rewrite", "truncated-json-stream"):
+                    path = root / "cli-stdout.jsonstream"
+                    values = [json.loads(line) for line in path.read_text().splitlines()]
+                    if name == "missing-noop-counters": values[-1] = [{"rewritten_data_files_count": 0}]
+                    if name == "noop-rewrite": values[-1][0]["added_data_files_count"] = 1
+                    text = "\n".join(json.dumps(v) for v in values)
+                    path.write_text(text + ("\n[" if name == "truncated-json-stream" else ""))
+                elif name == "wrong-body":
+                    (root / "committed-rows.json").write_text(json.dumps([body() | {"invalid_bodies": 1}]))
+                elif name == "linked-evidence":
+                    (root / "before-rows.json").unlink()
+                    (root / "before-rows.json").symlink_to(root / "committed-rows.json")
+                elif name == "missing-evidence":
+                    (root / "retained-snapshot-rows.json").unlink()
+                else:
+                    path = root / "before-files.json"
+                    value = json.loads(path.read_text())
+                    path.write_text(json.dumps({str(i): v for i, v in enumerate(value)}))
+                expected = {
+                    "rounded-snapshot": "expected nonnegative integral evidence counter",
+                    "empty-table": "empty native table identity",
+                    "wrong-version": "unexpected actual CLI engine",
+                    "wrong-extension": "loaded native extensions differ",
+                    "missing-noop-counters": "incomplete native no-op rewrite counters",
+                    "noop-rewrite": "repeated maintenance unexpectedly rewrote files",
+                    "wrong-body": "complete deterministic body oracle failed",
+                    "linked-evidence": "linked maintenance evidence",
+                    "missing-evidence": "missing/non-regular maintenance evidence",
+                    "truncated-json-stream": "parse_error",
+                    "object-for-array": "expected manifest entry array",
+                }
+                with self.assertRaisesRegex(RuntimeError, expected[name]):
+                    oracle.evaluate("verify", root=str(root), rows=10)
