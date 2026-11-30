@@ -87,6 +87,16 @@ checksums are XOR32, not cryptographic evidence of identical physical files.
 
 ## Live recovery experiments
 
+The six StarRocks and ClickHouse fault targets build the shared Rust phase
+reporter with Cargo before starting a fault. The tracked source links point to
+the GreptimeDB reporter and the Neon host bridge. This example builds and pins
+its own binary under `.build/observation-report`. Run `make check-observation-report`
+for offline checks.
+
+Replay matched all 23 retained phase reports, covering 823,600 acknowledged rows,
+16,938 reads and 82 ambiguous writes. All 73 retained input hashes matched,
+including four failed case records. No Compose fault or benchmark was rerun.
+
 `make test-production` runs the following serially, with separate targets. Each
 keeps an independent writer and reader live through the fault and native repair.
 The default recovery writer sends `FAULT_BATCH_ROWS=1000` rows per request and

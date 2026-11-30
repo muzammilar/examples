@@ -8,7 +8,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 
-from production_observations import summarize
+from production_observations import require_reporter, summarize, timestamp
 
 system, mode = sys.argv[1:]
 if system not in ("starrocks", "clickhouse") or mode not in (
@@ -20,6 +20,7 @@ if system not in ("starrocks", "clickhouse") or mode not in (
 project = os.environ["COMPOSE_PROJECT_NAME"]
 compose = ["docker", "compose", "-f", "docker-compose.json"]
 root = Path("results")
+reporter_sha = require_reporter()
 
 
 def run(*args, capture=False):
@@ -147,7 +148,7 @@ def progress(after=None):
             if r["stage"] == "ack"
             and (
                 after is None
-                or datetime.fromisoformat(r["at"].replace("Z", "+00:00")) > after
+                or timestamp(r["at"]) > after
             )
         ]
         if len(acks) >= 3:
@@ -172,7 +173,7 @@ def read_progress(after=None):
                 e["outcome"] == "ok"
                 and (
                     after is None
-                    or datetime.fromisoformat(e["at"].replace("Z", "+00:00")) > after
+                    or timestamp(e["at"]) > after
                 )
                 for e in events
             )
@@ -354,6 +355,7 @@ try:
         root / ("reads-" + case + ".jsonl"),
         markers,
         datetime.now(timezone.utc),
+        reporter_sha=reporter_sha,
     )
     (root / (case + "-observations.json")).write_text(
         json.dumps(observations, indent=2) + "\n"
@@ -404,7 +406,7 @@ try:
             for r in records()
             if r["stage"] == "ack"
             and down_at + timedelta(seconds=10)
-            < datetime.fromisoformat(r["at"].replace("Z", "+00:00"))
+            < timestamp(r["at"])
             < restored_at
         ),
         "removed_volume": disk,
