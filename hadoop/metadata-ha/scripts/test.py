@@ -11,6 +11,7 @@ import time
 import uuid
 
 import lab
+from replica_evidence import ReplicaEvidence
 
 
 def save(path, value):
@@ -48,8 +49,12 @@ def cpp(mode, run, directory):
     return records
 
 
+def read_witness(run):
+    return lab.execute("tools", "cat", "/witness/" + run + "/journal.jsonl").stdout
+
+
 def witness(run):
-    raw = lab.execute("tools", "cat", "/witness/" + run + "/journal.jsonl").stdout
+    raw = read_witness(run)
     return raw, [json.loads(line) for line in raw.splitlines() if line.endswith("}")]
 
 
@@ -71,101 +76,61 @@ def fixture():
     return json.loads((lab.ROOT / "results/fixture.json").read_text())
 
 
-def audit(directory):
+def namespace_keys(raw):
+    return dict(
+        line.split("=", 1)
+        for line in raw.splitlines()
+        if "=" in line and not line.startswith("#")
+    )
+
+
+def audit(directory, evidence):
+    fixture_state = fixture()
     cases = [
         read
         for p in (lab.ROOT / "results/cases").glob("*/case.json")
-        if (read := json.loads(p.read_text()))["fixture"] == fixture()["id"]
+        if (read := json.loads(p.read_text()))["fixture"] == fixture_state["id"]
     ]
-    expected = {}
+    witnesses = {}
     for case in cases:
-        records = cpp("verify", case["run_id"], directory)
-        if not any(
-            r.get("event") == "verified"
-            and r.get("acknowledged_missing") == 0
-            and r.get("wrong") == 0
-            for r in records
+        run = case["run_id"]
+        if not re.fullmatch("[0-9a-f]{32}", run) or run in witnesses:
+            raise ValueError("Invalid or duplicate HDFS case run")
+        records = cpp("verify", run, directory)
+        proofs = [row for row in records if row.get("event") == "verified"]
+        if (
+            len(proofs) != 1
+            or proofs[0].get("acknowledged_missing") != 0
+            or proofs[0].get("wrong") != 0
         ):
             raise ValueError("No complete ACK verification result")
-        raw, history = witness(case["run_id"])
-        (directory / (case["run_id"] + "-journal.jsonl")).write_text(raw)
-        for item in history:
-            if item["event"] == "ack":
-                expected[item["path"]] = item
+        raw = read_witness(run)
+        (directory / (run + "-journal.jsonl")).write_text(raw)
+        witnesses[run] = {"acks": proofs[0]["acks"], "journal": raw}
     native = lab.execute(
         "tools", "hdfs", "fsck", "/lab/objects", "-files", "-blocks", "-locations"
     )
     (directory / "fsck.txt").write_text(native.stdout + native.stderr)
-    if "Status: HEALTHY" not in native.stdout:
-        raise ValueError("Native fsck unhealthy")
-    files = {}
-    current = None
-    for line in native.stdout.splitlines():
-        match = re.match(r"(/lab/objects/\S+)\s+(\d+) bytes", line)
-        if match:
-            current = match[1]
-            files[current] = {"bytes": int(match[2]), "blocks": []}
-        elif line.startswith("/"):
-            current = None
-        block = re.search(r"\b(blk_-?\d+)_\d+\s+len=(\d+)\s+Live_repl=(\d+)", line)
-        if block and current:
-            if int(block[3]) != 3:
-                raise ValueError(
-                    "Published block does not have three native live copies"
-                )
-            files[current]["blocks"].append({"id": block[1], "bytes": int(block[2])})
-    if not set(expected).issubset(files):
-        raise ValueError("Acknowledged paths absent from native namespace")
-    # Unacknowledged final paths are checked by C++ against pre-mutation attempts.
-    # Match their expected bodies too before including them in physical checks.
-    for case in cases:
-        _, history = witness(case["run_id"])
-        for item in history:
-            if item["event"] == "attempt" and item["path"] in files:
-                expected.setdefault(item["path"], item)
-    if set(files) != set(expected):
-        raise ValueError("Unwitnessed published paths or unknown fsck format")
-    for path, info in files.items():
-        if not info["blocks"] or info["bytes"] != expected[path]["bytes"]:
-            raise ValueError("Incomplete native file/block information")
-    code = r"""import hashlib,json,re
-from pathlib import Path
-files=FILES
-blocks={p.name:p for p in Path('/data/data/current').rglob('blk_*') if p.is_file() and 'finalized' in p.parts and re.fullmatch(r'blk_-?\d+',p.name)}
-result={}
-for name,info in files.items():
-    digest=hashlib.sha256();count=0
-    for block in info['blocks']:
-        p=blocks[block['id']]
-        if p.stat().st_size!=block['bytes']:raise ValueError('Wrong finalized block size')
-        with p.open('rb') as stream:
-            for chunk in iter(lambda:stream.read(1048576),b''):
-                digest.update(chunk);count+=len(chunk)
-    result[name]={'sha256':digest.hexdigest(),'bytes':count}
-print(json.dumps(result))""".replace("FILES", repr(files))
+    pool = namespace_keys(fixture_state["namespace"])["blockpoolID"]
+    capture = {"fsck": native.stdout, "witnesses": witnesses, "blockpool": pool}
+    plan = evidence.check("plan", **capture)
+    (directory / "physical-reader.sha256").write_text(evidence.reader_sha256 + "\n")
+    arguments = json.dumps(plan["files"])
     copies = {}
     for node in ("dn1", "dn2", "dn3"):
-        bodies = json.loads(lab.execute(node, "python3", "-c", code).stdout)
-        for path, value in bodies.items():
-            if (
-                value["sha256"] != expected[path]["sha256"]
-                or value["bytes"] != expected[path]["bytes"]
-            ):
-                raise ValueError("Wrong physical replica bytes on " + node)
-        copies[node] = bodies
-    save(
-        directory / "replicas.json",
-        {
-            "published_files": len(files),
-            "blocks": sum(len(v["blocks"]) for v in files.values()),
-            "logical_body_bytes": sum(v["bytes"] for v in files.values()),
-            "copies": copies,
-            "all_three_physical_hashes_match": True,
-        },
-    )
+        result = lab.execute(
+            node, "python3", "-c", evidence.reader_source, arguments, pool, check=False
+        )
+        (directory / (node + "-bodies.json")).write_text(result.stdout)
+        if result.returncode:
+            (directory / (node + "-readback.log")).write_text(result.stderr)
+            raise RuntimeError("Physical readback failed on " + node)
+        copies[node] = json.loads(result.stdout)
+    report = evidence.check("verify", copies=copies, **capture)
+    save(directory / "replicas.json", report)
 
 
-def baseline(directory):
+def baseline(directory, evidence):
     index = lab.ROOT / "results/fixture.json"
     if index.exists():
         raise RuntimeError("Fixture exists; verify/recover it instead of reseeding")
@@ -179,7 +144,7 @@ def baseline(directory):
     case.mkdir(parents=True)
     save(case / "case.json", {"fixture": data["id"], "run_id": run, "mode": "seed"})
     cpp("seed", run, directory)
-    audit(directory)
+    audit(directory, evidence)
     save(
         directory / "result.json",
         {"baseline": "passed", "seed_bytes": 67108864, "run_id": run},
@@ -192,10 +157,10 @@ def logs(identifier):
     )
 
 
-def failover(directory):
+def failover(directory, evidence):
     initial = directory / "before"
     initial.mkdir()
-    audit(initial)
+    audit(initial, evidence)
     before = lab.wait_roles()
     old = next(n for n, v in before.items() if v["State"] == "active")
     new = "nn2" if old == "nn1" else "nn1"
@@ -360,7 +325,7 @@ def failover(directory):
         ).strip()
         if writer_status != "0" or reader_status != "0":
             raise ValueError("A live workload actor failed")
-        audit(directory)
+        audit(directory, evidence)
         _, history = witness(run)
         save(
             directory / "result.json",
@@ -414,27 +379,25 @@ def main():
     mode = sys.argv[1]
     if mode not in ("baseline", "verify", "failover"):
         raise ValueError(mode)
+    evidence = ReplicaEvidence()
     directory = lab.ROOT / "results" / (mode + "-" + str(time.time_ns()))
     directory.mkdir(parents=True)
     lab.wait_roles()
     if mode != "baseline":
-        keys = lambda raw: dict(
-            line.split("=", 1)
-            for line in raw.splitlines()
-            if "=" in line and not line.startswith("#")
+        before = namespace_keys(fixture()["namespace"])
+        now = namespace_keys(
+            lab.execute("nn1", "cat", "/data/name/current/VERSION").stdout
         )
-        before = keys(fixture()["namespace"])
-        now = keys(lab.execute("nn1", "cat", "/data/name/current/VERSION").stdout)
         if any(
             before[k] != now[k] for k in ("clusterID", "namespaceID", "blockpoolID")
         ):
             raise ValueError("Witness belongs to a different namespace; never reseed")
     if mode == "baseline":
-        baseline(directory)
+        baseline(directory, evidence)
     elif mode == "verify":
-        audit(directory)
+        audit(directory, evidence)
     else:
-        failover(directory)
+        failover(directory, evidence)
     print(json.dumps({"mode": mode, "passed": True, "evidence": str(directory)}))
 
 

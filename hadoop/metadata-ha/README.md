@@ -13,8 +13,9 @@ not independent host, disk or availability-zone failures.
 4. `make down` stops workload actors, verifies an exported witness archive and stops the data plane; volumes and quorums remain.
 5. `make docker-down` exports the witness again and removes only this Compose project's containers, volumes and network; images remain cached.
 
-Requires Docker Compose, Make and Python 3. C++/CMake, Hadoop and its supplied JVM
-are built inside Docker. There are no host ports or host toolchain, SSH-key,
+Requires Docker Compose, Make and Python 3. The Docker build supplies the HDFS
+workload, Hadoop and its JVM. The host replica checker uses C++20, CMake 3.25+
+and nlohmann-json 3.12+. There are no host ports or host toolchain, SSH-key,
 Docker-socket, device or cloud-credential mounts. Every service uses the owned
 internal network. Budget approximately 14 GiB of container memory limits plus
 Docker/build headroom. Do not run competing heavy benchmarks alongside this lab.
@@ -52,6 +53,15 @@ reconcile all ACKs and ambiguous final paths after recovery. Python's standard
 library independently hashes ordered finalized blocks on **each of the three
 DataNodes**. Native `fsck` must also report healthy replication. A healthy service
 or matching file count cannot override a wrong body.
+
+`make check-replica-evidence` runs offline checks for the C++ replica oracle.
+It binds each block to the fixture's namespace and three distinct native
+locations. Every acknowledged file must exist and every DataNode must produce
+a complete matching readback from that exact pool. The controller uses the
+same physical-reader source before and after the fault.
+Offline replay matched 15 retained inspections covering 168 file and 213 block
+observations. The replay used saved per-DataNode body receipts and verified 92
+unchanged input hashes, including the two failed fencing logs. No new HDFS fault ran.
 
 The seed defaults to 64 MiB; live files are 1 MiB, paced at 200 ms, with a 100 ms
 reader pause. Deterministic seed 42193 generates poorly compressible bytes.

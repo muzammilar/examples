@@ -34,3 +34,16 @@ down:
 	python3 scripts/teardown.py workload
 docker-down:
 	python3 scripts/teardown.py infrastructure
+
+.PHONY: guard-replica-evidence build-replica-evidence check-replica-evidence
+test verify failover: build-replica-evidence
+guard-replica-evidence:
+	@test ! -L .build && test ! -L scripts && test -f scripts/test.py && test ! -L scripts/test.py || { echo 'Expected a real build directory and local HDFS controller' >&2; exit 1; }
+	@for directory in replica-evidence .build/replica-evidence; do \
+	  test ! -L "$$directory" && { test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; }; } || { echo "Refuse linked replica checker contents in $$directory" >&2; exit 1; }; \
+	done
+build-replica-evidence: guard-replica-evidence
+	cmake -S replica-evidence -B .build/replica-evidence -DCMAKE_BUILD_TYPE=Release
+	cmake --build .build/replica-evidence --parallel 1
+check-replica-evidence: build-replica-evidence
+	PYTHONPATH=scripts python3 -m unittest discover -s tests -p test_replica_evidence.py
