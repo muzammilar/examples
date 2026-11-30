@@ -329,6 +329,30 @@ Json Lab::stop_actor(const std::string &id, const fs::path &path,
   auto task = load(receipt);
   require(task.at("case") == fs::canonical(path).string(),
           "Task evidence directory differs");
+  const auto output = path / (role + ".log"), errors = path / (role + ".stderr");
+  const bool analytics = role == "analytics";
+  const auto log_limit =
+      analytics ? analytics_capture_limit : command_capture_limit;
+  auto records = [&] {
+    require(fs::file_size(output) <= log_limit,
+            "Preserved actor log exceeds capture limit: " + output.string());
+    return analytics ? journal(output, false, log_limit)
+                     : json_lines(read(output));
+  };
+  auto check_exit = [&](const Json &state) {
+    int code = state.at("ExitCode");
+    if (code == 0)
+      return;
+    regular_file(errors);
+    require(fs::file_size(errors) <= command_capture_limit,
+            "Preserved actor stderr exceeds capture limit");
+    if (analytics)
+      throw NativeError({code, "", read(errors) + "\nSee full analytics log " +
+                                       output.string()});
+    require(fs::file_size(output) <= log_limit,
+            "Preserved actor stdout exceeds capture limit");
+    throw NativeError({code, read(output), read(errors)});
+  };
   if (task.value("state", "") == "removal-pending" ||
       task.value("state", "") == "completed") {
     auto answer = process.run({"docker", "container", "inspect", id},
@@ -340,17 +364,12 @@ Json Lab::stop_actor(const std::string &id, const fs::path &path,
                       std::chrono::seconds(15));
       require(by_name.code != 0 && absent("container", task.at("name")),
               "Task name was replaced");
-      require(file_hash(path / (role + ".log")) ==
-                  task.at("logs_sha256").get<std::string>(),
+      require(file_hash(output) == task.at("logs_sha256").get<std::string>(),
               "Captured task logs changed");
       task["state"] = "completed";
       save(receipt, task);
-      auto final = task.at("final");
-      auto output = read(path / (role + ".log")),
-           errors = read(path / (role + ".stderr"));
-      if (final.at("State").at("ExitCode") != 0)
-        throw NativeError({final.at("State").at("ExitCode"), output, errors});
-      return json_lines(output);
+      check_exit(task.at("final").at("State"));
+      return records();
     }
   }
   auto item = inspect(id);
@@ -359,25 +378,24 @@ Json Lab::stop_actor(const std::string &id, const fs::path &path,
   if (item.at("State").at("Running") == true)
     run({"docker", "stop", "--time", "10", id}, {}, 20);
   item = inspect(id);
-  auto logs = process.run({"docker", "logs", id}, std::chrono::seconds(30));
+  auto logs = process.capture({"docker", "logs", id}, std::chrono::seconds(30),
+                              log_limit);
   require(logs.code == 0, "Cannot preserve actor logs");
-  replace(path / (role + ".log"), logs.out);
-  replace(path / (role + ".stderr"), logs.err);
+  publish_capture(logs.out, output);
+  publish_capture(logs.err, errors);
   save(path / (role + "-inspect.json"), item);
   require(item.at("State").at("Running") == false, "Actor still running");
-  auto records = json_lines(logs.out);
+  auto parsed = records();
   task["state"] = "removal-pending";
   task["role"] = role;
   task["final"] = item;
-  task["logs_sha256"] = file_hash(path / (role + ".log"));
+  task["logs_sha256"] = file_hash(output);
   save(receipt, task);
   run({"docker", "rm", id}, {}, 30);
   task["state"] = "completed";
   save(receipt, task);
-  if (item.at("State").at("ExitCode") != 0)
-    throw NativeError(
-        {item.at("State").at("ExitCode").get<int>(), logs.out, logs.err});
-  return records;
+  check_exit(item.at("State"));
+  return parsed;
 }
 Json Lab::wait_actor(const std::string &id, const fs::path &path, int timeout,
                      const std::string &role) {

@@ -182,6 +182,23 @@ void replace(const fs::path &path, const std::string &bytes) {
   fs::rename(tmp, path);
   sync_directory(path.parent_path());
 }
+void publish_capture(const fs::path &source, const fs::path &destination) {
+  regular_file(source);
+  auto kind = fs::symlink_status(destination);
+  require(kind.type() == fs::file_type::not_found || fs::is_regular_file(kind),
+          "Non-regular capture destination");
+  directory(destination.parent_path());
+  auto tmp = destination.parent_path() / (".controller-" + unique());
+  fs::copy_file(source, tmp);
+  fs::permissions(tmp, fs::perms::owner_read | fs::perms::owner_write);
+  int fd = ::open(tmp.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  require(fd >= 0, "Cannot open captured evidence for synchronization");
+  int rc = ::fsync(fd);
+  ::close(fd);
+  require(rc == 0, "Cannot sync captured evidence");
+  fs::rename(tmp, destination);
+  sync_directory(destination.parent_path());
+}
 void save(const fs::path &path, const Json &value) {
   replace(path, value.dump(2) + "\n");
 }
@@ -218,16 +235,26 @@ Json json_lines(const std::string &text) {
   }
   return records;
 }
-Json journal(const fs::path &path, bool active) {
+Json journal(const fs::path &path, bool active, std::uintmax_t max_bytes) {
   if (!fs::exists(path))
     return Json::array();
-  auto text = read(path);
-  auto last = text.find_last_of('\n');
-  if (!text.empty() && text.back() != '\n') {
-    require(active, "Incomplete durable journal tail");
-    text = last == std::string::npos ? "" : text.substr(0, last + 1);
+  regular_file(path);
+  require(!max_bytes || fs::file_size(path) <= max_bytes,
+          "Journal exceeds capture limit: " + path.string());
+  std::ifstream stream(path, std::ios::binary);
+  require(bool(stream), "Cannot read " + path.string());
+  Json records = Json::array();
+  std::string line;
+  while (std::getline(stream, line)) {
+    if (stream.eof()) {
+      require(active, "Incomplete durable journal tail");
+      break;
+    }
+    require(!line.empty(), "Blank JSONL record");
+    records.push_back(Json::parse(line));
   }
-  return json_lines(text);
+  require(!stream.bad(), "Evidence read failed: " + path.string());
+  return records;
 }
 Lock::Lock(const fs::path &path) {
   directory(path);

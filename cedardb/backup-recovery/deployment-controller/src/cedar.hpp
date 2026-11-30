@@ -1,5 +1,6 @@
 #pragma once
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -30,6 +31,7 @@ void seal(const fs::path &,
 void directory(const fs::path &);
 void sync_directory(const fs::path &);
 void replace(const fs::path &, const std::string &);
+void publish_capture(const fs::path &source, const fs::path &destination);
 std::string sha256(const std::string &);
 std::string file_hash(const fs::path &);
 Json source_hashes(const fs::path &);
@@ -37,7 +39,9 @@ std::string setting(const std::string &, const std::string & = "");
 int bounded_setting(const std::string &, int, int, int);
 double median(std::vector<double>);
 double percentile(std::vector<double>, double);
-Json journal(const fs::path &, bool active = false);
+inline constexpr std::uintmax_t command_capture_limit = 16 * 1024 * 1024;
+inline constexpr std::uintmax_t analytics_capture_limit = 64 * 1024 * 1024;
+Json journal(const fs::path &, bool active = false, std::uintmax_t max_bytes = 0);
 Json json_lines(const std::string &);
 using CsvCallback = std::function<void(const std::vector<std::string> &)>;
 void csv_rows(const fs::path &, const std::vector<std::string> &,
@@ -53,6 +57,10 @@ struct Result {
   int code;
   std::string out, err;
 };
+struct CapturedOutput {
+  int code;
+  fs::path out, err;
+};
 class NativeError : public std::runtime_error {
 public:
   Result result;
@@ -66,6 +74,9 @@ public:
   Result run(const Args &,
              std::chrono::seconds timeout = std::chrono::seconds(300),
              const Env & = {}, const std::string &input = "") const;
+  CapturedOutput capture(const Args &, std::chrono::seconds timeout,
+                         std::uintmax_t stdout_limit, const Env & = {},
+                         const std::string &input = "") const;
   static void observe_signals();
   static bool interrupted();
 };
@@ -142,7 +153,9 @@ public:
   void close();
 };
 Json parse_native_io(const std::string &);
-Json summarize_records(const Json &);
+Json summarize_records(const Json &,
+                       std::map<std::string, double> *cpu_observed_seconds =
+                           nullptr);
 Json summarize(const fs::path &);
 Json native_values(const Json &);
 std::string table(const Args &, const std::vector<Args> &);
@@ -174,9 +187,10 @@ Json curate_files(const fs::path &, const fs::path &,
 Json query_summary(const Json &);
 Json verify_query_evidence(const Json &, const Json &, int warmup,
                            int duration);
-void verify_resource_evidence(const Json &, const Json &, int64_t, int64_t,
-                              const std::string &, bool);
-Json workload_comparisons(const Json &);
+double verify_resource_evidence(const Json &, const Json &, int64_t, int64_t,
+                                const std::string &, bool);
+Json cpu_query_coverage(const Json &query, double observed_seconds);
+Json workload_comparisons(const Json &, bool historical_replay = false);
 void benchmark(Lab &);
 void publish(Lab &, const fs::path &);
 void offline_tests(const fs::path &);

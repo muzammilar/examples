@@ -49,7 +49,20 @@ std::string number(double value, int precision) {
   return out.str();
 }
 } // namespace
-Json workload_comparisons(const Json &summaries) {
+Json cpu_query_coverage(const Json &query, double observed_seconds) {
+  double measured_seconds = query.at("measured_seconds");
+  require(std::isfinite(observed_seconds) && observed_seconds >= 0 &&
+              std::isfinite(measured_seconds) && measured_seconds > 0,
+          "Invalid CPU/query observation window");
+  return {{"sampled_counter_interval_seconds", observed_seconds},
+          {"query_measurement_seconds", measured_seconds},
+          {"observed_to_measurement_time_ratio",
+           observed_seconds / measured_seconds},
+          {"queries_in_measurement", query.at("queries")},
+          {"queries_matched_to_cpu_intervals", nullptr},
+          {"ranking_qualified", false}};
+}
+Json workload_comparisons(const Json &summaries, bool historical_replay) {
   std::map<std::pair<std::string, bool>, Json> indexed;
   for (const auto &row : summaries) {
     auto key = std::make_pair(row.at("backend").get<std::string>(),
@@ -75,9 +88,16 @@ Json workload_comparisons(const Json &summaries) {
                        : (ar > br ? a : b).at("backend").get<std::string>()},
          {"median_throughput_ratio", std::max(ar, br) / std::min(ar, br)},
          {"lower_observed_db_cpu_per_query_backend",
-          lower("median_observed_db_cpu_core_seconds_per_query")},
+          historical_replay
+              ? Json(lower("median_observed_db_cpu_core_seconds_per_query"))
+              : Json(nullptr)},
          {"lower_sampled_db_memory_backend",
           lower("median_sampled_db_mean_memory_bytes")},
+         {"cpu_query_ranking_qualified", false},
+         {"cpu_query_scope",
+          "CPU sampling excludes partial/unusable intervals; query counts "
+          "cover the full measurement. No matched CPU/query denominator. "
+          "Legacy arithmetic is retained only for historical replay."},
          {"scope",
           "Descriptive medians for this fixed query/traffic condition; no "
           "significance test or universal engine ranking. CPU includes "
@@ -97,7 +117,7 @@ Json workload_comparisons(const Json &summaries) {
           {"concurrency_impact", impact}};
 }
 namespace detail {
-Json trial_summaries(const Json &cells) {
+Json trial_summaries(const Json &cells, bool historical_replay) {
   Json result = Json::array();
   for (const auto &backend : backends)
     for (bool concurrent : {false, true}) {
@@ -109,9 +129,10 @@ Json trial_summaries(const Json &cells) {
           const auto &resources = cell.at("measurement_resources").at(backend);
           rates.push_back(query.at("queries_per_second"));
           latency.push_back(query.at("p50_ms"));
-          cpu.push_back(
-              resources.at("observed_cpu_core_seconds").get<double>() /
-              query.at("queries").get<double>());
+          if (historical_replay)
+            cpu.push_back(
+                resources.at("observed_cpu_core_seconds").get<double>() /
+                query.at("queries").get<double>());
           memory.push_back(
               resources.at("sampled_charged_memory_bytes_min_mean_max").at(1));
         }
@@ -127,7 +148,8 @@ Json trial_summaries(const Json &cells) {
            {"queries_per_second_iqr", quartile(rates, 3) - quartile(rates, 1)},
            {"median_trial_p50_ms", median(latency)},
            {"trial_p50_iqr_ms", quartile(latency, 3) - quartile(latency, 1)},
-           {"median_observed_db_cpu_core_seconds_per_query", median(cpu)},
+           {"median_observed_db_cpu_core_seconds_per_query",
+            historical_replay ? Json(median(cpu)) : Json(nullptr)},
            {"median_sampled_db_mean_memory_bytes", median(memory)},
            {"scope",
             "Median of trial summaries; percentiles are not pooled. IQR uses "
@@ -228,7 +250,8 @@ Json curate_files(const fs::path &requested_root,
     if (fs::exists(history / "timing-audit-discrepancy.json"))
       cell["original_utc_audit_discrepancy"] =
           load(history / "timing-audit-discrepancy.json");
-    auto records = journal(history / "analytics.log");
+    auto records =
+        journal(history / "analytics.log", false, analytics_capture_limit);
     for (const auto &row : records)
       if (row.value("kind", "") == "analytic-query")
         require(row.at("seed_rows") == config.at("seed_rows") &&
@@ -259,9 +282,11 @@ Json curate_files(const fs::path &requested_root,
     require(!check_current_source || !historical_epoch_missing,
             "new qualification lacks native resource epochs; historical "
             "positive counters do not establish reset exclusion");
-    verify_resource_evidence(resource_samples, cell.at("measurement_resources"),
-                             start, end, cell.at("backend"),
-                             cell.at("concurrent"));
+    auto observed_cpu_seconds = verify_resource_evidence(
+        resource_samples, cell.at("measurement_resources"), start, end,
+        cell.at("backend"), cell.at("concurrent"));
+    cell["db_cpu_query_coverage"] =
+        cpu_query_coverage(cell.at("query"), observed_cpu_seconds);
     require(times.size() == cell.at("query").at("queries").get<std::size_t>(),
             "query sample count differs from raw evidence");
     cell["query"]["p999_ms"] =
@@ -321,7 +346,7 @@ Json curate_files(const fs::path &requested_root,
       {"date_utc", date_utc()},
       {"config", config},
       {"cells", cells},
-      {"summaries", detail::trial_summaries(cells)},
+      {"summaries", detail::trial_summaries(cells, !check_current_source)},
       {"environment", load(folder / "environment.json")},
       {"source_result_directory",
        folder.lexically_relative(root).generic_string()},
@@ -404,7 +429,8 @@ Json curate_files(const fs::path &requested_root,
                 "repeated or added to each query cell. Import CPU/wall, native "
                 "memory/compression/storage and sampled I/O remain separate "
                 "from query costs."}};
-  auto comparisons = workload_comparisons(published.at("summaries"));
+  auto comparisons =
+      workload_comparisons(published.at("summaries"), !check_current_source);
   published["workload_comparisons"] = comparisons.at("workload_comparisons");
   published["concurrency_impact"] = comparisons.at("concurrency_impact");
   return published;
@@ -472,7 +498,8 @@ void publish(Lab &lab, const fs::path &folder) {
       "medians "
       "do not establish significance or a universal winner. Native memory "
       "peaks cover the full database process lifetime; unavailable device "
-      "metrics are not zero.\n";
+      "metrics are not zero. CPU/query has no qualified ranking because CPU "
+      "deltas and query counts cover different intervals.\n";
   replace(path, text);
   std::cout << "Published " << published.at("cells").size() << " HTAP cells"
             << std::endl;

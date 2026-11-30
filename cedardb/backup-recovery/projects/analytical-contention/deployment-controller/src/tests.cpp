@@ -174,10 +174,18 @@ void detail::test_statistics(const fs::path &) {
           comparison["workload_comparisons"][0]["median_throughput_ratio"] ==
               2 &&
           comparison["workload_comparisons"][0]
-                    ["lower_observed_db_cpu_per_query_backend"] == "postgres" &&
+                    ["lower_observed_db_cpu_per_query_backend"].is_null() &&
+          comparison["workload_comparisons"][0]
+                    ["cpu_query_ranking_qualified"] == false &&
           comparison["workload_comparisons"][0]
                     ["lower_sampled_db_memory_backend"] == "postgres",
       "Throughput/resource advantages were conflated");
+  auto historical = workload_comparisons(summaries, true);
+  require(historical["workload_comparisons"][0]
+                    ["lower_observed_db_cpu_per_query_backend"] == "postgres" &&
+              historical["workload_comparisons"][0]
+                        ["cpu_query_ranking_qualified"] == false,
+          "Historical CPU/query arithmetic must remain diagnostic");
   require(std::abs(comparison["concurrency_impact"][0]
                              ["concurrent_query_rate_change_percent"]
                                  .get<double>() +
@@ -200,7 +208,16 @@ void detail::test_statistics(const fs::path &) {
               {{"cpu_usage", {{"total_usage", int64_t(i) * 1000000000}}}}},
              {"memory_stats", {{"usage", 1024}}}}}});
   auto resources = summarize_records(samples);
-  verify_resource_evidence(samples, resources, 0, 3000000000LL, "cedar", false);
+  auto coverage = cpu_query_coverage(
+      summary,
+      verify_resource_evidence(samples, resources, 0, 3000000000LL, "cedar", false));
+  require(coverage.at("sampled_counter_interval_seconds") == 1 &&
+              coverage.at("query_measurement_seconds") == 2 &&
+              coverage.at("observed_to_measurement_time_ratio") == .5 &&
+              coverage.at("queries_in_measurement") == 3 &&
+              coverage.at("queries_matched_to_cpu_intervals").is_null() &&
+              coverage.at("ranking_qualified") == false,
+          "Partial CPU observation cannot rank all measured queries");
   rejects(
       [&] {
         verify_resource_evidence(samples, resources, 0, 3000000000LL, "cedar",

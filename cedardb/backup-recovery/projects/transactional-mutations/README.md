@@ -35,6 +35,11 @@ lifecycle and preserve its ownership and failed-evidence guards.
 New C++ benchmark qualification publishes `reports/CPP_MUTABLE_BENCHMARK_RESULTS.json`
 and `docs/CPP_MUTABLE_BENCHMARK.md`. Historical reports and their source manifests
 remain unchanged; read-only historical replay does not publish new qualification.
+New reports give sampled CPU interval time and full query measurement time per
+trial. They omit CPU/query rankings because those windows differ. The completed
+analytics JSONL is spooled to an owned file and parsed once per run within the
+64 MiB stdout limit. Historical CPU/query arithmetic remains available through
+read-only replay.
 
 The original Python controllers/tests are no longer in the checkout; their
 hash-verified sources remain in the [Git baseline at `29ee99f`](https://github.com/muzammilar/examples/tree/29ee99f/cedardb/backup-recovery/projects/transactional-mutations).

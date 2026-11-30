@@ -239,7 +239,7 @@ Json verify_cell(Lab &lab, const Json &cell, const Json &config,
   matching_proof(
       replay(root, config.at("rows"), config.at("pairs"), concurrent),
       cell.at("verification"));
-  auto records = journal(root / "analytics.log");
+  auto records = journal(root / "analytics.log", false, analytics_capture_limit);
   auto clock = analytical::verify_query_evidence(records, cell.at("query"),
                                                  config.at("warmup_s"),
                                                  config.at("duration_s"));
@@ -262,7 +262,9 @@ Json verify_cell(Lab &lab, const Json &cell, const Json &config,
   require(!require_epochs || epochs,
           "New resource qualification lacks native epochs; historical "
           "arithmetic is diagnostic only");
-  auto measured = summarize_records(measured_samples(samples, start, end));
+  std::map<std::string, double> cpu_observed_seconds;
+  auto measured = summarize_records(measured_samples(samples, start, end),
+                                    &cpu_observed_seconds);
   require(measured == cell.at("measurement_resources"),
           "Resource summary differs from raw samples");
   std::set<std::string> expected{cell.at("backend"), "analytics"}, actual;
@@ -388,6 +390,8 @@ Json verify_cell(Lab &lab, const Json &cell, const Json &config,
                 "retained for numeric replay only; it cannot establish reset "
                 "exclusion or CPU/I/O/resource winners."}};
   normalized["database_started_at"] = started;
+  normalized["db_cpu_query_coverage"] = analytical::cpu_query_coverage(
+      cell.at("query"), cpu_observed_seconds.at(cell.at("backend")));
   normalized["clock_audit"] = clock;
   normalized["controller"] = load(root / "controller.json");
   normalized["raw_result_sha256"] = file_hash(root / "benchmark-result.json");
@@ -524,11 +528,12 @@ Json curate_files(const fs::path &root, const fs::path &selected_folder,
           rates.push_back(cell.at("query").at("queries_per_second"));
           p50.push_back(cell.at("query").at("p50_ms"));
           p99.push_back(cell.at("query").at("p99_ms"));
-          cpu.push_back(cell.at("measurement_resources")
-                            .at(backend)
-                            .at("observed_cpu_core_seconds")
-                            .get<double>() /
-                        cell.at("query").at("queries").get<double>());
+          if (!check_current_source)
+            cpu.push_back(cell.at("measurement_resources")
+                              .at(backend)
+                              .at("observed_cpu_core_seconds")
+                              .get<double>() /
+                          cell.at("query").at("queries").get<double>());
           memory.push_back(cell.at("measurement_resources")
                                .at(backend)
                                .at("sampled_charged_memory_bytes_min_mean_max")
@@ -550,10 +555,12 @@ Json curate_files(const fs::path &root, const fs::path &selected_folder,
            {"queries_per_second_iqr", quartile(.75) - quartile(.25)},
            {"median_trial_p50_ms", median(p50)},
            {"median_trial_p99_ms", median(p99)},
-           {"median_observed_db_cpu_core_seconds_per_query", median(cpu)},
+           {"median_observed_db_cpu_core_seconds_per_query",
+            check_current_source ? Json(nullptr) : Json(median(cpu))},
            {"median_sampled_db_mean_memory_bytes", median(memory)}});
     }
-  auto comparisons = analytical::workload_comparisons(summaries);
+  auto comparisons =
+      analytical::workload_comparisons(summaries, !check_current_source);
   Json report = {
       {"passed", check_current_source},
       {"historical_read_only_replay", !check_current_source},
@@ -604,7 +611,6 @@ void publish(Lab &lab, const fs::path &selected_folder) {
                 "Live mutations/readers",
                 "Queries/s median (min / max)",
                 "Trial p50 / p99 median ms",
-                "DB sampled CPU/query core-s",
                 "DB sampled mean memory bytes"};
   std::vector<Args> rows;
   for (const auto &s : summaries)
@@ -615,7 +621,6 @@ void publish(Lab &lab, const fs::path &selected_folder) {
              s.at("queries_per_second_max").dump() + ")",
          s.at("median_trial_p50_ms").dump() + " / " +
              s.at("median_trial_p99_ms").dump(),
-         s.at("median_observed_db_cpu_core_seconds_per_query").dump(),
          s.at("median_sampled_db_mean_memory_bytes").dump()});
   replace(
       lab.root /
@@ -627,7 +632,9 @@ void publish(Lab &lab, const fs::path &selected_folder) {
           "coverage, native I/O, storage and compression evidence is in "
           "[CPP_MUTABLE_BENCHMARK_RESULTS.json](../reports/"
           "CPP_MUTABLE_BENCHMARK_RESULTS.json). Configured limits are not "
-          "utilization; CSV gzip is not native compression.\n");
+          "utilization; CSV gzip is not native compression. CPU/query has "
+          "no qualified ranking because CPU deltas and query counts cover "
+          "different intervals.\n");
 }
 void verify_archives(Lab &lab) {
   if (!fs::exists(lab.results / "lab.json"))

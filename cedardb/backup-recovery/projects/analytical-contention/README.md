@@ -61,3 +61,11 @@ An explicitly requested future C++ qualification writes
 `reports/CPP_HTAP_RESULTS.json` and `docs/CPP_HTAP.md`. It preserves the original
 `reports/HTAP_RESULTS.json` and `docs/HTAP.md`; migration checks do not generate
 a new performance result.
+
+During a timed run the controller checks workload liveness without fetching past
+query logs. After the client exits, it spools stdout to an owned file and parses
+complete JSONL records within a 64 MiB limit. Stderr retains the 16 MiB
+command-output limit. Phase markers in that file define
+the reporting windows. New reports give each trial's sampled CPU interval time
+and full measurement time. CPU/query rankings are omitted because the query count
+covers the full window while CPU deltas only cover usable sampled intervals.

@@ -215,7 +215,8 @@ static bool same_epoch(const Json &a, const Json &b) {
 Json summarize(const fs::path &path) {
   return summarize_records(journal(path));
 }
-Json summarize_records(const Json &records) {
+Json summarize_records(const Json &records,
+                       std::map<std::string, double> *cpu_observed_seconds) {
   std::set<std::string> roles;
   for (const auto &r : records)
     roles.insert(r.at("role"));
@@ -262,6 +263,8 @@ Json summarize_records(const Json &records) {
         seconds += elapsed;
       }
     }
+    if (cpu_observed_seconds)
+      (*cpu_observed_seconds)[role] = seconds;
     using Point = std::tuple<int64_t, uint64_t, std::string>;
     std::map<std::string, std::vector<Point>> series;
     std::map<std::string, std::vector<Json>> disks;

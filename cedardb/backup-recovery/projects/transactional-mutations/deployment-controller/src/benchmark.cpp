@@ -120,8 +120,8 @@ Json benchmark_cell(Lab &lab, const std::string &backend, bool concurrent,
                                     {"mutable-analytics"}, env, current.root);
     recorder.target("analytics", analytical_id);
     recorder.phase("analytics");
-    lab.wait_actor(analytical_id, current.root, warmup + duration + 90,
-                   "analytics");
+    auto records = lab.wait_actor(analytical_id, current.root,
+                                  warmup + duration + 90, "analytics");
     auto info = load(current.root / "analytics-inspect.json");
     analytical_id.clear();
     save(current.root / "analytics-final.json", info);
@@ -134,7 +134,6 @@ Json benchmark_cell(Lab &lab, const std::string &backend, bool concurrent,
     auto proof = current.verify(concurrent);
     auto after = current.snapshot();
     recorder.close();
-    auto records = journal(current.root / "analytics.log");
     auto queries = analytical::query_summary(records);
     analytical::verify_query_evidence(records, queries, warmup, duration);
     Json starts = Json::object(), ends = Json::object();

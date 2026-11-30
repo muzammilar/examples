@@ -216,15 +216,16 @@ Json verify_query_evidence(const Json &records, const Json &recorded,
            ">= warmup+measurement; larger discrepancies fail. Exact per-phase "
            "monotonic elapsed was not logged in this cohort."}};
 }
-void verify_resource_evidence(const Json &samples, const Json &recorded,
-                              int64_t start, int64_t end,
-                              const std::string &backend, bool concurrent) {
+double verify_resource_evidence(const Json &samples, const Json &recorded,
+                                int64_t start, int64_t end,
+                                const std::string &backend, bool concurrent) {
   Json measured = Json::array();
   for (const auto &row : samples)
     if (start <= row.at("started_ns").get<int64_t>() &&
         row.at("ended_ns").get<int64_t>() <= end)
       measured.push_back(row);
-  auto recomputed = summarize_records(measured);
+  std::map<std::string, double> cpu_observed_seconds;
+  auto recomputed = summarize_records(measured, &cpu_observed_seconds);
   require(recomputed == recorded,
           "resource summary differs from raw measurement samples");
   std::set<std::string> expected{backend, "analytics"}, actual;
@@ -241,6 +242,7 @@ void verify_resource_evidence(const Json &samples, const Json &recorded,
   }
   require(actual == expected,
           "resource evidence omits a required workload role");
+  return cpu_observed_seconds.at(backend);
 }
 namespace {
 Json cell(Lab &lab, const std::string &backend, bool concurrent, int trial,
@@ -284,26 +286,15 @@ Json cell(Lab &lab, const std::string &backend, bool concurrent, int trial,
          {"ANALYTICS_DURATION_S", std::to_string(duration)}},
         active.root);
     recorder->target("analytics", analytics);
+    recorder->phase("analytics");
     auto deadline = std::chrono::steady_clock::now() +
                     std::chrono::seconds(warmup + duration + 90);
     while (lab.inspect(analytics).at("State").at("Running") == true) {
       if (concurrent)
         active.assert_running();
-      require(std::chrono::steady_clock::now() < deadline,
+      require(!Process::interrupted() &&
+                  std::chrono::steady_clock::now() < deadline,
               "analytical client exceeded bounded cell duration");
-      auto logs = lab.run({"docker", "logs", analytics}, {}, 30);
-      auto newline = logs.find_last_of('\n');
-      auto tail =
-          newline == std::string::npos ? logs : logs.substr(newline + 1);
-      auto complete_logs =
-          Json::accept(tail)
-              ? logs + "\n"
-              : (newline == std::string::npos ? std::string{}
-                                              : logs.substr(0, newline + 1));
-      if (!complete_logs.empty())
-        for (const auto &row : json_lines(complete_logs))
-          if (row.value("kind", "") == "phase-start")
-            recorder->phase(row.at("phase").get<std::string>());
       std::this_thread::sleep_for(std::chrono::seconds(1));
     }
     auto records = lab.wait_actor(analytics, active.root, 15);

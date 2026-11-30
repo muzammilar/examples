@@ -21,6 +21,33 @@ static void rejects(const std::function<void()> &call) {
   }
   require(failed, "Negative control unexpectedly passed");
 }
+static void analytics_spool(const fs::path &fixture) {
+  const auto spool = fixture / "analytics-spool";
+  directory(spool);
+  const auto source = spool / "sample.jsonl";
+  const auto published = spool / "analytics.log";
+  const std::string line = "{}" + std::string(8189, ' ') + '\n';
+  constexpr int lines = 4096;
+  std::ofstream out(source, std::ios::binary);
+  for (int i = 0; i < lines; ++i)
+    out << line;
+  out.close();
+  require(bool(out), "Cannot generate analytics capture fixture");
+  Process child(spool);
+  const Args print_log{"/bin/cat", source.string()};
+  const auto timeout = std::chrono::seconds(10);
+  rejects([&] { child.run(print_log, timeout); });
+  auto capture = child.capture(print_log, timeout, analytics_capture_limit);
+  require(capture.code == 0 && fs::file_size(capture.out) == line.size() * lines,
+          "Analytics capture must preserve the complete 32 MiB spool");
+  publish_capture(capture.out, published);
+  require(file_hash(source) == file_hash(published) &&
+              fs::status(published).permissions() ==
+                  (fs::perms::owner_read | fs::perms::owner_write) &&
+              journal(published, false, analytics_capture_limit).size() == lines,
+          "Analytics spool publication or streamed parsing lost records");
+  fs::remove_all(spool);
+}
 
 static int fake_docker(int argc, char **argv) {
   auto home = fs::path(setting("CEDAR_FAKE_ROOT"));
@@ -620,6 +647,12 @@ int main(int argc, char **argv) {
     require(journal(fixture / "partial.jsonl", true).size() == 1,
             "Active partial tail");
     rejects([&] { journal(fixture / "partial.jsonl"); });
+    auto analytics_log = fixture / "analytics.log";
+    replace(analytics_log, "{}\n{}\n");
+    require(journal(analytics_log, false, 6).size() == 2,
+            "Capture limit must include complete raw records");
+    rejects([&] { journal(analytics_log, false, 5); });
+    analytics_spool(fixture);
     replace(fixture / "quoted.csv",
             "first,second\r\n\"comma,quote\"\"\",\"line1\nline2\"\r\n");
     unsigned csv_count = 0;

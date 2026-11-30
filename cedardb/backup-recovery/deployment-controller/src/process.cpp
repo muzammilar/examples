@@ -85,6 +85,13 @@ static bool no_live_group(pid_t leader) {
 }
 Result Process::run(const Args &args, std::chrono::seconds timeout,
                     const Env &overrides, const std::string &input) const {
+  auto result = capture(args, timeout, command_capture_limit, overrides, input);
+  return {result.code, read(result.out), read(result.err)};
+}
+CapturedOutput Process::capture(const Args &args, std::chrono::seconds timeout,
+                                std::uintmax_t stdout_limit,
+                                const Env &overrides,
+                                const std::string &input) const {
   require(!args.empty() &&
               !termination_requested.load(std::memory_order_relaxed),
           "Controller interrupted; no further command will start");
@@ -139,8 +146,8 @@ Result Process::run(const Args &args, std::chrono::seconds timeout,
                   "ambiguous";
         break;
       }
-      if ((fs::exists(out) && fs::file_size(out) > 16 * 1024 * 1024) ||
-          (fs::exists(err) && fs::file_size(err) > 16 * 1024 * 1024)) {
+      if ((fs::exists(out) && fs::file_size(out) > stdout_limit) ||
+          (fs::exists(err) && fs::file_size(err) > command_capture_limit)) {
         failure = "Native command exceeded capture limit";
         break;
       }
@@ -154,10 +161,10 @@ Result Process::run(const Args &args, std::chrono::seconds timeout,
     auto code = child.wait();
     stopped = true;
     require(failure.empty(), failure + "; captures " + base.string());
-    require(fs::file_size(out) <= 16 * 1024 * 1024 &&
-                fs::file_size(err) <= 16 * 1024 * 1024,
-            "Native capture exceeded limit");
-    return {code, read(out), read(err)};
+    require(fs::file_size(out) <= stdout_limit &&
+                fs::file_size(err) <= command_capture_limit,
+            "Native capture exceeded limit; captures " + base.string());
+    return {code, out, err};
   } catch (...) {
     if (!stopped) {
       ::killpg(child.id(), SIGKILL);
