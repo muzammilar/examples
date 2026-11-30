@@ -159,6 +159,7 @@ version = "0.1.0"
 dependencies = [
  "rustfs-physical-audit",
  "serde_json",
+ "sha2",
  "tempfile",
 ]
 

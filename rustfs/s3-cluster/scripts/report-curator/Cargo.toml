@@ -8,5 +8,8 @@ rust-version = "1.98"
 rustfs-physical-audit = { path = "../../physical-audit" }
 serde_json = { version = "=1.0.154", features = ["float_roundtrip"] }
 
+[build-dependencies]
+sha2 = "=0.10.9"
+
 [dev-dependencies]
 tempfile = "=3.23.0"

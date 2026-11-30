@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import math
 import os
 import re
 import shutil
@@ -11,11 +10,11 @@ import sys
 import time
 import uuid
 from contextlib import ExitStack
-from itertools import pairwise
 from pathlib import Path
 
 from native_health import digest, inventory_identity, require_auditor
-from witness import attempted_objects, records
+import traffic_evidence
+from witness import attempted_objects
 from witness_archive import archive_oracles
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -219,17 +218,7 @@ def volumes(containers):
 
 
 def history():
-    values = []
-    seen = set()
-    for case in sorted(BASE.glob("fault-*")):
-        if not case.is_dir():
-            continue
-        for value in attempted_objects(records(case / "churn.jsonl")):
-            key = value["object"]["key"]
-            if key in seen:
-                raise RuntimeError("repeated object across histories: " + key)
-            seen.add(key)
-            values.append(value)
+    values = traffic_evidence.run("--traffic-history", BASE)
     save(BASE / "fault-history.json", values)
     return values
 
@@ -284,60 +273,12 @@ def progress(directory, processes, since, seconds=60):
     raise RuntimeError("no live read/write progress within bounded wait")
 
 
-def distributions(events):
-    result = {"count": len(events)}
-    if not events:
-        return result
-    values = sorted(e["seconds"] * 1000 for e in events)
-    result |= {
-        f"p{p}_ms": values[math.ceil(len(values) * p / 100) - 1] for p in [50, 99]
-    }
-    result["max_ms"] = values[-1]
-    return result
-
-
 def report(directory):
-    marks = records(directory / "phases.jsonl")
-    reads = records(directory / "reader.jsonl")
-    writes = [r for r in records(directory / "churn.jsonl") if r["stage"] != "attempt"]
-    sections = {}
-    for begin, end in pairwise(marks):
-        duration = end["time"] - begin["time"]
-        section = {"seconds": duration}
-        for stage, events in [
-            ("ack", writes),
-            ("ambiguous", writes),
-            ("get", reads),
-            ("get_error", reads),
-        ]:
-            subset = [
-                e
-                for e in events
-                if e["stage"] == stage and begin["time"] <= e["time"] < end["time"]
-            ]
-            section[stage] = distributions(subset) | {
-                "ops_per_second": len(subset) / duration
-            }
-        sections[begin["phase"]] = section
-    success_times = [marks[0]["time"]] + [
-        r["time"] for r in reads if r["stage"] == "get"
-    ]
-    history_values = history()
-    return {
-        "phases": sections,
-        "writer": {
-            s: sum(r["stage"] == s for r in writes) for s in ["ack", "ambiguous"]
-        },
-        "reader": {
-            s: sum(r["stage"] == s for r in reads)
-            for s in ["get", "get_error", "wrong"]
-        },
-        "longest_read_completion_gap_seconds": max(
-            b - a for a, b in pairwise(success_times)
-        ),
-        "cumulative_ack_objects": sum(v["acked"] for v in history_values),
-        "histories": len([p for p in BASE.glob("fault-*") if p.is_dir()]),
-    }
+    if directory.parent != BASE:
+        raise RuntimeError("report must select a direct fault history")
+    evidence = traffic_evidence.run("--traffic-report", BASE, directory.name)
+    save(BASE / "fault-history.json", evidence["history"])
+    return evidence["report"]
 
 
 def teardown():
@@ -646,6 +587,32 @@ def check_disk_change(before, after, mode, target):
         raise RuntimeError("unexpected native disk UUID transition: " + str(changed))
 
 
+def finish_fault(case, *, success, disk_removed, errors, primary_error):
+    try:
+        history()
+    except Exception as error:
+        errors.append("writer history reconciliation failed: " + str(error))
+
+    detail = "cleanup failed: " + "; ".join(errors) if errors else None
+    if primary_error is not None and detail is not None:
+        primary_error.add_note(detail)
+    try:
+        save(
+            case / "status.json",
+            {
+                "passed": success and detail is None,
+                "disk_removed": disk_removed,
+                "cleanup_errors": errors,
+            },
+        )
+    except Exception as error:
+        if primary_error is None:
+            raise
+        primary_error.add_note("could not save final fault status: " + str(error))
+    if detail is not None and primary_error is None:
+        raise RuntimeError(detail)
+
+
 def fault(mode, audit_image):
     before = fixture_check(audit_image)
     history()
@@ -854,6 +821,7 @@ def fault(mode, audit_image):
             print(json.dumps(result, indent=2), flush=True)
             success = True
         finally:
+            primary_error = sys.exception()
             errors = []
             for role, process in processes.items():
                 if process.poll() is None:
@@ -889,17 +857,13 @@ def fault(mode, audit_image):
                     audit(case, "wait", audit_image)
                 except (subprocess.SubprocessError, OSError, RuntimeError) as error:
                     errors.append(str(error))
-            history()
-            save(
-                case / "status.json",
-                {
-                    "passed": success,
-                    "disk_removed": disk_removed,
-                    "cleanup_errors": errors,
-                },
+            finish_fault(
+                case,
+                success=success,
+                disk_removed=disk_removed,
+                errors=errors,
+                primary_error=primary_error,
             )
-            if errors:
-                raise RuntimeError("cleanup failed: " + "; ".join(errors))
 
 
 def finish_bootstrap(audit_image):
@@ -1014,6 +978,7 @@ def main():
     }:
         raise ValueError("unknown action")
     audit_image = require_physical_audit()
+    traffic_evidence.require_reporter()
     BASE.mkdir(parents=True, exist_ok=True)
     if action == "up":
         retire_removed_fixture()

@@ -492,6 +492,16 @@ from 66 retained inputs on Linux ARM64. Nine Rust controls and the three
 packaged Python adapter modes passed in network-disabled containers. The tools
 image build and a fresh storage lifecycle remain unrun.
 
+The host Rust reporter reconciles durable writer attempts and outcomes and
+reduces the live phase metrics. `make check-report-native` exercises the
+controller entry points without Docker. Replay matched 12 retained reports
+and 66 phase intervals across two fixture histories covering 23,102 attempts,
+22,137 ACKs and 965 ambiguous outcomes. All 58 checked artifact hashes stayed
+unchanged. The reporter rejects incomplete journals and duplicate outcomes
+before the controller replaces the preserved witness. A rejected journal still
+produces a failed cleanup receipt and preserves the primary fault. No fresh
+fault ran.
+
 The native guard retains the pinned `xl` version-3 four-slot/deployment checks,
 all four metadata paths and opaque immutable part-file SHA-256. Mutable `cases/`
 parts retain their separate SDK/native checks. Every required one-MiB

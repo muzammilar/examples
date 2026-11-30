@@ -47,10 +47,10 @@ docker-down:
 .PHONY: verify unit-test gateway-failure test-production recover-bootstrap cold-reopen
 verify:
 	python3 scripts/control.py verify
-unit-test: guard-report-build build-physical-audit
+unit-test: build-report-native build-physical-audit
 	$(RUN) unit
 	$(COMPOSE) run --rm --entrypoint python tools -m unittest -v test_traffic test_reader test_native test_physical
-	python3 -m unittest -v test_control test_teardown
+	python3 -m unittest -v test_control test_teardown test_traffic_evidence
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 gateway-failure:
 	FAULT_TARGET=s3 python3 scripts/control.py process
@@ -75,6 +75,8 @@ override REPORT_MANIFEST := scripts/report-curator/Cargo.toml
 override REPORT_TARGET := .build/report-curator
 .PHONY: guard-report-build build-report-native check-report-native
 guard-report-build: guard-physical-source
+	@test ! -L scripts && test ! -L scripts/report-curator || { echo 'Refuse linked report source paths' >&2; exit 1; }
+	@links=$$(find scripts/report-curator -type l -print -quit) && test -z "$$links" || { echo 'Refuse linked report source input' >&2; exit 1; }
 	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Refuse linked report build paths' >&2; exit 1; }
 	@if test -d "$(REPORT_TARGET)"; then \
 	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
@@ -82,10 +84,12 @@ guard-report-build: guard-physical-source
 	fi
 build-report-native: guard-report-build
 	@$(CARGO) build --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
-check-report-native: guard-report-build
+check-report-native: build-report-native
 	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
+	python3 -m unittest -v test_traffic_evidence
+up repair verify failover disk-failure gateway-failure recover-bootstrap recover-replacement cold-reopen: build-report-native
 RECOVERY_CASE ?=
 export RECOVERY_CASE
 .PHONY: recover-replacement

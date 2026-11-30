@@ -1,11 +1,13 @@
 //! Reconcile saved RustFS witnesses and native proofs without contacting storage.
+mod traffic;
+
 use serde_json::{Map, Value, json};
 use std::{
     collections::BTreeSet,
     env,
     fs::{self, File, Metadata},
     io::{self, BufReader, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 const MANIFESTS: [&str; 3] = [
@@ -188,11 +190,10 @@ fn validate_physical(
     Ok(())
 }
 
-fn saved_cases(root: &Path) -> io::Result<Vec<Value>> {
-    let mut entries = fs::read_dir(root)?.collect::<io::Result<Vec<_>>>()?;
-    entries.sort_by_key(fs::DirEntry::file_name);
+fn fault_directories(root: &Path) -> io::Result<Vec<PathBuf>> {
     let mut cases = Vec::new();
-    for entry in entries {
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
         let name = entry.file_name();
         if !name.as_encoded_bytes().starts_with(b"fault-") {
             continue;
@@ -204,10 +205,21 @@ fn saved_cases(root: &Path) -> io::Result<Vec<Value>> {
         if kind.is_symlink() {
             return Err(invalid(format!("Linked fault evidence: {name}")));
         }
-        if !kind.is_dir() {
-            continue;
+        if kind.is_dir() {
+            cases.push(entry.path());
         }
-        let directory = entry.path();
+    }
+    cases.sort_unstable();
+    Ok(cases)
+}
+
+fn saved_cases(root: &Path) -> io::Result<Vec<Value>> {
+    let mut cases = Vec::new();
+    for directory in fault_directories(root)? {
+        let name = directory
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| invalid("Non-UTF-8 fault case name"))?;
         let mut status = object(&read(&directory.join("status.json"))?)?.clone();
         if status.get("reason").and_then(Value::as_str) == Some("case not completed") {
             return Err(invalid(format!("Fault case has not completed: {name}")));
@@ -280,11 +292,21 @@ fn summarize(root: &Path) -> io::Result<Value> {
 
 fn run() -> io::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let [root] = args.as_slice() else {
-        return Err(invalid("Usage: rustfs-saved-report RESULTS_DIR"));
-    };
-    let report = summarize(Path::new(root))?;
     let mut output = io::stdout().lock();
+    let report = match args.as_slice() {
+        [flag] if flag == "--source-sha256" => {
+            writeln!(output, "{}", env!("REPORT_SOURCE_SHA256"))?;
+            return output.flush();
+        }
+        [flag, root] if flag == "--traffic-history" => traffic::history(Path::new(root))?,
+        [flag, root, case] if flag == "--traffic-report" => traffic::report(Path::new(root), case)?,
+        [root] => summarize(Path::new(root))?,
+        _ => {
+            return Err(invalid(
+                "Usage: rustfs-saved-report ROOT | --traffic-history ROOT | --traffic-report ROOT CASE",
+            ));
+        }
+    };
     serde_json::to_writer_pretty(&mut output, &report).map_err(io::Error::other)?;
     writeln!(output)?;
     output.flush()
