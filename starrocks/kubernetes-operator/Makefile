@@ -1,17 +1,19 @@
-export PYTHONPATH := $(CURDIR)/scripts:$(CURDIR)/tests
 SHELL := /bin/sh
-CLUSTER_NAME := starrocks-operator
-KUBECONFIG := $(CURDIR)/results/kubeconfig
-export KUBECONFIG
-KUBECTL := kubectl --context kind-$(CLUSTER_NAME) -n starrocks-lab
-HELM := helm --kube-context kind-$(CLUSTER_NAME)
+override PROJECT_DIR := $(shell pwd -P)
+override PYTHONPATH := $(PROJECT_DIR)/scripts:$(PROJECT_DIR)/tests
+override CLUSTER_NAME := starrocks-operator
+override KUBECONFIG := $(PROJECT_DIR)/results/kubeconfig
+export PYTHONPATH KUBECONFIG
+override KUBECTL := kubectl --context kind-$(CLUSTER_NAME) -n starrocks-lab
+override HELM := helm --kube-context kind-$(CLUSTER_NAME)
 COUNT ?= 1000000
 FAULT_BATCH_ROWS ?= 1000
 FAULT_PAUSE_MS ?= 1000
 export COUNT FAULT_BATCH_ROWS FAULT_PAUSE_MS
 RUN := $(KUBECTL) exec orders-workload -- client
+OPERATIONS := scale-out scale-in scale-up scale-down rolling-restart failover chaos-fe-leader chaos-node chaos-operator disk-failure chaos-network chaos-write-quorum drain-test
 .NOTPARALLEL:
-.PHONY: kind-up up test benchmark status down kind-down test-production
+.PHONY: kind-up up test benchmark status down kind-down test-production $(OPERATIONS)
 kind-up:
 	python3 scripts/lifecycle.py starrocks-operator-support starrocks-operator
 	python3 scripts/prepare.py mutable-orders
@@ -22,7 +24,7 @@ kind-up:
 	python3 scripts/config.py
 	@kind get clusters | rg -qx '$(CLUSTER_NAME)' || kind create cluster --name $(CLUSTER_NAME) --image kindest/node:v1.34.0 --config kind-config.json
 	python3 scripts/load_images.py
-up:
+up: guard-operation-scripts
 	$(HELM) upgrade --install orders-operator https://github.com/StarRocks/starrocks-kubernetes-operator/releases/download/v1.11.8/operator-1.11.8.tgz --namespace starrocks-lab --create-namespace --values operator-values.yaml --wait --timeout 5m
 	$(KUBECTL) apply -f cluster.json
 	$(KUBECTL) rollout status statefulset/orders-fe --timeout=600s
@@ -41,9 +43,10 @@ benchmark:
 	$(RUN) benchmark
 	python3 -c 'import json; d=json.load(open("results/query-benchmark.json")); assert len(d)==3 and all(v["samples"]==20 and v["errors"]==0 for v in d.values()), "incomplete benchmark results"'
 	test -s results/query-benchmark.json
-scale-out scale-in scale-up scale-down rolling-restart failover chaos-fe-leader chaos-node chaos-operator disk-failure chaos-network chaos-write-quorum drain-test:
+$(OPERATIONS): build-observation-report
 	python3 scripts/operations.py $@
-test-production:
+test-production: build-observation-report
+	python3 -c 'from production_observations import require_reporter; require_reporter()'
 	$(MAKE) test
 	$(MAKE) scale-out
 	$(MAKE) scale-in
@@ -70,3 +73,34 @@ kind-down:
 	kind delete cluster --name $(CLUSTER_NAME)
 	docker image rm starrocks-operator-workload:dev
 	rm -rf .build kind-config.json cluster.json workload.json results/kubeconfig
+
+CARGO ?= cargo
+override OBSERVATION_SOURCE := scripts/observation-report
+override OBSERVATION_BUILD := .build/observation-report
+override OBSERVATION_LINK := ../../../greptimedb/docker-compose-cluster/scripts/observation-report
+override OBSERVATION_BRIDGE := ../../../postgres/neon/kubernetes-statefulset/scripts/production_observations.py
+
+.PHONY: guard-operation-scripts guard-observation-build build-observation-report check-observation-report
+guard-operation-scripts:
+	@test -d scripts && test ! -L scripts || { echo 'Operation scripts must use the checkout directory' >&2; exit 1; }
+	@for script in scripts/operations.py scripts/live_observer.py; do \
+	  test -f "$$script" && test ! -L "$$script" || { echo "Expected a regular operation script: $$script" >&2; exit 1; }; \
+	done
+	@test "$$(readlink scripts/production_observations.py)" = "$(OBSERVATION_BRIDGE)" || { echo 'Expected the tracked observation bridge link' >&2; exit 1; }
+	@repo=$$(cd ../.. && pwd -P) && bridge="$$repo/postgres/neon/kubernetes-statefulset/scripts" && \
+	  actual=$$(cd "$$bridge" && pwd -P) && test "$$actual" = "$$bridge" && \
+	  test -f "$$bridge/production_observations.py" && test ! -L "$$bridge/production_observations.py" || { echo 'Observation bridge must be a regular file in the checkout' >&2; exit 1; }
+guard-observation-build: guard-operation-scripts
+	@test "$$(readlink "$(OBSERVATION_SOURCE)")" = "$(OBSERVATION_LINK)" || { echo 'Expected the tracked observation reporter source link' >&2; exit 1; }
+	@test ! -L .build && test ! -L "$(OBSERVATION_BUILD)" || { echo 'Observation reporter build paths must be real directories' >&2; exit 1; }
+	@source=$$(cd "$(OBSERVATION_SOURCE)" && pwd -P) && test "$$source" = "$$(cd ../.. && pwd -P)/greptimedb/docker-compose-cluster/scripts/observation-report" || { echo 'Observation source escaped the checkout' >&2; exit 1; }
+	@for directory in "$(OBSERVATION_SOURCE)/" "$(OBSERVATION_BUILD)"; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo "Refuse linked reporter contents in $$directory" >&2; exit 1; }; \
+	done
+build-observation-report: guard-observation-build
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
+check-observation-report: build-observation-report
+	$(CARGO) fmt --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" -- --check
+	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)" -- -D warnings
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
+	python3 -m unittest discover -s tests -p 'test_production_observations.py'

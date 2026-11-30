@@ -8,7 +8,7 @@ aggregates, native tablet placement, durability settings and physical-copy check
 
 ## Quick start
 
-Prerequisites: Docker, Make, Python 3, kind, kubectl and Helm. This local image
+Prerequisites: Docker, Make, Python 3.10 or newer, kind, kubectl and Helm. This local image
 loader requires native ARM64 images. Allow 16 GiB Docker RAM and 20 GiB free Docker
 disk for imported images and PVCs, plus capacity for existing images.
 
@@ -46,6 +46,12 @@ writer fsyncs attempted/acknowledged/ambiguous IDs outside database PVCs; a sepa
 reader samples known data. Both remain active throughout native repair. Phase
 reports separate read/write successes, failures and latency distributions. Recovery
 requires physical replica checks, fresh progress and complete historical readback.
+
+These targets also need Cargo. They build and check a local Rust phase reporter
+before contacting the cluster. The tracked links in `scripts/`
+use GreptimeDB's reporter source and Neon's host bridge; this example owns its
+binary under `.build/observation-report`. `make up` and `make test` do not need
+the Rust reporter. `make check-observation-report` runs the offline controls.
 
 | Target | Intended native behavior |
 |---|---|
@@ -118,6 +124,11 @@ rows were present after recovery, in addition to all acknowledged rows. A failed
 response therefore did not prove that its whole transaction failed. No mutations
 were replayed to hide that uncertainty. Known baseline reads had zero wrong/missing
 bodies, while the explicit read-error counts above expose availability degradation.
+
+Offline Rust replay matched the original 14 phase reports, including **15,915**
+reads and **168** read errors. The original failed operator attempt remains failed,
+even though it produced a phase report. All 142 retained result files kept their
+original hashes. No Kubernetes operation was rerun for the reporter migration.
 
 Scale-out's saved physical order-table checksums show both BE3 and BE4 owning
 workload tablets. The strengthened gate checks order-table placement on all five

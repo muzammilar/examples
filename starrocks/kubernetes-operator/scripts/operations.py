@@ -9,7 +9,7 @@ import sys
 import time
 
 from live_observer import LiveObserver
-from production_observations import timestamp
+from production_observations import require_reporter, timestamp
 
 ROOT = Path("results")
 os.environ["KUBECONFIG"] = str(ROOT.resolve() / "kubeconfig")
@@ -240,6 +240,7 @@ if mode == "ready":
                 "expected one " + role + " per worker before loading data"
             )
     raise SystemExit(0)
+reporter_sha = require_reporter()
 native_ready()
 observer = LiveObserver(
     case,
@@ -253,7 +254,8 @@ observer = LiveObserver(
         "client",
         "watch",
     ],
-    ROOT,
+    reporter_sha=reporter_sha,
+    root=ROOT,
 )
 log = (ROOT / (case + "-writer.log")).open("w")
 load = subprocess.Popen(

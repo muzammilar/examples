@@ -10,8 +10,9 @@ from production_observations import summarize, timestamp
 
 
 class LiveObserver:
-    def __init__(self, case, command, root=Path("results")):
+    def __init__(self, case, command, *, reporter_sha, root=Path("results")):
         self.case, self.root = case, root
+        self.reporter_sha = reporter_sha
         self.markers = [("before", datetime.now(timezone.utc))]
         self.log = (root / (case + "-reader.log")).open("w")
         self.process = subprocess.Popen(
@@ -55,6 +56,7 @@ class LiveObserver:
             self.root / ("reads-" + self.case + ".jsonl"),
             self.markers,
             datetime.now(timezone.utc),
+            reporter_sha=self.reporter_sha,
         )
         (self.root / (self.case + "-observations.json")).write_text(
             json.dumps(data, indent=2) + "\n"
