@@ -76,3 +76,28 @@ api-test-production:
 .PHONY: publication-stalls
 publication-stalls:
 	$(PYTHON) projects/fuse-publication-stalls/diagnose.py
+
+# Offline qualification publisher: retained inputs only, no live lab calls.
+CMAKE ?= cmake
+override QUALIFICATION_BUILD := .build/qualification-report
+QUALIFICATION_CASE ?=
+QUALIFICATION_RESOURCES ?=
+QUALIFICATION_NATIVE ?=
+QUALIFICATION_LOCKS ?=
+QUALIFICATION_OUTPUT ?=
+.PHONY: guard-qualification-build build-qualification-report check-qualification-report report-qualification
+guard-qualification-build:
+	@test ! -L .build && test ! -L "$(QUALIFICATION_BUILD)" || { echo 'Refuse linked qualification build ancestry'; exit 1; }
+	@if test -d "$(QUALIFICATION_BUILD)"; then \
+	  links=$$(find "$(QUALIFICATION_BUILD)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Refuse linked qualification build contents'; exit 1; }; \
+	fi
+build-qualification-report: guard-qualification-build
+	$(CMAKE) -S scripts/qualification-report -B "$(QUALIFICATION_BUILD)" -DBUILD_TESTING=ON
+	$(CMAKE) --build "$(QUALIFICATION_BUILD)" --parallel 1
+check-qualification-report: build-qualification-report
+	ctest --test-dir "$(QUALIFICATION_BUILD)" --output-on-failure
+	$(PYTHON) -m unittest discover -s tests -p test_qualification_report.py -v
+report-qualification: build-qualification-report
+	@test -n "$(QUALIFICATION_CASE)" && test -n "$(QUALIFICATION_RESOURCES)" && test -n "$(QUALIFICATION_NATIVE)" && test -n "$(QUALIFICATION_LOCKS)" || { echo 'Set QUALIFICATION_CASE, QUALIFICATION_RESOURCES, QUALIFICATION_NATIVE and QUALIFICATION_LOCKS'; exit 1; }
+	$(PYTHON) scripts/report.py "$(QUALIFICATION_CASE)" "$(QUALIFICATION_RESOURCES)" "$(QUALIFICATION_NATIVE)" "$(QUALIFICATION_LOCKS)" $(if $(QUALIFICATION_OUTPUT),--output "$(QUALIFICATION_OUTPUT)",)

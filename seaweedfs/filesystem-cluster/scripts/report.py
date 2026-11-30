@@ -1,32 +1,24 @@
-"""Curate a bounded recovery trial; keep raw logs and unsuccessful trials local."""
+"""Publish native filesystem qualification; retain the shared cgroup parser."""
 
+import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 import control as c
-from production import rows
+
+SOURCE = c.ROOT / "scripts/qualification-report"
+BINARY = c.ROOT / ".build/qualification-report/seaweedfs-qualification-report"
+INPUTS = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp")
 
 
-def operation_summary(path, success_event):
-    data = rows(path)
-    successes = [r for r in data if r.get("event") == success_event]
-    stamps = [r.get("utc_end_ms", r["utc_ms"]) for r in successes]
-    timings = [r["duration_ms"] for r in successes]
-    return {
-        "successes": len(successes),
-        "ambiguous": sum(r.get("event") == "ambiguous" for r in data),
-        "read_rpc_errors": sum(r.get("event") == "read_cycle_fail" for r in data),
-        "max_success_operation_ms": max(timings, default=None),
-        "max_success_completion_gap_ms": max(
-            (b - a for a, b in zip(stamps, stamps[1:])), default=None
-        ),
-        "application_resources": next(
-            (r for r in data if r.get("event") == "resources"), None
-        ),
-    }
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def native_cgroup(row):
@@ -55,127 +47,123 @@ def native_cgroup(row):
     }
 
 
+def existing_report(target, result):
+    if any(path.is_symlink() for path in [target, *target.parents]):
+        raise RuntimeError("Refuse linked report output ancestry")
+    if not target.is_file() or json.loads(target.read_text()) != result:
+        raise RuntimeError("Existing report differs; select a fresh --output path")
+
+
+def sync_directory(path):
+    directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def publish(target, result):
+    target = target.absolute()
+    if any(path.is_symlink() for path in [target, *target.parents]):
+        raise RuntimeError("Refuse linked report output ancestry")
+    if target.exists():
+        existing_report(target, result)
+        sync_directory(target.parent)
+        return
+    fd, temporary = tempfile.mkstemp(prefix="." + target.name + "-", dir=target.parent)
+    try:
+        with os.fdopen(fd, "w") as stream:
+            stream.write(json.dumps(result, indent=2) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        try:
+            os.link(temporary, target)
+        except FileExistsError:
+            existing_report(target, result)
+    finally:
+        os.unlink(temporary)
+        sync_directory(target.parent)
+
+
 def main():
-    case, resources, native, locks = [
-        Path(p).resolve().relative_to(c.ROOT) for p in sys.argv[1:5]
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("case", "resources", "native", "locks"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    if BINARY.resolve() != BINARY or not BINARY.is_file():
+        raise RuntimeError("Run make build-qualification-report before publication")
+    binary_sha = digest(BINARY)
+    source_sha = hashlib.sha256(
+        "".join(digest(SOURCE / name) for name in INPUTS).encode("ascii")
+    ).hexdigest()
+    if (
+        subprocess.check_output(
+            [str(BINARY), "--source-sha256"], text=True, env={}, timeout=30
+        ).strip()
+        != source_sha
+    ):
+        raise RuntimeError("Native qualification reporter is stale; rebuild it")
+    paths = [
+        path.absolute() for path in (args.case, args.resources, args.native, args.locks)
     ]
-    source_ids = {
-        r["sha256"]
-        for name in ("writer.log", "reader.log")
-        for r in rows(case / name)
-        if r.get("event") == "source"
-    }
-    if len(source_ids) != 1:
-        raise RuntimeError(
-            "No unique application source in the original executed evidence"
-        )
-    seed = next(
-        r["run"] for r in rows(case / "reader.log") if r.get("event") == "verified"
-    )
-    candidates = [
-        c.ROOT / "results/fixture.json",
-        *(c.ROOT / "results").glob("retired-fixture-*.json"),
-    ]
-    fixtures = [
-        json.loads(p.read_text())
-        for p in candidates
-        if p.exists() and json.loads(p.read_text())["runs"][0] == seed
-    ]
-    if len(fixtures) != 1:
-        raise RuntimeError("No unique original fixture for the reported reader")
+    for path in paths:
+        if ".." in path.parts:
+            raise RuntimeError("Refuse traversing report inputs")
+        if any(p.is_symlink() for p in [path, *path.parents]):
+            raise RuntimeError("Refuse linked report inputs")
+        path.relative_to(c.ROOT / "results")
+    if (
+        not paths[0].is_dir()
+        or not paths[3].is_dir()
+        or any(not path.is_file() for path in paths[1:3])
+    ):
+        raise RuntimeError("Invalid report input types")
+    resources, native = paths[1:3]
+    helper = c.ROOT / "scripts/resource_report.py"
+    helper_sha = digest(helper)
+    raw_resources_sha, raw_native_sha = digest(resources), digest(native)
     metrics = json.loads(
         subprocess.check_output(
-            [sys.executable, "scripts/resource_report.py", str(resources)], text=True
+            [sys.executable, str(helper), str(resources.relative_to(c.ROOT))],
+            cwd=c.ROOT,
+            text=True,
+            timeout=300,
         )
     )
     storage = json.loads(native.read_text())
-    report = {
-        "classification": "Level-3 batch, initial correctness/recovery diagnostics; no comparative performance winner",
-        "native_versions": (c.ROOT / "results/native-versions.log").read_text().strip(),
-        "final_result": json.loads((case / "result.json").read_text()),
-        "lock_probe": json.loads((locks / "result.json").read_text()),
-        "writer": operation_summary(case / "writer.log", "ack"),
-        "reader_cycles": operation_summary(case / "reader.log", "read_cycle"),
-        "reader_files_per_successful_cycle": fixtures[0]["files"],
-        "environment": metrics["environment"]["environment"],
-        "sampled_stack_memory_peak_bytes": metrics[
-            "sampled_aggregate_memory_peak_bytes"
-        ],
-        "roles": {},
-        "owned_volumes": storage["volumes"],
-        "total_owned_volume_allocated_bytes": sum(
-            v["allocated_bytes"] for v in storage["volumes"].values()
-        ),
-        "native_lifetime_cgroups": {
-            role: native_cgroup(row) for role, row in storage["native_cgroups"].items()
+    envelope = {
+        "resources": {"sha256": raw_resources_sha, "summary": metrics},
+        "native": {
+            "sha256": raw_native_sha,
+            "cgroups": {
+                role: native_cgroup(row)
+                for role, row in storage["native_cgroups"].items()
+            },
         },
-        "compression": {
-            "measured_codec_ratio": None,
-            "reason": "Deterministic SHAKE256 body corpus; no paired compressed/uncompressed trial or isolated compression CPU measurement. Volume allocation includes replication and metadata; it is not a compression ratio.",
-        },
-        "historical_failed_trials": [],
-        "teardown": (
-            json.loads(
-                (
-                    c.ROOT / "results" / ("destroyed-" + fixtures[0]["id"] + ".json")
-                ).read_text()
-            )
-            if (
-                c.ROOT / "results" / ("destroyed-" + fixtures[0]["id"] + ".json")
-            ).exists()
-            else {"completed": False}
-        ),
-        "limits": metrics["limits"]
-        + [
-            "Final resource window includes verification, locks and outage, not just server steady state.",
-            "Historical reads use the seed; newly acknowledged files are checked after recovery through both mounts and all native replicas.",
-            "Both filer gateways were killed; etcd quorum and all three volume servers remained healthy. No disk/quorum/host failure qualification.",
-            "Native cgroup I/O counters are container-lifetime totals. Disk sizes are a later non-atomic snapshot; before-load/peak disk sizing and device latency remain gaps.",
-            "All zones/containers share one Docker VM and host; neither backups nor independent failure domains are established.",
-            "Application resource records cover that C++ process; mount-daemon cost is included separately in its container role.",
-        ],
-        "raw_evidence_sha256": {
-            str(p): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in [
-                case / "result.json",
-                case / "writer.log",
-                case / "reader.log",
-                case / "killed.json",
-                resources,
-                native,
-                locks / "holder.log",
-                locks / "contender.log",
-            ]
-        },
-        "application_source_sha256": next(iter(source_ids)),
     }
-    for actor in metrics["actors"]:
-        report["roles"][
-            actor["name"].removeprefix("/seaweedfs-filesystem-cluster-")
-        ] = {
-            k: actor[k]
-            for k in [
-                "configuration",
-                "counter_deltas",
-                "peak_memory_bytes",
-                "sampled_mean_memory_bytes",
-                "observed_s",
-                "cpu_utilization_pct_one_core_average",
-                "cpu_utilization_pct_one_core_min",
-                "cpu_utilization_pct_one_core_max",
-            ]
-            if k in actor
-        }
-    for path in sorted((c.ROOT / "results").glob("*/status.json")):
-        if not json.loads(path.read_text())["passed"]:
-            report["historical_failed_trials"].append(
-                {
-                    "case": str(path.parent.relative_to(c.ROOT)),
-                    "status_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
-                }
-            )
-    target = c.ROOT / "reports/QUALIFICATION.json"
-    c.save(target, report)
+    if digest(resources) != raw_resources_sha or digest(native) != raw_native_sha:
+        raise RuntimeError("Measurement inputs changed during reduction")
+    result = json.loads(
+        subprocess.check_output(
+            [str(BINARY), str(c.ROOT), *map(str, paths)],
+            input=json.dumps(envelope),
+            text=True,
+            env={},
+            timeout=300,
+        )
+    )
+    if (
+        digest(BINARY) != binary_sha
+        or digest(helper) != helper_sha
+        or hashlib.sha256(
+            "".join(digest(SOURCE / name) for name in INPUTS).encode("ascii")
+        ).hexdigest()
+        != source_sha
+    ):
+        raise RuntimeError("Report tooling changed during publication")
+    target = args.output or c.ROOT / "reports/QUALIFICATION.json"
+    publish(target, result)
     print(target)
 
 

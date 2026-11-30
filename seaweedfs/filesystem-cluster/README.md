@@ -188,3 +188,26 @@ WAL, metadata and cache allocation must not be called a compression ratio.
 - [Filer retry/failover path](https://github.com/seaweedfs/seaweedfs/blob/4.55/weed/mount/wfs_filer_client.go).
 - [Distributed lock routing](https://github.com/seaweedfs/seaweedfs/blob/4.55/weed/mount/weedfs_file_lock.go)
   and [rename implementation](https://github.com/seaweedfs/seaweedfs/blob/4.55/weed/mount/weedfs_rename.go).
+
+## Read-only qualification report
+
+The [native qualification publisher](scripts/qualification-report/README.md)
+reproduces the retained FUSE recovery report, including all three failed trials.
+It requires host CMake 3.25+, a C++20 compiler, nlohmann JSON 3.12+, OpenSSL 3 and
+Python 3.11+. Run `make check-qualification-report` for offline controls, then
+replay the existing evidence to a fresh ignored output:
+
+```sh
+make report-qualification \
+  QUALIFICATION_CASE=results/filer-failure-1795794986589874000 \
+  QUALIFICATION_RESOURCES=results/resources-1795794964839872000.jsonl \
+  QUALIFICATION_NATIVE=results/storage-resources-1795795185528247000.json \
+  QUALIFICATION_LOCKS=results/locks-1795795085890624000 \
+  QUALIFICATION_OUTPUT=results/qualification-replay.json
+```
+
+This command makes no Docker or backend calls. Omitting the output override
+accepts only an identical existing `reports/QUALIFICATION.json`; different
+content requires a fresh path. Shared Python cgroup/resource APIs remain in use
+by the other filesystem projects. Runtime lifecycle and failure targets are
+unchanged. Replaying a report does not rerun or relabel the underlying trial.
