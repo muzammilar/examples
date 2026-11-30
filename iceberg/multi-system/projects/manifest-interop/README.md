@@ -25,7 +25,29 @@ are currently paused; these commands document the existing workflows.
 - `tests/`: offline tests, when present; run the parent lab's controller checks.
 - `docs/`: detailed procedures and limitations, when present.
 - `reports/`: compact tracked measurements, when present.
+- `probe-replay/`: opt-in C++ replay of completed manifest-I/O cases.
 - Raw run histories remain in the parent's ignored `results/`, at their original paths.
+
+## Offline manifest-I/O replay
+
+Run `make check-probe-replay` with a C++20 compiler, CMake 3.25 or newer and
+nlohmann JSON 3.12. Then set `CASE` to the saved manifest-I/O case directory
+containing `invocation.json` and run `make replay-probe CASE="$CASE"`.
+The replay reads the native result, request journal and matching process
+observation for each lane, recalculates the decisions, and checks them against
+the archived verdict. It writes the replay to stdout. Exit 0 indicates agreement
+with the archive, including an archived `"passed": false`. Exit 2 indicates
+incomplete or inconsistent evidence.
+
+Both retained DuckDB cases matched the Python outcome checker for all four
+lanes on the same 2,790,000-row snapshot. Both healthy reads passed the count
+and checksum checks. DuckDB 1.5.5 aborted after the data-manifest connection was
+closed and failed the backend contract. DuckDB 2.0.1 returned the expected SQL
+error and passed the error-handling contract. Eight modified copies with
+inconsistent or missing evidence were rejected. These are saved-result checks.
+Live fault orchestration and source-case validation use the Python controller.
+The [ClickHouse manifest-format failure](reports/CURRENT_INTEROP_RESULTS.json)
+was a separate experiment and remains documented below.
 
 ## Guides
 

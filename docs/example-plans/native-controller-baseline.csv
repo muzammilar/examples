@@ -28,7 +28,7 @@ iceberg/multi-system/projects/duckdb-clickhouse,1,414,373,C++,planned,0
 iceberg/multi-system/projects/duckdb-clickhouse/clickhouse-scanner,9,2776,2623,C++,planned,0
 iceberg/multi-system/projects/duckdb-clickhouse/http,2,297,265,C++,planned,0
 iceberg/multi-system/projects/duckdb-iceberg,7,1966,1849,C++,planned,0
-iceberg/multi-system/projects/manifest-interop,2,774,735,C++,planned,0
+iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,0
 iceberg/trino-minio,2,269,240,C++,planned,0
 juicefs/dependency-recovery,11,1716,1607,Rust,planned,0
 kafka/connect-postgres-enrichment,9,2867,2649,C++,planned,0
