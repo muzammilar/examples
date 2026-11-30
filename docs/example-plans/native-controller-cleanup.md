@@ -64,11 +64,11 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **15,424 original Python lines**, with **8,783 to
-Rust** and **6,641 to C++**. The ledger keeps the provisional owner allocation.
-Actual destination totals include the 147 CephFS lines migrated to C++. Pinot's
-migration retired its two shared-source aliases and the final 113 SlateDB helper
-lines they referenced.
+Validated removed source totals **16,596 original Python lines**, with **9,286 to
+Rust** and **7,310 to C++**. The ledger keeps the provisional owner allocation.
+Actual C++ totals include 147 CephFS lines and 123 SeaweedFS filesystem lines.
+Pinot's migration retired its two shared-source aliases and the final 113 SlateDB
+helper lines they referenced.
 
 After the CedarDB family, the completed controller ports covered SlateDB
 Kubernetes, Ozone S3 recovery and Pinot Kubernetes. The next partial ports use C++
@@ -91,6 +91,7 @@ only after the relevant original Python files can be removed.
 | Rayforce/DuckDB saved snapshots | C++ | 516 | The C++ publisher reproduces both historical seven-file profiles and matched a fresh two-million-trade, 10,000-customer pair. New results bind the imported body verifier in an eight-file receipt. The original source publisher was retired, crediting 103 Python lines. The live controller still uses Python. |
 | Iceberg manifest interoperability | C++ | 774 | Active C++ assessment retired 77 Python lines and reproduced all four recorded lanes on a 2,790,000-row snapshot. The DuckDB 1.5.5 abort remains failed. The DuckDB 2.0.1 SQL error passes the declared interruption contract. The normal target verifies the compiled assessor before starting the lab. Live fault execution remains unrun for this port. |
 | Iceberg storage and compactor recovery | C++ | 7,803 | Both fault controllers now require the [C++ operation reporter](../../iceberg/multi-system/scripts/recovery-operation-report/README.md). Retired 315 Python lines, including replaced test coverage. The active finalizer matched the legacy reducer across seven retained histories, including four failures. An invalid timeline preserved resource evidence and blocked the operation summary. Fresh fault execution remains unrun. |
+| Iceberg compactor evidence | C++ | 2,109 | The normal history verifier retired 546 original Python lines. It reproduced all 72 attestations from the retained interrupted-compaction case, verified exact snapshot IDs above 2^53 and rejected rounded floating-point IDs. Verification and cleanup build the checker before touching lab state. No fresh compactor fault was run for this port. |
 | DuckDB/ClickHouse HTTP | C++ | 297 + 414 | The default HTTP mutation verifier retired 87 original Python lines, including 39 shared test lines. It matched both retained two-million-row invocations and all 40 acknowledgment intervals. The offline cases preserve the live controller's verdict format. A fresh Docker lifecycle with this verifier remains unrun. |
 | DuckDB/ZFS recovery | C++ | 4,260 | The default [C++ boot profile](../../duckdb/zfs-recovery/reports/NATIVE_VM_PACKAGED_RECOVERY.json) passed the two-guest recovery lifecycle and verified 1,038,000 rows. The [opt-in C++ archive controller](../../duckdb/zfs-recovery/guest-archive/runtime-bundle.md) uses the fenced unprivileged exporter. Its built image installed and verified the runtime in an isolated Linux control, cleaned two verified uploads and preserved one failed upload. The full opt-in two-guest lifecycle remains unrun. Zero lines retired. |
 | Garage and shared S3 workload | Rust | 2,710 + 1,800 | Partial. Rust retired 139 Python lines from context preparation and saved reporting. It reproduced all 22 Docker inputs and all report fields across four retained fixtures. The tools image passed 26 offline checks. The [disk replacement diagnostic](../../garage/s3-cluster/reports/RUST_DISK_REPLACEMENT.json) verified 556 new write ACKs and 2,211 required copies. An earlier API suite failed when LIST returned an acknowledged deleted key. Python supplies the default workload, independent reader, physical audit, fault controller and benchmarks. |
@@ -102,6 +103,8 @@ only after the relevant original Python files can be removed.
 | CephFS backup and restore | C++ | 4,619 | The restore publisher retired 147 Python lines from proof validation, device-epoch accounting and report construction. The normal replay matched all 119,214,080 archived bytes and the legacy reducer's current metrics. A fresh output preserved the historical allocation measurement. The shared Python resource reducer remains in use. |
 | Three-signal incident lab | Rust | 2,010 | The report reader retired 131 Python lines. It matched five saved cases with 16,811 responses, six retained readbacks and nine verified fences. Missing or altered fenced histories and linked readback directories now reject publication. |
 | Kubernetes incident platforms | Rust | 2,106 | One shared curator retired 285 Python lines, including replaced tests. Each of the four platforms builds locally. All 12 current replays matched Python, covering 12,240 responses and 41 readbacks. Later captures and metadata fallback explain differences from the original tracked reports. Those reports and their failed verdicts remain preserved. |
+| SeaweedFS filesystem cluster | C++ | 1,985 | The active publisher retired 123 lines of qualification and evidence reduction. It reproduced the original report with eight exact raw input hashes and three failed attempts. Resource and cgroup helpers stay shared with the other filesystem reports. |
+| ZFS storage lab | Rust | 2,581 | The active replay retired 503 Python lines. It verified 297 complete reads, five runtime source rosters and all four native streams totaling 2,556,621,936 bytes. A Git-reconstructed source tree restored the old-layout replay without changing prior results. The default still requires matching current sources. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
