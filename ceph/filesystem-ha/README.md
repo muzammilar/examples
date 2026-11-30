@@ -273,9 +273,9 @@ a C++20 compiler, nlohmann JSON 3.12+ and OpenSSL 3. `make check-backup-report`
 runs its offline controls. Publication reads retained files only; it starts no
 Docker or guest commands. A fresh output path leaves the curated historical
 report untouched. With no output override, an identical existing report is
-preserved and different content is refused. The shared Python resource reducer
-continues serving its existing callers; the native publisher owns restore proof
-validation and report construction.
+preserved and different content is refused. The shared resource command uses the
+native recovery-report reducer. The backup publisher validates the restore proof
+and assembles the report.
 
 ## Deployment limits and next tests
 
@@ -320,3 +320,28 @@ it is not a compression ratio.
   (`Client::_sync_fs`: data, caps/metadata and unsafe-request completion).
 - [Authorization implementation](https://github.com/ceph/ceph/blob/v21.2.0/src/mon/AuthMonitor.cc)
   (`CAPS_UPDATE_NOT_REQD` returns before encoding a keyring).
+
+## Offline report replay
+
+The [shared native resource/fault reducer](scripts/recovery-report/README.md)
+uses one host C++20 build for `resource_report.py` and the base fault publisher.
+`make check-recovery-report` exercises counter resets, timestamp precision,
+missing identity and malformed counter inputs. `make resource-report
+REPORT_RESOURCE=<window>` prints the existing resource JSON API. Backup and both
+kernel report Make commands build that same resource dependency; live lifecycle
+and workload commands are unchanged.
+
+Recreate the retained process-failure diagnostic into a fresh ignored output:
+
+```sh
+make report-fault \
+  REPORT_CASE=results/process-failure-1795840433906362000 \
+  REPORT_RESOURCE=results/resources-1795840429041926000.jsonl \
+  REPORT_NATIVE=results/process-failure-1795840433906362000/resources-after.json \
+  REPORT_OUTPUT=results/process-failure-replay.json
+```
+
+All 42 retained resource windows and both current storage reports matched the
+Python recomputation. Both publishers reject the two older MDS snapshots because
+they lack guest boot IDs. Use a fresh `REPORT_OUTPUT` to replay evidence while
+preserving the historical reports.

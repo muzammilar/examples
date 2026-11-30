@@ -26,8 +26,9 @@ regression yields a null delta. Archive size, allocated blocks, replicated pool
 bytes, Docker counters and guest I/O retain separate scopes. Existing failure
 receipts and all archive bodies remain under their original paths.
 
-The transport continues invoking the unchanged shared `resource_report.py`,
-which also serves other reports. Native `--inputs ROOT MANIFEST CREATE RESTORE`
+The transport continues invoking the stable shared `resource_report.py` command,
+which now delegates to the local native recovery-report reducer and also serves
+the other reports. The backup Make route builds that dependency first. Native `--inputs ROOT MANIFEST CREATE RESTORE`
 selects exactly one observation for each window using the original 60-second
 start/header-command rule and hashes its raw bytes. The transport obtains the
 shared summary, checking the raw hash before and after, then supplies the bounded

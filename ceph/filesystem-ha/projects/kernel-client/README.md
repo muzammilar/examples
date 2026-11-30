@@ -125,8 +125,10 @@ expected count to manufacture a pass. The bounded case passed on 2026-11-27; its
 `kernel_actors.py` manages only example-owned guest units. `mds_failure.py` keeps
 baseline, fault, live readback and library readback in separate evidence paths.
 The existing parent lifecycle still owns all infrastructure and teardown.
-`recovery_report.py CASE BEFORE AFTER OBSERVER NAMESPACE_VERIFY` curates the
-recorded paths; raw data and inspection output remain ignored.
+`recovery_report.py CASE BEFORE AFTER OBSERVER NAMESPACE_VERIFY --output PATH`
+curates the recorded paths; raw data and inspection output remain ignored.
+The optional output selects a fresh replay file; identical existing reports are
+preserved and different existing content is refused.
 
 ## Kernel MDS recovery — 2026-11-27
 
@@ -222,3 +224,16 @@ and kernel/background work must remain visible in the resource report.
 - [Stable 21.2.0 release provenance](https://lists.ceph.io/hyperkitty/list/ceph-users%40ceph.io/thread/HJ5PMOPU3PRX4P63IPDV66RTWSE5VIG5/):
   release SHA `b060042deb05d33e6cc358970cfb8221240bcf3e` matches the daemon output,
   even though the packaged version string also prints `(dev - None)`.
+
+
+## Offline report entry points
+
+The parent now builds the shared native resource reducer before report commands.
+It preserves the existing resource JSON; kernel comparison/recovery scoring stays
+in Python. From the parent directory use `make report-kernel-comparison` with
+`KERNEL_REPORT_CASE`, `KERNEL_REPORT_BEFORE`, `KERNEL_REPORT_AFTER`,
+`KERNEL_REPORT_OBSERVER`, `KERNEL_REPORT_MOUNTS` and `KERNEL_REPORT_REMOUNT`, or
+`make report-kernel-recovery` with the first four plus `KERNEL_REPORT_NAMESPACE`.
+Set `KERNEL_REPORT_OUTPUT` to a fresh ignored file for replay. These commands
+perform no guest or Docker operation. Direct publisher invocation first requires
+`make build-recovery-report` in the parent. Historical curated bytes are retained.

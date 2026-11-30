@@ -129,9 +129,50 @@ guard-backup-report-build:
 build-backup-report: guard-backup-report-build
 	$(CMAKE) -S scripts/backup-report -B "$(BACKUP_REPORT_BUILD)" -DBUILD_TESTING=ON
 	$(CMAKE) --build "$(BACKUP_REPORT_BUILD)" --parallel 1
-check-backup-report: build-backup-report
+check-backup-report: build-backup-report build-recovery-report
 	ctest --test-dir "$(BACKUP_REPORT_BUILD)" --output-on-failure
 	$(PYTHON) -m unittest discover -s tests -p test_backup_metrics.py -v
-report-backup: build-backup-report
+report-backup: build-backup-report build-recovery-report
 	@test -n "$(BACKUP_MANIFEST)" && test -n "$(BACKUP_CREATE)" && test -n "$(BACKUP_RESTORE)" || { echo 'Set BACKUP_MANIFEST, BACKUP_CREATE and BACKUP_RESTORE'; exit 1; }
 	$(PYTHON) scripts/backup_report.py "$(BACKUP_MANIFEST)" "$(BACKUP_CREATE)" "$(BACKUP_RESTORE)" $(if $(BACKUP_REPORT_OUTPUT),--output "$(BACKUP_REPORT_OUTPUT)",)
+
+# Shared offline resource reducer and complete base fault report.
+override RECOVERY_REPORT_BUILD := .build/recovery-report
+REPORT_CASE ?=
+REPORT_RESOURCE ?=
+REPORT_NATIVE ?=
+REPORT_OUTPUT ?=
+.PHONY: guard-recovery-report-build build-recovery-report check-recovery-report resource-report report-fault
+guard-recovery-report-build:
+	@test ! -L .build && test ! -L "$(RECOVERY_REPORT_BUILD)" || { echo 'Refuse linked recovery-report build ancestry'; exit 1; }
+	@if test -d "$(RECOVERY_REPORT_BUILD)"; then \
+	  links=$$(find "$(RECOVERY_REPORT_BUILD)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Refuse linked recovery-report build contents'; exit 1; }; \
+	fi
+build-recovery-report: guard-recovery-report-build
+	$(CMAKE) -S scripts/recovery-report -B "$(RECOVERY_REPORT_BUILD)"
+	$(CMAKE) --build "$(RECOVERY_REPORT_BUILD)" --parallel 1
+check-recovery-report: build-recovery-report
+	$(PYTHON) -m unittest discover -s tests -p test_recovery_report.py -v
+resource-report: build-recovery-report
+	@test -n "$(REPORT_RESOURCE)" || { echo 'Set REPORT_RESOURCE'; exit 1; }
+	$(PYTHON) scripts/resource_report.py "$(REPORT_RESOURCE)"
+report-fault: build-recovery-report
+	@test -n "$(REPORT_CASE)" && test -n "$(REPORT_RESOURCE)" && test -n "$(REPORT_NATIVE)" || { echo 'Set REPORT_CASE, REPORT_RESOURCE and REPORT_NATIVE'; exit 1; }
+	$(PYTHON) scripts/report.py "$(REPORT_CASE)" "$(REPORT_RESOURCE)" "$(REPORT_NATIVE)" $(if $(REPORT_OUTPUT),--output "$(REPORT_OUTPUT)",)
+
+KERNEL_REPORT_CASE ?=
+KERNEL_REPORT_BEFORE ?=
+KERNEL_REPORT_AFTER ?=
+KERNEL_REPORT_OBSERVER ?=
+KERNEL_REPORT_MOUNTS ?=
+KERNEL_REPORT_REMOUNT ?=
+KERNEL_REPORT_NAMESPACE ?=
+KERNEL_REPORT_OUTPUT ?=
+.PHONY: report-kernel-comparison report-kernel-recovery
+report-kernel-comparison: build-recovery-report
+	@test -n "$(KERNEL_REPORT_CASE)" && test -n "$(KERNEL_REPORT_BEFORE)" && test -n "$(KERNEL_REPORT_AFTER)" && test -n "$(KERNEL_REPORT_OBSERVER)" && test -n "$(KERNEL_REPORT_MOUNTS)" && test -n "$(KERNEL_REPORT_REMOUNT)" || { echo 'Set KERNEL_REPORT_CASE/BEFORE/AFTER/OBSERVER/MOUNTS/REMOUNT'; exit 1; }
+	$(PYTHON) projects/kernel-client/report.py "$(KERNEL_REPORT_CASE)" "$(KERNEL_REPORT_BEFORE)" "$(KERNEL_REPORT_AFTER)" "$(KERNEL_REPORT_OBSERVER)" "$(KERNEL_REPORT_MOUNTS)" "$(KERNEL_REPORT_REMOUNT)" $(if $(KERNEL_REPORT_OUTPUT),--output "$(KERNEL_REPORT_OUTPUT)",)
+report-kernel-recovery: build-recovery-report
+	@test -n "$(KERNEL_REPORT_CASE)" && test -n "$(KERNEL_REPORT_BEFORE)" && test -n "$(KERNEL_REPORT_AFTER)" && test -n "$(KERNEL_REPORT_OBSERVER)" && test -n "$(KERNEL_REPORT_NAMESPACE)" || { echo 'Set KERNEL_REPORT_CASE/BEFORE/AFTER/OBSERVER/NAMESPACE'; exit 1; }
+	$(PYTHON) projects/kernel-client/recovery_report.py "$(KERNEL_REPORT_CASE)" "$(KERNEL_REPORT_BEFORE)" "$(KERNEL_REPORT_AFTER)" "$(KERNEL_REPORT_OBSERVER)" "$(KERNEL_REPORT_NAMESPACE)" $(if $(KERNEL_REPORT_OUTPUT),--output "$(KERNEL_REPORT_OUTPUT)",)

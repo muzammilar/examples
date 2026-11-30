@@ -1,5 +1,6 @@
 """Curate one kernel recovery case and measured virtual-disk request costs."""
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ import subprocess
 import sys
 
 import control
+from backup_report import publish
 
 
 def diskstats(guest):
@@ -69,8 +71,14 @@ def native_daemons(before, after, victim):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("case", "before", "after", "observer", "namespace"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
     case, before_path, after_path, observer, namespace_path = [
-        Path(value).resolve() for value in sys.argv[1:]
+        getattr(args, name).resolve()
+        for name in ("case", "before", "after", "observer", "namespace")
     ]
     if (
         not json.loads((case / "status.json").read_text())["passed"]
@@ -226,8 +234,11 @@ def main():
             "Linux diskstats request times are accumulated and truncated to millisecond counters; derived mean times have that resolution limit.",
         ],
     }
-    path = Path(__file__).parent / "reports/KERNEL-MDS-RECOVERY-2026-11-27.json"
-    path.write_text(json.dumps(result, indent=2) + "\n")
+    path = (
+        args.output
+        or Path(__file__).parent / "reports/KERNEL-MDS-RECOVERY-2026-11-27.json"
+    )
+    publish(path, result)
     print(path)
 
 

@@ -1,5 +1,6 @@
 """Curate completed paired trials without changing their original evidence."""
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
@@ -10,6 +11,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from test import events
+from backup_report import publish
 
 
 def disk_totals(snapshot):
@@ -30,8 +32,14 @@ def disk_totals(snapshot):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("case", "before", "after", "observer", "mounts", "remount"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
     case, before_path, after_path, observer, mounts, remount = (
-        Path(value).resolve() for value in sys.argv[1:]
+        getattr(args, name).resolve()
+        for name in ("case", "before", "after", "observer", "mounts", "remount")
     )
     result = json.loads((case / "result.json").read_text())
     if len(result.get("trials", [])) != 6 or not result.get("aggregate"):
@@ -115,9 +123,9 @@ def main():
         receipt = ROOT / "results" / ("destroyed-" + fixture["id"] + ".json")
         if fixture["fsid"] == after["status"]["fsid"] and receipt.exists():
             result["cleanup"] = json.loads(receipt.read_text())
-    target = Path(__file__).parent / "reports/COMPARISON-2026-11-27.json"
+    target = args.output or Path(__file__).parent / "reports/COMPARISON-2026-11-27.json"
     target.parent.mkdir(exist_ok=True)
-    target.write_text(json.dumps(result, indent=2) + "\n")
+    publish(target, result)
     print(target)
 
 
