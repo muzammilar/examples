@@ -1,7 +1,8 @@
 //! Verify the saved recovery run, source roster, and independent pool archives.
 use super::{
     case, entries, field, file, hash_file, hex_digest, invalid, number, optional,
-    optional_directory, parse, read_bytes, require_dir, required, required_bytes, select,
+    optional_directory, parse, read_bytes, require_dir, required, required_bytes, resources,
+    select,
 };
 use serde_json::{Map, Value, json};
 use std::{
@@ -22,20 +23,31 @@ const COMMON_SOURCES: [&str; 9] = [
     "app/test_evidence.py",
     "app/test_lab.py",
 ];
+pub(super) const NATIVE_RESOURCE_SOURCES: [&str; 7] = [
+    "scripts/run.py",
+    "scripts/recovery-report/Cargo.toml",
+    "scripts/recovery-report/Cargo.lock",
+    "scripts/recovery-report/src/main.rs",
+    "scripts/recovery-report/src/case.rs",
+    "scripts/recovery-report/src/cohort.rs",
+    "scripts/recovery-report/src/resources.rs",
+];
 
 pub(super) fn verify_sources(
     root: &Path,
     sources: &BTreeMap<String, String>,
     historical: bool,
 ) -> io::Result<()> {
-    let scripts = if historical && sources.contains_key("run.py") {
-        ["run.py", "resources.py"]
+    let scripts: &[&str] = if historical && sources.contains_key("run.py") {
+        &["run.py", "resources.py"]
+    } else if historical && sources.contains_key("scripts/resources.py") {
+        &["scripts/run.py", "scripts/resources.py"]
     } else {
-        ["scripts/run.py", "scripts/resources.py"]
+        &NATIVE_RESOURCE_SOURCES
     };
     if COMMON_SOURCES
         .into_iter()
-        .chain(scripts)
+        .chain(scripts.iter().copied())
         .any(|name| !sources.contains_key(name))
     {
         return Err(invalid(
@@ -76,7 +88,7 @@ fn run(path: &Path, source_root: &Path, historical: bool) -> io::Result<Value> {
     {
         return Err(invalid("Lifecycle/resource recorder failed"));
     }
-    let sources = required(&path.join("sources.json"))?;
+    let sources: BTreeMap<String, String> = required(&path.join("sources.json"))?;
     verify_sources(source_root, &sources, historical)?;
     let environment: Value = required(&path.join("environment.json"))?;
     let mut header = select(
@@ -87,6 +99,16 @@ fn run(path: &Path, source_root: &Path, historical: bool) -> io::Result<Value> {
         "members_at_start".into(),
         field(&environment, "members")?.clone(),
     );
+    let totals = required::<Value>(&path.join("resource-summary.json"))?;
+    let phases = required::<Value>(&path.join("case-phase-resources.json"))?;
+    if sources.contains_key("scripts/recovery-report/src/resources.rs") {
+        let digest = field(&environment, "resource_reducer_sha256")?;
+        if !digest.as_str().is_some_and(resources::sha256) {
+            return Err(invalid("Missing native resource reducer digest"));
+        }
+        resources::verify_saved(path, &totals, &phases)?;
+        header.insert("resource_reducer_sha256".into(), digest.clone());
+    }
     header.insert(
         "docker".into(),
         Value::Object(select(
@@ -103,8 +125,8 @@ fn run(path: &Path, source_root: &Path, historical: bool) -> io::Result<Value> {
     );
     Ok(json!({
         "id":id,"completion":completion,"sources":sources,"environment":header,
-        "resources":required::<Value>(&path.join("resource-summary.json"))?,
-        "phases":required::<Value>(&path.join("case-phase-resources.json"))?,
+        "resources":totals,
+        "phases":phases,
         "host_controller":optional(&path.join("host-controller-resources.json"))?,
         "teardown":optional(&path.join("teardown-verification.json"))?,
     }))

@@ -52,8 +52,8 @@ zfs/
     ├── README.md
     ├── Makefile
     ├── docker-compose.yml
-    ├── run.py                # host ownership/lock and cgroup resource collection
-    ├── resources.py          # native CPU/memory/disk/byte/IOPS summaries
+    ├── scripts/run.py        # host lifecycle, ownership and cgroup samples
+    ├── scripts/recovery-report/ # Rust recovery and resource evidence
     ├── app/lab.py            # standard-library orchestration; invokes ZFS and fio
     ├── app/observe.py        # independent guest reader and timed native actions
     ├── app/evidence.py       # fsynced histories and native archive gates
@@ -343,6 +343,19 @@ qualification, independent restore of the recursive archives, uncached degraded
 reads, rebuilt-copy isolation, real EIO/disk-full/host loss, beyond-tolerance
 failures and repeated isolated performance comparisons. Native replication restore
 does not qualify every one of these different boundaries.
+
+### Replay resource accounting
+
+The lifecycle collects cgroup samples in Python and reduces the closed
+`resources.jsonl` in Rust. For new runs, publication checks the stream hash,
+saved case boundaries and both derived resource summaries. For an offline replay, run
+`make replay-resources RUN_DIR=results/<cohort>/runs/<run-id>` with a JSON object
+on stdin mapping each case ID to its `phase_boundaries_ns`. Use `{}` for
+whole-run totals alone.
+
+The native sums and rates matched all **12 retained streams**, **10,357 samples**
+and **25 phase windows**, with 41 input hashes unchanged. The five-run archived
+recovery report was also replayed. A fresh Docker/QEMU lifecycle remains unrun.
 
 ## Benchmark method
 

@@ -1,6 +1,7 @@
 //! Verify saved ZFS recovery evidence without contacting Docker or a guest.
 mod case;
 mod cohort;
+mod resources;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::de::DeserializeOwned;
@@ -190,10 +191,17 @@ fn publish(root: &Path, value: &Value) -> io::Result<()> {
 
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let [results] = args.as_slice() else {
-        return Err(invalid("Usage: zfs-recovery-report RESULTS_DIR"));
-    };
     let root = env::current_dir()?;
+    if let [mode, run] = args.as_slice()
+        && mode == "--resources"
+    {
+        return resources::cli(&root, Path::new(run));
+    }
+    let [results] = args.as_slice() else {
+        return Err(invalid(
+            "Usage: zfs-recovery-report RESULTS_DIR | --resources RUN_DIR",
+        ));
+    };
     let results = owned_directory(&root, Path::new(results), "results")?;
     let source = env::var_os("SOURCE_ROOT")
         .filter(|root| !root.is_empty())

@@ -14,10 +14,10 @@ import hashlib
 import shutil
 import resource
 
-import resources
-
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "zfs-storage-lab"
+REPORT = ROOT / ".build/recovery-report/release/zfs-recovery-report"
+REPORT_SOURCE = ROOT / "scripts/recovery-report"
 PROBE = r"""
 import json,os
 from pathlib import Path
@@ -76,6 +76,28 @@ def save(path, value):
         stream.write("\n")
         stream.flush()
         os.fsync(stream.fileno())
+
+
+def resource_reducer_digest():
+    with REPORT.open("rb") as binary:
+        return hashlib.file_digest(binary, "sha256").hexdigest()
+
+
+def reduce_resources(run, boundaries, binary_digest):
+    if resource_reducer_digest() != binary_digest:
+        raise RuntimeError("Native resource reducer changed during the run")
+    report = subprocess.run(
+        [REPORT, "--resources", run],
+        input=json.dumps(boundaries),
+        text=True,
+        stdout=subprocess.PIPE,
+        cwd=ROOT,
+        check=True,
+        timeout=60,
+    )
+    if resource_reducer_digest() != binary_digest:
+        raise RuntimeError("Native resource reducer changed during reduction")
+    return json.loads(report.stdout)
 
 
 def execute(arguments, run):
@@ -167,6 +189,7 @@ def execute(arguments, run):
 def main():
     wall_started, cpu_started = time.monotonic(), time.process_time()
     children_started = resource.getrusage(resource.RUSAGE_CHILDREN)
+    reducer_digest = resource_reducer_digest()
     results = ROOT / os.environ.get("RESULTS_DIR", "results/manual")
     results = results.resolve()
     if not results.is_relative_to((ROOT / "results").resolve()):
@@ -201,6 +224,7 @@ def main():
                 "source_revision": subprocess.check_output(
                     ["git", "rev-parse", "HEAD"], text=True, cwd=ROOT
                 ).strip(),
+                "resource_reducer_sha256": reducer_digest,
                 "scope": "One-host QEMU TCG guests; all roles share Docker VM and host. Other independent functional labs may run concurrently. Diagnostic, not a performance comparison. Images and exact resources recorded; guest versions in versions.json.",
             },
         )
@@ -252,7 +276,9 @@ def main():
                 str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in [
                     ROOT / "scripts/run.py",
-                    ROOT / "scripts/resources.py",
+                    REPORT_SOURCE / "Cargo.toml",
+                    REPORT_SOURCE / "Cargo.lock",
+                    *sorted((REPORT_SOURCE / "src").glob("*.rs")),
                     ROOT / "Makefile",
                     ROOT / "docker-compose.yml",
                     ROOT / "vm/Dockerfile",
@@ -323,20 +349,21 @@ def main():
                 "sampler_stopped": not thread.is_alive(),
             },
         )
-        records = [
-            json.loads(line)
-            for line in (run / "resources.jsonl").read_text().splitlines()
-        ]
-        save(run / "resource-summary.json", resources.summarize(records))
-        phase_summaries = {}
+        if thread.is_alive():
+            raise RuntimeError("resource recorder did not stop; raw evidence preserved")
+        boundaries = {}
         for path in set((results / "cases").glob("*/result.json")) - previous_cases:
             case = json.loads(path.read_text())
             if "phase_boundaries_ns" in case:
-                phase_summaries[path.parent.name] = resources.summarize_phases(
-                    records, case["phase_boundaries_ns"]
-                )
-        save(run / "case-phase-resources.json", phase_summaries)
-        if failures or thread.is_alive():
+                boundaries[path.parent.name] = case["phase_boundaries_ns"]
+        report = reduce_resources(run, boundaries, reducer_digest)
+        save(run / "resource-summary.json", report["roles"])
+        save(run / "case-phase-resources.json", report["phases"])
+        save(
+            run / "resource-evidence.json",
+            {"raw_sha256": report["raw_sha256"], "phase_boundaries": boundaries},
+        )
+        if failures:
             raise RuntimeError("resource recorder failed; raw evidence preserved")
         raise SystemExit(result.returncode)
 

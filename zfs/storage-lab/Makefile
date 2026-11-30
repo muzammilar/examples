@@ -19,7 +19,7 @@ RUN := python3 scripts/run.py
 keys:
 	@mkdir -p state/ssh "$(RESULTS_DIR)"
 	@test -f state/ssh/id_ed25519 || ssh-keygen -q -t ed25519 -N '' -f state/ssh/id_ed25519
-build: keys
+build: keys build-recovery-report
 	$(COMPOSE) build source
 
 docker-up: build
@@ -28,7 +28,7 @@ up:
 	@mkdir -p "$(RESULTS_DIR)"
 	$(RUN) up
 unit-test: check-report
-	python3 -m unittest test_resources test_lifecycle test_observe_process
+	python3 -m unittest test_lifecycle test_observe_process
 	$(COMPOSE) run --rm --entrypoint python3 runner -m unittest discover -s /opt/lab/app -p 'test_*.py'
 
 test: unit-test
@@ -62,6 +62,12 @@ CARGO ?= cargo
 override REPORT_MANIFEST := scripts/recovery-report/Cargo.toml
 override REPORT_TARGET := .build/recovery-report
 .PHONY: guard-report-build check-report
+.PHONY: build-recovery-report replay-resources
+up test benchmark status down docker-down: build-recovery-report
+build-recovery-report: guard-report-build
+	@$(CARGO) build --locked --release --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+replay-resources: build-recovery-report
+	@"$(REPORT_TARGET)/release/zfs-recovery-report" --resources "$(RUN_DIR)"
 guard-report-build:
 	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
 	@if test -d "$(REPORT_TARGET)"; then \
