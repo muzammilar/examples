@@ -4,7 +4,7 @@ import unittest
 from copy import deepcopy
 from unittest.mock import patch
 
-from control import SERVICES, check_survivors, data_target, distributions, volumes
+from control import SERVICES, check_survivors, data_target, volumes
 
 
 class Guards(unittest.TestCase):
@@ -22,11 +22,6 @@ class Guards(unittest.TestCase):
             after["etcd1"]["State"][field] = "changed"
             with self.assertRaisesRegex(RuntimeError, "survivor"):
                 check_survivors(before, after, "volume0")
-
-    def test_nearest_rank_p99_on_small_sample_is_maximum(self):
-        self.assertEqual(
-            distributions([{"seconds": i} for i in range(1, 21)])["p99_ms"], 20000
-        )
 
 
 class Ownership(unittest.TestCase):

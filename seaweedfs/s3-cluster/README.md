@@ -321,6 +321,12 @@ receipts. Seven older hash-only captures remain available as historical evidence
 All 18 input hashes stayed unchanged. A fresh etcd recovery run with the native
 audit remains unrun.
 
+The fault controller uses Rust to summarize the closed reader and writer
+journals before publishing. Offline replay matched **51 phase windows** in
+**10 cases**, including **8,433 write ACKs**, **4 ambiguous writes** and
+**15,357 successful GETs**. Python still owns the cumulative history, workload
+lifecycle and independent readback. A fresh Compose fault run remains unrun.
+
 ## Previous recovery measurements (2026-11-15)
 
 2026-11-15, Apple M4 Pro; Docker Linux aarch64, 11 CPUs / 24.42 GiB RAM.

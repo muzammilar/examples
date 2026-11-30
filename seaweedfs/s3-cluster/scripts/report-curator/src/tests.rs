@@ -19,6 +19,60 @@ fn mark_file(root: &Path, name: &str, nanos: u32) -> io::Result<()> {
 }
 
 #[test]
+fn live_fault_summary_preserves_stage_bounds_and_nearest_rank() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let markers = concat!(
+        "{\"phase\":\"before\",\"time\":0}\n",
+        "{\"phase\":\"outage\",\"time\":21}\n",
+        "{\"phase\":\"end\",\"time\":25}\n"
+    );
+    fs::write(root.join("phases.jsonl"), markers)?;
+    let writes: String = (1..=20)
+        .map(|value| json!({"stage":"ack","time":value,"seconds":value}).to_string() + "\n")
+        .collect();
+    fs::write(root.join("churn.jsonl"), writes)?;
+    let reads = concat!(
+        "{\"stage\":\"get\",\"time\":20,\"seconds\":0.001}\n",
+        "{\"stage\":\"get_error\",\"time\":21,\"seconds\":0.01}\n",
+        "{\"stage\":\"get\",\"time\":23,\"seconds\":0.002}\n"
+    );
+    fs::write(root.join("reader.jsonl"), reads)?;
+    let result = fault::observations(root)?;
+    let phases = &result["phases"];
+    assert_eq!(phases["before"]["ack"]["p50_ms"], 10000.0);
+    assert_eq!(phases["before"]["ack"]["p99_ms"], 20000.0);
+    assert_eq!(phases["before"]["get_error"]["count"], 0);
+    assert_eq!(phases["outage"]["get_error"]["count"], 1);
+    assert_eq!(phases["outage"]["get_error"]["ops_per_second"], 0.25);
+    assert_eq!(result["longest_read_completion_gap_seconds"], 20.0);
+    fs::write(root.join("phases.jsonl"), markers.replace("25", "21"))?;
+    assert!(
+        fault::observations(root)
+            .unwrap_err()
+            .to_string()
+            .contains("strictly increasing")
+    );
+    fs::write(root.join("phases.jsonl"), markers)?;
+    fs::write(root.join("reader.jsonl"), reads.trim_end())?;
+    assert!(
+        fault::observations(root)
+            .unwrap_err()
+            .to_string()
+            .contains("Incomplete durable")
+    );
+    fs::write(root.join("reader.jsonl"), reads)?;
+    fs::remove_file(root.join("churn.jsonl"))?;
+    assert!(
+        fault::observations(root)
+            .unwrap_err()
+            .to_string()
+            .contains("requires acknowledged writes")
+    );
+    Ok(())
+}
+
+#[test]
 fn failed_multipart_publication_remains_visible_without_creating_an_ack() -> io::Result<()> {
     let temporary = tempfile::tempdir()?;
     let root = temporary.path();

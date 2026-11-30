@@ -14,7 +14,7 @@ REPORTER = (
 
 def reporter():
     if not REPORTER.is_file() or REPORTER.resolve() != REPORTER:
-        raise RuntimeError("Run make build-report-native before auditing metadata")
+        raise RuntimeError("Run make build-report-native before running native checks")
     return REPORTER
 
 

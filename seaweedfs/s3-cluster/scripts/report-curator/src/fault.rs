@@ -4,7 +4,7 @@ use chrono::DateTime;
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::File,
     io::{self, BufRead, BufReader},
     path::Path,
@@ -47,6 +47,7 @@ struct Mark {
 struct Operation {
     stage: String,
     time: Option<f64>,
+    seconds: Option<f64>,
 }
 
 impl Operation {
@@ -77,6 +78,122 @@ fn docker_timestamp(stamp: &str) -> io::Result<f64> {
     // nanosecond text followed by Python's microsecond timestamp conversion.
     let parsed = DateTime::parse_from_rfc3339(stamp).map_err(io::Error::other)?;
     Ok(parsed.timestamp_micros() as f64 / 1_000_000.0)
+}
+
+const STAGES: [&str; 4] = ["ack", "ambiguous", "get", "get_error"];
+
+fn latencies(mut samples: Vec<f64>, elapsed: f64) -> io::Result<Value> {
+    let count = samples.len();
+    let rate = count as f64 / elapsed;
+    if !elapsed.is_finite() || !rate.is_finite() {
+        return Err(invalid("Fault phase contains an invalid duration or rate"));
+    }
+    let mut report = json!({"count": count, "ops_per_second": rate});
+    if count > 0 {
+        samples.sort_unstable_by(f64::total_cmp);
+        report["p50_ms"] = json!(samples[(count * 50).div_ceil(100) - 1]);
+        report["p99_ms"] = json!(samples[(count * 99).div_ceil(100) - 1]);
+        report["max_ms"] = json!(samples[count - 1]);
+    }
+    Ok(report)
+}
+
+pub(super) fn observations(case: &Path) -> io::Result<Value> {
+    let mut marks = Vec::new();
+    let mut names = BTreeSet::new();
+    records(&case.join("phases.jsonl"), |mark: Mark| {
+        if !mark.time.is_finite()
+            || mark.phase.is_empty()
+            || marks
+                .last()
+                .is_some_and(|prior: &Mark| prior.time >= mark.time)
+            || !names.insert(mark.phase.clone())
+        {
+            return Err(invalid(
+                "Fault phases are repeated or not strictly increasing",
+            ));
+        }
+        marks.push(mark);
+        Ok(())
+    })?;
+    if marks.len() < 2 {
+        return Err(invalid("Fault measurements need a complete phase window"));
+    }
+    let mut windows: Vec<[Vec<f64>; 4]> = (1..marks.len()).map(|_| Default::default()).collect();
+    let mut totals = [0_u64; 4];
+    let mut observe = |event: &Operation, stage: usize| -> io::Result<f64> {
+        let time = event.timestamp()?;
+        let duration = event
+            .seconds
+            .map(|secs| secs * 1000.0)
+            .filter(|ms| ms.is_finite() && *ms >= 0.0)
+            .ok_or_else(|| invalid("Invalid operation latency in fault journal"))?;
+        totals[stage] += 1;
+        if let Some(window) = marks
+            .partition_point(|mark| mark.time <= time)
+            .checked_sub(1)
+            .and_then(|i| windows.get_mut(i))
+        {
+            window[stage].push(duration);
+        }
+        Ok(time)
+    };
+    records(&case.join("churn.jsonl"), |event: Operation| {
+        match event.stage.as_str() {
+            "ack" => {
+                observe(&event, 0)?;
+            }
+            "ambiguous" => {
+                observe(&event, 1)?;
+            }
+            "attempt" => (),
+            _ => return Err(invalid("Unexpected writer event")),
+        }
+        Ok(())
+    })?;
+    let mut last = marks[0].time;
+    let mut gap = 0.0_f64;
+    let mut successful = false;
+    let mut wrong = 0_u64;
+    records(&case.join("reader.jsonl"), |event: Operation| {
+        match event.stage.as_str() {
+            "get" => {
+                let current = observe(&event, 2)?;
+                if successful && current < last {
+                    return Err(invalid("Reader completion times moved backwards"));
+                }
+                gap = gap.max(current - last);
+                last = current;
+                successful = true;
+            }
+            "get_error" => {
+                observe(&event, 3)?;
+            }
+            "wrong" => wrong += 1,
+            _ => return Err(invalid("Unexpected reader event")),
+        }
+        Ok(())
+    })?;
+    if totals[0] == 0 || !successful {
+        return Err(invalid(
+            "Fault report requires acknowledged writes and successful reads",
+        ));
+    }
+    let mut phases = serde_json::Map::new();
+    for (pair, window) in marks.windows(2).zip(windows) {
+        let elapsed = pair[1].time - pair[0].time;
+        let mut result = serde_json::Map::from_iter([("seconds".into(), json!(elapsed))]);
+        for (stage, samples) in STAGES.into_iter().zip(window) {
+            result.insert(stage.into(), latencies(samples, elapsed)?);
+        }
+        phases.insert(pair[0].phase.clone(), Value::Object(result));
+    }
+    Ok(json!({
+        "phases": phases,
+        "writer": {"ack": totals[0], "ambiguous": totals[1]},
+        "reader": {"get": totals[2], "get_error": totals[3], "wrong": wrong},
+        "longest_read_completion_gap_seconds": gap,
+    }))
 }
 
 pub(super) fn summarize(case: &Path, name: &str) -> io::Result<Value> {

@@ -1,7 +1,6 @@
 """SeaweedFS-specific fault control; independent SDK traffic and native audits."""
 
 import json
-import math
 import os
 import shutil
 import subprocess
@@ -9,9 +8,9 @@ import sys
 import time
 import uuid
 from contextlib import ExitStack
-from itertools import pairwise
 from pathlib import Path
 
+from metadata_audit import reporter
 from witness import attempted_objects, records
 from witness_archive import archive_oracles
 
@@ -264,57 +263,12 @@ def progress(directory, processes, since, seconds=60):
     raise RuntimeError("no live read/write progress within bounded wait")
 
 
-def distributions(events):
-    result = {"count": len(events)}
-    if not events:
-        return result
-    values = sorted(e["seconds"] * 1000 for e in events)
-    result |= {
-        f"p{p}_ms": values[math.ceil(len(values) * p / 100) - 1] for p in [50, 99]
-    }
-    result["max_ms"] = values[-1]
-    return result
-
-
 def report(directory):
-    marks = records(directory / "phases.jsonl")
-    reads = records(directory / "reader.jsonl")
-    writes = [r for r in records(directory / "churn.jsonl") if r["stage"] != "attempt"]
-    sections = {}
-    for begin, end in pairwise(marks):
-        duration = end["time"] - begin["time"]
-        section = {"seconds": duration}
-        for stage, events in [
-            ("ack", writes),
-            ("ambiguous", writes),
-            ("get", reads),
-            ("get_error", reads),
-        ]:
-            subset = [
-                e
-                for e in events
-                if e["stage"] == stage and begin["time"] <= e["time"] < end["time"]
-            ]
-            section[stage] = distributions(subset) | {
-                "ops_per_second": len(subset) / duration
-            }
-        sections[begin["phase"]] = section
-    success_times = [marks[0]["time"]] + [
-        r["time"] for r in reads if r["stage"] == "get"
-    ]
+    observed = json.loads(
+        run([str(reporter()), "fault-observations", str(directory)], env={}, timeout=30)
+    )
     history_values = history()
-    return {
-        "phases": sections,
-        "writer": {
-            s: sum(r["stage"] == s for r in writes) for s in ["ack", "ambiguous"]
-        },
-        "reader": {
-            s: sum(r["stage"] == s for r in reads)
-            for s in ["get", "get_error", "wrong"]
-        },
-        "longest_read_completion_gap_seconds": max(
-            b - a for a, b in pairwise(success_times)
-        ),
+    return observed | {
         "cumulative_ack_objects": sum(v["acked"] for v in history_values),
         "histories": len([p for p in BASE.glob("fault-*") if p.is_dir()]),
     }

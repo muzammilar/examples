@@ -237,9 +237,10 @@ fn run() -> io::Result<()> {
         }
         [root] => summarize(Path::new(root))?,
         [mode, path] if mode == "resources" => resources::report(Path::new(path))?,
+        [mode, path] if mode == "fault-observations" => fault::observations(Path::new(path))?,
         _ => {
             return Err(invalid(
-                "Usage: seaweedfs-saved-report RESULTS_DIR | resources WINDOW | metadata-revision | metadata-proof",
+                "Usage: seaweedfs-saved-report RESULTS_DIR | resources WINDOW | fault-observations CASE_DIR | metadata-revision | metadata-proof",
             ));
         }
     };
