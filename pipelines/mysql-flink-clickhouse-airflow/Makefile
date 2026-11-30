@@ -59,5 +59,19 @@ remove:
 	$(PYTHON) scripts/control.py down
 docker-down: ## Destroy verified example-owned infrastructure.
 	$(PYTHON) scripts/control.py docker-down
-report:
+report: build-report-evidence
 	$(PYTHON) scripts/curate.py
+
+override REPORT_SOURCE := report-evidence
+override REPORT_BUILD := .build/report-evidence
+.PHONY: guard-report-evidence build-report-evidence check-report-evidence
+guard-report-evidence:
+	@test ! -L .build || { echo 'Refuse linked report build state' >&2; exit 1; }
+	@for directory in "$(REPORT_SOURCE)" "$(REPORT_BUILD)"; do \
+	  test ! -L "$$directory" && { test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; }; } || { echo "Refuse linked report checker contents in $$directory" >&2; exit 1; }; \
+	done
+build-report-evidence: guard-report-evidence
+	cmake -S "$(REPORT_SOURCE)" -B "$(REPORT_BUILD)" -DCMAKE_BUILD_TYPE=Release
+	cmake --build "$(REPORT_BUILD)" --parallel 1
+check-report-evidence: build-report-evidence
+	CDC_CHECK_REPORT_EVIDENCE=1 $(PYTHON) -m unittest discover -s tests -p test_report_evidence.py

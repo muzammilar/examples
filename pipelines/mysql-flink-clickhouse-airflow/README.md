@@ -55,7 +55,16 @@ A DAG retries the same signal identity instead of creating another backfill.
 run independently against retained initialized state. `make test-production` runs
 them serially after the transaction-visibility control. `make verify` reconciles
 existing data without reseeding. `make report` refuses to publish a passing
-qualification unless the latest required case of every type passed.
+qualification unless the latest required case of every type passed. It uses
+C++20, CMake 3.25+ and nlohmann-json 3.12+ for local evidence checks.
+`make check-report-evidence` runs offline controls for case identity,
+live-operation journals and publication. The five Docker lifecycle commands
+use the Go workload and Python controller and do not require a host C++ compiler.
+
+The native case reporter reproduced the four retained passing cases and their
+operation summaries from the original artifacts. Full publication replay kept all
+six failed attempts and all three resource windows. The 89 retained input hashes
+matched. This check reused saved evidence without rerunning the pipeline.
 
 The [recovery guide](docs/RECOVERY.md) records the exact case boundaries, controller
 failures, corrections and unrun future faults. Failed statuses remain failed even

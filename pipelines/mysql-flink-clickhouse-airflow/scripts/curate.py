@@ -1,13 +1,18 @@
 """Publish compact numeric evidence; retain failed attempts and raw-file provenance."""
 
+import hashlib
 import json
-from collections import Counter
-import math
+import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+BINARY = ROOT / ".build/report-evidence/cdc-report-evidence"
+NATIVE_INPUTS = tuple(
+    ROOT / "report-evidence" / name for name in ("CMakeLists.txt", "main.cpp")
+)
 KINDS = [
     "read-committed-control",
     "connector-lifecycle",
@@ -20,74 +25,48 @@ def load(path):
     return json.loads(path.read_text())
 
 
-def records(path):
-    return [
-        json.loads(line)
-        for line in path.read_text().splitlines()
-        if line.startswith("{")
-    ]
+def digest(path):
+    if not path.is_file() or any(part.is_symlink() for part in (path, *path.parents)):
+        raise RuntimeError("Expected a regular native report input: " + str(path))
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def timing(rows, field="duration_ms"):
-    values = sorted(r[field] for r in rows if field in r)
-    if not values:
-        return {"samples": 0}
-    return {
-        "samples": len(values),
-        "unit": "ms",
-        "mean": sum(values) / len(values),
-        **{
-            name: values[min(len(values) - 1, math.ceil(len(values) * q) - 1)]
-            for name, q in [
-                ("p50", 0.5),
-                ("p95", 0.95),
-                ("p99", 0.99),
-                ("p999", 0.999),
-                ("max", 1),
-            ]
-        },
-        "scope": "One-sweep diagnostic nearest-rank estimates; sparse tails are not stable percentiles",
-    }
+def native_identity():
+    sources = "".join(digest(path) for path in NATIVE_INPUTS)
+    return hashlib.sha256(sources.encode("ascii")).hexdigest(), digest(BINARY)
 
 
-def operation_summary(path):
-    result = {}
-    for role in ["writer", "reader"]:
-        source = path / (role + ".jsonl")
-        if not source.exists():
-            continue
-        rows = records(source)
-        events = ["ack"] if role == "writer" else ["read", "recent-read"]
-        for event in events:
-            for phase in sorted(
-                {r.get("phase", "unknown") for r in rows if r.get("event") == event}
-            ):
-                selected = [
-                    r
-                    for r in rows
-                    if r.get("event") == event and r.get("phase", "unknown") == phase
-                ]
-                result[event + ":" + phase] = {
-                    "operation_latency": timing(selected),
-                    "results": {
-                        name: sum(r.get("result", "ack") == name for r in selected)
-                        for name in sorted({r.get("result", "ack") for r in selected})
-                    },
-                }
-                visible = [r for r in selected if r.get("result") == "visible"]
-                if visible:
-                    result[event + ":" + phase][
-                        "sampled_first_visibility_upper_bound"
-                    ] = timing(visible, "ack_age_ms")
-                    result[event + ":" + phase]["distinct_anchors"] = len(
-                        {r["id"] for r in visible}
-                    )
-    return result
+def case_summary(path, status, identity):
+    if native_identity() != identity:
+        raise RuntimeError("Native report checker changed during publication")
+    result = subprocess.run(
+        [BINARY, ROOT],
+        input=json.dumps(
+            {"evidence": str(path.relative_to(ROOT)), "status": status}, allow_nan=False
+        ),
+        text=True,
+        capture_output=True,
+        timeout=120,
+        env={},
+    )
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Native case report failed")
+    if native_identity() != identity:
+        raise RuntimeError("Native report checker changed during publication")
+    return json.loads(result.stdout)
 
 
-def main():
+def case_file(path):
+    if not path.is_file() or path.resolve() != path:
+        raise RuntimeError("Expected an owned regular case file: " + str(path))
+    return path
+
+
+def select_cases():
+    root = ROOT / "results/cases"
     markers = sorted(
-        (ROOT / "results/cases").glob("*/status.json"),
+        (case_file(path) for path in root.glob("*/status.json")),
         key=lambda p: p.stat().st_mtime_ns,
     )
     if not markers:
@@ -102,83 +81,71 @@ def main():
         if not value["passed"]:
             failed.append({"evidence": str(marker.parent.relative_to(ROOT)), **value})
         if value["kind"] in KINDS:
-            latest[value["kind"]] = marker
-    if set(latest) != set(KINDS) or any(not load(p)["passed"] for p in latest.values()):
+            latest[value["kind"]] = (marker, value)
+    if set(latest) != set(KINDS) or any(
+        value["passed"] is not True for _, value in latest.values()
+    ):
         raise RuntimeError(
             "The latest required case set has not passed; preserve and diagnose it"
         )
+    runs_with_status = {marker.parent for marker in markers}
+    newest_completed = markers[-1].stat().st_mtime_ns
+    began = {
+        kind: case_file(marker.with_name("case.json")).stat().st_mtime_ns
+        for kind, (marker, _) in latest.items()
+    }
+    for manifest in root.glob("*/case.json"):
+        if manifest.parent in runs_with_status:
+            continue
+        case = load(case_file(manifest))
+        if case["kind"] not in KINDS:
+            continue
+        threshold = (
+            began[case["kind"]] if case["fixture"] == fixture else newest_completed
+        )
+        if manifest.stat().st_mtime_ns >= threshold:
+            raise RuntimeError("Required case has no terminal status: " + str(manifest))
+    return fixture, latest, failed
 
-    cases = {}
-    for kind, marker in latest.items():
-        path = marker.parent
-        case = {
-            "status": load(marker),
-            "evidence": str(path.relative_to(ROOT)),
-            "operations": operation_summary(path),
-            "executed_source_manifest": load(path / "source-manifest.json"),
-        }
-        if kind == "read-committed-control":
-            case["isolation"] = load(path / "isolation.json")
-        else:
-            for name in [
-                "reconciled",
-                "durability",
-                "compression",
-                "replicas",
-                "disk-settled",
-                "reconciliation-dag",
-            ]:
-                case[name] = load(path / (name + ".json"))
-            case["disk_phases"] = []
-            for disk in sorted(path.glob("disk-*.json")):
-                measured = load(disk)
-                by_role = Counter()
-                for volume in measured["volumes"].values():
-                    by_role[volume["role"]] += volume["allocated_bytes"]
-                case["disk_phases"].append(
-                    {
-                        "evidence": str(disk.relative_to(ROOT)),
-                        "allocated_data_bytes": measured["allocated_data_bytes"],
-                        "allocated_bytes_by_role": dict(by_role),
-                        "external_journal_logical_bytes": measured[
-                            "external_journal_logical_bytes"
-                        ],
-                    }
-                )
-            for name in [
-                "pause",
-                "resume",
-                "schema-change",
-                "backfill",
-                "initial-snapshot-preserved",
-                "connect-held",
-                "connect-recovery",
-                "taskmanager1-held",
-                "taskmanager1-recovery",
-            ]:
-                if (path / (name + ".json")).exists():
-                    case[name] = load(path / (name + ".json"))
-            if kind == "connector-lifecycle":
-                status = case["pause"]["status"]
-                if (
-                    status["connector"]["state"] != "PAUSED"
-                    or not status["tasks"]
-                    or any(t["state"] != "PAUSED" for t in status["tasks"])
-                ):
-                    raise RuntimeError("The actual paused task was not proved")
-            if kind == "backfill-recovery":
-                source = ROOT / case["backfill"]["evidence"]
-                notices = load(source / "backfill-notifications.json")
-                case["backfill_notification_counts"] = dict(
-                    Counter(n["type"] for n in notices)
-                )
-                case["backfill_notifications"] = [
-                    n
-                    for n in notices
-                    if n["type"] in ["STARTED", "TABLE_SCAN_COMPLETED", "COMPLETED"]
-                ]
-                case["backfill_dag_tasks"] = load(source / "margin_backfill-tasks.json")
-        cases[kind] = case
+
+def publish(destination, report):
+    if destination.parent.resolve() != destination.parent or destination.is_symlink():
+        raise RuntimeError("Refuse linked qualification report destination")
+    destination.parent.mkdir(exist_ok=True)
+    with tempfile.NamedTemporaryFile(
+        mode="w",
+        encoding="utf-8",
+        dir=destination.parent,
+        prefix=".qualification-",
+        delete=False,
+    ) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(report, stream, indent=2, allow_nan=False)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+            stream.close()
+            os.replace(temporary, destination)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def main():
+    identity = native_identity()
+    compiled = subprocess.check_output(
+        [BINARY, "--source-sha256"], text=True, timeout=15, env={}
+    ).strip()
+    if compiled != identity[0] or native_identity() != identity:
+        raise RuntimeError(
+            "Native report checker is stale; run make build-report-evidence"
+        )
+    selected = select_cases()
+    fixture, latest, failed = selected
+    cases = {
+        kind: case_summary(marker.parent, status, identity)
+        for kind, (marker, status) in latest.items()
+    }
 
     streams = []
     for path in sorted((ROOT / "results").glob("resources-*.jsonl")):
@@ -196,7 +163,7 @@ def main():
         ):
             streams.append((path, header))
     coverage = {}
-    for kind, marker in latest.items():
+    for kind, (marker, _) in latest.items():
         begin = (marker.parent / "case.json").stat().st_mtime_ns
         finish = marker.stat().st_mtime_ns
         candidates = [
@@ -249,9 +216,10 @@ def main():
             "All roles share one physical Docker VM. Metadata, source primary, JobManager and checkpoint storage remain explicit single failure points.",
         ],
     }
+    if native_identity() != identity or select_cases() != selected:
+        raise RuntimeError("Qualification changed during publication")
     destination = ROOT / "reports/QUALIFICATION.json"
-    destination.parent.mkdir(exist_ok=True)
-    destination.write_text(json.dumps(report, indent=2) + "\n")
+    publish(destination, report)
     print(destination.relative_to(ROOT))
 
 
