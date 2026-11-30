@@ -46,11 +46,20 @@ tests cover the refusal path. See [lifecycle evidence](reports/LIFECYCLE.json).
 ### Replay retained reports
 
 `make report CASE=<case-id> RESOURCES='results/resources-<run>.jsonl'` uses Cargo
-and the existing Python resource reducer. Supply the capture from that case, or
+and the Rust resource reducer. Supply the capture from that case, or
 omit `RESOURCES` for a replay without resource observations. The offline result
 goes to ignored `results/reports/<case-id>.json`. The report checks shared fixture
 identity, fenced journals and independent readback before preserving a passing
 verdict. `make check-report` runs the Rust checks.
+
+`make resource-report WINDOW=results/resources-<run>.jsonl` prints just Docker
+counter summaries. Pass `PHASE_PREFIX` for comma-separated phase prefixes. The
+same reducer source serves the ClickStack replica, Pinot delivery and SlateDB
+fencing examples through tracked links and each example builds it locally.
+`make check-resource-reducer` checks the reducer directly. All 97 retained resource
+streams and 21 filtered invocations matched the previous Python JSON exactly.
+The archived arithmetic treats decreases as resets and counts missing memory
+fields as zero in its sampled aggregates.
 
 The replay matched all 16 current Python reports, including four failed cases
 and a driver control without a final verdict. The historical reports retain their

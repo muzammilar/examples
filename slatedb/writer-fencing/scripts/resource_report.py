@@ -1,1 +1,0 @@
-../../../observability/incident-platforms/docker-compose/scripts/resource_report.py

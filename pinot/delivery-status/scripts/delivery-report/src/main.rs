@@ -6,7 +6,6 @@ use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -164,26 +163,13 @@ fn case_report(dir: &Path) -> Result<Option<Value>> {
     Ok(Some(row))
 }
 
-fn resources(root: &Path, evidence: &Path, python: &OsStr) -> Result<Vec<Value>> {
+fn resources(evidence: &Path) -> Result<Vec<Value>> {
     let mut by_command = HashMap::new();
     let mut observations = Vec::new();
     for raw in entries(evidence, |name| {
         name.starts_with("resources-") && name.ends_with(".jsonl")
     })? {
-        file(&raw)?;
-        let process = Command::new(python)
-            .arg(root.join("scripts/resource_report.py"))
-            .arg(&raw)
-            .output()?;
-        if !process.status.success() {
-            return Err(format!(
-                "resource replay {} failed: {}",
-                raw.display(),
-                String::from_utf8_lossy(&process.stderr).trim()
-            )
-            .into());
-        }
-        let mut report: Value = serde_json::from_slice(&process.stdout)?;
+        let mut report = docker_resource_reducer::reduce(&raw, BufReader::new(file(&raw)?), None)?;
         let command: Vec<String> =
             serde_json::from_value(report["environment"]["command"].clone())?;
         let actors = report["actors"]
@@ -217,7 +203,7 @@ fn read_text(path: &Path) -> Result<String> {
     Ok(output)
 }
 
-fn report(root: &Path, python: &OsStr) -> Result<PathBuf> {
+fn report(root: &Path) -> Result<PathBuf> {
     let evidence = root.join("results");
     if !exists(&evidence, true)? {
         return Err("missing results directory".into());
@@ -241,7 +227,7 @@ fn report(root: &Path, python: &OsStr) -> Result<PathBuf> {
     let output = json!({
         "scope": "Level 3 local server failure and exact latest-state recovery. Diagnostic timings, no sustained cross-system winner.",
         "cases": cases,
-        "resource_observations": resources(root, &evidence, python)?,
+        "resource_observations": resources(&evidence)?,
         "image_source_sha256": read_text(&build.join("image-source.sha256"))?,
         "filesystem_environment": read_text(&build_receipts.join("environment-storage.log"))?,
         "representative_native_segment_metadata": read_text(&build_receipts.join("segment-metadata.log"))?,
@@ -266,10 +252,7 @@ fn report(root: &Path, python: &OsStr) -> Result<PathBuf> {
 }
 
 fn main() -> Result<()> {
-    let python = std::env::args_os()
-        .nth(1)
-        .ok_or("usage: pinot-delivery-report PYTHON")?;
-    println!("{}", report(&std::env::current_dir()?, &python)?.display());
+    println!("{}", report(&std::env::current_dir()?)?.display());
     Ok(())
 }
 
@@ -291,11 +274,11 @@ mod tests {
         for name in ["environment-storage.log", "segment-metadata.log"] {
             fs::write(root.join("results/builds").join(name), "").unwrap();
         }
-        let target = report(root, OsStr::new("unused")).unwrap();
+        let target = report(root).unwrap();
         assert_eq!(load(&target).unwrap()["image_source_sha256"], "fixture\n");
         fs::remove_file(&target).unwrap();
         std::os::unix::fs::symlink(&historical, &target).unwrap();
-        assert!(report(root, OsStr::new("unused")).is_err());
+        assert!(report(root).is_err());
         assert_eq!(fs::read(&historical).unwrap(), original);
     }
 

@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+docker-resource-reducer = { path = "../resource-reducer" }
 flate2 = { version = "1", default-features = false, features = ["zlib"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }

@@ -58,7 +58,7 @@ verified 1,000,000 exact rows across 62 windows and decoded 315,625,758 JSON byt
 Its largest response was 5,176,331 bytes. Live cluster measurements below are
 from earlier runs.
 
-`make report` uses Cargo, zlib and the shared Python resource reducer to replay
+`make report` uses Cargo, zlib and the shared Rust resource reducer to replay
 retained evidence offline into `results/current-report.json`. It reports single
 queries, paged sweeps and broker requests separately. The replay matched all four
 retained cases and four resource windows, including 440,000 acknowledgements and

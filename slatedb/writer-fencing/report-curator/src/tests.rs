@@ -49,7 +49,7 @@ fn historical_build_and_per_case_identities_are_independent() -> Result<()> {
         root.path().join("reports/HISTORICAL_SOURCE.sha256"),
         manifest('d'),
     )?;
-    let report = curate(root.path(), OsStr::new("unused-python"))?;
+    let report = curate(root.path())?;
     assert_eq!(
         report["latest_build_check_source"]["manifest"],
         manifest('c')
@@ -82,7 +82,7 @@ fn historical_build_and_per_case_identities_are_independent() -> Result<()> {
 fn missing_and_invalid_manifests_remain_distinct() -> Result<()> {
     let root = report_root()?;
     let file = root.path().join(".build/image-source.sha256");
-    let report = curate(root.path(), OsStr::new("unused-python"))?;
+    let report = curate(root.path())?;
     assert_eq!(
         report["historical_source_artifact"]["unavailable"],
         "Missing HISTORICAL_SOURCE.sha256"
@@ -92,7 +92,7 @@ fn missing_and_invalid_manifests_remain_distinct() -> Result<()> {
         "Missing image-source.sha256"
     );
     fs::write(&file, manifest('F'))?;
-    let report = curate(root.path(), OsStr::new("unused-python"))?;
+    let report = curate(root.path())?;
     assert_eq!(
         report["latest_build_check_source"]["unavailable"],
         "Invalid source manifest"
@@ -116,7 +116,7 @@ fn failed_case_and_each_independent_counter_survive() -> Result<()> {
         let value = json!({"cpu.stat": format!("usage_usec {counter}\n")});
         fs::write(case.join(format!("cgroup-{name}.json")), value.to_string())?;
     }
-    let report = curate(root.path(), OsStr::new("unused-python"))?;
+    let report = curate(root.path())?;
     let row = &report["cases"][0];
     assert_eq!(row["case-status"]["passed"], false);
     assert_eq!(row["storage_contract"], json!({"cases": 20}));
@@ -229,7 +229,7 @@ fn linked_evidence_parent_cannot_supply_attribution() -> Result<()> {
         let moved = root.path().join("moved");
         fs::rename(&actual, &moved)?;
         std::os::unix::fs::symlink(&moved, &actual)?;
-        let error = curate(root.path(), OsStr::new("python3")).unwrap_err();
+        let error = curate(root.path()).unwrap_err();
         assert!(
             error
                 .to_string()
@@ -242,32 +242,31 @@ fn linked_evidence_parent_cannot_supply_attribution() -> Result<()> {
 #[test]
 fn shared_resource_analyzer_is_projected_and_its_failures_propagate() -> Result<()> {
     let root = report_root()?;
-    let scripts = root.path().join("scripts");
-    fs::create_dir(&scripts)?;
-    let analyzer = scripts.join("resource_report.py");
-    fs::write(root.path().join("results/resources-1.jsonl"), "{}\n")?;
+    let input = root.path().join("results/resources-1.jsonl");
     fs::write(
-        &analyzer,
+        &input,
         concat!(
-            "printf '%s\\n' ",
-            "'{\"environment\":{},\"sampled_aggregate_memory_peak_bytes\":4096,",
-            "\"actors\":[{\"samples\":2,\"container_lifetime_counters_at_last_sample\":{}}],",
-            "\"limits\":[],\"phase_prefix\":null}'\n",
+            "{\"type\":\"environment\",\"environment\":{}}\n",
+            "{\"type\":\"resources\",\"actors\":[{\"id\":\"fixture\",\"names\":[\"writer\"],",
+            "\"counters\":{\"read\":\"2026-11-28T00:00:00Z\",\"memory_stats\":{\"usage\":4096}}}]}\n",
         ),
     )?;
-    let report = curate(root.path(), OsStr::new("/bin/sh"))?;
+    let report = curate(root.path())?;
+    let row = &report["resource_observations"][0];
+    assert_eq!(row["raw"], "resources-1.jsonl");
     assert_eq!(
-        report["resource_observations"],
-        json!([{
-            "raw": "resources-1.jsonl",
-            "environment": {},
-            "sampled_aggregate_memory_peak_bytes": 4096,
-            "actors": [{"samples": 2}],
-            "limits": [],
-        }]),
+        row["environment"],
+        json!({"type":"environment","environment":{}})
     );
-    fs::write(&analyzer, "printf '%s\\n' 'missing sample' >&2\nexit 7\n")?;
-    let error = curate(root.path(), OsStr::new("/bin/sh")).unwrap_err();
-    assert!(error.to_string().contains("missing sample"));
+    assert_eq!(row["sampled_aggregate_memory_peak_bytes"], 4096);
+    assert_eq!(row["actors"][0]["samples"], 1);
+    assert!(
+        row["actors"][0]
+            .get("container_lifetime_counters_at_last_sample")
+            .is_none()
+    );
+    fs::write(&input, "{}\n")?;
+    let error = curate(root.path()).unwrap_err();
+    assert!(error.to_string().contains("Resource row lacks a type"));
     Ok(())
 }

@@ -81,14 +81,17 @@ tempo-routing-probe:
 tempo-routing-case:
 	$(PYTHON) scripts/tempo_routing.py
 
-export RESOURCES
+override RESOURCE_FILTER_DEFINED := $(if $(filter undefined,$(origin PHASE_PREFIX)),no,yes)
+export RESOURCES WINDOW PHASE_PREFIX
 override REPORT_MANIFEST := scripts/case-report/Cargo.toml
 override REPORT_BUILD := .build/case-report
-.PHONY: report check-report guard-report-build
+override RESOURCE_MANIFEST := scripts/resource-reducer/Cargo.toml
+override RESOURCE_BUILD := .build/resource-reducer
+.PHONY: report check-report resource-report check-resource-reducer guard-report-build
 guard-report-build:
-	@test ! -L .build && test ! -L "$(REPORT_BUILD)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
+	@test ! -L .build && test ! -L "$(REPORT_BUILD)" && test ! -L "$(RESOURCE_BUILD)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
 	@test ! -L scripts || { echo 'Report scripts must use the local source directory' >&2; exit 1; }
-	@for directory in scripts/case-report "$(REPORT_BUILD)"; do \
+	@for directory in scripts/case-report scripts/resource-reducer "$(REPORT_BUILD)" "$(RESOURCE_BUILD)"; do \
 		if test -d "$$directory"; then \
 			links=$$(find "$$directory" -type l -print -quit) || exit 1; \
 			test -z "$$links" || { echo 'Report source and build files must be regular' >&2; exit 1; }; \
@@ -97,9 +100,19 @@ guard-report-build:
 
 report: guard-report-build
 	@test -n "$$CASE" || { echo 'Set CASE to the retained case ID' >&2; exit 1; }
-	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)" -- "$$CASE" "$${RESOURCES:-}" "$(PYTHON)"
+	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)" -- "$$CASE" "$${RESOURCES:-}"
 
 check-report: guard-report-build
 	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)"
 	$(CARGO) clippy --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)" --all-targets -- -D warnings
+
+resource-report: guard-report-build
+	@test -n "$${WINDOW:-}" || { echo 'Set WINDOW to a retained Docker resource journal' >&2; exit 1; }
+	@set -- "$$WINDOW"; if test "$(RESOURCE_FILTER_DEFINED)" = yes; then set -- "$$@" "$$PHASE_PREFIX"; fi; \
+	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(RESOURCE_MANIFEST)" --target-dir "$(RESOURCE_BUILD)" -- "$$@"
+
+check-resource-reducer: guard-report-build
+	$(CARGO) fmt --manifest-path "$(RESOURCE_MANIFEST)" -- --check
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(RESOURCE_MANIFEST)" --target-dir "$(RESOURCE_BUILD)"
+	$(CARGO) clippy --locked --jobs 1 --manifest-path "$(RESOURCE_MANIFEST)" --target-dir "$(RESOURCE_BUILD)" --all-targets -- -D warnings

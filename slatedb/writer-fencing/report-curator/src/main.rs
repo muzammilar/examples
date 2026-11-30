@@ -5,7 +5,7 @@ use std::{
     fs::{self, File},
     io::{self, BufRead, BufReader, ErrorKind, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, ExitCode},
+    process::ExitCode,
 };
 
 type Result<T> = io::Result<T>;
@@ -237,25 +237,12 @@ fn case_report(path: &Path) -> Result<Option<Value>> {
     Ok(Some(row))
 }
 
-fn resource_report(root: &Path, python: &OsStr, raw: &Path) -> Result<Value> {
-    // The shared observer owns Docker counter semantics for every example using it.
-    drop(optional_file(raw)?.ok_or_else(|| invalid(raw, "missing resource samples"))?);
-    let output = Command::new(python)
-        .arg(root.join("scripts/resource_report.py"))
-        .arg(raw)
-        .output()?;
-    if !output.status.success() {
-        return Err(invalid(
-            raw,
-            format!(
-                "resource analyzer exited {}: {}",
-                output.status,
-                String::from_utf8_lossy(&output.stderr).trim(),
-            ),
-        ));
-    }
-    let mut report: Map<String, Value> =
-        serde_json::from_slice(&output.stdout).map_err(|e| invalid(raw, e))?;
+fn resource_report(raw: &Path) -> Result<Value> {
+    let file = optional_file(raw)?.ok_or_else(|| invalid(raw, "missing resource samples"))?;
+    let mut value = docker_resource_reducer::reduce(raw, BufReader::new(file), None)?;
+    let report = value
+        .as_object_mut()
+        .ok_or_else(|| invalid(raw, "Expected resource report object"))?;
     let actors = report
         .get_mut("actors")
         .and_then(Value::as_array_mut)
@@ -281,7 +268,7 @@ fn resource_report(root: &Path, python: &OsStr, raw: &Path) -> Result<Value> {
     Ok(Value::Object(result))
 }
 
-fn curate(root: &Path, python: &OsStr) -> Result<Value> {
+fn curate(root: &Path) -> Result<Value> {
     let evidence = root.join("results");
     let raw_entries = entries(&evidence)?;
     for path in [
@@ -304,7 +291,7 @@ fn curate(root: &Path, python: &OsStr) -> Result<Value> {
     for raw in raw_entries {
         let name = filename(&raw)?;
         if name.starts_with("resources-") && name.ends_with(".jsonl") {
-            observations.push(resource_report(root, python, &raw)?);
+            observations.push(resource_report(&raw)?);
         }
     }
     let native_version = evidence.join("builds/backend-version.log");
@@ -352,11 +339,7 @@ fn curate(root: &Path, python: &OsStr) -> Result<Value> {
 }
 
 fn run() -> Result<()> {
-    let args = env::args_os().skip(1).collect::<Vec<_>>();
-    let [python] = args.as_slice() else {
-        return Err(io::Error::other("usage: slatedb-fencing-report PYTHON"));
-    };
-    let report = curate(&env::current_dir()?, python)?;
+    let report = curate(&env::current_dir()?)?;
     let mut stdout = io::stdout().lock();
     serde_json::to_writer_pretty(&mut stdout, &report).map_err(io::Error::other)?;
     writeln!(stdout)

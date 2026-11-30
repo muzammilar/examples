@@ -14,9 +14,12 @@ export CONTROL_ROWS ?= 10000
 check:
 	$(PYTHON) scripts/lab.py check
 guard-report-build:
+	@test ! -L scripts && test -L scripts/resource-reducer && test "$$(readlink scripts/resource-reducer)" = ../../../observability/incident-platforms/docker-compose/scripts/resource-reducer || { echo 'Expected tracked resource reducer link' >&2; exit 1; }
+	@test "$$(cd scripts/resource-reducer && pwd -P)" = "$$(cd ../.. && pwd -P)/observability/incident-platforms/docker-compose/scripts/resource-reducer" || { echo 'Resource reducer source escaped its tracked path' >&2; exit 1; }
+	@links=$$(find -H scripts/resource-reducer -type l -print -quit) || exit 1; test -z "$$links" || { echo 'Resource reducer contains a linked file' >&2; exit 1; }
 	@test ! -L .build && test ! -L "$(REPORT_BUILD)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
 check-report: guard-report-build
-	$(CARGO) test --locked --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)"
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)"
 docker-up: check
 	$(PYTHON) scripts/lab.py docker-up
 up test failover benchmark: check
@@ -33,4 +36,4 @@ test-production:
 
 .PHONY: report
 report: guard-report-build
-	$(CARGO) run --locked --quiet --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)" -- "$(PYTHON)"
+	$(CARGO) run --locked --quiet --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)"

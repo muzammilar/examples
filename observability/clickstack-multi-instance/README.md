@@ -125,7 +125,8 @@ old/recent access and observed result, separately from batch HTTP admission.
 ### Replay saved reports
 
 Run `make report CASE=<case-id> RESOURCE=results/resources-<run>.jsonl` with
-Cargo and Python 3.13. Use the resource stream from the same invocation as the
+Cargo. It builds the tracked `scripts/resource-reducer` source link locally.
+Use the resource stream from the same invocation as the
 case. The offline replay checks the resource command and sampling window,
 verifies fenced request histories, and writes `results/reports/<case-id>.json`.
 Passed cases require the source fence and a successful independent readback.

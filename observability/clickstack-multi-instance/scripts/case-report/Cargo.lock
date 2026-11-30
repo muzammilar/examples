@@ -43,6 +43,7 @@ name = "clickstack-case-report"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "docker-resource-reducer",
  "serde_json",
  "sha2",
  "tempfile",
@@ -75,6 +76,14 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer",
  "crypto-common",
+]
+
+[[package]]
+name = "docker-resource-reducer"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde_json",
 ]
 
 [[package]]

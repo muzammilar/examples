@@ -31,6 +31,9 @@ override REPORT_TARGET := .build/report-curator
 REPORT_MANIFEST := report-curator/Cargo.toml
 .PHONY: guard-report-build build-report check-report report
 guard-report-build:
+	@test ! -L scripts && test -L scripts/resource-reducer && test "$$(readlink scripts/resource-reducer)" = ../../../observability/incident-platforms/docker-compose/scripts/resource-reducer || { echo 'Expected tracked resource reducer link' >&2; exit 1; }
+	@test "$$(cd scripts/resource-reducer && pwd -P)" = "$$(cd ../.. && pwd -P)/observability/incident-platforms/docker-compose/scripts/resource-reducer" || { echo 'Resource reducer source escaped its tracked path' >&2; exit 1; }
+	@links=$$(find -H scripts/resource-reducer -type l -print -quit) || exit 1; test -z "$$links" || { echo 'Resource reducer contains a linked file' >&2; exit 1; }
 	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Report build paths must be real directories'; exit 1; }
 	@if [ -d "$(REPORT_TARGET)" ]; then \
 	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
@@ -43,4 +46,4 @@ check-report: guard-report-build
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
 report: build-report
-	@"$(REPORT_TARGET)/debug/slatedb-fencing-report" "$(PYTHON)"
+	@"$(REPORT_TARGET)/debug/slatedb-fencing-report"

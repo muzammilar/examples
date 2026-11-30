@@ -38,6 +38,9 @@ override REPORT_BUILD := .build/case-report
 guard-report-build:
 	@test ! -L .build && test ! -L "$(REPORT_BUILD)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
 	@test ! -L scripts || { echo 'Report scripts must use the local source directory' >&2; exit 1; }
+	@test -L scripts/resource-reducer && test "$$(readlink scripts/resource-reducer)" = ../../incident-platforms/docker-compose/scripts/resource-reducer || { echo 'Expected tracked resource reducer link' >&2; exit 1; }
+	@test "$$(cd scripts/resource-reducer && pwd -P)" = "$$(cd .. && pwd -P)/incident-platforms/docker-compose/scripts/resource-reducer" || { echo 'Resource reducer source escaped its tracked path' >&2; exit 1; }
+	@links=$$(find -H scripts/resource-reducer -type l -print -quit) || exit 1; test -z "$$links" || { echo 'Resource reducer contains a linked file' >&2; exit 1; }
 	@for directory in scripts/case-report "$(REPORT_BUILD)"; do \
 		if test -d "$$directory"; then \
 			links=$$(find "$$directory" -type l -print -quit) || exit 1; \
@@ -47,7 +50,7 @@ guard-report-build:
 
 report: guard-report-build
 	@test -n "$$CASE" && test -n "$$RESOURCE" || { echo 'Set CASE and RESOURCE to the saved case ID and resource capture' >&2; exit 1; }
-	$(CARGO) run --locked --quiet --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)" -- "$$CASE" "$$RESOURCE" "$(PYTHON)"
+	$(CARGO) run --locked --quiet --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)" -- "$$CASE" "$$RESOURCE"
 
 check-report: guard-report-build
 	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check

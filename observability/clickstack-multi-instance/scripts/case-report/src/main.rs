@@ -10,7 +10,6 @@ use std::{
     fs::{self, File},
     io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
-    process::Command,
 };
 
 type Result<T> = io::Result<T>;
@@ -283,38 +282,21 @@ fn resource_path(resource: &str) -> Result<&Path> {
 }
 
 fn resources(
-    root: &Path,
     path: &Path,
     kind: &str,
     window: Option<(Stamp, Stamp)>,
-    python: &OsStr,
     report: &mut Value,
 ) -> Result<()> {
     let body = bytes(path)?
         .ok_or_else(|| invalid(format!("Missing resource capture: {}", path.display())))?;
     journal::check_resource_window(path, &body, kind, window)?;
     let prefix = format!("{kind}:publish,{kind}:kill,{kind}:recovery");
-    // This repository-tracked symlink is the same resource reducer used by the live example.
-    let resource = Command::new(python)
-        .arg(root.join("scripts/resource_report.py"))
-        .arg(path)
-        .arg(prefix)
-        .output()?;
-    if !resource.status.success() {
-        return Err(invalid(format!(
-            "Resource reduction failed: {}",
-            String::from_utf8_lossy(&resource.stderr).trim()
-        )));
-    }
-    if bytes(path)?.as_deref() != Some(body.as_slice()) {
-        return Err(invalid("Resource capture changed during reduction"));
-    }
-    report["resources"] = parse(path, &resource.stdout)?;
+    report["resources"] = docker_resource_reducer::reduce(path, body.as_slice(), Some(&prefix))?;
     report["resource_history_sha256"] = sha256(&body).into();
     Ok(())
 }
 
-fn report(root: &Path, identifier: &str, resource: &str, python: &OsStr) -> Result<PathBuf> {
+fn report(root: &Path, identifier: &str, resource: &str) -> Result<PathBuf> {
     if identifier.len() != 32
         || !identifier
             .bytes()
@@ -369,7 +351,7 @@ fn report(root: &Path, identifier: &str, resource: &str, python: &OsStr) -> Resu
             report["live_reader"] = journal::reader(&path, &raw)?
         }
     }
-    resources(root, &resource, kind, window, python, &mut report)?;
+    resources(&resource, kind, window, &mut report)?;
     let output = results.join("reports");
     if !regular(&output, true)? {
         fs::create_dir(&output)?
@@ -391,8 +373,8 @@ fn report(root: &Path, identifier: &str, resource: &str, python: &OsStr) -> Resu
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let [case, resource, python] = args.as_slice() else {
-        return Err(invalid("Expected CASE RESOURCE PYTHON"));
+    let [case, resource] = args.as_slice() else {
+        return Err(invalid("Expected CASE RESOURCE"));
     };
     let (case, resource) = case
         .to_str()
@@ -400,7 +382,7 @@ fn main() -> Result<()> {
         .ok_or_else(|| invalid("CASE and RESOURCE must be UTF-8"))?;
     println!(
         "{}",
-        report(&env::current_dir()?, case, resource, python)?.display()
+        report(&env::current_dir()?, case, resource)?.display()
     );
     Ok(())
 }

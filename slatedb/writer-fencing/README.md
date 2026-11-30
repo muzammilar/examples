@@ -37,7 +37,7 @@ reference backend, not Tigris, AWS S3, or a replicated SlateDB cluster.
 | `deploy/` | Static lab-only S3 identity and persistent filer configuration |
 | `config/backend-contract.json` | Checked-in guarantees, limits and reference client settings |
 | `scripts/lab.sh` | Owned lifecycle, actor supervision, fault proof, verification and guarded teardown |
-| `scripts/observe.py`, `scripts/resource_report.py` | Tracked symlinks to stateless Docker counter adapters; no sibling lab execution or state |
+| `scripts/observe.py`, `scripts/resource-reducer/` | Tracked symlinks to the Docker counter observer and Rust reducer source. Cargo builds the reducer locally. |
 | `report-curator/` | Rust reduction of retained case and resource evidence |
 | `reports/` | Curated measured summaries; raw histories, logs and builds stay ignored in `results/` |
 
@@ -129,8 +129,8 @@ compact reports belong in Git. Avoid concurrent heavyweight labs during timing.
 ### Offline report replay
 
 `make report` builds the local curator with Rust 1.98 or newer and prints JSON
-to stdout. It reads this example's existing `results/` and calls the shared
-Python resource analyzer for Docker counters. Redirect stdout to an ignored
+to stdout. It reads this example's existing `results/` and uses the shared Rust
+resource reducer for Docker counters. Redirect stdout to an ignored
 file when a saved replay is needed. The tracked qualification stays intact.
 `make check-report` runs formatting, offline tests and Clippy with cached dependencies.
 

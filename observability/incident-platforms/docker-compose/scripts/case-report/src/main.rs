@@ -9,7 +9,6 @@ use std::{
     fs::{self, File},
     io::{self, ErrorKind, Read, Write},
     path::{Path, PathBuf},
-    process::Command,
 };
 
 type Result<T> = io::Result<T>;
@@ -138,13 +137,7 @@ fn readbacks(
     Ok(reports)
 }
 
-fn resources(
-    root: &Path,
-    python: &str,
-    paths: &str,
-    kind: &str,
-    window: history::Window,
-) -> Result<Vec<Value>> {
+fn resources(root: &Path, paths: &str, kind: &str, window: history::Window) -> Result<Vec<Value>> {
     let mut reports = Vec::new();
     for input in paths.split_ascii_whitespace() {
         let path = Path::new(input);
@@ -154,22 +147,11 @@ fn resources(
         let path = root.join(path);
         let raw = required_bytes(&path)?;
         history::resource_window(&path, &raw, kind, window)?;
-        let output = Command::new(python)
-            .arg(root.join("scripts/resource_report.py"))
-            .arg(&path)
-            .arg("live-publish:,fault:,recovery:")
-            .output()?;
-        if !output.status.success() {
-            return Err(invalid(format!(
-                "Resource reduction failed for {}: {}",
-                path.display(),
-                String::from_utf8_lossy(&output.stderr).trim()
-            )));
-        }
-        if bytes(&path)?.as_deref() != Some(raw.as_slice()) {
-            return Err(invalid("Resource capture changed during reduction"));
-        }
-        reports.push(parse(&path, &output.stdout)?);
+        reports.push(docker_resource_reducer::reduce(
+            &path,
+            raw.as_slice(),
+            Some("live-publish:,fault:,recovery:"),
+        )?);
     }
     Ok(reports)
 }
@@ -238,14 +220,7 @@ fn verify_fixture(results: &Path, run: &str, kind: &str, fixture: &Value) -> Res
     ))
 }
 
-fn case_summary(
-    root: &Path,
-    results: &Path,
-    case: &Path,
-    run: &str,
-    paths: &str,
-    python: &str,
-) -> Result<Value> {
+fn case_summary(root: &Path, results: &Path, case: &Path, run: &str, paths: &str) -> Result<Value> {
     let metadata = load(&case.join("case.json"))?;
     let backend = text(&metadata, "backend")?;
     if !matches!(backend, "openobserve" | "clickstack" | "signoz" | "grafana") {
@@ -287,7 +262,7 @@ fn case_summary(
     report["readbacks"] = readbacks.into();
     report["raw_witnesses"] = evidence.witnesses.into();
     report["source_batches"] = evidence.batches.into();
-    let observations = resources(root, python, paths, kind, evidence.window)?;
+    let observations = resources(root, paths, kind, evidence.window)?;
     if !observations.is_empty() {
         report["resources"] = observations.into();
     }
@@ -301,7 +276,7 @@ fn case_summary(
     Ok(report)
 }
 
-fn publish(root: &Path, run: &str, resources: &str, python: &str) -> Result<PathBuf> {
+fn publish(root: &Path, run: &str, resources: &str) -> Result<PathBuf> {
     if !case_id(run) {
         return Err(invalid("Expected a preserved case ID"));
     }
@@ -316,7 +291,7 @@ fn publish(root: &Path, run: &str, resources: &str, python: &str) -> Result<Path
             )));
         }
     }
-    let report = case_summary(root, &results, &case, run, resources, python)?;
+    let report = case_summary(root, &results, &case, run, resources)?;
     let output = results.join("reports");
     if !regular(&output, true)? {
         fs::create_dir(&output)?;
@@ -338,13 +313,10 @@ fn publish(root: &Path, run: &str, resources: &str, python: &str) -> Result<Path
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let [run, paths, python] = args.as_slice() else {
-        return Err(invalid("Expected CASE RESOURCES PYTHON"));
+    let [run, paths] = args.as_slice() else {
+        return Err(invalid("Expected CASE RESOURCES"));
     };
-    println!(
-        "{}",
-        publish(&env::current_dir()?, run, paths, python)?.display()
-    );
+    println!("{}", publish(&env::current_dir()?, run, paths)?.display());
     Ok(())
 }
 
