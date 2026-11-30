@@ -951,7 +951,9 @@ class Experiment:
         self.recorder.stop()
         lab.save(
             self.root / "resource-summary.json",
-            resources.summarize(self.root / "resources.jsonl.gz"),
+            resources.summarize(
+                self.root / "resources.jsonl.gz", expected_sha=self.reporter_sha
+            ),
         )
         self.phase("complete")
         measurements = report.reconcile(

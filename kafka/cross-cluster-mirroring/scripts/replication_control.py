@@ -1036,7 +1036,9 @@ class Experiment:
                 "an unrelated survivor restarted during the experiment or reconciliation"
             )
         self.recorder.stop()
-        resource_report = resources.summarize(self.root / "resources.jsonl.gz")
+        resource_report = resources.summarize(
+            self.root / "resources.jsonl.gz", expected_sha=self.reporter_sha
+        )
         self.recorder = None
         self.phase("complete")
         lab.save(

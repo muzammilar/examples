@@ -88,21 +88,13 @@ def require_reporter():
     return binary, hashlib.sha256(binary.read_bytes()).hexdigest()
 
 
-def run_report(root, plan, phases, *, mode, expected_sha=None):
+def _run_reporter(arguments, *, body=None, expected_sha=None):
     binary, digest = require_reporter()
     if expected_sha is not None and digest != expected_sha:
         raise RuntimeError("order history reporter changed during the experiment")
     completed = subprocess.run(
-        [str(binary)],
-        input=json.dumps(
-            {
-                "root": str(Path(root).absolute()),
-                "plan": plan,
-                "phases": phases,
-                "mode": mode,
-            },
-            allow_nan=False,
-        ),
+        [str(binary), *arguments],
+        input=body,
         text=True,
         capture_output=True,
         env={},
@@ -112,8 +104,20 @@ def run_report(root, plan, phases, *, mode, expected_sha=None):
         raise ValueError(completed.stderr.strip())
     completed.check_returncode()
     if require_reporter()[1] != digest:
-        raise RuntimeError("order history reporter changed during reconciliation")
+        raise RuntimeError("order history reporter changed while reading evidence")
     return json.loads(completed.stdout)
+
+
+def run_report(root, plan, phases, *, mode, expected_sha=None):
+    body = json.dumps(
+        {"root": str(Path(root).absolute()), "plan": plan, "phases": phases, "mode": mode},
+        allow_nan=False,
+    )
+    return _run_reporter([], body=body, expected_sha=expected_sha)
+
+
+def summarize_cri(path, *, expected_sha=None):
+    return _run_reporter(["--cri-resources", str(path)], expected_sha=expected_sha)
 
 
 def reconcile(root, plan, phases, *, expected_sha=None):

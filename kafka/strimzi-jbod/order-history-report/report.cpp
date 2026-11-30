@@ -1,6 +1,7 @@
 #include "report.hpp"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
@@ -8,6 +9,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -33,6 +35,21 @@ double number(const json &value) {
   const auto n = value.get<double>();
   require(std::isfinite(n), "nonfinite measurement");
   return n;
+}
+std::uint64_t cri_counter(const json &value) {
+  if (value.is_string()) {
+    const auto &text = value.get_ref<const std::string &>();
+    std::uint64_t parsed{};
+    const auto result =
+        std::from_chars(text.data(), text.data() + text.size(), parsed);
+    require(result.ec == std::errc{} && result.ptr == text.data() + text.size(),
+            "invalid native CRI counter");
+    return parsed;
+  }
+  require(value.is_number_unsigned() ||
+              (value.is_number_integer() && value.get<std::int64_t>() >= 0),
+          "invalid native CRI counter");
+  return value.get<std::uint64_t>();
 }
 // Inflate gzip members explicitly: gzread's transparent/trailing-garbage mode
 // would accept evidence that Python gzip rejects.
@@ -165,6 +182,96 @@ struct Entry {
 static_assert(sizeof(Entry) == 48);
 } // namespace
 std::string_view source_sha256() noexcept { return ORDER_REPORT_SOURCE_SHA256; }
+
+json summarize_cri(const std::filesystem::path &path) {
+  std::set<std::string> nodes;
+  std::map<std::string, std::size_t> index;
+  std::vector<std::pair<std::string, json>> actors;
+  std::map<std::string, std::uint64_t> unavailable;
+  std::uint64_t samples = 0;
+  json first_time, last_time;
+  events(path, [&](const json &event) {
+    const auto node = event.at("node").get<std::string>();
+    const auto &time = event.at("time");
+    number(time);
+    if (samples++ == 0)
+      first_time = time;
+    last_time = time;
+    const bool baseline = nodes.insert(node).second;
+
+    const auto &stats = event.at("stats").at("stats");
+    require(stats.is_array(), "CRI statistics must be an array");
+    for (const auto &stat : stats) {
+      const auto &attributes = stat.at("attributes");
+      const auto id = attributes.at("id").get<std::string>();
+      const auto usage = stat.value("cpu", json::object())
+                             .value("usageCoreNanoSeconds", json::object())
+                             .value("value", json());
+      if (usage.is_null()) {
+        ++unavailable[id];
+        continue;
+      }
+      const auto cpu = cri_counter(usage);
+      const auto [slot, inserted] = index.try_emplace(id, actors.size());
+      if (inserted) {
+        const auto labels = attributes.value("labels", json::object());
+        actors.emplace_back(
+            id, json{{"node", node},
+                     {"namespace",
+                      labels.value("io.kubernetes.pod.namespace", json())},
+                     {"pod", labels.value("io.kubernetes.pod.name", json())},
+                     {"container", attributes.at("metadata").at("name")},
+                     {"initial_cpu_ns", baseline ? cpu : 0},
+                     {"first_sample_time", time},
+                     {"last_cpu_ns", cpu}});
+      }
+      auto &row = actors[slot->second].second;
+      require(row.at("node") == node,
+              "container ID appears on multiple kind nodes");
+      require(cpu >= cri_counter(row.at("last_cpu_ns")),
+              "native cumulative CPU decreased for same container ID");
+      row["last_cpu_ns"] = cpu;
+      const auto memory = stat.value("memory", json::object());
+      for (const auto *field : {"rssBytes", "usageBytes", "workingSetBytes"}) {
+        const auto key = "sampled_max_" + std::string(field);
+        const auto sampled =
+            memory.value(field, json::object()).value("value", json(0));
+        row[key] = std::max(cri_counter(row.value(key, json(0))),
+                            cri_counter(sampled));
+      }
+    }
+  });
+
+  json containers = json::object();
+  double summed = 0, correction = 0;
+  for (auto &[id, row] : actors) {
+    const auto cpu = (cri_counter(row.at("last_cpu_ns")) -
+                      cri_counter(row.at("initial_cpu_ns"))) /
+                     1e9;
+    row["observed_cpu_core_seconds"] = cpu;
+    containers[id] = std::move(row);
+    // Match Python's compensated sum in first-observation order.
+    const auto next = summed + cpu;
+    correction += summed >= cpu ? (summed - next) + cpu : (cpu - next) + summed;
+    summed = next;
+  }
+  return {{"node_samples", samples},
+          {"samples_without_cpu_by_container", unavailable},
+          {"first_time", first_time},
+          {"last_time", last_time},
+          {"cadence_target_seconds", 5},
+          {"containers", containers},
+          {"observed_total_cpu_core_seconds",
+           actors.empty() ? json(0) : json(summed + correction)},
+          {"limitations",
+           "CRI cumulative CPU across all cgroup threads; sampled "
+           "RSS/charged/working-set maxima. CRI may return only filesystem "
+           "stats for stopped containers; these are counted as unavailable CPU "
+           "samples, never zero CPU. Short-lived work and CPU after the final "
+           "sample can be missed; host controllers and Docker VM overhead are "
+           "excluded. Startup-existing containers subtract their first "
+           "observed CPU; later containers start from zero."}};
+}
 
 json reconcile(const std::filesystem::path &root, const json &plan,
                const json &phases, bool replication) {

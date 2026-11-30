@@ -41,3 +41,10 @@ the existing report meanings.
 The Python event iterator and histogram remain available to controller code.
 Independent Kafka readback still qualifies the surviving messages. Earlier raw
 journals and report artifacts remain at their original paths.
+
+The same executable accepts `--cri-resources PATH` for a saved
+`resources.jsonl.gz`. Strimzi and MirrorMaker use it to reduce node samples from
+the stopped recorder. The replay matched all 16 retained streams and 2,812
+samples. CPU deltas preserve the original per-node baseline, unavailable CPU
+counts and sampled memory maxima. A decreasing counter or a container identity
+shared by multiple nodes rejects the report. This replay used stored journals.

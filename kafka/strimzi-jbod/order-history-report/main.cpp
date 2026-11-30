@@ -12,6 +12,12 @@ int main(int argc, char **argv) {
         throw std::runtime_error("source identity write failed");
       return 0;
     }
+    if (argc == 3 && std::string_view(argv[1]) == "--cri-resources") {
+      if (!(std::cout << orders::summarize_cri(argv[2]).dump(2) << '\n'
+                      << std::flush))
+        throw std::runtime_error("resource report write failed");
+      return 0;
+    }
     if (argc != 1)
       throw std::runtime_error("unexpected arguments");
     std::string body;

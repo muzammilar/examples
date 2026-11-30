@@ -252,6 +252,18 @@ class ResourceTests(unittest.TestCase):
                 stream.write(json.dumps(event(1, 20)) + "\n")
             with self.assertRaises(ValueError):
                 resources.summarize(path)
+            foreign = event(20, 20) | {"node": "another-worker"}
+            with gzip.open(path, "wt") as stream:
+                for row in [event(10, 20), foreign]:
+                    stream.write(json.dumps(row) + "\n")
+            with self.assertRaisesRegex(ValueError, "multiple kind nodes"):
+                resources.summarize(path)
+            malformed = event(10, 20)
+            malformed["stats"]["stats"][0]["cpu"]["usageCoreNanoSeconds"]["value"] = "10junk"
+            with gzip.open(path, "wt") as stream:
+                stream.write(json.dumps(malformed) + "\n")
+            with self.assertRaisesRegex(ValueError, "invalid native CRI counter"):
+                resources.summarize(path)
 
 
 class FailedStateTests(unittest.TestCase):
