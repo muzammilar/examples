@@ -140,15 +140,16 @@ and is distinct from wire gzip or whole-volume allocation.
 `make comparison-report` expose this bounded work. `benchmark` verifies and
 recycles this example's own volumes between its three trials; original witnesses
 remain in ignored results. Twelve Go checks and three cleanup guards pass.
-The three report targets replay retained evidence offline in Rust. Cargo builds
-the shared Docker resource reducer from the tracked `scripts/resource-reducer`
-link into this example's local `.build/` directory. Use
+The three report targets replay retained evidence offline in Rust and write to
+ignored `results/reports/`. Cargo builds the shared Docker resource reducer from
+the tracked `scripts/resource-reducer` link into this example's local `.build/`
+directory. Use
 `make resource-report WINDOW=results/<journal>.jsonl` for a single journal and
-`make check-comparison-report` for parser and publication checks. The Rust
-reducer matched all 34 retained resource windows and slices. Comparison, baseline
-and recovery replays matched the prior publishers byte for byte, including 11
-baseline controls, all four recovery cases and the first metrics crash failure.
-The checked-in reports retain their original case rosters and resource observations.
+`make check-comparison-report` for parser and publication checks. Replay of the
+34 retained windows and slices discarded 88 Docker zero-time responses over 21
+windows and corrected 14 negative actor durations. The checked-in reports retain
+the original observations, including the CPU and memory figures produced before
+this correction.
 
 ## Live crash and recovery results
 

@@ -82,3 +82,64 @@ fn empty_filtered_window_is_distinct_from_a_malformed_sample() {
     );
     assert!(replay(&[json!({"type":"resources","actors":null})], None).is_err());
 }
+
+#[test]
+fn unavailable_and_stale_samples_cannot_replace_a_valid_baseline() {
+    let mut zero = row("setup", "0001-01-01T00:00:00Z", "writer", 0, 0);
+    zero["actors"][0]["counters"]["memory_stats"]["usage"] = 999_999.into();
+    let first = row("setup", "2026-11-28T00:00:01Z", "writer", 1_000_000_000, 50);
+    let stale = [
+        row("fault", "2026-11-28T00:00:00Z", "writer", 100_000_000, 12),
+        row("fault", "2026-11-28T00:00:01Z", "writer", 100_000_000, 12),
+    ];
+    let last = row(
+        "recovery",
+        "2026-11-28T00:00:02Z",
+        "writer",
+        2_000_000_000,
+        63,
+    );
+    let [older, repeated] = stale;
+    let output = replay(&[zero, first, older, repeated, last], None).unwrap();
+    let actor = &output["actors"][0];
+    assert_eq!(output["rejected_stale_samples"], 3);
+    assert_eq!(output["sampled_aggregate_memory_peak_bytes"], 1024);
+    assert_eq!(output["sampled_aggregate_memory_mean_bytes"], 1024.0);
+    assert_eq!(actor["samples"], 2);
+    assert_eq!(actor["observed_s"], 1.0);
+    assert_eq!(actor["cpu_utilization_pct_one_core_min"], 100.0);
+    assert_eq!(actor["counter_deltas"]["cpu_core_s"], 1.0);
+    assert_eq!(actor["counter_deltas"]["network_rx_bytes"], 13);
+    assert!(actor.get("counter_resets").is_none());
+}
+
+#[test]
+fn valid_zero_memory_and_submicrosecond_progress_in_partial_frames() {
+    let first = row("live", "2026-11-28T00:00:01.000000123Z", "writer", 5, 50);
+    let mut next = row("live", "2026-11-28T00:00:01.000000456Z", "writer", 6, 54);
+    next["actors"][0]["counters"]["memory_stats"]["usage"] = 0.into();
+    let unavailable = row("live", "0001-01-01T00:00:00Z", "reader", 0, 0);
+    next["actors"]
+        .as_array_mut()
+        .unwrap()
+        .push(unavailable["actors"][0].clone());
+    let output = replay(&[first, next], None).unwrap();
+    assert_eq!(output["rejected_stale_samples"], 1);
+    assert_eq!(output["sampled_aggregate_memory_mean_bytes"], 512.0);
+    let actor = &output["actors"][0];
+    assert_eq!(actor["samples"], 2);
+    assert_eq!(actor["observed_s"], 333e-9);
+    assert_eq!(actor["counter_deltas"]["network_rx_bytes"], 4);
+}
+
+#[test]
+fn a_resource_stream_has_exactly_one_initial_environment() {
+    let path = Path::new("resources.jsonl");
+    for input in [
+        "{\"type\":\"environment\"}\n{\"type\":\"environment\"}\n",
+        "{\"type\":\"resources\",\"actors\":[]}\n{\"type\":\"environment\"}\n",
+        "{\"type\":\"environment\"}\n{\"type\":\"other\",\"actors\":[]}\n",
+    ] {
+        assert!(reduce(path, input.as_bytes(), None).is_err());
+    }
+}

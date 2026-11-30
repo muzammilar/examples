@@ -1,6 +1,6 @@
 use std::{
     env,
-    fs::File,
+    fs::{self, File},
     io::{self, BufReader, Write},
     path::Path,
 };
@@ -16,6 +16,12 @@ fn main() -> io::Result<()> {
             ));
         }
     };
+    if !fs::symlink_metadata(path)?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Expected a regular resource journal",
+        ));
+    }
     let report = docker_resource_reducer::reduce(path, BufReader::new(File::open(path)?), prefix)?;
     let mut stdout = io::stdout().lock();
     serde_json::to_writer_pretty(&mut stdout, &report).map_err(io::Error::other)?;

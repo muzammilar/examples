@@ -141,12 +141,13 @@ profile above; it does not establish an optimal batch size for production.
 three fresh-volume paced trials, **reconciling and recycling only this example's
 owned state between trials**. All journals survive in ignored `results/`.
 It requires an existing qualified common fixture from `make correctness`.
-`make comparison-report` regenerates the curated report offline from retained
-receipts, including failed and unfinished cells. It uses Cargo and the shared
-Rust resource reducer. Replay matched the previous report for all four batch
-screens, three measured cells, 558 query executions, three teardown receipts and
-six measured resource slices. Existing slices must agree with the replay before
-the report is published. `make check-comparison-report` runs the Rust checks.
+`make comparison-report` writes an offline replay to ignored
+`results/reports/COMPARISON.json` from retained receipts, including failed and
+unfinished cells. It uses Cargo and the shared Rust resource reducer. The measured
+resource summaries omit invalid Docker timestamps. Existing raw slices must
+agree with the selected source rows before publication. The historical
+`reports/COMPARISON.json` retains its original measurements.
+`make check-comparison-report` runs the Rust checks.
 Use the README's five lifecycle commands for normal setup and verified teardown.
 
 ## What this does not qualify

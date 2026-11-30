@@ -118,10 +118,11 @@ CPU utilization/core-seconds, cache-inclusive memory, network and available disk
 read/write bytes. `make resource-report WINDOW=results/resources-<id>.jsonl
 PHASE_PREFIX=live-publish:<backend>` selects the actual live phase. Cargo builds
 the shared Rust reducer through the tracked `scripts/resource-reducer` link into
-this example's ignored `.build/` directory. Offline replay matched 24 summaries
-from 16 retained windows, including each observed live-publish filter and the
-combined filters. Native pre-exit cgroup
-counters supplement short-lived actors. Disk snapshots run every 30 seconds and
+this example's ignored `.build/` directory. An independent reference verified all
+24 replay summaries from 16 retained windows, including the live-publish filters.
+The reducer discarded 43 Docker zero-time samples and corrected 13 negative actor
+durations. Native pre-exit cgroup counters supplement short-lived actors.
+Disk snapshots run every 30 seconds and
 before/after publication; they are sampled allocation, not an exact transient
 peak. Missing device IOPS/latency/queue or native codec counters remain unavailable.
 Gzip ratios cover only the source OTLP wire payload and are never called on-disk

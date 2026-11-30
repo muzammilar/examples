@@ -54,12 +54,18 @@ verdict. `make check-report` runs the Rust checks.
 
 `make resource-report WINDOW=results/resources-<run>.jsonl` prints just Docker
 counter summaries. Pass `PHASE_PREFIX` for comma-separated phase prefixes. The
-same reducer source serves the ClickStack replica, Pinot delivery and SlateDB
-fencing examples through tracked links and each example builds it locally.
-`make check-resource-reducer` checks the reducer directly. All 97 retained resource
-streams and 21 filtered invocations matched the previous Python JSON exactly.
-The archived arithmetic treats decreases as resets and counts missing memory
-fields as zero in its sampled aggregates.
+same reducer source serves the ClickStack replica, Pinot delivery, SlateDB
+fencing, GreptimeDB/Victoria and three-signal examples. Each builds it locally
+through a tracked source link. `make check-resource-reducer` checks it directly.
+
+The reducer requires one initial environment row. It counts Docker's zero-time
+responses and repeated or backwards per-container timestamps as rejected samples.
+Frames with only rejected samples do not count toward sampled aggregate memory.
+Partial frames sum the advancing observations and can undercount whole-stack
+memory. Counter decreases in advancing observations still count as resets.
+The corrected offline replay matched an independent reference across 97 retained
+resource streams and 21 phase-filtered invocations. It corrected 22 negative
+actor durations across those outputs. Raw streams and curated reports are preserved.
 
 The replay matched all 16 current Python reports, including four failed cases
 and a driver control without a final verdict. The historical reports retain their

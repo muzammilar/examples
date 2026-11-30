@@ -1,5 +1,5 @@
-//! Reduce saved Docker counters as observed, preserving the historical reset and sampling rules.
-use chrono::DateTime;
+//! Reduce saved Docker counters within a single observation window.
+use chrono::{DateTime, FixedOffset};
 use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
@@ -42,20 +42,22 @@ fn add(total: &mut u64, increment: u64) -> Result<()> {
 }
 
 struct Sample {
-    epoch_seconds: f64,
+    read: DateTime<FixedOffset>,
     cpu_seconds: f64,
     totals: Counters,
 }
 
+fn elapsed(start: DateTime<FixedOffset>, end: DateTime<FixedOffset>) -> f64 {
+    // Preserve legacy report arithmetic at normal polling intervals.
+    let seconds = end.timestamp_micros() as f64 / 1e6 - start.timestamp_micros() as f64 / 1e6;
+    if seconds == 0.0 {
+        return end.signed_duration_since(start).as_seconds_f64();
+    }
+    seconds
+}
+
 impl Sample {
-    fn parse(stats: &Object) -> Result<Self> {
-        let stamp = stats
-            .get("read")
-            .and_then(Value::as_str)
-            .ok_or_else(|| invalid("Missing counter read time"))?;
-        let read = DateTime::parse_from_rfc3339(stamp).map_err(io::Error::other)?;
-        // Match the legacy timestamp conversion at Python datetime's microsecond resolution.
-        let epoch_seconds = read.timestamp_micros() as f64 / 1e6;
+    fn parse(stats: &Object, read: DateTime<FixedOffset>) -> Result<Self> {
         let cpu = optional_object(stats, "cpu_stats")?;
         let cpu = cpu
             .map(|cpu| optional_object(cpu, "cpu_usage"))
@@ -110,7 +112,7 @@ impl Sample {
             }
         }
         Ok(Self {
-            epoch_seconds,
+            read,
             cpu_seconds,
             totals,
         })
@@ -120,7 +122,7 @@ impl Sample {
 struct Actor {
     name: Value,
     configuration: Option<Value>,
-    initial_stamp: f64,
+    first_read: DateTime<FixedOffset>,
     last: Sample,
     samples: u64,
     peak_memory: u64,
@@ -136,7 +138,7 @@ impl Actor {
         Self {
             name,
             configuration,
-            initial_stamp: sample.epoch_seconds,
+            first_read: sample.read,
             last: sample,
             samples: 1,
             peak_memory: usage,
@@ -162,7 +164,7 @@ impl Actor {
             self.cpu_delta += sample.cpu_seconds;
         } else {
             self.cpu_delta += cpu;
-            let elapsed = sample.epoch_seconds - self.last.epoch_seconds;
+            let elapsed = elapsed(self.last.read, sample.read);
             if elapsed > 0.0 {
                 let used = 100.0 * cpu / elapsed;
                 let (minimum, maximum) = self.cpu_interval.get_or_insert((used, used));
@@ -185,7 +187,7 @@ impl Actor {
     }
 
     fn report(self) -> Value {
-        let elapsed = self.last.epoch_seconds - self.initial_stamp;
+        let elapsed = elapsed(self.first_read, self.last.read);
         let mut last = json!(self.last.totals);
         last["cpu_core_s"] = self.last.cpu_seconds.into();
         let mut deltas = json!(self.deltas);
@@ -215,12 +217,13 @@ impl Actor {
     }
 }
 
-/// Summarize one immutable JSONL stream with the same optional comma-separated phase prefixes as the original CLI.
+/// Summarize one immutable JSONL stream with optional comma-separated phase prefixes.
 pub fn reduce(path: &Path, mut input: impl BufRead, phase_prefix: Option<&str>) -> Result<Value> {
     let mut environment = None;
     let mut actor_index = HashMap::<String, usize>::new();
     let mut actors = Vec::<Actor>::new();
     let (mut peak, mut sum, mut samples) = (0_u64, 0_u64, 0_u64);
+    let mut rejected_stale = 0_u64;
     let mut line = Vec::new();
     let mut row_number = 0;
     loop {
@@ -244,8 +247,18 @@ pub fn reduce(path: &Path, mut input: impl BufRead, phase_prefix: Option<&str>) 
             .as_str()
             .ok_or_else(|| invalid("Resource row lacks a type"))?;
         if kind == "environment" {
+            if row_number != 1 {
+                return Err(invalid(
+                    "Resource window must start with one environment row",
+                ));
+            }
             environment = Some(row);
             continue;
+        }
+        if kind != "resources" || environment.is_none() {
+            return Err(invalid(
+                "Expected a resource sample after the environment row",
+            ));
         }
         if let Some(prefixes) = phase_prefix {
             let phase = row["phase"]
@@ -259,24 +272,40 @@ pub fn reduce(path: &Path, mut input: impl BufRead, phase_prefix: Option<&str>) 
             .as_array()
             .ok_or_else(|| invalid("Resource row lacks actors"))?;
         let mut memory = 0;
+        let mut observed = false;
+        let rejected_before = rejected_stale;
         for actor in present {
             let actor = object(actor, "actor")?;
             let Some(stats) = optional_object(actor, "counters")? else {
                 continue;
             };
-            let usage = optional_object(stats, "memory_stats")?
-                .map(|stats| counter(stats, "usage", Some(0)))
-                .transpose()?
-                .unwrap_or(0);
-            add(&mut memory, usage)?;
+            let stamp = stats
+                .get("read")
+                .and_then(Value::as_str)
+                .ok_or_else(|| invalid("Missing counter read time"))?;
+            // Docker returns its zero time when a container has no stats.
+            if stamp == "0001-01-01T00:00:00Z" {
+                add(&mut rejected_stale, 1)?;
+                continue;
+            }
             let id = actor
                 .get("id")
                 .and_then(Value::as_str)
                 .ok_or_else(|| invalid("Resource actor lacks ID"))?;
+            let read = DateTime::parse_from_rfc3339(stamp).map_err(io::Error::other)?;
+            let index = actor_index.get(id).copied();
+            if index.is_some_and(|index| read <= actors[index].last.read) {
+                add(&mut rejected_stale, 1)?;
+                continue;
+            }
+            let usage = optional_object(stats, "memory_stats")?
+                .map(|stats| counter(stats, "usage", Some(0)))
+                .transpose()?
+                .unwrap_or(0);
             let configuration = actor.get("configuration").cloned();
-            let sample = Sample::parse(stats)?;
-            if let Some(index) = actor_index.get(id) {
-                actors[*index].append(configuration, sample, usage)?;
+            let sample = Sample::parse(stats, read)?;
+            if let Some(index) = index {
+                actors[index].append(configuration, sample, usage)?;
             } else {
                 let name = actor
                     .get("names")
@@ -287,6 +316,11 @@ pub fn reduce(path: &Path, mut input: impl BufRead, phase_prefix: Option<&str>) 
                 actor_index.insert(id.into(), actors.len());
                 actors.push(Actor::new(name, configuration, sample, usage));
             }
+            add(&mut memory, usage)?;
+            observed = true;
+        }
+        if !observed && rejected_stale != rejected_before {
+            continue;
         }
         samples += 1;
         add(&mut sum, memory)?;
@@ -295,7 +329,7 @@ pub fn reduce(path: &Path, mut input: impl BufRead, phase_prefix: Option<&str>) 
     let evidence = path
         .to_str()
         .ok_or_else(|| invalid("Resource path must be UTF-8"))?;
-    Ok(json!({
+    let mut report = json!({
         "evidence": evidence,"phase_prefix":phase_prefix,
         "environment": environment.ok_or_else(|| invalid("Missing resource environment"))?,
         "sampled_aggregate_memory_peak_bytes":peak,
@@ -307,7 +341,11 @@ pub fn reduce(path: &Path, mut input: impl BufRead, phase_prefix: Option<&str>) 
             "CPU utilization is interval-average percent of one core; short spikes may be missed.",
             "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero.",
         ],
-    }))
+    });
+    if rejected_stale != 0 {
+        report["rejected_stale_samples"] = rejected_stale.into();
+    }
+    Ok(report)
 }
 
 #[cfg(test)]

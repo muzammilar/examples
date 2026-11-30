@@ -125,7 +125,7 @@ comparison-report: guard-comparison-build
 
 resource-report: guard-comparison-build
 	@test -n "$${WINDOW:-}" || { echo 'Set WINDOW to a retained Docker resource journal' >&2; exit 1; }
-	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- resources "$$WINDOW"
+	@$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- resources "$$WINDOW"
 
 check-comparison-report: guard-comparison-build
 	$(CARGO) fmt --manifest-path "$(COMPARISON_MANIFEST)" -- --check

@@ -354,19 +354,12 @@ fn main() -> io::Result<()> {
             "Supply comparison, baseline, recovery or resources WINDOW",
         ));
     };
-    if mode == "comparison" {
-        let report = comparison(&root)?;
-        let reports = root.join("reports");
-        if !optional_dir(&reports)? {
-            return Err(invalid("Missing reports directory"));
-        }
-        return publish(&reports, "COMPARISON.json", &report);
-    }
     let results = root.join("results");
     if !optional_dir(&results)? {
         return Err(invalid("Missing result tree"));
     }
     let (name, report) = match mode.as_str() {
+        "comparison" => ("COMPARISON.json", comparison(&root)?),
         "baseline" => ("BASELINE.json", baseline::report(&root, &results)?),
         "recovery" => ("RECOVERY.json", recovery::report(&results)?),
         _ => return Err(invalid("Unknown saved report mode")),
