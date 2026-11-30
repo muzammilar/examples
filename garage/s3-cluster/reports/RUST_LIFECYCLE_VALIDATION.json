@@ -1,0 +1,167 @@
+{
+  "date": "2026-11-29",
+  "scope": "isolated correctness and lifecycle; no fault or performance qualification",
+  "environment": {
+    "garage_image": "dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013",
+    "docker_engine": "29.5.3",
+    "docker_compose": "5.1.4",
+    "arch": "aarch64",
+    "docker_vm_cpus": 11,
+    "docker_vm_memory_bytes": 26216296448,
+    "host_python": "3.12.13",
+    "audit_image_id": "sha256:9fe504d2d319e62039b621c2979db67d762898e3559c5a5c2b3ace95fb206f31"
+  },
+  "input": {
+    "small_objects": 140,
+    "small_object_bytes": 4096,
+    "large_objects": 1,
+    "large_object_bytes": 1048576,
+    "seed_workers": 4
+  },
+  "offline": {
+    "host_python_controls_passed": 43,
+    "rust_controls_passed": 41,
+    "cargo_fmt": "passed",
+    "cargo_clippy": "passed"
+  },
+  "runs": [
+    {
+      "evidence": "results/rust-lifecycle-audit-1.retired-b115e33d-1462-4050-b68b-804bdd9b1b0c",
+      "fixture_id": "b115e33d-1462-4050-b68b-804bdd9b1b0c",
+      "workload_image_id_prefix": "db0c63d4ddea",
+      "full_bucket_listing": false,
+      "passed_commands": [
+        "docker-up-docker-up",
+        "up-up",
+        "test-test",
+        "up-retained",
+        "down-down",
+        "docker-down-docker-down",
+        "docker-down-repeat"
+      ],
+      "command_log_sha256": {
+        "docker-up-docker-up": "d0f09be5a26cd44121019fe5b30800e7721632c92695a68fa39450bda6288b46",
+        "up-up": "27e980831d0dbb3378da5e70b5e015ffb1a59c908272dea4aac7ce1d10224809",
+        "test-test": "fcc5069f4d52080df007c8b97d9361bdd2ea8cb1d9fba2e7292adf759687854a",
+        "up-retained": "c2fff7e976d3cc4abdc2303bca74440e67e2d9b6014c347e442d10608a4dac62",
+        "down-down": "157f2fedccae892a1f763e2a5afa25e04499832320bacca94e0fdfec9f9f09af",
+        "docker-down-docker-down": "1d0d17db63bab726b69f7880eca6a4a0cdda1c828b18433d03441b3736ad40a9",
+        "docker-down-repeat": "c0ad493834ee079a73249c85d2e0061ad3a943dcaa24b8458e8b0c550d9a4f0c"
+      },
+      "api": {
+        "bytes_verified": 37277696,
+        "cases": {
+          "abort": true,
+          "bad_md5_rejected": true,
+          "copy": true,
+          "delete": true,
+          "multipart_bytes": 33554432,
+          "multipart_parts": 4,
+          "overwrite_versions": 4,
+          "range_bytes": 100,
+          "read_after_write_checks": 12,
+          "unicode_key": true
+        },
+        "corrupt_objects": 0,
+        "extra_or_duplicate_keys": 0,
+        "missing_acknowledged_keys": 0,
+        "objects_verified": 146,
+        "stale_versions": 0
+      },
+      "publication": {
+        "acknowledged": 159,
+        "expected_rejections": 1,
+        "ambiguous": 0
+      },
+      "physical": {
+        "baseline_blocks": 181,
+        "required_native_copies_verified": 543,
+        "native_partitions": 256,
+        "required_partitions_covered": 135,
+        "missing_native_replicas": 0,
+        "misplaced_live_blocks": 0,
+        "corrupt_blocks": 0,
+        "ring_sha256": "61d580ed84ed11bd0f25d1d6272243deba09060e61e42fb6e9edeb96cf456852"
+      },
+      "cleanup": {
+        "aborted_uploads": 0,
+        "bucket_deleted": true,
+        "deleted_objects": 146
+      },
+      "teardown": {
+        "containers_removed": 10,
+        "volumes_removed": 18,
+        "networks_removed": 1,
+        "intent_sha256": "8f861383e0da5ac5905fbb695f7a1efa0d97c2c31b0a9083bc909a2f6d97cb4f",
+        "bound_witness_files": 12
+      }
+    },
+    {
+      "evidence": "results/rust-lifecycle-audit-1",
+      "fixture_id": "a3a5c8c3-dd30-4cd1-a0aa-3d3334dc1fe9",
+      "workload_image_id": "sha256:8d21b8e0175e025ba590d5c95e31601303c6966e91931f8ea7635b751b00285f",
+      "full_bucket_listing": true,
+      "passed_commands": [
+        "docker-up-reuse",
+        "up-reuse",
+        "test-reuse",
+        "down-reuse",
+        "docker-down-reuse"
+      ],
+      "command_log_sha256": {
+        "docker-up-reuse": "78669104e12118179906f38dcc5585c08cc557bfd0b55f895c8456a5e3e3cfda",
+        "up-reuse": "c2b7960d85f503ed10c139bb6d191eea75ad63687d2112d23128be5a1172dbdd",
+        "test-reuse": "b84e26953a4633a7f81541ed516d874ca9ae4a1a06d9f477b09508ee3efb97fe",
+        "down-reuse": "81d6e251b34f8e53d98683137b5d3c4e943fbfc2af6170ce1bb355849d4171b0",
+        "docker-down-reuse": "47bc905cf55e513b58eca779c5854f4c0eebb8ef6706e73c65bd29e8d2732304"
+      },
+      "api": {
+        "bytes_verified": 37277696,
+        "cases": {
+          "abort": true,
+          "bad_md5_rejected": true,
+          "copy": true,
+          "delete": true,
+          "multipart_bytes": 33554432,
+          "multipart_parts": 4,
+          "overwrite_versions": 4,
+          "range_bytes": 100,
+          "read_after_write_checks": 12,
+          "unicode_key": true
+        },
+        "corrupt_objects": 0,
+        "extra_or_duplicate_keys": 0,
+        "missing_acknowledged_keys": 0,
+        "objects_verified": 146,
+        "stale_versions": 0
+      },
+      "publication": {
+        "acknowledged": 159,
+        "expected_rejections": 1,
+        "ambiguous": 0
+      },
+      "physical": {
+        "baseline_blocks": 181,
+        "required_native_copies_verified": 543,
+        "native_partitions": 256,
+        "required_partitions_covered": 135,
+        "missing_native_replicas": 0,
+        "misplaced_live_blocks": 0,
+        "corrupt_blocks": 0,
+        "ring_sha256": "ea691be2bd141b371749c9835a5278a40cbcc595861417aa1dc866c2b79c1de4"
+      },
+      "cleanup": {
+        "aborted_uploads": 0,
+        "bucket_deleted": true,
+        "deleted_objects": 146
+      },
+      "teardown": {
+        "containers_removed": 10,
+        "volumes_removed": 18,
+        "networks_removed": 1,
+        "intent_sha256": "139e53ceea1dc37a954eb9c6a78255088ea6f6cab427e6267121f02386eb97a9",
+        "bound_witness_files": 12
+      }
+    }
+  ]
+}

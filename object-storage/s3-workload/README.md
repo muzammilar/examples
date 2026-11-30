@@ -2,7 +2,10 @@
 
 Rust source for the isolated S3 labs. The [opt-in Garage fixture](../../garage/s3-cluster/README.md#opt-in-rust-driver-correctness)
 builds this crate in Docker and checks complete bodies, operation receipts and
-cleanup. The standard lab targets still use the Python and multipart interfaces.
+cleanup. Garage's [five-command Rust lifecycle](../../garage/s3-cluster/README.md#opt-in-rust-lifecycle)
+adds full-bucket validation, retained setup and independently checked native
+replica placement. Python remains the default and owns fault and benchmark
+interfaces.
 
 The crate owns the SDK workload, external ACK/evidence reconciliation and native
 physical audits. It uses AWS's maintained Rust S3 SDK and SigV4 signer, not a
@@ -22,6 +25,7 @@ packages is a separate preparation step if the local registry cache is empty.
 |---|---|
 | `correctness-smoke` | Opt-in Garage 140-small/one-large API/readback and evidence-preserving cleanup; requires explicit fixture settings |
 | `create`, `probe`, `seed`, `test`, `verify`, `benchmark`, `churn`, `drop` | `client/workload.py`, JSON manifests, complete body SHA-256 and metadata/version oracle |
+| `verify-healthy`, `confirm-absent` | Healthy manifests including complete publication journals; read-only HEAD requires exactly 404 to prove bucket absence |
 | `archive`, `expected` | `client/run_state.py`, retained histories and optional unacknowledged attempts |
 | `garage-audit snapshot\|wait` | `client/garage_audit.py`, three-zone raw block hashes |
 | `rustfs-audit snapshot\|wait` | `client/rustfs_audit.py`, four metadata paths and raw reconstructed shard fingerprints |

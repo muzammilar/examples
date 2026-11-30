@@ -86,7 +86,7 @@ services:
       timeout: 3s
       retries: 30
   tools:
-    image: ${COMPOSE_PROJECT_NAME:-garage-s3-cluster}-tools:dev
+    image: ${COMPOSE_PROJECT_NAME:-garage-s3-cluster}-${GARAGE_TOOLS_IMAGE_SUFFIX:-tools}:dev
     build:
       context: ./.build/tools
       dockerfile: Dockerfile
@@ -125,6 +125,17 @@ services:
     volumes:
       - ./${RUST_RESULTS_DIR:-results/rust-correctness}/evidence:/results
     command: [correctness-smoke]
+  rust-lifecycle-workload:
+    extends: rust-s3-workload
+    image: ${COMPOSE_PROJECT_NAME:-garage-s3-cluster}-rust-lifecycle-workload:dev
+    profiles: [rust-lifecycle]
+    environment:
+      OBJECTS: ${OBJECTS:-10000}
+      LARGE_OBJECTS: ${LARGE_OBJECTS:-128}
+      CONCURRENCY: ${CONCURRENCY:-16}
+    volumes:
+      - ./${RESULTS_DIR:-results/recovery}:/results
+    command: [probe]
   multipart-workload:
     extends: tools
     profiles: [tools]

@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from contextlib import ExitStack
@@ -24,6 +25,83 @@ COMPOSE = ["docker", "compose", "--project-name", PROJECT]
 SERVICES = {*[f"garage{i}" for i in range(9)], "s3"}
 TARGETS = SERVICES
 USER = f"{os.getuid()}:{os.getgid()}"
+
+
+def s3_driver():
+    value = os.environ.get("S3_DRIVER", "python")
+    if value not in {"python", "rust"}:
+        raise RuntimeError("S3_DRIVER must be python or rust")
+    return value
+
+
+def driver_check():
+    driver = s3_driver()
+    if driver == "rust":
+        if PROJECT != "garage-s3-cluster" or not os.environ.get(
+            "DOCKER_HOST", ""
+        ).startswith("unix:///"):
+            raise RuntimeError(
+                "Rust lifecycle requires the owned project and explicit Unix Docker socket"
+            )
+        if (
+            os.environ.get("DOCKER_CONTEXT")
+            or os.environ.get("COMPOSE_DISABLE_ENV_FILE") != "1"
+        ):
+            raise RuntimeError("Rust lifecycle requires isolated Compose configuration")
+        if (
+            Path(os.environ.get("DOCKER_CONFIG", "")).absolute()
+            != ROOT / ".build/rust-docker-config"
+            or Path(os.environ.get("COMPOSE_FILE", "")).absolute()
+            != ROOT / "docker-compose.yml"
+        ):
+            raise RuntimeError(
+                "Rust lifecycle requires its private Docker config and owned Compose file"
+            )
+        if (
+            os.environ.get("S3_ACCESS_KEY") != "GK0123456789abcdef01234567"
+            or os.environ.get("S3_SECRET_KEY") != "local-only-object-storage-secret-key"
+        ):
+            raise RuntimeError("Rust lifecycle requires static lab-only credentials")
+        if (
+            os.environ.get("GARAGE_CONFIG_DIR", "config/generated")
+            != "config/generated"
+        ):
+            raise RuntimeError("Rust lifecycle requires example-owned config/generated")
+        relative = Path(os.environ.get("RESULTS_DIR", "results/recovery"))
+        if (
+            relative.is_absolute()
+            or len(relative.parts) < 2
+            or relative.parts[0] != "results"
+            or ".." in relative.parts
+        ):
+            raise RuntimeError(
+                "Rust results must stay inside the owned results directory"
+            )
+        for relative_path in [
+            Path(".build"),
+            Path("config"),
+            Path("config/generated"),
+            *[Path(*relative.parts[:n]) for n in range(1, len(relative.parts) + 1)],
+        ]:
+            if (ROOT / relative_path).is_symlink():
+                raise RuntimeError(
+                    "Rust lifecycle refuses symlinked owned configuration/results"
+                )
+        generated = ROOT / "config/generated"
+        if generated.exists() and any(
+            path.is_symlink() or not path.is_file() for path in generated.iterdir()
+        ):
+            raise RuntimeError(
+                "Rust generated configuration must contain regular files"
+            )
+    fixture = BASE / "fixture.json"
+    if (
+        fixture.exists()
+        and json.loads(fixture.read_text()).get("s3_driver", "python") != driver
+    ):
+        raise RuntimeError(
+            "S3_DRIVER differs from the retained fixture; use its recorded driver"
+        )
 
 
 def run(args, *, env=None, timeout=900, **kwargs):
@@ -71,7 +149,21 @@ def tool(directory, *args, entrypoint=None, timeout=900):
     options = ["run", "--rm", "-T", "--user", USER]
     if entrypoint:
         options += ["--entrypoint", entrypoint]
-    output = compose(*options, "tools", *args, env=env_for(directory), timeout=timeout)
+    service = "tools"
+    if s3_driver() == "rust" and entrypoint is None:
+        if not args or args[0] not in {
+            "create",
+            "seed",
+            "test",
+            "probe",
+            "drop",
+            "verify-healthy",
+            "archive",
+            "confirm-absent",
+        }:
+            raise RuntimeError("Rust lifecycle does not support this workload action")
+        service = "rust-lifecycle-workload"
+    output = compose(*options, service, *args, env=env_for(directory), timeout=timeout)
     print(output, end="", flush=True)
     return output
 
@@ -93,6 +185,287 @@ def inventory():
     if set(found) != SERVICES:
         raise RuntimeError("incomplete infrastructure inventory")
     return found
+
+
+def rust_resources(containers=None):
+    current = inventory() if containers is None else containers
+    for value in current.values():
+        labels = value["Config"]["Labels"]
+        if (
+            Path(labels.get("com.docker.compose.project.working_dir", "")).resolve()
+            != ROOT
+        ):
+            raise RuntimeError("Rust resource belongs to another checkout")
+    label = "label=com.docker.compose.project=" + PROJECT
+    ids = run(["docker", "ps", "-aq", "--no-trunc", "--filter", label]).split()
+    expected_ids = sorted(c["Id"] for c in current.values())
+    if sorted(ids) != expected_ids:
+        raise RuntimeError("Unreceipted same-project container")
+    disks = volumes(current)
+    names = run(["docker", "volume", "ls", "-q", "--filter", label]).split()
+    if set(names) != set(disks):
+        raise RuntimeError("Unreceipted same-project volume")
+    networks = run(
+        ["docker", "network", "ls", "--no-trunc", "-q", "--filter", label]
+    ).split()
+    named = run(
+        [
+            "docker",
+            "network",
+            "ls",
+            "--no-trunc",
+            "-q",
+            "--filter",
+            "name=^" + PROJECT + "_default$",
+        ]
+    ).split()
+    if len(networks) != 1 or networks != named:
+        raise RuntimeError("Unreceipted or ambiguous project network")
+    return {
+        "containers": expected_ids,
+        "volumes": disks,
+        "networks": networks,
+        "daemon": rust_daemon(),
+    }
+
+
+def rust_daemon():
+    identifier = run(["docker", "info", "--format", "{{.ID}}"]).strip()
+    if not identifier:
+        raise RuntimeError("Missing Docker daemon identity")
+    return {"endpoint": os.environ["DOCKER_HOST"], "id": identifier}
+
+
+def rust_project_empty(resources=None):
+    label = "label=com.docker.compose.project=" + PROJECT
+    queries = [
+        ["docker", "ps", "-aq", "--filter", label],
+        ["docker", "ps", "-aq", "--filter", "name=^/" + PROJECT + "[-_]"],
+        ["docker", "volume", "ls", "-q", "--filter", label],
+        ["docker", "volume", "ls", "-q", "--filter", "name=^" + PROJECT + "_"],
+        ["docker", "network", "ls", "-q", "--filter", label],
+        ["docker", "network", "ls", "-q", "--filter", "name=^" + PROJECT + "_"],
+    ]
+    for query in queries:
+        if run(query).strip():
+            return False
+    if resources is not None:
+        for key, args in (
+            ("containers", ["ps", "-aq", "--no-trunc"]),
+            ("volumes", ["volume", "ls", "-q"]),
+            ("networks", ["network", "ls", "--no-trunc", "-q"]),
+        ):
+            if set(resources[key]) & set(run(["docker", *args]).split()):
+                return False
+    return True
+
+
+def rust_creation_check(*, retire=False):
+    fixture_path = BASE / "fixture.json"
+    if (BASE / "teardown.json").exists():
+        if not retire:
+            raise RuntimeError("Run Rust docker-up to start a new fixture")
+        rust_retire_completed()
+    if fixture_path.exists():
+        fixture = json.loads(fixture_path.read_text())
+        if (
+            fixture.get("s3_driver") != "rust"
+            or fixture.get("rust_resources") != rust_resources()
+        ):
+            raise RuntimeError(
+                "Rust infrastructure does not match its retained fixture"
+            )
+        return False
+    if not rust_project_empty():
+        raise RuntimeError("Rust creation refuses unreceipted project resources")
+    if (ROOT / "config/generated").exists():
+        raise RuntimeError("Rust creation refuses existing generated configuration")
+    if any(BASE.iterdir()):
+        raise RuntimeError(
+            "Rust creation refuses unreceipted results; preserve and diagnose them"
+        )
+    seal_json(
+        BASE / "rust-infrastructure-intent.json",
+        {
+            "id": str(uuid.uuid4()),
+            "project": PROJECT,
+            "s3_driver": "rust",
+            "root": str(ROOT),
+            "daemon": rust_daemon(),
+        },
+    )
+    return True
+
+
+def record_rust_infrastructure():
+    fixture_path = BASE / "fixture.json"
+    intent = json.loads((BASE / "rust-infrastructure-intent.json").read_text())
+    resources = rust_resources()
+    if (
+        intent.get("root") != str(ROOT)
+        or intent.get("project") != PROJECT
+        or intent.get("s3_driver") != "rust"
+        or intent.get("daemon") != resources["daemon"]
+    ):
+        raise RuntimeError("Rust infrastructure intent belongs to another fixture")
+    seal_json(
+        fixture_path,
+        intent | {"stage": "infrastructure", "rust_resources": resources},
+    )
+
+
+def rust_files():
+    names = {
+        "fixture.json",
+        "manifest.json",
+        "seed.json",
+        "reconciliation.json",
+        "physical-baseline.json",
+        "physical-recovery.json",
+        "native-ring.json",
+    }
+    for optional in ["cases-manifest.json", "correctness.json", "fault-history.json"]:
+        if (BASE / optional).exists():
+            names.add(optional)
+    history = BASE / "publication-history"
+    if not history.is_dir() or history.is_symlink():
+        raise RuntimeError("Missing real Rust publication history")
+    names.update(str(p.relative_to(BASE)) for p in history.iterdir())
+    hashes = {}
+    for name in sorted(names):
+        path = BASE / name
+        if path.is_symlink() or not path.is_file():
+            raise RuntimeError("Missing or linked Rust cleanup witness")
+        with path.open("rb") as stream:
+            hashes[name] = hashlib.file_digest(stream, "sha256").hexdigest()
+    return hashes
+
+
+def rust_binding(resources=None):
+    fixture = json.loads((BASE / "fixture.json").read_text())
+    if resources is None:
+        resources = rust_resources()
+    if (
+        fixture.get("s3_driver") != "rust"
+        or fixture.get("stage") != "ready"
+        or fixture.get("rust_resources") != resources
+    ):
+        raise RuntimeError("Rust fixture resource identity changed or is unreceipted")
+    return {
+        "fixture_id": fixture["id"],
+        "s3_driver": "rust",
+        "project": PROJECT,
+        "root": str(ROOT),
+        "resources": resources,
+        "files": rust_files(),
+    }
+
+
+def seal_json(path, value):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(value, stream, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+            os.link(temporary, path)
+        finally:
+            temporary.unlink()
+    sync_directory(path.parent)
+
+
+def sync_directory(path):
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def rust_receipt_paths():
+    fixture = json.loads((BASE / "fixture.json").read_text())
+    token = str(uuid.UUID(fixture["id"]))
+    return BASE / ("rust-drop-" + token + ".json"), BASE / (
+        "rust-cleanup-" + token + ".json"
+    )
+
+
+def validate_rust_cleanup(resources=None):
+    intent_path, receipt_path = rust_receipt_paths()
+    if (
+        not intent_path.is_file()
+        or not receipt_path.is_file()
+        or intent_path.is_symlink()
+        or receipt_path.is_symlink()
+    ):
+        raise RuntimeError(
+            "Rust fixture needs successful make down and its bound cleanup receipt"
+        )
+    intent, receipt = json.loads(intent_path.read_text()), json.loads(
+        receipt_path.read_text()
+    )
+    cleanup_path = BASE / "cleanup.json"
+    if (
+        cleanup_path.is_symlink()
+        or not cleanup_path.is_file()
+        or intent != (rust_binding() if resources is None else rust_binding(resources))
+        or receipt.get("intent_sha256")
+        != hashlib.sha256(intent_path.read_bytes()).hexdigest()
+        or receipt.get("cleanup_sha256")
+        != hashlib.sha256(cleanup_path.read_bytes()).hexdigest()
+        or receipt.get("bucket_absent") is not True
+    ):
+        raise RuntimeError("Rust cleanup receipt is stale or changed")
+    if json.loads(cleanup_path.read_text()).get("bucket_deleted") is not True:
+        raise RuntimeError("Rust bucket cleanup did not complete")
+    return intent, receipt
+
+
+def prepare_rust_drop():
+    intent_path, receipt_path = rust_receipt_paths()
+    if intent_path.exists():
+        validate_rust_cleanup()
+        confirm_rust_absence()
+        return
+    fixture_check()
+    history()
+    verify(BASE)
+    seal_json(intent_path, rust_binding())
+
+
+def confirm_rust_absence():
+    result = json.loads(tool(BASE, "confirm-absent"))
+    if result != {"bucket_absent": True}:
+        raise RuntimeError("Rust did not independently confirm bucket absence")
+
+
+def record_rust_cleanup():
+    intent_path, receipt_path = rust_receipt_paths()
+    if (
+        intent_path.is_symlink()
+        or not intent_path.is_file()
+        or json.loads(intent_path.read_text()) != rust_binding()
+    ):
+        raise RuntimeError("Rust drop lacks an unchanged pre-drop intent")
+    cleanup_path = BASE / "cleanup.json"
+    if (
+        cleanup_path.is_symlink()
+        or not cleanup_path.is_file()
+        or json.loads(cleanup_path.read_text()).get("bucket_deleted") is not True
+    ):
+        raise RuntimeError("Rust bucket cleanup did not complete")
+    confirm_rust_absence()
+    receipt = {
+        "intent_sha256": hashlib.sha256(intent_path.read_bytes()).hexdigest(),
+        "cleanup_sha256": hashlib.sha256(cleanup_path.read_bytes()).hexdigest(),
+        "bucket_absent": True,
+    }
+    if receipt_path.exists():
+        if receipt_path.is_symlink() or json.loads(receipt_path.read_text()) != receipt:
+            raise RuntimeError("Prior Rust cleanup receipt differs; preserving it")
+    else:
+        seal_json(receipt_path, receipt)
 
 
 def identity(container):
@@ -130,6 +503,7 @@ def volumes(containers):
 
 
 def fixture_check(*, allow_initializing=False):
+    driver_check()
     value = json.loads((BASE / "fixture.json").read_text())
     current = inventory()
     if value.get("stage") != "ready" and not (
@@ -138,6 +512,8 @@ def fixture_check(*, allow_initializing=False):
         raise RuntimeError(
             "interrupted bootstrap requires diagnosis; no seed or oracle is overwritten"
         )
+    if s3_driver() == "rust" and value.get("rust_resources") != rust_resources(current):
+        raise RuntimeError("Rust fixture resource identity changed or is unreceipted")
     if value["project"] != PROJECT or value["volumes"] != volumes(current):
         raise RuntimeError(
             "fixture storage changed; preserve evidence and diagnose before proceeding"
@@ -489,7 +865,11 @@ def live_prefix(directory, processes):
 
 def verify(directory, processes=None, *, refresh_pending=False):
     healthy(directory, processes)
-    if (directory / "churn.jsonl").exists():
+    if s3_driver() == "rust":
+        if (directory / "churn.jsonl").exists():
+            raise RuntimeError("Rust lifecycle fault history parity is unqualified")
+        tool(directory, "verify-healthy")
+    elif (directory / "churn.jsonl").exists():
         tool(directory, "verify")
     else:
         tool(
@@ -859,6 +1239,10 @@ def fault(mode):
 
 
 def teardown():
+    driver_check()
+    if s3_driver() == "rust":
+        rust_teardown()
+        return
     fixture_path = BASE / "fixture.json"
     fixture = json.loads(fixture_path.read_text()) if fixture_path.exists() else None
     if fixture and fixture["project"] != PROJECT:
@@ -887,6 +1271,78 @@ def teardown():
     )
 
 
+def rust_teardown_witness():
+    path = BASE / "rust-teardown-intent.json"
+    if path.is_symlink() or not path.is_file():
+        raise RuntimeError("Missing sealed Rust teardown intent")
+    witness = json.loads(path.read_text())
+    binding, cleanup = validate_rust_cleanup(witness["binding"]["resources"])
+    if witness != {"binding": binding, "cleanup": cleanup}:
+        raise RuntimeError("Rust teardown intent changed")
+    resources = binding["resources"]
+    if rust_daemon() != resources["daemon"] or not rust_project_empty(resources):
+        raise RuntimeError(
+            "Rust teardown cannot prove fixture absence on its original daemon"
+        )
+    return {
+        "fixture_id": binding["fixture_id"],
+        "teardown_intent_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "finished": True,
+    }
+
+
+def rust_completed():
+    marker = BASE / "teardown.json"
+    result = rust_teardown_witness()
+    if marker.is_symlink() or json.loads(marker.read_text()) != result:
+        raise RuntimeError("Invalid completed Rust teardown proof")
+    return result
+
+
+def rust_teardown():
+    fixture = BASE / "fixture.json"
+    if fixture.is_symlink() or not fixture.is_file():
+        raise RuntimeError(
+            "Rust teardown requires its matching fixture and cleanup receipt"
+        )
+    marker = BASE / "teardown.json"
+    if marker.exists() or marker.is_symlink():
+        rust_completed()
+        return
+    intent = BASE / "rust-teardown-intent.json"
+    if not intent.exists():
+        binding, cleanup = validate_rust_cleanup()
+        confirm_rust_absence()
+        if binding != rust_binding():
+            raise RuntimeError("Rust fixture changed before Compose teardown")
+        seal_json(intent, {"binding": binding, "cleanup": cleanup})
+        compose("--profile", "tools", "down", "--volumes", "--remove-orphans")
+
+    result = rust_teardown_witness()
+    generated = ROOT / "config/generated"
+    retained = BASE / "generated-config"
+    if generated.is_symlink() or retained.is_symlink():
+        raise RuntimeError("Refusing linked Rust configuration")
+    if generated.exists():
+        if retained.exists() or not generated.is_dir():
+            raise RuntimeError("Ambiguous generated Rust configuration")
+        generated.rename(retained)
+        sync_directory(generated.parent)
+        sync_directory(BASE)
+    seal_json(marker, result)
+
+
+def rust_retire_completed():
+    result = rust_completed()
+    token = str(uuid.UUID(result["fixture_id"]))
+    archived = BASE.with_name(BASE.name + ".retired-" + token)
+    if archived.exists() or archived.is_symlink():
+        raise RuntimeError("Rust fixture archive already exists")
+    BASE.rename(archived)
+    sync_directory(BASE.parent)
+    BASE.mkdir()
+
+
 def retire_removed_fixture():
     marker = BASE / "teardown.json"
     if not marker.exists():
@@ -903,21 +1359,19 @@ def retire_removed_fixture():
         or any(value["remaining"].values())
     ):
         raise RuntimeError("invalid teardown proof; preserving the old witness")
-    archive_oracles(
-        BASE,
-        extra={
-            "fixture",
-            "bootstrap",
-            "teardown",
-            "block-placement",
-            "native-ring",
-            "native-health",
-            "native-statistics",
-            "native-workers",
-            "physical-failure",
-            "reconciliation",
-        },
-    )
+    extra = {
+        "fixture",
+        "bootstrap",
+        "teardown",
+        "block-placement",
+        "native-ring",
+        "native-health",
+        "native-statistics",
+        "native-workers",
+        "physical-failure",
+        "reconciliation",
+    }
+    archive_oracles(BASE, extra=extra)
 
 
 def finish_bootstrap():
@@ -935,14 +1389,66 @@ def finish_bootstrap():
 
 def main():
     os.chdir(ROOT)
-    BASE.mkdir(parents=True, exist_ok=True)
     action = sys.argv[1]
+    driver_check()
+    BASE.mkdir(parents=True, exist_ok=True)
+    if s3_driver() == "rust" and action in {"process", "disk"}:
+        raise RuntimeError(
+            "Rust lifecycle fault parity is unqualified; use the Python lifecycle"
+        )
+    if action == "driver-check":
+        return
+    if action == "rust-prepare-runtime":
+        if s3_driver() != "rust" or not (BASE / "fixture.json").is_file():
+            raise RuntimeError("Run Rust docker-up first; no matching fixture")
+        rust_creation_check()
+        fixture = json.loads((BASE / "fixture.json").read_text())
+        stage = fixture.get("stage")
+        if stage not in {"infrastructure", "ready"}:
+            raise RuntimeError("Interrupted Rust bootstrap requires diagnosis")
+        intent, _ = rust_receipt_paths()
+        if intent.exists() or intent.is_symlink():
+            raise RuntimeError("Rust cleanup already started; refusing setup")
+        if stage == "infrastructure":
+            subprocess.run([sys.argv[2], "prepare-runtime"], check=True)
+        return
+    if action == "rust-test-check":
+        if s3_driver() != "rust":
+            raise RuntimeError("This action requires the Rust lifecycle")
+        fixture_check()
+        intent, _ = rust_receipt_paths()
+        if intent.exists() or intent.is_symlink():
+            raise RuntimeError("Rust cleanup already started; refusing test writes")
+        tool(BASE, "verify-healthy")
+        return
+    if action == "rust-docker-up":
+        if s3_driver() != "rust":
+            raise RuntimeError("This action requires the Rust lifecycle")
+        if rust_creation_check(retire=True):
+            run([sys.executable, str(ROOT / "scripts/config.py")])
+            print(
+                compose("up", "-d", "--wait", *sorted(SERVICES)), end="", flush=True
+            )
+            record_rust_infrastructure()
+        return
+    if action in {"prepare-rust-drop", "record-rust-cleanup"}:
+        if s3_driver() != "rust":
+            raise RuntimeError("This action requires the Rust lifecycle")
+        (prepare_rust_drop if action == "prepare-rust-drop" else record_rust_cleanup)()
+        return
     if action == "docker-down":
         teardown()
         return
     if action == "up":
-        retire_removed_fixture()
-        if (BASE / "fixture.json").exists():
+        infrastructure = None
+        if s3_driver() == "rust":
+            rust_creation_check()
+            infrastructure = json.loads((BASE / "fixture.json").read_text())
+        else:
+            retire_removed_fixture()
+        if (BASE / "fixture.json").exists() and not (
+            infrastructure and infrastructure.get("stage") == "infrastructure"
+        ):
             fixture_check()
             history()
             verify(BASE)
@@ -963,13 +1469,16 @@ def main():
             if role["zone"] != f"zone{i // 3}" or role["capacity"] != 4000000000:
                 raise RuntimeError("unexpected native zone/capacity")
         witness = {
-            "id": str(uuid.uuid4()),
+            "id": infrastructure["id"] if infrastructure else str(uuid.uuid4()),
             "project": PROJECT,
+            "s3_driver": s3_driver(),
             "volumes": storage,
             "peers": peers,
             "native_layout": layout,
             "stage": "initializing",
         }
+        if s3_driver() == "rust":
+            witness["rust_resources"] = rust_resources(before)
         save(BASE / "bootstrap.json", {"containers": before, "witness": witness})
         save(BASE / "fixture.json", witness)
         tool(BASE, "create")

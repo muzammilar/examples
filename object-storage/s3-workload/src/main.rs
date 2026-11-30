@@ -22,7 +22,7 @@ fn run() -> Result<()> {
         Some("rustfs-audit") => { s3_workload::require(args.len() == 2 && ["snapshot", "wait"].contains(&args[1].as_str()), "use rustfs-audit snapshot|wait")?; rustfs_audit(root, Path::new("/disks"), args[1] == "snapshot")? }
         Some("seaweed-audit") => { s3_workload::require(args.len() == 2 && ["snapshot", "wait"].contains(&args[1].as_str()), "use seaweed-audit snapshot|wait")?; seaweed_audit(root, args[1] == "snapshot")? }
         Some("proxy-audit") if args.len() >= 3 => { let csv = String::from_utf8(LocalHttp::with_timeout(10)?.get("http://s3:8405/stats;csv")?)?; let report = proxy_report(&csv, &args[1], &args[2..])?; save(root, "proxy-audit", &report)?; report }
-        Some(action @ ("create" | "probe" | "seed" | "test" | "verify" | "benchmark" | "churn" | "drop" | "correctness-smoke")) => {
+        Some(action @ ("create" | "probe" | "seed" | "test" | "verify" | "benchmark" | "churn" | "drop" | "correctness-smoke" | "verify-healthy" | "confirm-absent")) => {
             tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?.block_on(async {
                 let store = Store::new(root)?;
                 match action {
@@ -31,6 +31,8 @@ fn run() -> Result<()> {
                     "probe" => { store.s3.head_bucket().bucket("lab-objects").send().await?; let records: Vec<Record> = load(root, "manifest")?.ok_or("missing manifest")?; store.get(records.first().ok_or("empty manifest")?).await?; Ok(serde_json::json!({"probe":true})) }
                     "seed" => store.seed().await,
                     "test" => { let cases = store.cases().await?; let mut report = store.verify(false).await?; report["cases"] = cases; save(root, "correctness", &report)?; Ok(report) }
+                    "confirm-absent" => store.confirm_absent().await,
+                    "verify-healthy" => { let report = store.verify(false).await?; save(root, "reconciliation", &report)?; Ok(report) }
                     "verify" => { let report = store.verify(true).await?; save(root, "reconciliation", &report)?; Ok(report) }
                     "benchmark" => store.benchmark().await,
                     "churn" => store.churn().await,
@@ -39,7 +41,7 @@ fn run() -> Result<()> {
                 }
             })?
         }
-        _ => return Err("use correctness-smoke|create|probe|seed|test|verify|benchmark|churn|drop|archive|expected|publication-inventory|rustfs-audit|seaweed-audit|proxy-audit".into()),
+        _ => return Err("use correctness-smoke|create|probe|seed|test|verify|benchmark|churn|drop|verify-healthy|archive|expected|publication-inventory|rustfs-audit|seaweed-audit|proxy-audit".into()),
     };
     println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())

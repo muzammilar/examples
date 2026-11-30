@@ -1,0 +1,518 @@
+"""Offline dispatch contracts; the Rust route retains the independent native audit."""
+
+import hashlib
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import control
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class RustDriverContracts(unittest.TestCase):
+    def setUp(self):
+        parent = ROOT / ".build/rust-driver-tests"
+        if any(p.is_symlink() for p in (ROOT / ".build", parent)):
+            raise RuntimeError("linked driver-test parent")
+        parent.mkdir(parents=True, exist_ok=True)
+        if parent.resolve() != ROOT / ".build/rust-driver-tests":
+            raise RuntimeError("driver fixtures escaped owned build space")
+        temporary = tempfile.TemporaryDirectory(dir=parent)
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.base = self.root / "results/case"
+        self.base.mkdir(parents=True)
+        self.environment = {
+            "PATH": os.environ["PATH"],
+            "S3_DRIVER": "rust",
+            "RESULTS_DIR": "results/case",
+            "DOCKER_HOST": "unix:///fixture.sock",
+            "DOCKER_CONFIG": str(self.root / ".build/rust-docker-config"),
+            "COMPOSE_FILE": str(self.root / "docker-compose.yml"),
+            "COMPOSE_DISABLE_ENV_FILE": "1",
+            "S3_ACCESS_KEY": "GK0123456789abcdef01234567",
+            "S3_SECRET_KEY": "local-only-object-storage-secret-key",
+        }
+        self.enterContext(patch.dict(os.environ, self.environment, clear=True))
+        self.enterContext(patch.object(control, "ROOT", self.root))
+        self.enterContext(patch.object(control, "BASE", self.base))
+        self.enterContext(patch.object(control, "PROJECT", "garage-s3-cluster"))
+
+    def test_driver_bound_fixture_and_local_configuration(self):
+        (self.base / "fixture.json").write_text(json.dumps({"s3_driver": "rust"}))
+        control.driver_check()
+        with patch.dict(os.environ, S3_DRIVER="python"):
+            with self.assertRaisesRegex(RuntimeError, "retained fixture"):
+                control.driver_check()
+        for key, bad in [
+            ("DOCKER_HOST", "tcp://outside:2375"),
+            ("DOCKER_CONTEXT", "other"),
+            ("COMPOSE_DISABLE_ENV_FILE", "0"),
+            ("RESULTS_DIR", "../outside"),
+            ("DOCKER_CONFIG", "/outside"),
+            ("S3_SECRET_KEY", "not-the-lab-key"),
+            ("GARAGE_CONFIG_DIR", "/outside"),
+        ]:
+            with self.subTest(key=key), patch.dict(os.environ, {key: bad}):
+                with self.assertRaises(RuntimeError):
+                    control.driver_check()
+
+    def test_legacy_fixture_stays_python(self):
+        (self.base / "fixture.json").write_text("{}")
+        with self.assertRaisesRegex(RuntimeError, "retained fixture"):
+            control.driver_check()
+        with patch.dict(os.environ, S3_DRIVER="python"):
+            control.driver_check()
+
+    def test_driver_rejects_linked_generated_configuration(self):
+        generated = self.root / "config/generated"
+        generated.mkdir(parents=True)
+        outside = self.root / "sentinel"
+        outside.write_text("unchanged")
+        (generated / "garage0.toml").symlink_to(outside)
+        with self.assertRaisesRegex(RuntimeError, "must contain regular files"):
+            control.driver_check()
+        self.assertEqual(outside.read_text(), "unchanged")
+
+    def test_app_dispatch_and_python_custom_tools(self):
+        with patch.object(control, "compose", return_value="ok") as compose:
+            control.tool(self.base, "seed")
+            self.assertEqual(
+                compose.call_args.args[-2:], ("rust-lifecycle-workload", "seed")
+            )
+            control.tool(self.base, "-c", "offline audit", entrypoint="python")
+            self.assertEqual(
+                compose.call_args.args[-3:], ("tools", "-c", "offline audit")
+            )
+            with self.assertRaisesRegex(RuntimeError, "does not support"):
+                control.tool(self.base, "churn")
+            with patch.dict(os.environ, S3_DRIVER="python"):
+                control.tool(self.base, "seed")
+                self.assertEqual(compose.call_args.args[-2:], ("tools", "seed"))
+
+    def test_healthy_readback_precedes_exact_native_barriers(self):
+        calls = []
+        with patch.object(
+            control, "healthy", side_effect=lambda *a: calls.append("healthy")
+        ), patch.object(
+            control, "tool", side_effect=lambda directory, action: calls.append(action)
+        ), patch.object(
+            control,
+            "native",
+            side_effect=lambda directory, mode, *a, **kw: calls.append(
+                "native-" + mode
+            ),
+        ), patch.object(
+            control, "queues", side_effect=lambda *a: calls.append("queues")
+        ):
+            control.verify(self.base)
+        self.assertEqual(
+            calls,
+            [
+                "healthy",
+                "verify-healthy",
+                "healthy",
+                "native-snapshot",
+                "native-wait",
+                "queues",
+            ],
+        )
+
+    def test_readback_failure_never_reaches_physical_success(self):
+        with patch.object(control, "healthy"), patch.object(
+            control, "tool", side_effect=RuntimeError("incomplete publication history")
+        ), patch.object(control, "native") as native, patch.object(
+            control, "queues"
+        ) as queues:
+            with self.assertRaisesRegex(RuntimeError, "incomplete publication"):
+                control.verify(self.base)
+            native.assert_not_called()
+            queues.assert_not_called()
+
+    def test_physical_failure_is_not_softened_to_readback_pass(self):
+        with patch.object(control, "healthy"), patch.object(
+            control, "tool"
+        ), patch.object(
+            control,
+            "native",
+            side_effect=RuntimeError("misplaced required native copy"),
+        ), patch.object(
+            control, "queues"
+        ) as queues:
+            with self.assertRaisesRegex(RuntimeError, "misplaced"):
+                control.verify(self.base)
+            queues.assert_not_called()
+
+    def teardown_fixture(self):
+        token = "11111111-1111-4111-8111-111111111111"
+        resources = {
+            "containers": ["original"],
+            "volumes": {"original-volume": "created"},
+            "networks": ["original-network"],
+            "daemon": {"id": "daemon", "endpoint": "unix:///fixture.sock"},
+        }
+        control.seal_json(
+            self.base / "fixture.json",
+            {
+                "id": token,
+                "s3_driver": "rust",
+                "stage": "ready",
+                "rust_resources": resources,
+            },
+        )
+        for name in (
+            "manifest.json",
+            "seed.json",
+            "reconciliation.json",
+            "physical-baseline.json",
+            "physical-recovery.json",
+            "native-ring.json",
+        ):
+            (self.base / name).write_text("{}")
+        history = self.base / "publication-history"
+        history.mkdir()
+        (history / "seed.jsonl").write_text("original witness")
+        intent, receipt = control.rust_receipt_paths()
+        control.seal_json(intent, control.rust_binding(resources))
+        cleanup = self.base / "cleanup.json"
+        cleanup.write_text('{"bucket_deleted":true}')
+        control.seal_json(
+            receipt,
+            {
+                "intent_sha256": hashlib.sha256(intent.read_bytes()).hexdigest(),
+                "cleanup_sha256": hashlib.sha256(cleanup.read_bytes()).hexdigest(),
+                "bucket_absent": True,
+            },
+        )
+        generated = self.root / "config/generated"
+        generated.mkdir(parents=True)
+        (generated / "bootstrap.json").write_text("retained configuration")
+        return token, resources, generated
+
+    def test_completed_cleanup_repeats_and_reuses_results_without_compose(self):
+        token, resources, generated = self.teardown_fixture()
+        with (
+            patch.object(control, "rust_resources", return_value=resources) as live,
+            patch.object(control, "rust_daemon", return_value=resources["daemon"]),
+            patch.object(control, "rust_project_empty", return_value=True),
+            patch.object(control, "confirm_rust_absence") as confirm,
+            patch.object(control, "compose") as compose,
+        ):
+            control.teardown()
+            marker = (self.base / "teardown.json").read_bytes()
+            live.reset_mock()
+            control.teardown()
+            self.assertEqual((self.base / "teardown.json").read_bytes(), marker)
+            control.rust_creation_check(retire=True)
+            live.assert_not_called()
+            compose.assert_called_once()
+            confirm.assert_called_once()
+        archive = self.base.with_name(self.base.name + ".retired-" + token)
+        self.assertFalse(generated.exists())
+        self.assertEqual((archive / "teardown.json").read_bytes(), marker)
+        self.assertEqual(
+            (archive / "publication-history/seed.jsonl").read_text(), "original witness"
+        )
+        self.assertEqual(
+            (archive / "generated-config/bootstrap.json").read_text(),
+            "retained configuration",
+        )
+        self.assertFalse((self.base / "fixture.json").exists())
+        self.assertTrue((self.base / "rust-infrastructure-intent.json").is_file())
+
+    def test_down_without_completion_receipt_requires_original_daemon_and_absence(self):
+        _, resources, generated = self.teardown_fixture()
+        binding, cleanup = control.validate_rust_cleanup(resources)
+        pending = self.base / "rust-teardown-intent.json"
+        control.seal_json(pending, {"binding": binding, "cleanup": cleanup})
+        with (
+            patch.object(control, "rust_daemon") as daemon,
+            patch.object(control, "rust_project_empty") as empty,
+            patch.object(control, "compose") as compose,
+            patch.object(control, "confirm_rust_absence") as confirm,
+        ):
+            daemon.return_value = resources["daemon"] | {"id": "replacement"}
+            with self.assertRaisesRegex(RuntimeError, "original daemon"):
+                control.teardown()
+            daemon.return_value = resources["daemon"]
+            empty.return_value = False
+            with self.assertRaisesRegex(RuntimeError, "fixture absence"):
+                control.teardown()
+            self.assertTrue(generated.is_dir())
+            self.assertFalse((self.base / "teardown.json").exists())
+            empty.return_value = True
+            control.teardown()
+            compose.assert_not_called()
+            confirm.assert_not_called()
+        self.assertTrue((self.base / "teardown.json").is_file())
+
+    def test_completed_reuse_refuses_foreign_project_resources(self):
+        _, resources, _ = self.teardown_fixture()
+        with (
+            patch.object(control, "rust_resources", return_value=resources),
+            patch.object(control, "rust_daemon", return_value=resources["daemon"]),
+            patch.object(control, "rust_project_empty", side_effect=[True, False]),
+            patch.object(control, "confirm_rust_absence"),
+            patch.object(control, "compose") as compose,
+        ):
+            control.teardown()
+            compose.reset_mock()
+            with self.assertRaisesRegex(RuntimeError, "fixture absence"):
+                control.rust_creation_check(retire=True)
+            compose.assert_not_called()
+        self.assertTrue((self.base / "fixture.json").is_file())
+        self.assertTrue((self.base / "teardown.json").is_file())
+
+    def test_failed_or_unclean_rust_fixture_blocks_infrastructure_deletion(self):
+        (self.base / "fixture.json").write_text(
+            '{"s3_driver":"rust","id":"11111111-1111-4111-8111-111111111111"}'
+        )
+        with patch.object(control, "compose") as compose, patch.object(
+            control, "run"
+        ) as run:
+            with self.assertRaisesRegex(RuntimeError, "successful make down"):
+                control.teardown()
+            compose.assert_not_called()
+            run.assert_not_called()
+
+    def test_missing_fixture_never_tears_down(self):
+        with patch.object(control, "compose") as compose, patch.object(
+            control, "run"
+        ) as run:
+            with self.assertRaisesRegex(RuntimeError, "matching fixture"):
+                control.teardown()
+            compose.assert_not_called()
+            run.assert_not_called()
+
+    def test_creation_rejects_all_unreceipted_label_and_name_collisions(self):
+        for collision in range(6):
+            with self.subTest(collision=collision), patch.object(
+                control, "compose"
+            ) as compose, patch.object(
+                control, "run", side_effect=[""] * collision + ["occupied"]
+            ):
+                with self.assertRaisesRegex(RuntimeError, "unreceipted"):
+                    control.rust_creation_check()
+                compose.assert_not_called()
+                self.assertFalse(
+                    (self.base / "rust-infrastructure-intent.json").exists()
+                )
+
+    def test_pending_creation_intent_cannot_be_overwritten(self):
+        with patch.object(control, "run", return_value=""), patch.object(
+            control, "rust_daemon", return_value={"id": "daemon"}
+        ):
+            control.rust_creation_check()
+            original = (self.base / "rust-infrastructure-intent.json").read_bytes()
+            with self.assertRaisesRegex(RuntimeError, "unreceipted results"):
+                control.rust_creation_check()
+            self.assertEqual(
+                (self.base / "rust-infrastructure-intent.json").read_bytes(), original
+            )
+
+    def test_retained_docker_up_never_reconfigures_or_recreates_resources(self):
+        resources = {"containers": ["original"]}
+        (self.base / "fixture.json").write_text(
+            json.dumps({"s3_driver": "rust", "rust_resources": resources})
+        )
+        with patch.object(control.os, "chdir"), patch.object(
+            control.sys, "argv", ["control.py", "rust-docker-up"]
+        ), patch.object(control, "rust_resources", return_value=resources), patch.object(
+            control, "run"
+        ) as run, patch.object(control, "compose") as compose:
+            control.main()
+            run.assert_not_called()
+            compose.assert_not_called()
+
+    def test_runtime_preparation_runs_only_at_infrastructure_stage(self):
+        resources = {"containers": ["original"]}
+        fixture = self.base / "fixture.json"
+        for stage in ("infrastructure", "ready", "initializing"):
+            fixture.write_text(
+                json.dumps(
+                    {
+                        "id": "11111111-1111-4111-8111-111111111111",
+                        "s3_driver": "rust",
+                        "rust_resources": resources,
+                        "stage": stage,
+                    }
+                )
+            )
+            with self.subTest(stage=stage), patch.object(
+                control.os, "chdir"
+            ), patch.object(
+                control.sys, "argv", ["control.py", "rust-prepare-runtime", "make"]
+            ), patch.object(
+                control, "rust_resources", return_value=resources
+            ), patch.object(control.subprocess, "run") as run:
+                if stage == "initializing":
+                    with self.assertRaisesRegex(RuntimeError, "Interrupted Rust"):
+                        control.main()
+                else:
+                    control.main()
+                if stage == "infrastructure":
+                    run.assert_called_once_with(["make", "prepare-runtime"], check=True)
+                else:
+                    run.assert_not_called()
+
+    def test_creation_refuses_replacement_identity(self):
+        (self.base / "fixture.json").write_text(
+            json.dumps(
+                {"s3_driver": "rust", "rust_resources": {"containers": ["original"]}}
+            )
+        )
+        with patch.object(
+            control, "rust_resources", return_value={"containers": ["replacement"]}
+        ), patch.object(control, "compose") as compose:
+            with self.assertRaisesRegex(RuntimeError, "retained fixture"):
+                control.rust_creation_check()
+            compose.assert_not_called()
+
+    def test_cleanup_receipt_binds_fixture_history_and_exact_cleanup_bytes(self):
+        token = "11111111-1111-4111-8111-111111111111"
+        (self.base / "fixture.json").write_text(
+            json.dumps({"s3_driver": "rust", "id": token})
+        )
+        binding = {
+            "fixture_id": token,
+            "resources": {"containers": ["original"]},
+            "files": {"manifest.json": "original"},
+        }
+        intent, receipt = control.rust_receipt_paths()
+        control.seal_json(intent, binding)
+        cleanup = self.base / "cleanup.json"
+        cleanup.write_text('{"bucket_deleted":true}')
+        control.seal_json(
+            receipt,
+            {
+                "intent_sha256": hashlib.sha256(intent.read_bytes()).hexdigest(),
+                "cleanup_sha256": hashlib.sha256(cleanup.read_bytes()).hexdigest(),
+                "bucket_absent": True,
+            },
+        )
+        original_receipt = receipt.read_bytes()
+        with patch.object(control, "rust_binding", return_value=binding):
+            control.validate_rust_cleanup()
+            cleanup.write_text('{"bucket_deleted":true,"stale":true}')
+            with self.assertRaisesRegex(RuntimeError, "stale"):
+                control.validate_rust_cleanup()
+        with patch.object(
+            control, "rust_binding", return_value=binding | {"fixture_id": "another"}
+        ):
+            with self.assertRaisesRegex(RuntimeError, "stale"):
+                control.validate_rust_cleanup()
+        self.assertEqual(receipt.read_bytes(), original_receipt)
+
+    def test_cleanup_confirmation_does_not_accept_missing_or_false_proof(self):
+        for output in ["{}", '{"bucket_absent":false}']:
+            with patch.object(control, "tool", return_value=output):
+                with self.assertRaises(RuntimeError):
+                    control.confirm_rust_absence()
+
+    def test_test_precheck_rejects_incomplete_publication_and_cleanup(self):
+        intent = self.base / "drop-intent.json"
+        with patch.object(control.os, "chdir"), patch.object(
+            control.sys, "argv", ["control.py", "rust-test-check"]
+        ), patch.object(control, "fixture_check"), patch.object(
+            control, "rust_receipt_paths", return_value=(intent, None)
+        ), patch.object(
+            control, "tool", side_effect=RuntimeError("incomplete publication history")
+        ) as tool:
+            with self.assertRaisesRegex(RuntimeError, "incomplete publication history"):
+                control.main()
+            tool.assert_called_once_with(self.base, "verify-healthy")
+            tool.reset_mock()
+            intent.touch()
+            with self.assertRaisesRegex(RuntimeError, "cleanup already started"):
+                control.main()
+            tool.assert_not_called()
+
+    def test_fault_action_refused_before_native_calls(self):
+        with patch.object(control.os, "chdir"), patch.object(
+            control.sys, "argv", ["control.py", "disk"]
+        ), patch.object(control, "fault") as fault, patch.object(
+            control, "compose"
+        ) as compose:
+            with self.assertRaisesRegex(RuntimeError, "fault parity"):
+                control.main()
+            fault.assert_not_called()
+            compose.assert_not_called()
+
+
+class MakeDriverContracts(unittest.TestCase):
+    def make(self, driver, action):
+        return subprocess.run(
+            [
+                "make",
+                "-n",
+                "S3_DRIVER=" + driver,
+                "RESULTS_DIR=results/rust-contract",
+                action,
+            ],
+            cwd=ROOT,
+            env={"PATH": os.environ["PATH"]},
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+
+    def test_default_test_stays_python_and_rust_test_keeps_physical_verification(self):
+        old = self.make("python", "test")
+        self.assertEqual(old.returncode, 0, old.stderr)
+        self.assertIn(" tools unit", old.stdout)
+        self.assertIn(" tools test", old.stdout)
+        self.assertNotIn("rust-lifecycle-workload", old.stdout)
+        rust = self.make("rust", "test")
+        self.assertEqual(rust.returncode, 0, rust.stderr)
+        self.assertIn(" tools unit", rust.stdout)
+        self.assertIn(" rust-lifecycle-workload test", rust.stdout)
+        self.assertLess(
+            rust.stdout.index("control.py rust-test-check"),
+            rust.stdout.index(" rust-lifecycle-workload test"),
+        )
+        self.assertLess(
+            rust.stdout.index(" rust-lifecycle-workload test"),
+            rust.stdout.index("control.py verify"),
+        )
+
+    def test_rust_down_verifies_before_drop(self):
+        result = self.make("rust", "down")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(
+            result.stdout.index("control.py prepare-rust-drop"),
+            result.stdout.index(" rust-lifecycle-workload drop"),
+        )
+
+    def test_rust_up_dry_run_does_not_execute_stage_preparation(self):
+        result = self.make("rust", "up")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("control.py rust-prepare-runtime", result.stdout)
+        self.assertIn("control.py up", result.stdout)
+        self.assertNotIn("scripts/config.py", result.stdout)
+
+    def test_unqualified_workflows_and_unknown_driver_fail_during_make_parsing(self):
+        for action in [
+            "benchmark",
+            "failover",
+            "disk-failure",
+            "gateway-failure",
+            "multipart-failure",
+            "cold-reopen",
+            "test-production",
+        ]:
+            with self.subTest(action=action):
+                result = self.make("rust", action)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("parity is unqualified", result.stderr)
+                self.assertNotIn("docker compose", result.stdout)
+        for driver in ["typo", "python rust", ""]:
+            self.assertNotEqual(self.make(driver, "test").returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

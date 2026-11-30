@@ -608,3 +608,50 @@ recovered with Python 3.12. The second `make rust-correctness` passed end to end
 with the version guard. Both the failure and the successful rerun are in the
 [curated report](reports/RUST_S3_CORRECTNESS.json). The base-image digest pins
 resolve to the same local images used by those builds.
+
+## Opt-in Rust lifecycle
+
+With Python 3.11+ on `PATH`, export `S3_DRIVER=rust` and
+`RESULTS_DIR=results/rust-lifecycle-NAME` in this example. The default local
+Docker socket is `unix:///var/run/docker.sock`; set `RUST_DOCKER_HOST` if your
+engine uses another Unix socket. Use these separate commands.
+
+1. `make docker-up` — create and record the nine nodes, gateway, volumes and network.
+2. `make up` — configure Garage, seed through the Rust SDK and verify native placement.
+3. `make test` — check retained state before writes, exercise the S3 API and independently verify exact bodies and replica ownership.
+4. `make down` — verify history, record cleanup intent, delete the bucket and confirm its absence.
+5. `make docker-down` — verify ownership and cleanup, then remove the owned infrastructure.
+
+Every command uses the same driver, Docker daemon and results directory. Compose
+uses a private Docker config, disables `.env` loading and uses lab-only credentials.
+Python remains the default and provides the native physical auditor, fault tests,
+multipart fault injection, cold reopen and benchmarks.
+
+On a retained Rust fixture, `docker-up` checks the recorded infrastructure and
+`up` rechecks existing data and placement. After teardown, repeat `docker-down`
+to validate the receipt and confirm resource absence on the original daemon. The
+next `docker-up` on the same path moves the completed evidence, including generated
+configuration, to `RESULTS_DIR.retired-<fixture-id>` before creating a new fixture.
+The Rust workload and its Python auditor use separate image tags and stay cached
+for the next build.
+
+Interrupted publication, unreceipted infrastructure and partial removal require
+diagnosis with the original evidence intact. If bucket deletion finished and only
+the bound receipt was interrupted, `make rust-finish-down` checks absence and seals
+the receipt. If all infrastructure was removed before its completion marker was
+written, `make docker-down` can finish from the recorded teardown intent and the
+observed absence of its resources.
+
+### Local validation · 2026-11-29
+
+Two complete lifecycles passed on Garage 2.6.0, Docker 29.5.3 and ARM64. Each
+seeded 140 × 4 KiB plus one × 1 MiB with four workers. The API suite then verified
+146 objects, 37,277,696 bytes, 159 acknowledged mutations and one expected
+rejection per run, with zero missing, stale or corrupt objects. The independent
+native audit verified 543 required copies across nine nodes with zero missing
+copies, misplaced blocks or corrupt blocks.
+
+Retained `up`, repeated `docker-down`, and a new fixture on the same results path
+passed. Both teardown receipts still match the preserved witnesses. The final
+host suite passed 43 controls and the Rust suite passed 41. These are correctness
+and cleanup results. [Validation report](reports/RUST_LIFECYCLE_VALIDATION.json)

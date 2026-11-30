@@ -14,27 +14,73 @@ BENCH_LARGE_REQUESTS ?= 128
 FAULT_DURATION ?= 900
 export BENCH_SMALL_REQUESTS BENCH_REQUESTS BENCH_LARGE_REQUESTS FAULT_DURATION
 export COMPOSE_PROJECT_NAME RESULTS_DIR OBJECTS LARGE_OBJECTS S3_ACCESS_KEY S3_SECRET_KEY
+S3_DRIVER ?= python
+ifneq ($(S3_DRIVER),python)
+ifneq ($(S3_DRIVER),rust)
+$(error S3_DRIVER must be python or rust)
+endif
+endif
+export S3_DRIVER
+override GARAGE_TOOLS_IMAGE_SUFFIX := tools
+export GARAGE_TOOLS_IMAGE_SUFFIX
+S3_WORKLOAD_SERVICE := tools
+ifeq ($(S3_DRIVER),rust)
+override GARAGE_TOOLS_IMAGE_SUFFIX := rust-audit
+S3_WORKLOAD_SERVICE := rust-lifecycle-workload
+RUST_DOCKER_HOST ?= unix:///var/run/docker.sock
+export DOCKER_HOST := $(RUST_DOCKER_HOST)
+export DOCKER_CONFIG := $(CURDIR)/.build/rust-docker-config
+export COMPOSE_FILE := $(CURDIR)/docker-compose.yml
+export COMPOSE_DISABLE_ENV_FILE := 1
+unexport DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_API_VERSION COMPOSE_ENV_FILES
+ifneq ($(filter benchmark failover disk-failure gateway-failure multipart-failure cold-reopen test-production,$(MAKECMDGOALS)),)
+$(error S3_DRIVER=rust currently supports the healthy lifecycle only; fault/benchmark parity is unqualified)
+endif
+endif
 COMPOSE := docker compose --project-name $(COMPOSE_PROJECT_NAME)
-RUN := $(COMPOSE) run --rm --user $(shell id -u):$(shell id -g) tools
+PYTHON_RUN := $(COMPOSE) run --rm --user $(shell id -u):$(shell id -g) tools
+RUN := $(COMPOSE) run --rm --user $(shell id -u):$(shell id -g) $(S3_WORKLOAD_SERVICE)
 SERVICES := garage0 garage1 garage2 garage3 garage4 garage5 garage6 garage7 garage8 s3
 .NOTPARALLEL:
 .PHONY: config docker-up build up test benchmark failover disk-failure repair status cli down docker-down
 config:
 	python3 scripts/config.py
+ifeq ($(S3_DRIVER),rust)
+docker-up: rust-lifecycle-prepare
+	python3 scripts/control.py rust-docker-up
+else
 docker-up: config
 	$(COMPOSE) up -d --wait $(SERVICES)
+endif
 build:
 	python3 scripts/prepare_build.py
 	$(COMPOSE) build tools
-up: config build
+ifeq ($(S3_DRIVER),rust)
+	$(COMPOSE) build rust-lifecycle-workload
+endif
+ifeq ($(S3_DRIVER),rust)
+up: rust-lifecycle-prepare
+	python3 scripts/control.py rust-prepare-runtime "$(MAKE_COMMAND)"
+else
+up: driver-check prepare-runtime
+endif
+	python3 scripts/control.py up
+
+.PHONY: prepare-runtime
+prepare-runtime: config build
 	python3 scripts/bootstrap.py
 	$(MAKE) config
 	python3 scripts/runtime_config.py
-	python3 scripts/control.py up
-test:
-	$(RUN) unit
+test: driver-check
+ifeq ($(S3_DRIVER),rust)
+	python3 scripts/control.py rust-test-check
+endif
+	$(PYTHON_RUN) unit
 	$(RUN) test
-benchmark:
+ifeq ($(S3_DRIVER),rust)
+	python3 scripts/control.py verify
+endif
+benchmark: driver-check
 	python3 scripts/benchmark.py
 failover:
 	python3 scripts/runtime_config.py
@@ -49,11 +95,19 @@ status:
 	$(COMPOSE) exec -T garage0 /garage status
 cli:
 	$(COMPOSE) run --rm --entrypoint /bin/sh tools
-down:
+down: driver-check
+ifeq ($(S3_DRIVER),rust)
+	python3 scripts/control.py prepare-rust-drop
+endif
 	$(RUN) drop
+ifeq ($(S3_DRIVER),rust)
+	python3 scripts/control.py record-rust-cleanup
+endif
 docker-down:
 	python3 scripts/control.py docker-down
+ifneq ($(S3_DRIVER),rust)
 	rm -rf config/generated
+endif
 
 .PHONY: verify test-production unit-test gateway-failure
 verify:
@@ -61,7 +115,7 @@ verify:
 gateway-failure:
 	FAULT_TARGET=s3 python3 scripts/control.py process
 unit-test:
-	$(RUN) unit
+	$(PYTHON_RUN) unit
 	$(COMPOSE) run --rm --entrypoint python tools -m unittest -v test_traffic test_placement test_reader test_multipart
 	python3 -m unittest -v test_control test_teardown test_config test_resource_report test_multipart_history
 test-production:
@@ -96,3 +150,24 @@ rust-correctness:
 .PHONY: rust-check-controls
 rust-check-controls:
 	python3 -m unittest discover -s tests -p 'test_rust_preflight.py'
+
+.PHONY: driver-check rust-lifecycle-prepare
+driver-check:
+ifeq ($(S3_DRIVER),rust)
+	@python3 -I -S -c 'import sys; sys.exit(sys.version_info < (3, 11))' || { echo 'Rust lifecycle requires Python 3.11+'; exit 1; }
+endif
+	python3 scripts/control.py driver-check
+
+ifeq ($(S3_DRIVER),rust)
+rust-lifecycle-prepare: driver-check
+	sh scripts/prepare_rust_workload.sh
+config build test down docker-down verify repair status cli recover-bootstrap: rust-lifecycle-prepare
+endif
+
+.PHONY: rust-finish-down
+rust-finish-down:
+	@test "$(S3_DRIVER)" = rust || { echo 'Use S3_DRIVER=rust'; exit 1; }
+	python3 scripts/control.py record-rust-cleanup
+ifeq ($(S3_DRIVER),rust)
+rust-finish-down: rust-lifecycle-prepare
+endif

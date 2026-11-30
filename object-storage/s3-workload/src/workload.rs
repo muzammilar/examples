@@ -290,6 +290,19 @@ impl Store {
         }
         Ok(keys)
     }
+    pub async fn confirm_absent(&self) -> Result<Value> {
+        match self.s3.head_bucket().bucket(BUCKET).send().await {
+            Err(error)
+                if error
+                    .raw_response()
+                    .is_some_and(|r| r.status().as_u16() == 404) =>
+            {
+                Ok(json!({"bucket_absent":true}))
+            }
+            Err(error) => Err(error.into()),
+            Ok(_) => Err("example bucket is still present".into()),
+        }
+    }
     pub async fn create(&self) -> Result<()> {
         match self.s3.head_bucket().bucket(BUCKET).send().await {
             Ok(_) => Ok(()),
@@ -381,17 +394,11 @@ impl Store {
     pub async fn verify(&self, fault: bool) -> Result<Value> {
         let (expected, required) = expected(&self.root, fault)?;
         let mut seen = BTreeSet::new();
-        let mut prefixes = vec!["data/", "cases/", "bench/"];
-        if fault || expected.keys().any(|k| k.starts_with("churn/")) {
-            prefixes.push("churn/");
-        }
-        for prefix in prefixes {
-            for key in self.keys(prefix).await? {
-                require(
-                    expected.contains_key(&key) && seen.insert(key.clone()),
-                    format!("unexpected/duplicate key: {key}"),
-                )?;
-            }
+        for key in self.keys("").await? {
+            require(
+                expected.contains_key(&key) && seen.insert(key.clone()),
+                format!("unexpected/duplicate key: {key}"),
+            )?;
         }
         require(
             required.is_subset(&seen),
@@ -1097,6 +1104,18 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn bucket_absence_requires_exact_not_found() {
+        for status in [200, 404, 503] {
+            let (store, server) = fixture(vec![format!(
+                "HTTP/1.1 {status} status\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )]);
+            assert_eq!(store.confirm_absent().await.is_ok(), status == 404);
+            let requests = server.join().unwrap();
+            assert_eq!(requests.len(), 1);
+            assert!(requests[0].starts_with("HEAD /lab-objects"));
+        }
+    }
+    #[tokio::test]
     async fn repeated_listing_token_fails() {
         let xml = "<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>repeated</NextContinuationToken></ListBucketResult>";
         let reply = format!(
@@ -1132,7 +1151,7 @@ mod tests {
     async fn missing_ack_is_a_failed_result() {
         let empty =
             xml_reply("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>");
-        let (mut store, server) = fixture(vec![empty.clone(), empty.clone(), empty]);
+        let (mut store, server) = fixture(vec![empty]);
         store.root = history_root();
         save(
             &store.root,
@@ -1152,18 +1171,10 @@ mod tests {
     }
     #[tokio::test]
     async fn historical_churn_is_read_again() {
-        let empty =
-            xml_reply("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>");
         let listing = xml_reply(
             "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>churn/previous/1</Key></Contents></ListBucketResult>",
         );
-        let (mut store, server) = fixture(vec![
-            empty.clone(),
-            empty.clone(),
-            empty,
-            listing,
-            response("correct", "3"),
-        ]);
+        let (mut store, server) = fixture(vec![listing, response("correct", "3")]);
         store.root = history_root();
         let value = record("churn/previous/1", b"correct", 3);
         save(
@@ -1180,6 +1191,35 @@ mod tests {
                 .last()
                 .unwrap()
                 .starts_with("GET /lab-objects/churn/previous/1")
+        );
+    }
+
+    #[tokio::test]
+    async fn unknown_prefix_is_a_failed_result() {
+        let listing = xml_reply(
+            "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>untracked</Key></Contents></ListBucketResult>",
+        );
+        let (mut store, server) = fixture(vec![listing]);
+        store.root = history_root();
+        assert!(
+            store
+                .verify(false)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("untracked")
+        );
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 1);
+        let path = requests[0].split_whitespace().nth(1).unwrap();
+        let url = reqwest::Url::parse(&format!("http://127.0.0.1{path}")).unwrap();
+        assert!(
+            url.query_pairs()
+                .any(|(key, value)| key == "list-type" && value == "2")
+        );
+        assert!(
+            url.query_pairs()
+                .all(|(key, value)| key != "prefix" || value.is_empty())
         );
     }
     #[tokio::test]
