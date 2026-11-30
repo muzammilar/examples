@@ -495,5 +495,9 @@ truncated goldens, more than one million key names and input above 32 MiB.
 Thirty retained current-format baselines each contain 128 large keys with four
 slot fingerprints; all 96 pinned raw/curated artifacts remained unchanged.
 Legacy baselines remain preserved separately. Historical shard bytes are
-unavailable after disk cleanup. The tools Docker build and live five-command
-lifecycle remain unrun for this port.
+unavailable after disk cleanup.
+
+All nine Rust controls also passed in the pinned Linux ARM64 build image with
+networking disabled. The release binary passed four Python bridge controls in the
+Python 3.12.12 runtime image with a local bucket fixture. The complete tools
+image build and live five-command lifecycle remain unrun.
