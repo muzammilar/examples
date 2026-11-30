@@ -15,7 +15,7 @@ lifecycle = importlib.import_module("lifecycle")
 class TeardownGuards(unittest.TestCase):
     def test_new_witness_invalidates_destructive_receipt(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             (root / "results").mkdir()
             (root / "results/verified-down.json").write_text(
                 json.dumps({"verified": True, "witnesses": {"old": "hash"}})
@@ -27,9 +27,31 @@ class TeardownGuards(unittest.TestCase):
                     lifecycle.destroy()
                 mutation.assert_not_called()
 
+    def test_only_true_verified_flag_can_authorize_native_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "results").mkdir()
+            with patch.object(lifecycle, "ROOT", root), patch.object(
+                lifecycle, "witness_hashes", return_value={}
+            ), patch.object(
+                lifecycle.subprocess, "check_output"
+            ) as native, patch.object(
+                lifecycle, "command"
+            ) as mutation:
+                for verified in (False, "true", 1, None, []):
+                    (root / "results/verified-down.json").write_text(
+                        json.dumps({"verified": verified, "witnesses": {}})
+                    )
+                    with self.subTest(verified=verified), self.assertRaisesRegex(
+                        RuntimeError, "stale"
+                    ):
+                        lifecycle.destroy()
+                native.assert_not_called()
+                mutation.assert_not_called()
+
     def test_unrelated_completed_receipt_cannot_retire_an_active_fixture(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             case = root / "results/cases/new-case/case.json"
             case.parent.mkdir(parents=True)
             case.write_text("{}")
@@ -51,7 +73,7 @@ class TeardownGuards(unittest.TestCase):
 
     def test_changed_retired_data_is_not_silently_skipped(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             case = root / "results/cases/old-case/case.json"
             case.parent.mkdir(parents=True)
             case.write_text("changed")

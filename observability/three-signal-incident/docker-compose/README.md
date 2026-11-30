@@ -16,7 +16,8 @@ with their data preserved. [Measured findings](../docs/FINDINGS.md).
 
 ## Quick start
 
-Prerequisites: Docker Compose, Make and Python 3.10+ for controllers. The Go
+Prerequisites: Docker Compose, Make, Python 3.10+ for controllers and Rust 1.98+
+with Cargo for the local evidence checker. The Go
 workload builds, vets and tests inside Docker; no host Go toolchain is required.
 Reserve 8 CPU / 11 GiB in Docker and at least 8 GiB free disk space.
 
@@ -48,7 +49,9 @@ failed exact-type verdict.
   failure stops qualification. The independent collector target remains a
   clearly labeled diagnostic for investigating the known failed trace contract.
 - `make report CASE=<id>`: compact journal/readback summary without raw payloads.
-  Requires Rust 1.98+ and Cargo. `make check-report` runs its offline controls.
+  `make check-report` runs its offline controls.
+- `make check-evidence`: build the same native checker used by lifecycle commands,
+  then run Rust and Python evidence controls without Docker.
 - `make check`: materialize source, validate Compose and build with Go vet/tests.
 
 The Rust report reader matched every field from the original Python report in
@@ -222,3 +225,22 @@ This local filesystem investigation is not production filesystem-storage guidanc
 HA qualification or a universal 168h tuning recommendation. Further fault tests,
 independent restore and post-restart verification of the retained variant remain
 unrun at this bounded level.
+
+## Retained-evidence qualification
+
+The lifecycle builds and checks the Rust reporter before using it to validate
+retained audit plans, stopped source fences, fresh readbacks and Loki summaries.
+Fresh readbacks must match the case run, backend and projection mode and cover
+all three signals. Strict qualification requires explicit type fidelity and
+rejects duplicate copies. Cleanup refuses missing case metadata, incomplete
+retirement receipts and non-boolean verification. Python still runs the workload,
+backend switches, faults and Docker cleanup.
+
+Offline replay matched **58 readback decisions**, **nine fences**, **six
+readiness journals** and **four selection plans**. Both Loki results reproduced:
+the original missed **7,000 ACKs**, while the 168-hour variant recovered their
+values. Victoria's strict type failure remains recorded. All five current
+`make report` outputs matched the original Python publisher. Four older curated
+reports lacked the current storage fields. All **813 original files** retained
+their hashes. The retirement controls use synthetic receipts. A fresh Docker
+lifecycle, backend readback and cleanup remain unrun.

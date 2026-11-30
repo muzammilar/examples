@@ -7,6 +7,8 @@ from pathlib import Path
 import subprocess
 import time
 
+import retained_evidence
+
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "obs-three-signal-incident"
 COMPOSE = ["docker", "compose", "--project-name", PROJECT]
@@ -91,6 +93,7 @@ def running_actors():
 
 
 def assert_source(path):
+    checker = retained_evidence.preflight()
     path.mkdir(parents=True, exist_ok=True)
     result = tool("--mode=manifest")
     (path / "source-manifest.log").write_text(result.stderr)
@@ -102,6 +105,10 @@ def assert_source(path):
             raise RuntimeError("Workload image/source differ: " + name)
         manifest[name] = digest
     save(path / "source-manifest.json", manifest)
+    save(
+        path / "native-evidence-checker.json",
+        {"source_sha256": checker[1], "binary_sha256": checker[2]},
+    )
 
 
 def select_backend(backend, path):
@@ -169,17 +176,19 @@ def select_backend(backend, path):
 def fence(directory):
     if running_actors():
         raise RuntimeError("Cannot freeze histories while an actor is live")
-    hashes = {}
-    for signal in ["metrics", "logs", "traces"]:
-        source = directory / signal / "requests.jsonl"
-        hashes[signal] = hashlib.sha256(source.read_bytes()).hexdigest()
-    save(
-        directory / "fenced.json",
-        {"actors_stopped": True, "histories": hashes, "fenced_at_unix_s": time.time()},
-    )
+    receipt = retained_evidence.check(ROOT, "fence", directory=str(directory))
+    if not (directory / "fenced.json").exists():
+        receipt["fenced_at_unix_s"] = time.time()
+        save(directory / "fenced.json", receipt)
 
 
-def verify(backend, fixture, directory, report, projection=False):
+def verify(
+    backend, fixture, directory, report, projection=False, allow_duplicates=False
+):
+    retained_evidence.preflight()
+    # The Go oracle publishes exclusively: an old report cannot qualify a no-op job.
+    if report.exists() or report.is_symlink():
+        raise RuntimeError("Readback output already exists")
     result = tool(
         "--mode=" + ("verify-projection" if projection else "verify"),
         "--backend=" + backend,
@@ -191,13 +200,18 @@ def verify(backend, fixture, directory, report, projection=False):
     report.with_suffix(".log").write_text(result.stdout + "\n" + result.stderr)
     if result.returncode:
         raise RuntimeError("Native body oracle failed: " + result.stderr)
-    value = json.loads(report.read_text())
-    missing = False
-    for signal, record in value["signals"].items():
-        if not record["complete"] or record["counts"]["unexpected_ids"]:
-            raise RuntimeError("Incomplete or unexpected " + signal + " readback")
-        missing = missing or bool(record["counts"]["missing_acknowledged_ids"])
-    return value, missing
+    checked = retained_evidence.check(
+        ROOT,
+        "classify",
+        backend=backend,
+        fixture=str(fixture),
+        directory=str(directory),
+        report=str(report),
+        projection=projection,
+    )
+    if checked["duplicates"] and not allow_duplicates:
+        raise RuntimeError("Returned duplicate copies do not qualify")
+    return checked["value"], checked["missing"]
 
 
 def unused_prometheus_volume(role, owner, mount, labels, image):

@@ -8,6 +8,8 @@ import time
 import traceback
 import uuid
 
+import retained_evidence
+
 from lab import (
     ROOT,
     BACKENDS,
@@ -204,6 +206,8 @@ def driver_control(resume=None, selected=None):
 
 
 def main():
+    if sys.argv[1] != "status":
+        retained_evidence.preflight()
     (ROOT / "results").mkdir(exist_ok=True)
     with (ROOT / "results/controller.lock").open("a") as lock:
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)

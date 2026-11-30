@@ -6,7 +6,7 @@ export COMPOSE_PROJECT_NAME := obs-three-signal-incident
 COMPOSE := docker compose --project-name $(COMPOSE_PROJECT_NAME)
 .NOTPARALLEL:
 .PHONY: check
-check:
+check: build-evidence
 	$(PYTHON) -m unittest discover -s tests
 	$(PYTHON) scripts/prepare.py
 	$(COMPOSE) --profile greptime --profile victoria --profile grafana --profile tools config --quiet
@@ -15,62 +15,62 @@ check:
 .PHONY: docker-up up driver-control status
 docker-up: check
 	$(PYTHON) scripts/observe.py infrastructure PYTHON=$(PYTHON)
-up:
+up: build-evidence
 	$(PYTHON) scripts/control.py up
-driver-control:
+driver-control: build-evidence
 	$(PYTHON) scripts/observe.py driver-case PYTHON=$(PYTHON)
 status:
 	$(PYTHON) scripts/control.py status
 
 .PHONY: infrastructure driver-case
-infrastructure:
+infrastructure: build-evidence
 	$(PYTHON) scripts/control.py docker-up
-driver-case:
+driver-case: build-evidence
 	$(PYTHON) scripts/control.py driver-control
 
 .PHONY: resume-control resume-case
 export CASE BACKEND
-resume-control:
+resume-control: build-evidence
 	$(PYTHON) scripts/observe.py resume-case PYTHON=$(PYTHON)
-resume-case:
+resume-case: build-evidence
 	$(PYTHON) scripts/control.py resume-control
 
 .PHONY: diagnose-projection projection-case
-diagnose-projection:
+diagnose-projection: build-evidence
 	$(PYTHON) scripts/observe.py projection-case PYTHON=$(PYTHON)
-projection-case:
+projection-case: build-evidence
 	$(PYTHON) scripts/control.py diagnose-projection
 
 .PHONY: test test-case correctness correctness-case collector-crash collector-case verify-retained retained-case
-test:
+test: build-evidence
 	$(PYTHON) scripts/observe.py test-case PYTHON=$(PYTHON)
-test-case:
+test-case: build-evidence
 	$(PYTHON) scripts/control.py test
-correctness:
+correctness: build-evidence
 	$(PYTHON) scripts/observe.py correctness-case PYTHON=$(PYTHON)
-correctness-case:
+correctness-case: build-evidence
 	$(PYTHON) scripts/control.py correctness
-collector-crash:
+collector-crash: build-evidence
 	$(PYTHON) scripts/observe.py collector-case PYTHON=$(PYTHON)
-collector-case:
+collector-case: build-evidence
 	$(PYTHON) scripts/control.py collector-crash
-verify-retained:
+verify-retained: build-evidence
 	$(PYTHON) scripts/observe.py retained-case PYTHON=$(PYTHON)
-retained-case:
+retained-case: build-evidence
 	$(PYTHON) scripts/control.py verify-retained
 
 .PHONY: down remove docker-down
-down:
+down: build-evidence
 	$(PYTHON) scripts/observe.py remove PYTHON=$(PYTHON)
-remove:
+remove: build-evidence
 	$(PYTHON) scripts/control.py down
-docker-down:
+docker-down: build-evidence
 	$(PYTHON) scripts/control.py docker-down
 
 .PHONY: resume-experiment resume-experiment-case
-resume-experiment:
+resume-experiment: build-evidence
 	$(PYTHON) scripts/observe.py resume-experiment-case PYTHON=$(PYTHON)
-resume-experiment-case:
+resume-experiment-case: build-evidence
 	$(PYTHON) scripts/control.py resume-experiment
 
 .PHONY: test-production report
@@ -88,6 +88,8 @@ override RESOURCE_FILTER_DEFINED := $(if $(filter undefined,$(origin PHASE_PREFI
 export WINDOW PHASE_PREFIX
 .PHONY: guard-report-build check-report guard-resource-build resource-report
 guard-report-build:
+	@test ! -L scripts && test ! -L scripts/case-report || { echo "Linked checker source" >&2; exit 1; }
+	@links=$$(find scripts/case-report -type l -print -quit) || exit 1; test -z "$$links" || { echo "Linked checker source input" >&2; exit 1; }
 	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
 	@if test -d "$(REPORT_TARGET)"; then \
 	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
@@ -114,17 +116,24 @@ resource-report: guard-resource-build
 	$(CARGO) run --quiet --locked --offline --jobs 1 --manifest-path "$(RESOURCE_MANIFEST)" --target-dir "$(RESOURCE_TARGET)" -- "$$@"
 
 .PHONY: preserve-stop
-preserve-stop:
+preserve-stop: build-evidence
 	$(PYTHON) scripts/control.py preserve-stop
 
 .PHONY: loki-retained-recheck loki-retained-case
-loki-retained-recheck:
+loki-retained-recheck: build-evidence
 	$(PYTHON) scripts/observe.py loki-retained-case PYTHON=$(PYTHON)
-loki-retained-case:
+loki-retained-case: build-evidence
 	$(PYTHON) scripts/loki_retained.py
 
 .PHONY: loki-window-recheck loki-window-case
-loki-window-recheck:
+loki-window-recheck: build-evidence
 	$(PYTHON) scripts/observe.py loki-window-case PYTHON=$(PYTHON)
-loki-window-case:
+loki-window-case: build-evidence
 	$(PYTHON) scripts/loki_retained.py --read-window-168h
+
+.PHONY: build-evidence check-evidence
+build-evidence: guard-report-build
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+	$(PYTHON) -c 'import sys; sys.path.insert(0, "scripts"); import retained_evidence; retained_evidence.preflight()'
+check-evidence: check-report build-evidence
+	$(PYTHON) -m unittest discover -s tests

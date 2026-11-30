@@ -14,7 +14,7 @@ import experiments
 class RetainedAudit(unittest.TestCase):
     def test_unfenced_journal_blocks_audit(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             case = root / "results/cases/partial"
             (case / "greptime/metrics").mkdir(parents=True)
             (case / "case.json").write_text(json.dumps({"kind": "healthy"}))
@@ -22,8 +22,6 @@ class RetainedAudit(unittest.TestCase):
             with patch.object(experiments, "ROOT", root), patch.object(
                 experiments, "running_actors", return_value=[]
             ), patch.object(experiments, "assert_source"), patch.object(
-                experiments, "is_retired", return_value=False
-            ), patch.object(
                 experiments, "select_backend"
             ) as select:
                 with self.assertRaisesRegex(RuntimeError, "Unfenced publication"):

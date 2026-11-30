@@ -5,6 +5,8 @@ import json
 import subprocess
 import uuid
 
+import retained_evidence
+
 from lab import ROOT, PROJECT, BACKENDS, command, save, running_actors, owned
 
 
@@ -25,26 +27,7 @@ def witness_hashes():
 
 
 def is_retired(case):
-    registry = ROOT / "results/retired-cases.json"
-    if not registry.exists():
-        return False
-    receipt = json.loads(registry.read_text()).get(case.parent.name)
-    if not receipt:
-        return False
-    evidence = json.loads((ROOT / receipt).read_text())
-    if (
-        case.parent.name not in evidence["cases"]
-        or not evidence["owned_resources_absent"]
-    ):
-        raise RuntimeError("Retired fixture lacks completed cleanup evidence")
-    for name, expected in evidence["witnesses"].items():
-        source = ROOT / name
-        if (
-            not source.is_file()
-            or hashlib.sha256(source.read_bytes()).hexdigest() != expected
-        ):
-            raise RuntimeError("Retired witness changed: " + name)
-    return True
+    return retained_evidence.check(ROOT, "retired", case=str(case))
 
 
 def remove(audit):
@@ -73,7 +56,7 @@ def remove(audit):
 def destroy():
     receipt_path = ROOT / "results/verified-down.json"
     evidence = json.loads(receipt_path.read_text())
-    if not evidence["verified"] or evidence["witnesses"] != witness_hashes():
+    if evidence.get("verified") is not True or evidence["witnesses"] != witness_hashes():
         raise RuntimeError("Missing or stale verified teardown receipt")
     tag = "obs-three-signal-incident-workload:local"
     image = subprocess.check_output(

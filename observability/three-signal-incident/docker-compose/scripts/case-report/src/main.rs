@@ -10,6 +10,8 @@ use std::{
     path::Path,
 };
 
+mod retained;
+
 const BACKENDS: [&str; 3] = ["greptime", "victoria", "grafana"];
 const SIGNALS: [&str; 3] = ["metrics", "logs", "traces"];
 const INPUT_LIMIT: usize = 16 * 1024 * 1024;
@@ -385,13 +387,36 @@ fn summarize(root: &Path, id: &str) -> io::Result<Value> {
 
 fn main() -> io::Result<()> {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
-    let [case] = arguments.as_slice() else {
-        return Err(invalid("Usage: three-signal-case-report CASE"));
+    if arguments == ["--source-sha256"] {
+        println!("{}", env!("RETAINED_SOURCE_SHA256"));
+        return Ok(());
+    }
+    let report = if let [flag, mode, root] = arguments.as_slice()
+        && flag == "--retained"
+    {
+        let mut raw = Vec::new();
+        io::stdin()
+            .take((INPUT_LIMIT + 1) as u64)
+            .read_to_end(&mut raw)?;
+        if raw.len() > INPUT_LIMIT {
+            return Err(invalid("Oversized retained request"));
+        }
+        retained::run(
+            Path::new(root),
+            mode.to_str().ok_or_else(|| invalid("Non-UTF8 operation"))?,
+            serde_json::from_slice(&raw).map_err(io::Error::other)?,
+        )?
+    } else if let [case] = arguments.as_slice() {
+        summarize(
+            &env::current_dir()?,
+            case.to_str()
+                .ok_or_else(|| invalid("Case ID must be UTF-8"))?,
+        )?
+    } else {
+        return Err(invalid(
+            "Usage: three-signal-case-report CASE | --retained MODE ROOT",
+        ));
     };
-    let case = case
-        .to_str()
-        .ok_or_else(|| invalid("Case ID must be UTF-8"))?;
-    let report = summarize(&env::current_dir()?, case)?;
     let mut output = io::stdout().lock();
     serde_json::to_writer_pretty(&mut output, &report).map_err(io::Error::other)?;
     writeln!(output)

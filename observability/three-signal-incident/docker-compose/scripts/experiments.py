@@ -1,14 +1,14 @@
 """Live three-signal diagnostics; exact fidelity and value recovery stay separate."""
 
+from pathlib import Path
 import json
-from datetime import datetime
 import threading
 import subprocess
 import time
 import traceback
 import uuid
 
-from lifecycle import is_retired
+import retained_evidence
 
 from lab import (
     ROOT,
@@ -102,41 +102,17 @@ def audit_retained(selected=None):
     assert_source(path)
     passed = False
     try:
-        for case in sorted((ROOT / "results/cases").glob("*/case.json")):
-            if is_retired(case):
-                continue
-            for backend in ([selected] if selected else BACKENDS):
-                directory = case.parent / backend
-                if not (directory / "fenced.json").exists():
-                    if any(directory.glob("*/requests.jsonl")):
-                        raise RuntimeError(
-                            "Unfenced publication must be reconciled before continuing: "
-                            + str(directory)
-                        )
-                    continue
-                if backend == "victoria":
-                    # This does NOT qualify the failed strict type contract.
-                    # A separate preserved diagnostic proved the exact string
-                    # projection; the original failure is never overwritten.
-                    known = list(
-                        case.parent.glob("projection-diagnostics/*/status.json")
-                    )
-                    if json.loads(case.read_text())[
-                        "kind"
-                    ] == "driver-control" and not any(
-                        json.loads(p.read_text()).get("all_ack_values_present")
-                        for p in known
-                    ):
-                        raise RuntimeError(
-                            "Original typed failure needs its explicit diagnostic first"
-                        )
-                select_backend(backend, path)
-                readback(
-                    backend,
-                    case.parent / "fixture.json",
-                    directory,
-                    path / case.parent.name / backend,
-                )
+        # Validate the entire retained roster before starting any backend.
+        plan = retained_evidence.check(ROOT, "audit-plan", selected=selected)
+        for entry in plan:
+            backend = entry["backend"]
+            select_backend(backend, path)
+            readback(
+                backend,
+                Path(entry["fixture"]),
+                Path(entry["directory"]),
+                path / entry["case"] / backend,
+            )
         passed = True
     finally:
         save(
@@ -149,28 +125,9 @@ def audit_retained(selected=None):
 
 
 def live_ready(directory, after=None):
-    reads = events(directory / "reader/reads.jsonl")
-    for signal in ["metrics", "logs", "traces"]:
-        for kind in ["old", "recent"]:
-            candidates = [
-                r
-                for r in reads
-                if r["signal"] == signal
-                and r["kind"] == kind
-                and r["result"] in ["visible", "fidelity-mismatch"]
-            ]
-            if after is not None and kind == "recent":
-                candidates = [
-                    r
-                    for r in candidates
-                    if datetime.fromisoformat(
-                        r["ack_completed_at"].replace("Z", "+00:00")
-                    )
-                    > datetime.fromisoformat(after.replace("Z", "+00:00"))
-                ]
-            if not candidates:
-                return False
-    return True
+    return retained_evidence.check(
+        ROOT, "ready", path=str(directory / "reader/reads.jsonl"), after=after
+    )
 
 
 def wait_ready(directory, actors, after=None):
