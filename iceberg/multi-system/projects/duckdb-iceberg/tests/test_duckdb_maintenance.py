@@ -11,6 +11,64 @@ import duckdb_conflicts as conflicts
 
 
 class NativeMaintenance(unittest.TestCase):
+    def test_known_cli_identity_never_follows_a_reused_name(self):
+        identifier, replacement = "a" * 64, "b" * 64
+        sampler = Mock()
+        sampler.close.return_value = ([], {})
+        with (
+            patch.object(
+                maintenance.control, "call", return_value=replacement
+            ) as call,
+            patch.object(
+                maintenance.control, "owned", side_effect=RuntimeError("original absent")
+            ) as owned,
+            patch.object(maintenance.control, "save"),
+        ):
+            errors = maintenance.finish_cli(
+                Path("unused"),
+                lambda: maintenance.inspect_cli(
+                    "probe", "sha256:" + "c" * 64, identifier
+                ),
+                sampler,
+                [],
+            )
+        owned.assert_called_once_with(identifier, "runner")
+        call.assert_not_called()
+        sampler.close.assert_called_once()
+        self.assertEqual(len(errors), 1)
+        self.assertIn("original absent", errors[0])
+
+    def test_native_inspection_must_match_id_name_and_image(self):
+        identifier, image = "a" * 64, "sha256:" + "c" * 64
+        expected = {"Id": identifier, "Name": "/probe", "Image": image}
+        for field, value in (
+            ("Id", "b" * 64),
+            ("Name", "/other"),
+            ("Image", "sha256:" + "d" * 64),
+        ):
+            with self.subTest(field=field), patch.object(
+                maintenance.control, "owned", return_value=expected | {field: value}
+            ), self.assertRaisesRegex(RuntimeError, "immutable identity differs"):
+                maintenance.inspect_cli("probe", image, identifier)
+        with patch.object(maintenance.control, "owned", return_value=expected):
+            self.assertEqual(
+                maintenance.inspect_cli("probe", image, identifier), expected
+            )
+
+    def test_precreate_collision_does_not_authorize_actor_fencing(self):
+        planned, sampler = Mock(), Mock()
+        sampler.close.return_value = ([], {})
+        with patch.object(maintenance.control, "save"), patch.object(
+            maintenance.control, "call"
+        ) as call:
+            errors = maintenance.finish_cli(
+                Path("unused"), planned, sampler, [], creation_attempted=False
+            )
+        self.assertEqual(errors, [])
+        planned.assert_not_called()
+        call.assert_not_called()
+        sampler.close.assert_called_once()
+
     def test_stale_rewrite_success_cannot_pass_a_conflict_rejection_test(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

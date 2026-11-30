@@ -1,5 +1,7 @@
 # DuckDB version evaluation
 
+Commands in this guide run from the parent lab, `iceberg/multi-system/`.
+
 The current lane uses **DuckDB 2.0.1**, linked through its official shared C
 library and Go binding `v2.20000.0`. The binding normally bundles 2.0.0;
 `duckdb_use_lib`, the checked release archive and `SELECT version()` establish

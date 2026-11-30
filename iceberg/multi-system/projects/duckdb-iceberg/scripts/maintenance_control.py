@@ -60,7 +60,8 @@ def owned(identifier, image, name, run_id, directory):
 
 def run():
     context = control.local_docker()
-    root = cleanup.results_root() / "maintenance-current" / str(uuid.uuid4())
+    results = cleanup.results_root()
+    root = cleanup.regular(results / "maintenance-current" / str(uuid.uuid4()), results)
     root.mkdir(parents=True)
     run_id, name = root.name, "iceberg-maintenance-smoke-" + root.name.replace("-", "")
     (image,) = json.loads(control.call(["docker", "image", "inspect", IMAGE]))

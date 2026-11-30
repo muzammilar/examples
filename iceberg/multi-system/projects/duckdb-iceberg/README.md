@@ -27,6 +27,23 @@ are currently paused; these commands document the existing workflows.
 - `reports/`: compact tracked measurements, when present.
 - Raw run histories remain in the parent's ignored `results/`, at their original paths.
 
+## Offline audit corrections
+
+The native CLI controller now inspects its returned immutable container ID after
+creation. A reused name cannot redirect later inspection or failure cleanup to
+a replacement container. A collision found before any launch attempt also cannot
+authorize stopping that existing actor. Resource shutdown and survivor checks
+still run after either failure. Focused offline controls cover these boundaries;
+the historical reports and failed attempts are unchanged, and no live run was
+repeated for this correction.
+The offline maintenance probe also checks every result-path ancestor before
+creating its run directory, so a linked `maintenance-current` parent cannot
+redirect evidence writes or bind mounts outside the owned results tree.
+The probe's complete-row, version and compaction checks now raise explicit
+failures instead of relying on Python assertions. Optimized Python cannot
+disable the correctness oracle. This is a harness correction, not a claim that
+the recorded historical runs used optimization or returned wrong data.
+
 ## Guides
 
 - [Duckdb Conflicts](docs/DUCKDB_CONFLICTS.md)

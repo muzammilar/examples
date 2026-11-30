@@ -1,5 +1,8 @@
 # Appending while a native rewrite transaction is open
 
+Commands in this guide run from the parent lab, `iceberg/multi-system/`.
+From this project's root, use `make -C ../.. duckdb-conflicts`.
+
 `make duckdb-conflicts` passes on **DuckDB 2.0.1 / Iceberg f979b5b28a**,
 SeaweedFS **4.54** and ClickHouse **26.10.10.3**. Start the current-profile
 infrastructure with this example's README lifecycle first. All **218 host

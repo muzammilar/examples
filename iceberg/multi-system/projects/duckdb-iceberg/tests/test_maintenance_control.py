@@ -2,6 +2,9 @@
 
 import copy
 from pathlib import Path
+import tempfile
+import subprocess
+import sys
 import unittest
 from unittest.mock import Mock, patch
 import json
@@ -11,6 +14,27 @@ import maintenance_smoke
 
 
 class ProbeOwnership(unittest.TestCase):
+    def test_linked_result_parent_is_refused_before_writes_or_native_calls(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            results, foreign = root / "results", root / "foreign"
+            results.mkdir()
+            foreign.mkdir()
+            (foreign / "sentinel").write_text("preserve")
+            (results / "maintenance-current").symlink_to(
+                foreign, target_is_directory=True
+            )
+            with (
+                patch.object(maintenance.control, "local_docker", return_value={}),
+                patch.object(maintenance.cleanup, "results_root", return_value=results),
+                patch.object(maintenance.control, "call") as native,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "escaped|symlinked"):
+                    maintenance.run()
+            native.assert_not_called()
+            self.assertEqual([p.name for p in foreign.iterdir()], ["sentinel"])
+            self.assertEqual((foreign / "sentinel").read_text(), "preserve")
+
     def setUp(self):
         self.root = Path("/owned/results/probe")
         self.value = {
@@ -92,6 +116,38 @@ class ProbeOwnership(unittest.TestCase):
 
 
 class ProbeFinalization(unittest.TestCase):
+    def test_full_row_oracle_rejects_wrong_missing_duplicate_and_extra_values(self):
+        values = [(0, 0, 3), (1, 1, 10)]
+        self.assertEqual(maintenance_smoke.verify_rows(iter(values), 2)["rows"], 2)
+        for wrong in [
+            [(0, 0, 999), values[1]],
+            values[:1],
+            [values[0], values[0]],
+            values + [(2, 2, 17)],
+        ]:
+            with self.subTest(rows=wrong), self.assertRaises(RuntimeError):
+                maintenance_smoke.verify_rows(iter(wrong), 2)
+
+    def test_optimized_python_cannot_disable_wrong_body_or_count_failures(self):
+        module_dir = Path(maintenance_smoke.__file__).resolve().parent
+        program = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import maintenance_smoke
+for rows in [[(0, 0, 999)], []]:
+    try:
+        maintenance_smoke.verify_rows(iter(rows), 1)
+    except RuntimeError:
+        continue
+    raise SystemExit('optimized oracle accepted wrong/missing data')
+"""
+        subprocess.run(
+            [sys.executable, "-B", "-O", "-c", program, str(module_dir)],
+            check=True,
+            timeout=10,
+            capture_output=True,
+        )
+
     def test_stop_and_sampler_errors_preserve_original_failure(self):
         original = RuntimeError("wrong body")
         spark, sampler, report = Mock(), Mock(), {}

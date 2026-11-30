@@ -6,7 +6,8 @@ C++ CLI performs the workload; the Python standard-library controller reuses
 this example's ownership, fencing and resource helpers. It requires no host
 database installation or additional database driver.
 
-Run from this directory after `make docker-up` and `make up`, before teardown.
+Run the commands below from the parent lab, `iceberg/multi-system/` (`cd ../..`
+from this project's root), after `make docker-up` and `make up`, before teardown.
 If the native serving tier is running, stop it with `make cluster-down` first;
 keep storage and the query coordinator available.
 

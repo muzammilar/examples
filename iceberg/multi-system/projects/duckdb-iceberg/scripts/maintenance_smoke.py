@@ -7,6 +7,31 @@ import time
 from pathlib import Path
 
 
+def expected_digest(n):
+    digest = hashlib.sha256()
+    for i in range(n):
+        digest.update(struct.pack("<qqq", i, i % 10000, i * 7 + 3))
+    return digest.hexdigest()
+
+
+def verify_rows(rows, n):
+    digest = hashlib.sha256()
+    count = 0
+    for row in rows:
+        value = tuple(row)
+        if value != (count, count % 10000, count * 7 + 3):
+            raise RuntimeError(f"Wrong body at row {count}: {value!r}")
+        digest.update(struct.pack("<qqq", *value))
+        count += 1
+    if count != n or digest.hexdigest() != expected_digest(n):
+        raise RuntimeError("Complete row count/canonical digest differs")
+    return {
+        "rows": count,
+        "canonical_sha256": digest.hexdigest(),
+        "encoding": "little-endian signed int64 id/customer/value, ordered by id",
+    }
+
+
 def finish(report, spark, sampler, save, started, primary):
     def failure(stage, error):
         nonlocal primary
@@ -70,34 +95,16 @@ def run():
         save()
         return value
 
-    def expected(n):
-        sha = hashlib.sha256()
-        for i in range(n):
-            sha.update(struct.pack("<qqq", i, i % 10000, i * 7 + 3))
-        return sha.hexdigest()
-
     def verify(n, snapshot=None):
         table = "lake.lab.probe" + (
             " VERSION AS OF " + str(snapshot) if snapshot else ""
         )
-        digest = hashlib.sha256()
-        count = 0
-        for row in spark.sql(
-            "SELECT id,customer,value FROM " + table + " ORDER BY id"
-        ).toLocalIterator():
-            assert tuple(row) == (count, count % 10000, count * 7 + 3), (
-                "Wrong body",
-                count,
-                tuple(row),
-            )
-            digest.update(struct.pack("<qqq", *row))
-            count += 1
-        assert count == n and digest.hexdigest() == expected(n)
-        return {
-            "rows": count,
-            "canonical_sha256": digest.hexdigest(),
-            "encoding": "little-endian signed int64 id/customer/value, ordered by id",
-        }
+        return verify_rows(
+            spark.sql(
+                "SELECT id,customer,value FROM " + table + " ORDER BY id"
+            ).toLocalIterator(),
+            n,
+        )
 
     def files():
         rows = spark.sql(
@@ -147,10 +154,11 @@ def run():
             )
         )
         report["versions"] = compact.native_versions(spark)
-        assert (
+        if not (
             report["versions"]["spark_version"] == "4.1.4"
             and report["versions"]["iceberg_version"] == "1.12.0"
-        )
+        ):
+            raise RuntimeError("Unexpected native Spark/Iceberg versions")
         spark.sql("CREATE NAMESPACE lake.lab")
         spark.sql(
             "CREATE TABLE lake.lab.probe (id BIGINT, customer BIGINT, value BIGINT) USING iceberg TBLPROPERTIES ('format-version'='2')"
@@ -180,7 +188,8 @@ def run():
 
         report["rewrite"] = timed("rewrite", rewrite)
         report["after"] = files()
-        assert report["after"]["count"] < report["before"]["count"]
+        if report["after"]["count"] >= report["before"]["count"]:
+            raise RuntimeError("Native rewrite did not reduce data-file count")
         report["after_body"] = timed("verify_after", lambda: verify(2000000))
         spark.sql(
             "INSERT INTO lake.lab.probe SELECT id, id % 10000, id * 7 + 3 FROM range(2000000,2100000,1,2)"

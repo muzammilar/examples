@@ -1,5 +1,8 @@
 # Native maintenance rejection checks
 
+Commands in this guide run from the parent lab, `iceberg/multi-system/`.
+From this project's root, use `make -C ../.. duckdb-rejections`.
+
 `make duckdb-rejections` passes on native **DuckDB 2.0.1**, Iceberg extension
 **f979b5b28a**, local SeaweedFS 4.54 and ClickHouse 26.10.10.3. It uses the
 example's existing current-profile infrastructure; follow the README's five

@@ -371,10 +371,40 @@ def authoritative_catalog(root, table, storage, checks):
     }
 
 
-def finish_cli(root, planned, sampler, originals):
+def inspect_cli(name, image_id, identifier=None):
+    if identifier is None:
+        ids = control.call(
+            [
+                "docker",
+                "ps",
+                "--all",
+                "--no-trunc",
+                "-q",
+                "--filter",
+                "name=^/" + name + "$",
+            ]
+        ).split()
+        if not ids:
+            return None
+        if len(ids) != 1:
+            raise RuntimeError("ambiguous native maintenance owner")
+        identifier = ids[0]
+    if not re.fullmatch(r"[0-9a-f]{64}", identifier):
+        raise RuntimeError("invalid native maintenance container ID")
+    value = control.owned(identifier, "runner")
+    if (
+        value["Id"] != identifier
+        or value["Name"] != "/" + name
+        or value["Image"] != image_id
+    ):
+        raise RuntimeError("native maintenance immutable identity differs")
+    return value
+
+
+def finish_cli(root, planned, sampler, originals, *, creation_attempted=True):
     errors = []
     try:
-        value = planned()
+        value = planned() if creation_attempted else None
         if value is not None:
             if value["State"]["Running"]:
                 control.call(
@@ -592,27 +622,10 @@ def run(mode="baseline"):
     sampler.bind("clickhouse", query["Id"], "/var/lib/clickhouse")
     sampler.start()
     failure, result, identifier = None, None, None
+    creation_attempted = False
 
     def planned():
-        ids = control.call(
-            [
-                "docker",
-                "ps",
-                "--all",
-                "--no-trunc",
-                "-q",
-                "--filter",
-                "name=^/" + name + "$",
-            ]
-        ).split()
-        if not ids:
-            return None
-        if len(ids) != 1:
-            raise RuntimeError("ambiguous native maintenance owner")
-        value = control.owned(ids[0], "runner")
-        if value["Name"] != "/" + name:
-            raise RuntimeError("native maintenance name differs")
-        return value
+        return inspect_cli(name, image["Id"], identifier)
 
     try:
         if planned() is not None:
@@ -621,6 +634,7 @@ def run(mode="baseline"):
             root / "planned.json",
             {"name": name, "project": control.PROJECT, "service": "runner"},
         )
+        creation_attempted = True
         identifier = control.call(
             (
                 control.COMPOSE + ["-f", "deploy/compose/docker-compose.http.yml"]
@@ -756,7 +770,13 @@ def run(mode="baseline"):
     except BaseException as error:
         failure = error
     finally:
-        cleanup_errors = finish_cli(root, planned, sampler, (storage, query))
+        cleanup_errors = finish_cli(
+            root,
+            planned,
+            sampler,
+            (storage, query),
+            creation_attempted=creation_attempted,
+        )
         if cleanup_errors and failure is None:
             failure = RuntimeError("; ".join(cleanup_errors))
         control.save(
