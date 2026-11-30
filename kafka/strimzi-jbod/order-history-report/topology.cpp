@@ -19,7 +19,7 @@ std::int64_t integer(const json &value) {
     throw std::runtime_error("invalid native topology integer");
   return value.get<std::int64_t>();
 }
-std::int64_t decimal(const std::string &text) {
+std::int64_t decimal(std::string_view text) {
   std::int64_t result;
   const char *first = text.data();
   if (!text.empty() && text.front() == '+') {
@@ -187,6 +187,86 @@ json native_embedded_json(const std::string &text) {
       return json::parse(line);
   throw std::runtime_error("native command did not return JSON");
 }
+
+namespace {
+[[noreturn]] void invalid_checkpoint() {
+  throw std::runtime_error("unexpected native formatter output");
+}
+
+std::string_view take_field(std::string_view &body,
+                            std::string_view separator) {
+  const auto pos = body.find(separator);
+  if (pos == std::string_view::npos)
+    invalid_checkpoint();
+  const auto field = body.substr(0, pos);
+  body.remove_prefix(pos + separator.size());
+  return field;
+}
+
+bool digits(std::string_view value) {
+  return !value.empty() && value.find_first_not_of("0123456789") == value.npos;
+}
+} // namespace
+
+json native_checkpoints(const std::string &text, const std::string &diagnostics,
+                        std::string_view group, std::string_view topic) {
+  // Kafka's console consumer exits zero after its intentional idle timeout.
+  constexpr std::string_view timeout_message =
+      "ERROR Error processing message, terminating consumer process:  "
+      "(org.apache.kafka.tools.consumer.ConsoleConsumer)";
+  constexpr std::string_view timeout_error =
+      "org.apache.kafka.common.errors.TimeoutException";
+  std::istringstream errors(diagnostics);
+  bool idle_timeout = false;
+  for (std::string line; std::getline(errors, line);) {
+    if (line.find("ERROR") == std::string::npos)
+      continue;
+    const auto timestamp_end = line.find("] ");
+    std::string_view message = line;
+    if (line.starts_with('[') && timestamp_end != std::string::npos)
+      message.remove_prefix(timestamp_end + 2);
+    std::string cause;
+    if (idle_timeout || message != timeout_message ||
+        !std::getline(errors, cause) || cause != timeout_error)
+      throw std::runtime_error(
+          "native checkpoint consumer logged an unexpected error");
+    idle_timeout = true;
+  }
+  std::istringstream input(text);
+  json latest = json::object();
+  constexpr std::string_view prefix = "Checkpoint{consumerGroupId=";
+  for (std::string line; std::getline(input, line);) {
+    if (!line.empty() && line.back() == '\r')
+      line.pop_back();
+    std::string_view fields = line;
+    if (!fields.starts_with(prefix) || !fields.ends_with('}'))
+      invalid_checkpoint();
+    fields.remove_prefix(prefix.size());
+    fields.remove_suffix(1);
+    const auto observed_group = take_field(fields, ", topicPartition=");
+    const auto observed_partition = take_field(fields, ", upstreamOffset=");
+    const auto upstream = take_field(fields, ", downstreamOffset=");
+    const auto downstream = take_field(fields, ", metadata=");
+    const auto dash = observed_partition.rfind('-');
+    if (observed_group.empty() ||
+        observed_group.find(',') != observed_group.npos ||
+        dash == observed_partition.npos || dash == 0 || !digits(upstream) ||
+        !digits(downstream) || !digits(observed_partition.substr(dash + 1)))
+      invalid_checkpoint();
+    if (observed_group != group || observed_partition.substr(0, dash) != topic)
+      continue;
+    const auto partition = decimal(observed_partition.substr(dash + 1));
+    if (partition < 0 || partition >= 6)
+      throw std::runtime_error("unexpected checkpoint partition");
+    latest[std::to_string(partition)] = {decimal(upstream),
+                                         decimal(downstream)};
+  }
+  if (latest.size() != 6)
+    throw std::runtime_error(
+        "native checkpoints do not cover all six partitions");
+  return latest;
+}
+
 bool jbod_healthy(const json &snapshot, const json &topics,
                   const std::string &cluster) {
   if (snapshot.value("transitional", false))

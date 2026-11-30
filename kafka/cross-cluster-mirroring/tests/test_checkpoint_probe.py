@@ -33,6 +33,30 @@ class CheckpointTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_checkpoints(body, "dr-test", "orders-123")
 
+    def test_idle_timeout_is_the_only_accepted_logged_error(self):
+        body = "\n".join(record(p) for p in range(6))
+        idle = (
+            "[2026-11-19 14:38:25,970] ERROR Error processing message, "
+            "terminating consumer process:  (org.apache.kafka.tools.consumer.ConsoleConsumer)\n"
+            "org.apache.kafka.common.errors.TimeoutException\n"
+        )
+        offsets = parse_checkpoints(body, "dr-test", "orders-123", diagnostics=idle)
+        self.assertEqual(len(offsets), 6)
+        with self.assertRaisesRegex(ValueError, "logged an unexpected error"):
+            parse_checkpoints(
+                body, "dr-test", "orders-123", diagnostics=idle + "ERROR broker lost\n"
+            )
+        wrong_cause = idle.replace("TimeoutException", "TopicAuthorizationException")
+        with self.assertRaisesRegex(ValueError, "logged an unexpected error"):
+            parse_checkpoints(
+                body,
+                "dr-test",
+                "orders-123",
+                diagnostics=(
+                    "WARN unrelated org.apache.kafka.common.errors.TimeoutException\n"
+                    + wrong_cause
+                ),
+            )
 
 if __name__ == "__main__":
     unittest.main()

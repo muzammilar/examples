@@ -8,6 +8,10 @@ std::string_view source_sha256() noexcept;
 std::string_view topology_source_sha256() noexcept;
 nlohmann::json native_partitions(const std::string &text);
 nlohmann::json native_embedded_json(const std::string &text);
+nlohmann::json native_checkpoints(const std::string &text,
+                                  const std::string &diagnostics,
+                                  std::string_view group,
+                                  std::string_view topic);
 bool native_healthy(const nlohmann::json &snapshot,
                     const nlohmann::json &topics, const std::string &cluster);
 bool jbod_healthy(const nlohmann::json &snapshot, const nlohmann::json &topics,

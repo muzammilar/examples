@@ -6,10 +6,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import time
 import uuid
+
+from order_history import native_topology, require_reporter
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTEXT = "kind-kafka-cross-cluster-mirroring"
@@ -22,10 +23,6 @@ KUBECTL = [
     "-n",
     "kafka",
 ]
-CHECKPOINT = re.compile(
-    r"Checkpoint\{consumerGroupId=([^,]+), topicPartition=(.+)-(\d+), "
-    r"upstreamOffset=(\d+), downstreamOffset=(\d+), metadata=.*\}"
-)
 
 
 def save(path, body):
@@ -35,21 +32,16 @@ def save(path, body):
         os.fsync(stream.fileno())
 
 
-def parse_checkpoints(body, group, topic):
-    latest = {}
-    for line in body.splitlines():
-        match = CHECKPOINT.fullmatch(line)
-        if not match:
-            raise ValueError(f"unexpected native formatter output: {line!r}")
-        observed_group, observed_topic, partition, upstream, downstream = match.groups()
-        if observed_group == group and observed_topic == topic:
-            partition = int(partition)
-            if partition not in range(6):
-                raise ValueError("unexpected checkpoint partition")
-            latest[partition] = (int(upstream), int(downstream))
-    if set(latest) != set(range(6)):
-        raise ValueError("native checkpoints do not cover all six partitions")
-    return latest
+def parse_checkpoints(body, group, topic, diagnostics="", *, reporter_sha=None):
+    offsets = native_topology(
+        "checkpoints",
+        text=body,
+        diagnostics=diagnostics,
+        group=group,
+        topic=topic,
+        expected_sha=reporter_sha,
+    )
+    return {int(partition): tuple(pair) for partition, pair in offsets.items()}
 
 
 def command(directory, name, arguments, *, stdin=None, timeout=90):
@@ -95,7 +87,7 @@ def command(directory, name, arguments, *, stdin=None, timeout=90):
     return result
 
 
-def attempt(directory, args):
+def attempt(directory, args, reporter_sha):
     sample = command(
         directory,
         "checkpoints",
@@ -122,16 +114,13 @@ def attempt(directory, args):
             "isolation.level=read_committed",
         ],
     )
-    # Kafka 4.3.2 ConsoleConsumer.process catches receive errors and exits zero.
-    # Its intentional idle timeout ends this sample; any other logged ERROR fails.
-    errors = [line for line in sample.stderr.splitlines() if "ERROR" in line]
-    if errors and (
-        len(errors) != 1
-        or "Error processing message, terminating consumer process" not in errors[0]
-        or "org.apache.kafka.common.errors.TimeoutException" not in sample.stderr
-    ):
-        raise RuntimeError("native checkpoint consumer logged an unexpected error")
-    checkpoints = parse_checkpoints(sample.stdout, args.group, args.target_topic)
+    checkpoints = parse_checkpoints(
+        sample.stdout,
+        args.group,
+        args.target_topic,
+        diagnostics=sample.stderr,
+        reporter_sha=reporter_sha,
+    )
     encoded = ",".join(
         f"{p}:{up}:{down}" for p, (up, down) in sorted(checkpoints.items())
     )
@@ -223,6 +212,7 @@ def main():
     args = parser.parse_args()
     if args.timeout < 1:
         parser.error("timeout must be positive")
+    _, reporter_sha = require_reporter()
     identifier = (
         datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         + "-"
@@ -239,6 +229,7 @@ def main():
                 "probe_sha256": hashlib.sha256(
                     (ROOT / "consumer/src/checkpoint.rs").read_bytes()
                 ).hexdigest(),
+                "native_reporter_sha256": reporter_sha,
                 "scope": "idle groups, native checkpoint coverage, restored RF=3 and no application replay",
             },
             indent=2,
@@ -248,11 +239,13 @@ def main():
     started = time.monotonic()
     count = 0
     while time.monotonic() - started < args.timeout:
+        if require_reporter()[1] != reporter_sha:
+            raise RuntimeError("native checkpoint reporter changed during the proof")
         count += 1
         current = directory / f"{count:04d}"
         current.mkdir()
         try:
-            output = attempt(current, args)
+            output = attempt(current, args, reporter_sha)
         except (RuntimeError, ValueError, subprocess.SubprocessError) as error:
             save(current / "failure.txt", str(error) + "\n")
             print(f"Checkpoint not ready: {error}; evidence: {current}", flush=True)

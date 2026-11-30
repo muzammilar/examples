@@ -58,6 +58,12 @@ int main(int argc, char **argv) {
       else if (mode == "embedded-json")
         result =
             orders::native_embedded_json(request.at("text").get<std::string>());
+      else if (mode == "checkpoints")
+        result = orders::native_checkpoints(
+            request.at("text").get<std::string>(),
+            request.at("diagnostics").get<std::string>(),
+            request.at("group").get<std::string>(),
+            request.at("topic").get<std::string>());
       else
         throw std::runtime_error("unknown native topology mode");
       if (!(std::cout << result.dump() << '\n' << std::flush))

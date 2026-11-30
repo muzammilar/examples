@@ -124,8 +124,9 @@ def reconcile(root, plan, phases, *, expected_sha=None):
     return run_report(root, plan, phases, mode="same-log", expected_sha=expected_sha)
 
 
-def native_topology(mode, **fields):
+def native_topology(mode, *, expected_sha=None, **fields):
     return _run_reporter(
         ["--native-topology"],
         body=json.dumps({"mode": mode, **fields}, allow_nan=False),
+        expected_sha=expected_sha,
     )

@@ -362,6 +362,13 @@ measured outage or election time. Checkpoint record sampling ends after a
 2-second native consumer idle timeout; retry delay is 5 seconds and Pod observation
 is every 2 seconds.
 
+The C++ reporter now parses the console checkpoint records before the independent
+Rust probe. It accepts the expected idle timeout only when the corresponding
+ConsoleConsumer error names that exception. Each receipt pins the C++ reporter
+identity. Offline replay matched all 29 retained attempts, with 15 accepted and
+14 rejected for incomplete partition coverage. The migration replay used saved
+captures. A fresh cutover remains unrun.
+
 | Partition | Source commit | Translated / target commit | Observed read-committed EOF |
 |---|---:|---:|---:|
 | 0 | 332581 | 333253 | 333254 |
