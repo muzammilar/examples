@@ -48,7 +48,15 @@ failed exact-type verdict.
   failure stops qualification. The independent collector target remains a
   clearly labeled diagnostic for investigating the known failed trace contract.
 - `make report CASE=<id>`: compact journal/readback summary without raw payloads.
+  Requires Rust 1.98+ and Cargo. `make check-report` runs its offline controls.
 - `make check`: materialize source, validate Compose and build with Go vet/tests.
+
+The Rust report reader matched every field from the original Python report in
+all five saved cases. The comparison covered 16,811 request responses and six
+frozen readbacks, including the recorded failures. It used only saved files.
+The reader checks the three journal SHA256 values when a stopped fence declares
+them. Missing or changed fenced journals and linked readback directories fail
+the command before it emits a report.
 
 A full fixture is 1,000,000 gauge points, 1,000,000 logs and 30,000 correlated spans.
 Publication is paced, not a maximum-throughput benchmark. Native trace readers

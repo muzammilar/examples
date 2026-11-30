@@ -76,8 +76,23 @@ resume-experiment-case:
 .PHONY: test-production report
 # Contract failures halt qualification; collector-crash remains independently runnable.
 test-production: test collector-crash
-report:
-	$(PYTHON) scripts/report.py "$(CASE)"
+report: guard-report-build
+	@$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" -- "$$CASE"
+
+CARGO ?= cargo
+override REPORT_MANIFEST := scripts/case-report/Cargo.toml
+override REPORT_TARGET := .build/case-report
+.PHONY: guard-report-build check-report
+guard-report-build:
+	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
+	@if test -d "$(REPORT_TARGET)"; then \
+	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Report build contains a linked path' >&2; exit 1; }; \
+	fi
+check-report: guard-report-build
+	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
 
 .PHONY: preserve-stop
 preserve-stop:
