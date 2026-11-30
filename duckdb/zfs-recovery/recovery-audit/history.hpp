@@ -11,6 +11,7 @@ std::string_view history_source_sha256() noexcept;
 std::string_view availability_source_sha256() noexcept;
 std::string_view journal_source_sha256() noexcept;
 std::string_view resource_source_sha256() noexcept;
+std::string_view retirement_source_sha256() noexcept;
 json availability(const json &records);
 json resource_summary(const json &records);
 json load(const fs::path &path);
@@ -24,6 +25,8 @@ json reconcile_legacy(const fs::path &csv, const fs::path &root,
                       const json &options);
 json witness_hashes(const fs::path &root);
 json replay_archive(const fs::path &root);
+json prepare_retirement(const fs::path &owner, const fs::path &suite);
+json validate_retirement(const fs::path &owner, const fs::path &suite);
 std::int64_t verify_arc(const std::string &memory, std::int64_t effective,
                         std::int64_t expected);
 } // namespace ducklab

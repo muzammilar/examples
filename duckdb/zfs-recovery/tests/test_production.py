@@ -325,42 +325,151 @@ class FixtureTests(unittest.TestCase):
 
 class RetirementTests(unittest.TestCase):
     def setUp(self):
+        binary = production.native_audit_binary()
+        digest = production.audit_source_sha256()
         directory = fixture_directory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
         (root / "results").mkdir()
-        patcher = patch.object(production, "ROOT", root)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.enterContext(patch.object(production, "ROOT", root))
+        self.enterContext(
+            patch.object(production, "native_audit_binary", return_value=binary)
+        )
+        self.enterContext(
+            patch.object(production, "audit_source_sha256", return_value=digest)
+        )
+
+    def create_failed_suite(self):
+        root = production.ROOT / "results/run"
+        suite = root / "full-suite-case"
+        suite.mkdir(parents=True)
+        production.history.save(
+            suite / "failure.json",
+            {
+                "passed": False,
+                "steps": [
+                    {"target": target, "exit_code": code}
+                    for target, code in zip(
+                        ("disk-test", "crash-test", "replica-test", "verify-archives"),
+                        (0, 0, 0, 2),
+                    )
+                ],
+            },
+        )
+        archive = root / "archive-verification-local"
+        archive.mkdir()
+        (archive / "complete.csv").write_bytes(b"header\r\ncomplete-body\r\n")
+        production.history.save(
+            archive / "result.json",
+            {"passed": True, "csv_files": {"case": "complete.csv"}},
+        )
+        exports = root / "failed-native-export-partials"
+        exports.mkdir()
+        partial = exports / "live_case.csv"
+        partial.write_bytes(b"header\r\ncomplete")
+        observed = {
+            "path": "/tmp/failed-export/live_case.csv",
+            "bytes": partial.stat().st_size,
+        }
+        fenced = {
+            "passed": True,
+            "proc_listing_succeeded": True,
+            "partial_files": [observed],
+        }
+        production.history.save(root / "old-export-fenced.json", fenced)
+        production.history.save(
+            root / "old-export-partials-preserved.json",
+            fenced
+            | {
+                "partial_files": [
+                    observed
+                    | {
+                        "external_path": str(partial.relative_to(production.ROOT)),
+                        "sha256": production.file_sha256(partial),
+                    }
+                ]
+            },
+        )
+        source = root / "failed-source"
+        source.mkdir()
+        freeze = root / "final-freeze.json"
+        freeze.write_text("{}\n")
+        original = source / "original.py"
+        original.write_text("pass\n")
+        production.history.save(
+            source / "complete-source-provenance.json",
+            {
+                "passed": True,
+                "original_freeze_sha256": production.file_sha256(freeze),
+                "files": {"original.py": production.file_sha256(original)},
+            },
+        )
+        return suite, archive, partial
+
+    @staticmethod
+    def native(action, suite):
+        return production.reduce_audit(action, paths=(production.ROOT, suite))
 
     def test_changed_failed_csv_prefix_is_rejected(self):
-        with tempfile.TemporaryDirectory(dir=production.ROOT / "results") as directory:
-            root = Path(directory)
-            archive = root / "archive"
-            archive.mkdir()
-            complete = archive / "complete.csv"
-            complete.write_bytes(b"header\r\ncomplete-body\r\n")
-            partial = root / "live_case.csv"
-            partial.write_bytes(b"header\r\ncomplete")
-            (archive / "result.json").write_text(
-                json.dumps({"csv_files": {"case": "complete.csv"}})
-            )
-            (root / "old-export-partials-preserved.json").write_text(
-                json.dumps(
-                    {
-                        "partial_files": [
-                            {"external_path": str(partial.relative_to(production.ROOT))}
-                        ]
-                    }
-                )
-            )
-            self.assertEqual(
-                production.verify_failed_prefixes(root, archive)[0]["bytes"],
-                partial.stat().st_size,
-            )
-            partial.write_bytes(b"header\r\ncorrupted")
-            with self.assertRaisesRegex(RuntimeError, "differs from verified"):
-                production.verify_failed_prefixes(root, archive)
+        suite, archive, partial = self.create_failed_suite()
+        evidence = self.native("prepare-retirement", suite)
+        self.assertEqual(
+            evidence["failed_prefixes_verified"][0]["bytes"], partial.stat().st_size
+        )
+        complete = archive / "complete.csv"
+        complete.write_bytes(complete.read_bytes().replace(b"complete", b"altered!"))
+        with self.assertRaisesRegex(RuntimeError, "differs from verified"):
+            self.native("prepare-retirement", suite)
+
+    def test_replay_checks_completeness_scope_and_original_negative_verdict(self):
+        suite, _, _ = self.create_failed_suite()
+        evidence = self.native("prepare-retirement", suite)
+        volumes = {
+            "primary": {"Name": "lab_primary"},
+            "standby": {"Name": "lab_standby"},
+        }
+        registration = production.ROOT / "results/fixture-registration-test.json"
+        production.history.save(
+            registration, {"volumes": volumes, "results_base": "results/run"}
+        )
+        relative = str(registration.relative_to(production.ROOT))
+        evidence["evidence_sha256"][relative] = production.file_sha256(registration)
+        node = {
+            "main_pid": "0",
+            "service": "inactive",
+            "processes": {
+                "helpers": [],
+                "servers": [],
+                "healthy_proc_listing": True,
+            },
+        }
+        receipt = evidence | {
+            "status": "failed-but-archived",
+            "passed": False,
+            "suite": str(suite.relative_to(production.ROOT)),
+            "volumes": volumes,
+            "registrations": [relative],
+            "native_fences": {
+                "passed": True,
+                "nodes": {"primary": node, "standby": node},
+            },
+        }
+        path = suite / "retirement.json"
+        production.history.save(path, receipt)
+        self.assertEqual(self.native("validate-retirement", suite), receipt)
+        with self.assertRaisesRegex(RuntimeError, "already has a retirement receipt"):
+            self.native("prepare-retirement", suite)
+        omitted = {
+            k: v
+            for k, v in evidence["evidence_sha256"].items()
+            if not k.endswith("old-export-fenced.json")
+        }
+        path.write_text(json.dumps(receipt | {"evidence_sha256": omitted}))
+        with self.assertRaisesRegex(RuntimeError, "evidence inventory differs"):
+            self.native("validate-retirement", suite)
+        path.write_text(json.dumps(receipt | {"passed": True}))
+        with self.assertRaisesRegex(RuntimeError, "invalid failed-suite retirement"):
+            self.native("validate-retirement", suite)
 
     def test_changed_failed_suite_evidence_blocks_retirement_replay(self):
         with tempfile.TemporaryDirectory(dir=production.ROOT / "results") as directory:
@@ -390,8 +499,12 @@ class RetirementTests(unittest.TestCase):
             (suite / "failure.json").write_text(
                 json.dumps({"steps": [{"target": "disk-test", "exit_code": 1}]})
             )
-            with self.assertRaisesRegex(RuntimeError, "diagnosed final export"):
+            with (
+                patch.object(production, "fixture_identity") as identity,
+                self.assertRaisesRegex(RuntimeError, "diagnosed final export"),
+            ):
                 production.retire_failed_suite(suite)
+            identity.assert_not_called()
 
 
 class NativeArchiveReplayTests(unittest.TestCase):

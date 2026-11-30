@@ -33,6 +33,7 @@ AUDIT_SOURCES = (
     "journal.hpp",
     "main.cpp",
     "resource_summary.cpp",
+    "retirement.cpp",
 )
 
 
@@ -205,16 +206,20 @@ def resource_summary(root, records=None):
     return reduce_audit("resource-summary", records)
 
 
-def reduce_audit(operation, records):
+def reduce_audit(operation, records=None, *, paths=()):
     binary = native_audit_binary()
     before = audit_identity(binary)
     receipt = run([str(binary), "source-sha256"], env={})
     if receipt != before[0] or audit_identity(binary) != before:
         raise RuntimeError(f"native {operation} reducer differs from current source")
     output = subprocess.run(
-        [str(binary), operation],
+        [str(binary), operation, *map(str, paths)],
         cwd=ROOT,
-        input=json.dumps(records, allow_nan=False, separators=(",", ":")),
+        input=(
+            json.dumps(records, allow_nan=False, separators=(",", ":"))
+            if records is not None
+            else None
+        ),
         text=True,
         capture_output=True,
         env={},
@@ -594,116 +599,33 @@ def native_fences():
     )
 
 
-def verify_failed_prefixes(base, archive):
-    data = json.loads((archive / "result.json").read_text())
-    preserved = json.loads((base / "old-export-partials-preserved.json").read_text())
-    checked = []
-    for item in preserved["partial_files"]:
-        partial = owned_result(ROOT / item["external_path"])
-        case = partial.stem.removeprefix("live_")
-        complete = owned_result(archive / data["csv_files"][case])
-        if not complete.is_relative_to(archive):
-            raise RuntimeError("failed-prefix reference escapes archive")
-        with partial.open("rb") as left, complete.open("rb") as right:
-            while block := left.read(1024**2):
-                if block != right.read(len(block)):
-                    raise RuntimeError(
-                        "failed export differs from verified native body prefix: "
-                        + case
-                    )
-        checked.append(
-            {
-                "case": case,
-                "bytes": partial.stat().st_size,
-                "complete_csv": str(complete.relative_to(ROOT)),
-            }
-        )
-    if not checked:
-        raise RuntimeError("failed export prefixes missing")
-    return checked
+def replay_retirement(suite):
+    value = reduce_audit("validate-retirement", paths=(ROOT, suite.absolute()))
+    replay_archive(ROOT / value["archive"])
+    return value
 
 
 def validate_retirement(suite):
-    value = json.loads((suite / "retirement.json").read_text())
-    if (
-        value["status"] != "failed-but-archived"
-        or value["passed"] is not False
-        or value["suite"] != str(suite.relative_to(ROOT))
-    ):
-        raise RuntimeError("invalid failed-suite retirement")
-    for relative, digest in value["evidence_sha256"].items():
-        if file_sha256(ROOT / relative) != digest:
-            raise RuntimeError("retired failure evidence changed: " + relative)
-    archive = owned_result(ROOT / value["archive"])
-    if (
-        archive.parent != suite.parent
-        or file_sha256(archive / "result.json") != value["archive_result_sha256"]
-    ):
-        raise RuntimeError("retirement archive changed or escaped fixture")
-    replay_archive(archive)
-    verify_failed_prefixes(suite.parent, archive)
-    if not any(
-        json.loads(owned_result(ROOT / relative).read_text())["volumes"]
-        == value["volumes"]
-        and owned_result(
-            ROOT / json.loads((ROOT / relative).read_text())["results_base"]
-        )
-        == suite.parent
-        for relative in value["registrations"]
-    ):
-        raise RuntimeError(
-            "retirement fixture identity differs from pre-mutation registration"
-        )
-    if not value["native_fences"]["passed"]:
-        raise RuntimeError("retirement has no successful native fencing proof")
+    value = replay_retirement(suite)
     if fixture_identity() == value["volumes"]:
         native_fences()
     return value
 
 
 def retire_failed_suite(suite):
+    suite = suite.absolute()
+    evidence = reduce_audit("prepare-retirement", paths=(ROOT, suite))
     suite = owned_result(suite)
-    if not suite.name.startswith("full-suite-") or (suite / "result.json").exists():
-        raise RuntimeError("only a failed full-suite attempt can be retired")
-    failure = json.loads((suite / "failure.json").read_text())
-    steps = failure["steps"]
-    if (
-        [step["target"] for step in steps]
-        != ["disk-test", "crash-test", "replica-test", "verify-archives"]
-        or any(step["exit_code"] for step in steps[:-1])
-        or steps[-1]["exit_code"] == 0
-    ):
-        raise RuntimeError(
-            "retirement is limited to the diagnosed final export failure"
-        )
-    base = suite.parent
     volumes = fixture_identity()
     registrations = [
         path
         for path in (ROOT / "results").glob("fixture-registration-*.json")
         if (value := json.loads(path.read_text()))["volumes"] == volumes
-        and owned_result(ROOT / value["results_base"]) == base
+        and owned_result(ROOT / value["results_base"]) == suite.parent
     ]
     if not registrations:
         raise RuntimeError("failed fixture lacks pre-mutation volume registration")
-    archives = list(base.glob("archive-verification-*/result.json"))
-    if not archives:
-        raise RuntimeError("failed fixture has no complete replacement archive")
-    archive = max(archives, key=lambda path: path.stat().st_mtime_ns).parent
-    replay_archive(archive)
-    fenced = json.loads((base / "old-export-fenced.json").read_text())
-    partials = json.loads((base / "old-export-partials-preserved.json").read_text())
-    if (
-        not fenced["passed"]
-        or not fenced["proc_listing_succeeded"]
-        or not partials["passed"]
-        or not partials["partial_files"]
-    ):
-        raise RuntimeError("failed native helper/partial evidence incomplete")
-    for item in partials["partial_files"]:
-        path = owned_result(ROOT / item["external_path"])
-        if path.stat().st_size != item["bytes"] or file_sha256(path) != item["sha256"]:
-            raise RuntimeError("failed native CSV bytes changed")
+    replay_archive(ROOT / evidence["archive"])
     for identity in run(
         [
             "docker",
@@ -718,46 +640,21 @@ def retire_failed_suite(suite):
             in CONTROLLER_SERVICES
         ):
             raise RuntimeError("stop active controllers before retiring failed state")
-    prefixes = verify_failed_prefixes(base, archive)
     fences = native_fences()
-    evidence = set(registrations) | {
-        path for path in suite.rglob("*") if path.is_file()
-    }
-    for folder in base.glob("archive-*"):
-        if (folder / "failure.json").exists():
-            evidence.update(path for path in folder.rglob("*") if path.is_file())
-    evidence.update(base.glob("old-export-*.json"))
-    source = json.loads(
-        (base / "failed-source" / "complete-source-provenance.json").read_text()
+    evidence["evidence_sha256"].update(
+        {str(path.relative_to(ROOT)): file_sha256(path) for path in registrations}
     )
-    if (
-        not source["passed"]
-        or file_sha256(base / "final-freeze.json") != source["original_freeze_sha256"]
-    ):
-        raise RuntimeError("original failed-run source archive incomplete")
-    for relative, digest in source["files"].items():
-        if file_sha256(base / "failed-source" / relative) != digest:
-            raise RuntimeError("original source bytes changed: " + relative)
-    evidence.add(base / "final-freeze.json")
-    for folder in ("failed-native-export-partials", "failed-source"):
-        evidence.update(path for path in (base / folder).rglob("*") if path.is_file())
     history.save(
         suite / "retirement.json",
         {
+            **evidence,
             "status": "failed-but-archived",
             "passed": False,
             "utc_ns": time.time_ns(),
             "suite": str(suite.relative_to(ROOT)),
             "volumes": volumes,
-            "archive": str(archive.relative_to(ROOT)),
-            "archive_result_sha256": file_sha256(archive / "result.json"),
-            "evidence_sha256": {
-                str(path.relative_to(ROOT)): file_sha256(path)
-                for path in sorted(evidence)
-            },
             "native_fences": fences,
             "registrations": [str(path.relative_to(ROOT)) for path in registrations],
-            "failed_prefixes_verified": prefixes,
             "scope": "Cleanup of a failed final-render attempt only, after every current-native ACK/body/source-tail is independently exported and replayed. Original suite remains failed. A fresh complete lifecycle must still qualify the changed harness.",
         },
     )
@@ -1351,6 +1248,7 @@ if __name__ == "__main__":
             "verify-archives",
             "archive-image-id",
             "replay-archive",
+            "replay-retirement",
             "teardown-guard",
             "verify-teardown",
             "report",
@@ -1378,6 +1276,10 @@ if __name__ == "__main__":
         if args.case is None:
             parser.error("replay-archive requires an owned archive directory")
         print(json.dumps(replay_archive(owned_result(args.case))))
+    elif args.action == "replay-retirement":
+        if args.case is None:
+            parser.error("replay-retirement requires an owned failed full-suite directory")
+        print(json.dumps(replay_retirement(args.case)))
     elif args.action == "report":
         if args.case is None:
             parser.error("report requires results/<run>/live/<case>")

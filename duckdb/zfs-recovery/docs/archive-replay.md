@@ -3,9 +3,9 @@
 `scripts/production.py:replay_archive` delegates its ordered CSV, complete-body,
 intent/ACK and historical proof checks to `recovery-audit/ducklab-history`.
 The duplicate Python archive iteration is removed. Guest actors, native exports,
-VM startup, fixture ownership, process fencing, failed-suite retirement and
-teardown authorization remain in their existing Python paths. A replay result
-alone never authorizes deletion. No whole Python file is retired.
+VM startup, fixture ownership, process fencing and teardown authorization remain
+in the Python controller. C++ also checks the saved evidence for retiring a
+failed full suite. Teardown requires the separate live authorization checks.
 
 `Acknowledgements::poll` in `journal.cpp` and `verify_arc` in `history.cpp`
 currently run in native controls only. The live controller still uses its Python
@@ -22,6 +22,7 @@ cd duckdb/zfs-recovery
 make native-check
 make check-controls
 make native-replay ARCHIVE=results/<run>/archive-verification-<id>
+make native-replay-retirement FAILED_SUITE=results/<run>/full-suite-<id>
 ```
 
 The lock pins LLVM 22.1.8, nlohmann JSON 3.12.0 and Boost 1.91 headers. macOS SHA256 uses the system
@@ -48,7 +49,7 @@ offline-replay scope and empty stderr. CMake embeds a digest of the exact
 production C++/header/CMake bytes; before accepting success, Python recomputes
 and compares that digest. The ordered inputs are `CMakeLists.txt`,
 `availability.cpp`, `history.cpp`, `history.hpp`, `journal.cpp`, `journal.hpp`,
-`main.cpp` and `resource_summary.cpp`.
+`main.cpp`, `resource_summary.cpp` and `retirement.cpp`.
 CMake hashes each file and then hashes the ordered file names and digests.
 Content-named build inputs and a receipt from each compiled source file prevent
 mixed objects when patched files retain older or equal timestamps.
@@ -112,3 +113,19 @@ The operation gap includes reconnects, pacing and request duration.
 Replay matched all eight retained windows and 30,901 records. Controls reject
 duplicate phase markers, completion before invocation and missing reader
 outage observations. This change was checked offline.
+
+## Failed full-suite retirement
+
+`make retire-failed-suite` uses C++ to check the original failure stage, select
+the complete replacement archive, compare both partial export prefixes and
+hash the frozen source and failure artifacts. A saved receipt must cover the
+full evidence inventory and match its pre-mutation fixture registration and
+recorded fencing state. Preparation and replay reject linked evidence paths.
+The Python controller still verifies the replacement archive's full bodies,
+checks current Docker ownership and obtains live fencing before retirement.
+
+`make native-replay-retirement` replays the receipt and replacement archive
+offline. Its output preserves the original `failed-but-archived` status and
+`passed: false` verdict. The retained November 22 receipt binds 43 files and
+two partial CSV prefixes totaling 266,602,657 bytes. The offline retirement
+checks exercise changed prefixes, omitted evidence and a rewritten verdict.

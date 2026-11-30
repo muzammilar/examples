@@ -129,10 +129,14 @@ native-build:
 native-check: native-build
 	ctest --test-dir .build/recovery-audit --output-on-failure
 
-.PHONY: native-replay
+.PHONY: native-replay native-replay-retirement
 native-replay: native-build
 	@test -n "$(ARCHIVE)" || { echo 'Set ARCHIVE=results/<run>/archive-verification-<id>'; exit 1; }
 	python3 scripts/production.py replay-archive "$(ARCHIVE)"
+
+native-replay-retirement: native-build
+	@test -n "$(FAILED_SUITE)" || { echo 'Set FAILED_SUITE=results/<run>/full-suite-<id>'; exit 1; }
+	python3 scripts/production.py replay-retirement "$(FAILED_SUITE)"
 
 # Read-only native host observations; no existing mutation caller uses this path.
 .PHONY: native-host-build native-host-check native-fixture-identity
