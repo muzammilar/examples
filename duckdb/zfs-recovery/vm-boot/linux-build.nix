@@ -17,7 +17,7 @@ pkgs.llvmPackages_22.stdenv.mkDerivation {
   version = "0.1.0";
   src = exampleSource;
   nativeBuildInputs = [ pkgs.cmake pkgs.binutils pkgs.openssh ];
-  buildInputs = [ pkgs.nlohmann_json pkgs.openssl ];
+  buildInputs = [ pkgs.boost pkgs.nlohmann_json pkgs.openssl ];
   configurePhase = ''
     runHook preConfigure
     cmake -S vm-boot -B .build/vm-boot -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
