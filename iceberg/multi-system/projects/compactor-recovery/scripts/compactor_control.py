@@ -21,6 +21,7 @@ from compactor_evidence import (
     check_compactor_case,
     check_held_upload,
     require_checker,
+    runtime_check,
 )
 
 SPARK = [
@@ -59,35 +60,25 @@ def record_failure(case, error):
         error.add_note("Could not persist failure evidence: " + repr(recording))
 
 
-def helper_sources(value, service, metadata):
-    prefix, manifest = (
-        ("iceberg-compaction/", "/opt/lab/sources.sha256")
+def helper_sources(value, service, metadata, checker=None):
+    manifest = (
+        "/opt/lab/sources.sha256"
         if service == "recovery-compactor"
-        else (
-            "compaction-upload-gate/",
-            "/usr/local/share/compaction-upload-gate/sources.sha256",
-        )
+        else "/usr/local/share/compaction-upload-gate/sources.sha256"
     )
-    expected = {
-        name: digest
-        for name, digest in metadata["source_sha256"].items()
-        if name.startswith(prefix)
-    }
-    actual = {}
-    for line in control.call(
-        ["docker", "exec", value["Id"], "cat", manifest]
-    ).splitlines():
-        digest, name = line.split(maxsplit=1)
-        name = name.removeprefix("*")
-        if "/" in name or prefix + name in actual:
-            raise RuntimeError("invalid maintenance source manifest")
-        actual[prefix + name] = digest
-    if not expected or actual != expected:
-        raise RuntimeError("maintenance image sources differ from frozen case")
-    return {"sources": actual}
+    body = control.call(["docker", "exec", value["Id"], "cat", manifest])
+    return runtime_check(
+        "source-manifest",
+        checker,
+        service=service,
+        frozen=metadata["source_sha256"],
+        manifest=body,
+    )
 
 
-def start_helper(case, role, service, extra, registry, sampler, plan, metadata):
+def start_helper(
+    case, role, service, extra, registry, sampler, plan, metadata, checker
+):
     invocation = uuid.uuid4().hex
     directory = case / "maintenance" / invocation
     directory.mkdir(parents=True)
@@ -114,9 +105,9 @@ def start_helper(case, role, service, extra, registry, sampler, plan, metadata):
             "role": role,
             "service": service,
             "name": name,
-            "command": "compaction"
-            if service == "recovery-compactor"
-            else "upload-gate",
+            "command": (
+                "compaction" if service == "recovery-compactor" else "upload-gate"
+            ),
             "argv": args,
             "run_id": case.name,
             "invocation": invocation,
@@ -161,7 +152,7 @@ def start_helper(case, role, service, extra, registry, sampler, plan, metadata):
         or value["Config"].get("Labels", {}).get("org.examples.owner") != control.OWNER
     ):
         raise RuntimeError("maintenance helper image/ownership differs")
-    proof = helper_sources(value, service, metadata)
+    proof = helper_sources(value, service, metadata, checker)
     control.save(
         directory / "started.json", {**control.state(value), "built_source": proof}
     )
@@ -172,7 +163,14 @@ def start_helper(case, role, service, extra, registry, sampler, plan, metadata):
 
 
 def end_helper(
-    client, sampler, *, stop=False, expected_kill=False, timeout=300, actors=None
+    client,
+    sampler,
+    *,
+    stop=False,
+    expected_kill=False,
+    timeout=300,
+    actors=None,
+    checker=None,
 ):
     deadline = time.monotonic() + timeout
     value = control.inspect_client(client)
@@ -190,13 +188,13 @@ def end_helper(
         client, value, reason="expected output-close SIGKILL" if expected_kill else None
     )
     sampler.unbind(client.role)
-    if not control.fenced_client(value) or value["State"]["OOMKilled"]:
-        raise RuntimeError("maintenance helper lacks positive non-OOM fencing")
-    if expected_kill:
-        if value["State"]["ExitCode"] != 137 or ended["clean"]:
-            raise RuntimeError("intentional compactor SIGKILL not proved")
-    elif not ended["clean"]:
-        raise RuntimeError("maintenance helper failed: " + client.role)
+    runtime_check(
+        "ended",
+        checker,
+        initial=control.state(client.initial),
+        ended=ended,
+        expected_kill=expected_kill,
+    )
     return value
 
 
@@ -256,7 +254,7 @@ def kill_held_compactor(case, gate, record, candidate, container_id, checker):
     return started
 
 
-def spark_report(case, client):
+def spark_report(case, client, checker=None):
     path = client.directory / "spark"
     reports = list(path.glob("compaction-*-resources.json"))
     if len(reports) != 1:
@@ -264,8 +262,7 @@ def spark_report(case, client):
             "one successful report required for this exact Spark invocation"
         )
     report = cleanup.load(reports[0], case)
-    if report["passed"] is not True or report["stop"].get("passed") is not True:
-        raise RuntimeError("Spark report did not complete cleanly")
+    runtime_check("spark-report", checker, report=report)
     return reports[0]
 
 
@@ -296,31 +293,25 @@ def inspect(case, phase, clients, sampler, plan, *, pin=None, candidate=None):
     return path, result
 
 
-def survivors(storage, query, actors):
-    control.check_actors(actors)
+def survivors(storage, query, actors, checker=None):
+    original = {"storage": storage, "query": query} | {
+        role: client.initial for role, client in actors.items()
+    }
     values = {
         "storage": control.owned(storage["Id"], "storage"),
         "query": control.owned(query["Id"], "clickhouse"),
     }
     values |= {name: control.inspect_client(client) for name, client in actors.items()}
-    if any(
-        control.live_identity(values[role]) != control.live_identity(original)
-        for role, original in (("storage", storage), ("query", query))
-    ):
-        raise RuntimeError("storage/query survivor restarted during compaction")
-    if any(
-        not v["State"]["Running"] or v["State"]["Pid"] <= 0 for v in values.values()
-    ):
-        raise RuntimeError("a survivor is not running")
-    return {name: control.state(value) for name, value in values.items()}
+    return runtime_check(
+        "survivors",
+        checker,
+        original={name: control.state(value) for name, value in original.items()},
+        observed={name: control.state(value) for name, value in values.items()},
+    )
 
 
-def replacement_ids(observation):
-    return {
-        row["snapshot_id"]
-        for row in observation["operations"]
-        if row["operation"] == "replace"
-    }
+def replacement_ids(observation, checker=None):
+    return set(runtime_check("replacement-snapshots", checker, inspection=observation))
 
 
 def compactor_crash():
@@ -442,6 +433,7 @@ def compactor_crash():
             sampler,
             plan,
             metadata,
+            checker,
         )
         wait_gate(baseline_gate, actors)
 
@@ -458,9 +450,10 @@ def compactor_crash():
             sampler,
             plan,
             metadata,
+            checker,
         )
-        end_helper(baseline_spark, sampler, actors=actors)
-        baseline_report = spark_report(case, baseline_spark)
+        end_helper(baseline_spark, sampler, actors=actors, checker=checker)
+        baseline_report = spark_report(case, baseline_spark, checker)
         baseline_status = gate_status(baseline_gate)
         forwarded = [
             row
@@ -470,7 +463,14 @@ def compactor_crash():
         if not forwarded:
             raise RuntimeError("healthy baseline never forwarded a target final upload")
         baseline_record = gate_file(case, baseline_gate, forwarded[0]["journal_file"])
-        end_helper(baseline_gate, sampler, stop=True, timeout=30, actors=actors)
+        end_helper(
+            baseline_gate,
+            sampler,
+            stop=True,
+            timeout=30,
+            actors=actors,
+            checker=checker,
+        )
         before_path, before = inspect(case, "before", clients, sampler, plan)
         pin = before["observation_id"]
         # Continuous actors must create small files after baseline compaction.
@@ -489,6 +489,7 @@ def compactor_crash():
             sampler,
             plan,
             metadata,
+            checker,
         )
         wait_gate(gate, actors)
         fault = start_helper(
@@ -500,6 +501,7 @@ def compactor_crash():
             sampler,
             plan,
             metadata,
+            checker,
         )
         status = wait_gate(gate, actors, held=True)
         control.save(case / "gate-status-initial.json", status)
@@ -514,7 +516,8 @@ def compactor_crash():
             pin=pin,
             candidate=record["object_uri"],
         )
-        if replacement_ids(candidate) != replacement_ids(before):
+        baseline_replacements = replacement_ids(before, checker)
+        if replacement_ids(candidate, checker) != baseline_replacements:
             raise RuntimeError("a replacement committed before the held-output fault")
         control.progress(case, actors, "fault")
         control.wait_coverage(
@@ -523,7 +526,9 @@ def compactor_crash():
             fault_since,
             actors,
         )
-        control.save(case / "survivor-before.json", survivors(storage, query, actors))
+        control.save(
+            case / "survivor-before.json", survivors(storage, query, actors, checker)
+        )
         value = control.inspect_client(fault)
         if not value["State"]["Running"] or control.live_identity(
             value
@@ -537,7 +542,12 @@ def compactor_crash():
         )
         fault.forced = True
         after = end_helper(
-            fault, sampler, expected_kill=True, timeout=30, actors=actors
+            fault,
+            sampler,
+            expected_kill=True,
+            timeout=30,
+            actors=actors,
+            checker=checker,
         )
         fault_completed = time.time_ns()
         control.save(case / "compactor-after-kill.json", control.state(after))
@@ -545,13 +555,15 @@ def compactor_crash():
         interrupted_path, interrupted = inspect(
             case, "interrupted", clients, sampler, plan, pin=pin
         )
-        if replacement_ids(interrupted) != replacement_ids(before):
+        if replacement_ids(interrupted, checker) != baseline_replacements:
             raise RuntimeError(
                 "interrupted compaction commit is ambiguous or unexpectedly applied"
             )
-        control.save(case / "survivor-after.json", survivors(storage, query, actors))
+        control.save(
+            case / "survivor-after.json", survivors(storage, query, actors, checker)
+        )
         control.phase(case, "recovery")
-        end_helper(gate, sampler, stop=True, timeout=30, actors=actors)
+        end_helper(gate, sampler, stop=True, timeout=30, actors=actors, checker=checker)
         recovered = start_helper(
             case,
             "recovered-compactor",
@@ -561,18 +573,21 @@ def compactor_crash():
             sampler,
             plan,
             metadata,
+            checker,
         )
-        end_helper(recovered, sampler, actors=actors)
-        recovered_report = spark_report(case, recovered)
+        end_helper(recovered, sampler, actors=actors, checker=checker)
+        recovered_report = spark_report(case, recovered, checker)
         control.phase(case, "recovered")
         recovered_path, recovered_observation = inspect(
             case, "recovered", clients, sampler, plan, pin=pin
         )
-        if not replacement_ids(recovered_observation) - replacement_ids(before):
+        if not replacement_ids(recovered_observation, checker) - baseline_replacements:
             raise RuntimeError("recovery did not commit a new data replacement")
         control.progress(case, actors, "recovered")
         control.hold_outage(actors, 5)
-        control.save(case / "survivor-final.json", survivors(storage, query, actors))
+        control.save(
+            case / "survivor-final.json", survivors(storage, query, actors, checker)
+        )
         control.phase(case, "stopping")
         control.stop_actors(case, actors, sampler)
         verification = str(uuid.uuid4())
@@ -580,17 +595,9 @@ def compactor_crash():
             case, "recovery-verify", clients, sampler, plan, verification=verification
         )
         proof = control.verification_proof(case, verification)
-        final_services = {}
-        for role, original in (("storage", storage), ("query", query)):
-            current = control.owned(
-                original["Id"], "storage" if role == "storage" else "clickhouse"
-            )
-            if control.live_identity(current) != control.live_identity(original):
-                raise RuntimeError(
-                    "storage/query survivor changed during final verification"
-                )
-            final_services[role] = control.state(current)
-        control.save(case / "service-survivor-final.json", final_services)
+        control.save(
+            case / "service-survivor-final.json", survivors(storage, query, {}, checker)
+        )
         envelope = {
             "version": 1,
             "run_id": case.name,

@@ -60,3 +60,11 @@ the original case result and all 72 artifact hashes remain exact. The offline
 controls exercise cancelled and substituted holds, missing or changed journals,
 and foreign invocations. Their signal checks use a mock. The original live run
 remains the source for fault, recovery and performance evidence.
+
+The live controller also uses the C++ gate for helper source manifests,
+process exits, survivor identity, exact replacement snapshot IDs and Spark
+completion. Saved inspections and receipts reproduced 20 decisions. The five
+source manifests were reconstructed from saved image-source receipts. All 34
+original input hashes and the full 72-artifact case proof matched. Three
+retained failed helper exits still reject. No fresh Docker compactor fault or
+benchmark ran for this port.

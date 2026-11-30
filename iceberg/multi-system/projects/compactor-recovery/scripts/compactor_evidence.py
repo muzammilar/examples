@@ -36,7 +36,9 @@ def require_checker():
         timeout=30,
     )
     if result.returncode or result.stdout.strip() != before[0] or identity() != before:
-        raise RuntimeError("Compactor evidence checker is stale; run make build-evidence-check")
+        raise RuntimeError(
+            "Compactor evidence checker is stale; run make build-evidence-check"
+        )
     return before
 
 
@@ -53,10 +55,16 @@ def run_checker(arguments, request, *, expected=None):
         timeout=60,
     )
     if completed.returncode:
-        raise RuntimeError(completed.stderr.strip() or "Compactor evidence check failed")
+        raise RuntimeError(
+            completed.stderr.strip() or "Compactor evidence check failed"
+        )
     if identity() != before:
         raise RuntimeError("Compactor evidence checker changed during validation")
     return json.loads(completed.stdout)
+
+
+def runtime_check(mode, checker=None, **request):
+    return run_checker(["--runtime", mode], request, expected=checker)
 
 
 def check_held_upload(case, invocation, status, record, inspection, checker):

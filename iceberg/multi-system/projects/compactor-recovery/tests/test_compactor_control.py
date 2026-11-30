@@ -13,6 +13,10 @@ import uuid
 
 import compactor_control as compactor
 
+native_test = unittest.skipUnless(
+    os.environ.get("COMPACTOR_NATIVE_TEST") == "1", "native checker"
+)
+
 
 class ControllerSafety(unittest.TestCase):
     def test_reporting_error_does_not_replace_interruption(self):
@@ -23,6 +27,7 @@ class ControllerSafety(unittest.TestCase):
             compactor.record_failure(Path("/unused"), primary)
         self.assertIn("witness disk unavailable", " ".join(primary.__notes__))
 
+    @native_test
     def test_auxiliary_source_manifest_must_match_the_frozen_namespace(self):
         expected = {"iceberg-compaction/compact.py": "a" * 64}
         value = {"Id": "owned"}
@@ -38,6 +43,7 @@ class ControllerSafety(unittest.TestCase):
             "b" * 64 + "  compact.py\n",
             "a" * 64 + "  ../compact.py\n",
             "a" * 64 + "  compact.py\n" + "a" * 64 + "  compact.py\n",
+            "a" * 64 + "  compact.py\0\n",
         ):
             with (
                 self.subTest(body=body),
@@ -69,6 +75,7 @@ class ControllerSafety(unittest.TestCase):
                 with self.subTest(path=path), self.assertRaises(RuntimeError):
                     compactor.gate_file(case, client, path)
 
+    @native_test
     def test_spark_report_requires_exactly_one_completed_invocation(self):
         with tempfile.TemporaryDirectory() as temporary:
             case = Path(temporary).resolve()
@@ -83,14 +90,24 @@ class ControllerSafety(unittest.TestCase):
                 compactor.spark_report(case, client)
             file.write_text(json.dumps({"passed": True, "stop": {"passed": True}}))
             self.assertEqual(compactor.spark_report(case, client), file)
+            file.write_text(json.dumps({"passed": 1, "stop": {"passed": True}}))
+            with self.assertRaisesRegex(RuntimeError, "did not complete cleanly"):
+                compactor.spark_report(case, client)
             (output / "compaction-second-resources.json").write_text(file.read_text())
             with self.assertRaises(RuntimeError):
                 compactor.spark_report(case, client)
 
+    @native_test
     def test_survivor_restarts_are_not_hidden_by_current_readiness(self):
         original = {
             "Id": "storage",
-            "State": {"Running": True, "Pid": 1, "StartedAt": "original"},
+            "Image": "same-image",
+            "State": {
+                "Running": True,
+                "OOMKilled": False,
+                "Pid": 1,
+                "StartedAt": "original",
+            },
             "RestartCount": 0,
         }
         current = original | {
@@ -103,8 +120,49 @@ class ControllerSafety(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "survivor restarted"):
                 compactor.survivors(original, original, {})
 
+    @native_test
+    def test_replacement_snapshots_keep_exact_integral_ids(self):
+        identifier = 2**53 + 1
+        row = {"operation": "replace", "snapshot_id": identifier}
+        self.assertEqual(compactor.replacement_ids({"operations": [row]}), {identifier})
+        for operations in ([row, row], [row | {"snapshot_id": float(identifier)}]):
+            with self.subTest(operations=operations), self.assertRaises(RuntimeError):
+                compactor.replacement_ids({"operations": operations})
 
-@unittest.skipUnless(os.environ.get("COMPACTOR_NATIVE_TEST") == "1", "native checker")
+    @native_test
+    def test_end_proof_requires_original_incarnation_and_intentional_kill(self):
+        initial = {
+            "id": "compactor",
+            "image_id": "pinned",
+            "restart_count": 0,
+            "state": {"Running": True, "Pid": 42, "StartedAt": "same"},
+        }
+        ended = initial | {
+            "state": initial["state"]
+            | {"Running": False, "Pid": 0, "ExitCode": 137, "OOMKilled": False},
+            "forced": True,
+            "aborted": False,
+            "clean": False,
+        }
+        self.assertIsNone(
+            compactor.runtime_check(
+                "ended", initial=initial, ended=ended, expected_kill=True
+            )
+        )
+        for invalid in (
+            ended | {"forced": False},
+            ended | {"restart_count": 1},
+            ended | {"restart_count": 0.0},
+            ended | {"id": None},
+            ended | {"state": ended["state"] | {"OOMKilled": True}},
+        ):
+            with self.assertRaises(RuntimeError):
+                compactor.runtime_check(
+                    "ended", initial=initial, ended=invalid, expected_kill=True
+                )
+
+
+@native_test
 class HeldUploadAdmission(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -119,51 +177,80 @@ class HeldUploadAdmission(unittest.TestCase):
         relative = run_directory / "requests/request-103/backend-complete.json"
         self.journal = helper / "gate" / relative
         self.journal.parent.mkdir(parents=True)
-        (helper / "launch.json").write_text(json.dumps({
-            "run_id": run, "invocation": invocation,
-            "service": "compaction-upload-gate",
-            "extra": {
-                "GATE_RUN_ID": run,
-                "GATE_HOLD_FINAL_ACKS": "true",
-                "GATE_OBJECT_PREFIX": prefix,
-                "GATE_RESULTS_DIR": f"/results/maintenance/{invocation}/gate",
-            },
-        }))
-        config_bytes = json.dumps({
-            "run_id": run, "object_prefix": prefix, "hold_final_acks": True,
-        }).encode()
+        (helper / "launch.json").write_text(
+            json.dumps(
+                {
+                    "run_id": run,
+                    "invocation": invocation,
+                    "service": "compaction-upload-gate",
+                    "extra": {
+                        "GATE_RUN_ID": run,
+                        "GATE_HOLD_FINAL_ACKS": "true",
+                        "GATE_OBJECT_PREFIX": prefix,
+                        "GATE_RESULTS_DIR": f"/results/maintenance/{invocation}/gate",
+                    },
+                }
+            )
+        )
+        config_bytes = json.dumps(
+            {
+                "run_id": run,
+                "object_prefix": prefix,
+                "hold_final_acks": True,
+            }
+        ).encode()
         self.config = helper / "gate" / run_directory / "config.json"
         self.config.write_bytes(config_bytes)
         context = {
-            "version": 1, "run_id": run, "object_prefix": prefix,
+            "version": 1,
+            "run_id": run,
+            "object_prefix": prefix,
             "config_sha256": hashlib.sha256(config_bytes).hexdigest(),
         }
         self.record = context | {
-            "record_id": "request-103", "object_uri": uri,
-            "journal_file": relative.as_posix(), "operation": "put-object",
-            "method": "PUT", "backend_status": 200, "ack_held": True,
-            "event": "backend-complete-ack-held", "backend_completed_ns": 11,
+            "record_id": "request-103",
+            "object_uri": uri,
+            "journal_file": relative.as_posix(),
+            "operation": "put-object",
+            "method": "PUT",
+            "backend_status": 200,
+            "ack_held": True,
+            "event": "backend-complete-ack-held",
+            "backend_completed_ns": 11,
         }
         self.status = context | {
-            "active_holds": [deepcopy(self.record)], "fatal_error": "",
-            "hold_final_acks": True, "stopping": False,
+            "active_holds": [deepcopy(self.record)],
+            "fatal_error": "",
+            "hold_final_acks": True,
+            "stopping": False,
         }
         self.candidate = {
-            "run_id": run, "passed": True, "phase": "candidate",
-            "candidate": {"uri": uri}, "started_ns": 12,
+            "run_id": run,
+            "passed": True,
+            "phase": "candidate",
+            "candidate": {"uri": uri},
+            "started_ns": 12,
         }
         self.journal.write_text(json.dumps(self.record))
         self.checker = compactor.require_checker()
 
     def signal(self):
         return compactor.kill_held_compactor(
-            self.case, self.gate, self.record, self.candidate, "fault-container",
+            self.case,
+            self.gate,
+            self.record,
+            self.candidate,
+            "fault-container",
             self.checker,
         )
 
     def admit(self, status, record):
         compactor.check_held_upload(
-            self.case, self.gate.invocation, status, record, self.candidate,
+            self.case,
+            self.gate.invocation,
+            status,
+            record,
+            self.candidate,
             self.checker,
         )
 
@@ -174,7 +261,9 @@ class HeldUploadAdmission(unittest.TestCase):
             patch.object(compactor, "gate_status", return_value=self.status),
             patch.object(compactor.control, "call") as call,
         ):
-            with self.assertRaisesRegex(RuntimeError, "durable held-upload journal differs"):
+            with self.assertRaisesRegex(
+                RuntimeError, "durable held-upload journal differs"
+            ):
                 self.signal()
             self.assertFalse(saved.exists())
             call.assert_not_called()
@@ -214,7 +303,9 @@ class HeldUploadAdmission(unittest.TestCase):
 
     def test_referenced_journal_and_config_stay_with_the_exact_launch(self):
         with self.assertRaisesRegex(RuntimeError, "journal path differs"):
-            self.admit(self.status, self.record | {"journal_file": "../../foreign.json"})
+            self.admit(
+                self.status, self.record | {"journal_file": "../../foreign.json"}
+            )
         original = self.config.read_bytes()
         self.config.write_bytes(original + b"\n")
         with self.assertRaisesRegex(RuntimeError, "evidence bytes changed"):

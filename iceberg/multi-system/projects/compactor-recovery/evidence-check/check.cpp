@@ -72,9 +72,18 @@ void body(const json &v) {
               v.at("seed_rows") <= v.at("rows") && hash(v.at("body_sha256")),
           "invalid inspected complete-body proof");
 }
+json process_epoch(const json &v) {
+  const auto id = text(v.at("id")), image = text(v.at("image_id"));
+  const auto started = text(v.at("state").at("StartedAt"));
+  const auto restarts = number(v.at("restart_count"));
+  require(!id.empty() && !image.empty() && !started.empty() && restarts >= 0,
+          "invalid maintenance process identity");
+  return json::array({id, image, started, restarts});
+}
 json identity(const json &v) {
-  return json::array({v.at("id"), v.at("image_id"), v.at("restart_count"),
-                      v.at("state").at("Pid"), v.at("state").at("StartedAt")});
+  auto epoch = process_epoch(v);
+  epoch.push_back(number(v.at("state").at("Pid")));
+  return epoch;
 }
 class Evidence {
   fs::path root;
@@ -169,6 +178,52 @@ public:
   }
 };
 using States = std::map<std::string, std::pair<json, json>>;
+std::string maintenance_prefix(std::string_view service) {
+  require(service == "recovery-compactor" ||
+              service == "compaction-upload-gate",
+          "unknown maintenance helper");
+  return service == "recovery-compactor" ? "iceberg-compaction/"
+                                         : "compaction-upload-gate/";
+}
+
+json maintenance_sources(const json &frozen, std::string_view service) {
+  const auto prefix = maintenance_prefix(service);
+  require(frozen.is_object(), "invalid case source manifest");
+  json expected = json::object();
+  for (const auto &[name, value] : frozen.items())
+    if (name.starts_with(prefix))
+      expected[name] = value;
+  require(!expected.empty(), "maintenance sources missing from frozen case");
+  return expected;
+}
+
+void maintenance_end(const json &started, const json &ended, bool killed) {
+  const auto &before = started.at("state"), &after = ended.at("state");
+  require(process_epoch(ended) == process_epoch(started) &&
+              before.at("Running") == true && positive(before.at("Pid")) &&
+              after.at("Running") == false && number(after.at("Pid")) == 0 &&
+              after.at("OOMKilled") == false && ended.at("aborted") == false,
+          "maintenance helper identity/non-OOM fence differs");
+  if (killed)
+    require(ended.at("clean") == false && ended.at("forced") == true &&
+                number(after.at("ExitCode")) == 137,
+            "expected compactor SIGKILL is not proved");
+  else
+    require(ended.at("clean") == true && ended.at("forced") == false &&
+                number(after.at("ExitCode")) == 0,
+            "maintenance helper did not stop cleanly");
+}
+
+void verify_survivor(const json &current, const json &original) {
+  const auto &state = current.at("state");
+  require(identity(current) == identity(original) &&
+              state.at("Running") == true && state.at("OOMKilled") == false &&
+              state.value("Paused", false) == false &&
+              state.value("Restarting", false) == false &&
+              positive(state.at("Pid")),
+          "compaction survivor restarted or exited");
+}
+
 States maintenance(Evidence &files, const fs::path &case_path,
                    const json &metadata, const json &evidence) {
   const std::map<std::string, std::string> roles{
@@ -187,36 +242,15 @@ States maintenance(Evidence &files, const fs::path &case_path,
     const auto launch = files.load(directory / "launch.json"),
                started = files.load(directory / "started.json"),
                ended = files.load(directory / "ended.json");
-    json sources = json::object();
-    const std::string prefix = service == "recovery-compactor"
-                                   ? "iceberg-compaction/"
-                                   : "compaction-upload-gate/";
-    for (const auto &[name, value] : metadata.at("source_sha256").items())
-      if (name.starts_with(prefix))
-        sources[name] = value;
-    const auto &before = started.at("state"), &after = ended.at("state");
-    require(!sources.empty() &&
-                launch.at("run_id") == case_path.filename().string() &&
+    const auto sources =
+        maintenance_sources(metadata.at("source_sha256"), service);
+    require(launch.at("run_id") == case_path.filename().string() &&
                 launch.at("invocation") == id &&
                 launch.at("service") == service &&
                 started.at("image_id") == images.at(service) &&
-                started.at("built_source").at("sources") == sources &&
-                ended.at("id") == started.at("id") &&
-                ended.at("image_id") == started.at("image_id") &&
-                ended.at("restart_count") == started.at("restart_count") &&
-                after.at("StartedAt") == before.at("StartedAt") &&
-                before.at("Running") == true && number(before.at("Pid")) > 0 &&
-                after.at("Running") == false && after.at("Pid") == 0 &&
-                after.at("OOMKilled") == false,
-            "maintenance source/image/identity/fencing differs");
-    if (key == "fault_invocation")
-      require(ended.at("clean") == false && after.at("ExitCode") == 137 &&
-                  ended.at("aborted") == false,
-              "expected compactor SIGKILL is not proved");
-    else
-      require(ended.at("clean") == true && ended.at("forced") == false &&
-                  ended.at("aborted") == false && after.at("ExitCode") == 0,
-              "recovered compactor/gate did not stop cleanly");
+                started.at("built_source").at("sources") == sources,
+            "maintenance source/image/identity differs");
+    maintenance_end(started, ended, key == "fault_invocation");
     for (const auto &entry : fs::recursive_directory_iterator(directory))
       if (entry.is_regular_file())
         files.add(entry.path());
@@ -241,10 +275,13 @@ std::set<std::int64_t> snapshots(const json &report,
                                  bool replacements = false) {
   const auto &operations = report.at("operations");
   require(operations.is_array(), "expected snapshot operation list");
-  std::set<std::int64_t> out;
+  std::set<std::int64_t> seen, out;
   for (const auto &row : operations) {
     const auto id = snapshot_id(row.at("snapshot_id"));
-    if (!replacements || row.at("operation") == "replace")
+    const auto operation = text(row.at("operation"));
+    require(!operation.empty() && seen.insert(id).second,
+            "duplicate or unlabeled snapshot operation");
+    if (!replacements || operation == "replace")
       out.insert(id);
   }
   return out;
@@ -408,6 +445,61 @@ json observations(Evidence &files, const fs::path &case_path,
   return reports;
 }
 } // namespace
+
+json runtime(std::string_view operation, const json &request) {
+  if (operation == "source-manifest") {
+    const auto service = text(request.at("service"));
+    const auto &manifest =
+        request.at("manifest").get_ref<const std::string &>();
+    require(manifest.find('\0') == manifest.npos,
+            "NUL in helper source manifest");
+    const auto prefix = maintenance_prefix(service);
+    json actual = json::object();
+    std::istringstream input(manifest);
+    for (std::string line; std::getline(input, line);) {
+      std::istringstream row(line);
+      std::string checksum, name, extra;
+      require(bool(row >> checksum >> name) && !(row >> extra) &&
+                  hash(checksum),
+              "invalid maintenance source manifest");
+      if (name.front() == '*')
+        name.erase(0, 1);
+      const auto key = prefix + name;
+      require(!name.empty() && name != "." && name != ".." &&
+                  name.find('/') == name.npos && !actual.contains(key),
+              "invalid maintenance source name");
+      actual[key] = checksum;
+    }
+    require(actual == maintenance_sources(request.at("frozen"), service),
+            "maintenance image sources differ from frozen case");
+    return {{"sources", actual}};
+  }
+  if (operation == "ended")
+    maintenance_end(request.at("initial"), request.at("ended"),
+                    request.at("expected_kill").get<bool>());
+  else if (operation == "survivors") {
+    const auto &original = request.at("original");
+    const auto &observed = request.at("observed");
+    const auto role_set = keys(observed);
+    require(role_set == keys(original) &&
+                (role_set == survivors ||
+                 role_set == std::set<std::string>{"storage", "query"}),
+            "unexpected compaction survivor roster");
+    for (const auto &role : role_set)
+      verify_survivor(observed.at(role), original.at(role));
+    return observed;
+  } else if (operation == "replacement-snapshots")
+    return snapshots(request.at("inspection"), true);
+  else if (operation == "spark-report") {
+    const auto &report = request.at("report");
+    require(report.at("passed") == true &&
+                report.at("stop").at("passed") == true,
+            "Spark report did not complete cleanly");
+  } else
+    throw std::runtime_error("unknown compactor runtime check");
+  return nullptr;
+}
+
 void admit_held_upload(const fs::path &path, const json &request) {
   const auto case_path = fs::absolute(path).lexically_normal();
   Evidence files(case_path);
@@ -627,13 +719,8 @@ json check(const fs::path &path, const json &metadata, const json &result) {
   }
   for (const auto &role : survivors)
     for (const auto &observed : seen)
-      if (observed.contains(role)) {
-        const auto &v = observed.at(role);
-        require(identity(v) == identity(original.at(role)) &&
-                    v.at("state").at("Running") == true &&
-                    v.at("state").at("OOMKilled") == false,
-                "unrelated survivor exited/restarted");
-      }
+      if (observed.contains(role))
+        verify_survivor(observed.at(role), original.at(role));
   const json historic{{"spark_version", "4.0.1"},
                       {"iceberg_version", "1.10.1"}},
       current{{"spark_version", "4.1.4"}, {"iceberg_version", "1.12.0"}};

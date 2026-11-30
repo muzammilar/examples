@@ -14,9 +14,10 @@ int main(int argc, char **argv) {
     }
     const bool admit =
         argc == 3 && std::string_view(argv[2]) == "--admit-held-upload";
-    if (argc != 2 && !admit)
+    const bool runtime = argc == 3 && std::string_view(argv[1]) == "--runtime";
+    if (argc != 2 && !admit && !runtime)
       throw std::runtime_error("usage: compactor-evidence CASE "
-                               "[--admit-held-upload] < request.json");
+                               "[--admit-held-upload] | --runtime MODE");
     std::string input;
     char c;
     while (std::cin.get(c)) {
@@ -32,6 +33,8 @@ int main(int argc, char **argv) {
     nlohmann::json result;
     if (admit)
       compactor::admit_held_upload(argv[1], envelope);
+    else if (runtime)
+      result = compactor::runtime(argv[2], envelope);
     else
       result = compactor::check(argv[1], envelope.at("metadata"),
                                 envelope.at("result"));
