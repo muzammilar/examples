@@ -31,6 +31,29 @@ def publish(root):
     if hashlib.sha256(witness.read_bytes()).hexdigest() != result["witness_sha256"]:
         raise RuntimeError("external witness changed")
     rows, size = env["config"]["rows"], env["config"]["payload_bytes"]
+    segments = sorted((root / "seed/state").glob("*.aof"))
+    inventory = result["observations"]["inventory"]
+    if (
+        len(segments) < 3
+        or segments[0].stem != "0" * 20
+        or any(
+            len(file.stem) != 20 or not file.stem.isascii() or not file.stem.isdecimal()
+            for file in segments
+        )
+        or len(segments) != inventory["segments"]
+        or fingerprint(segments) != inventory["files"]
+    ):
+        raise RuntimeError("untouched native source changed")
+    tail_lsn = int(segments[-1].stem)
+    expected_deletion = {
+        "file": segments[-1].name,
+        "deleted_acknowledged_records": rows - tail_lsn,
+    }
+    if (
+        tail_lsn != inventory["tail_first_lsn"]
+        or result["observations"]["missing-tail"]["fault"] != expected_deletion
+    ):
+        raise RuntimeError("retained tail deletion differs from the native inventory")
     for name in (
         "healthy-scan",
         "tail-trailer-scan",
@@ -41,18 +64,9 @@ def publish(root):
             root / name / "state/aof-export.tsv", rows, size, witness
         )
         if name == "missing-tail-scan":
-            expected = result["observations"]["missing-tail"]["fault"][
-                "deleted_acknowledged_records"
-            ]
-            if proof["missing_acknowledged"] != expected or proof["wrong_bodies"]:
-                raise RuntimeError("controlled tail-loss observation differs")
+            aof_segments.require_tail_loss(proof, tail_lsn, rows)
         else:
             aof_segments.require_complete(proof)
-    if (
-        fingerprint(sorted((root / "seed/state").glob("*.aof")))
-        != result["observations"]["inventory"]["files"]
-    ):
-        raise RuntimeError("untouched native source changed")
     images, jobs = set(), {}
     for name, metrics in result["native_jobs"].items():
         stage = root / name

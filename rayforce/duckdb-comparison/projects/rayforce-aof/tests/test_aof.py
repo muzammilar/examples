@@ -7,7 +7,18 @@ from pathlib import Path
 import unittest
 import zlib
 
-from aof import COMMIT_LENGTH, COMMIT_MAGIC, HEADER, faults, layout, payload, scan_proof
+import aof_segments
+from publish_aof import verify_fault_outcomes
+from aof import (
+    COMMIT_LENGTH,
+    COMMIT_MAGIC,
+    HEADER,
+    edited_segment,
+    fault_plan,
+    native_status,
+    payload,
+    scan_proof,
+)
 
 
 def fixture():
@@ -24,16 +35,19 @@ def fixture():
 class AofGuards(unittest.TestCase):
     def test_fixture_requires_correct_crcs_and_complete_committed_records(self):
         data = fixture()
-        records, commits = layout(data)
-        self.assertEqual(len(records), 300)
-        self.assertEqual([r["committed_records"] for r in commits], [100, 200, 300])
+        plan = fault_plan(data)
+        self.assertEqual(plan["length"]["offset"], 150 * 72 + 8)
+        self.assertEqual(plan["payload"]["offset"], 151 * 72 + 7)
+        self.assertEqual(plan["middle-commit"]["offset"], 200 * 72 + 8 + 4)
+        self.assertEqual(plan["last-commit"]["offset"], 300 * 72 + 16 + 4)
         for bad in (data[:-1], data[:-8], b"wrong", bytes([data[0] ^ 1]) + data[1:]):
             with self.subTest(bytes=len(bad)), self.assertRaises(ValueError):
-                layout(bad)
+                fault_plan(bad)
 
     def test_faults_change_only_the_declared_single_bit_or_known_trailer(self):
         data = fixture()
-        for name, (changed, detail) in faults(data).items():
+        for name, detail in fault_plan(data).items():
+            changed = edited_segment(data, detail)
             if name == "uncommitted-trailer":
                 self.assertEqual(changed, data + b"\x01\x02\x03")
             else:
@@ -47,8 +61,9 @@ class AofGuards(unittest.TestCase):
 
     def test_full_body_oracle_separates_missing_wrong_and_duplicate_ids(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "scan.tsv"
-            witness = Path(directory) / "witness.json"
+            root = Path(directory).resolve()
+            path = root / "scan.tsv"
+            witness = root / "witness.json"
             witness.write_text(
                 json.dumps(
                     {
@@ -73,8 +88,8 @@ class AofGuards(unittest.TestCase):
     def test_oracle_uses_saved_witness_and_rejects_mismatched_metadata(self):
         with tempfile.TemporaryDirectory() as directory:
             path, witness = (
-                Path(directory) / "scan.tsv",
-                Path(directory) / "witness.json",
+                Path(directory).resolve() / "scan.tsv",
+                Path(directory).resolve() / "witness.json",
             )
             path.write_bytes(b"0\t" + payload(0, 64) + b"\n")
             saved = {
@@ -88,6 +103,106 @@ class AofGuards(unittest.TestCase):
             witness.write_text(json.dumps(saved))
             with self.assertRaises(RuntimeError):
                 scan_proof(path, 1, 64, witness)
+
+    def test_torn_export_and_witness_suffix_fail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path, witness = root / "scan.tsv", root / "witness.json"
+            body = payload(0, 64)
+            proof = json.dumps(
+                {
+                    "acknowledged_prefix": 1,
+                    "bytes_per_payload": 64,
+                    "payload_sha256_by_lsn": [hashlib.sha256(body).hexdigest()],
+                }
+            ).encode()
+            path.write_bytes(b"0\t" + body)
+            witness.write_bytes(proof)
+            with self.assertRaisesRegex(RuntimeError, "incomplete"):
+                scan_proof(path, 1, 64, witness)
+            path.write_bytes(b"0\t" + body + b"\n")
+            witness.write_bytes(proof + b"\0trailing")
+            with self.assertRaisesRegex(RuntimeError, "NUL"):
+                scan_proof(path, 1, 64, witness)
+            witness.write_bytes(b'{"acknowledged_prefix":999,' + proof[1:])
+            with self.assertRaisesRegex(RuntimeError, "duplicate key"):
+                scan_proof(path, 1, 64, witness)
+            witness.write_bytes(proof)
+            (root / "alias").symlink_to(root, target_is_directory=True)
+            with self.assertRaisesRegex(RuntimeError, "linked AOF evidence ancestry"):
+                scan_proof(root / "alias" / path.name, 1, 64, witness)
+
+    def test_commit_markers_must_each_cover_a_new_group(self):
+        data = fixture()
+        marker = HEADER.pack(COMMIT_LENGTH, COMMIT_MAGIC)
+        with self.assertRaisesRegex(ValueError, "no new records"):
+            fault_plan(data.replace(marker, b"") + marker * 3)
+
+    def test_native_outcome_requires_exactly_one_complete_row(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "native.log"
+            path.write_text("ACK\t100\nOPEN\t10\t-1\n")
+            self.assertEqual(native_status(root, "open"), [10, -1])
+            for text in ("OPEN\t0\n", "OPEN\t0\t100", "OPEN\t0\t100\nOPEN\t0\t100\n"):
+                path.write_text(text)
+                with self.subTest(text=text), self.assertRaises(RuntimeError):
+                    native_status(root, "open")
+
+    def test_publication_rejects_a_missing_success_proof(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            case = root / "length"
+            for mode in ("open", "scan", "scan-after-open"):
+                stage = case / mode
+                (stage / "state").mkdir(parents=True)
+                text = "OPEN\t0\t1\n" if mode == "open" else "SCAN\t0\t1\t1\n"
+                (stage / "native.log").write_text(text)
+                (stage / "state/aof-export.tsv").write_bytes(
+                    b"0\t" + payload(0, 64) + b"\n"
+                )
+            witness = root / "witness.json"
+            witness.write_text(
+                json.dumps(
+                    {
+                        "acknowledged_prefix": 2,
+                        "bytes_per_payload": 64,
+                        "payload_sha256_by_lsn": [
+                            hashlib.sha256(payload(lsn, 64)).hexdigest()
+                            for lsn in range(2)
+                        ],
+                    }
+                )
+            )
+            proof = scan_proof(case / "scan/state/aof-export.tsv", 2, 64, witness)
+            observations = {
+                mode: {
+                    "native_status": status,
+                    "exit_code": 0,
+                    "files_changed": False,
+                    "proof": proof,
+                }
+                for mode, status in {"open": [0, 1], "scan": [0, 1, 1]}.items()
+            }
+            record = {"observations": observations, "damaged_files": {}}
+            jobs = {
+                f"length/{mode}": {"exit_code": 0}
+                for mode in ("open", "scan", "scan-after-open")
+            }
+            self.assertTrue(verify_fault_outcomes(case, record, jobs, witness, 2, 64))
+            del observations["open"]["proof"]
+            with self.assertRaisesRegex(RuntimeError, "export differs"):
+                verify_fault_outcomes(case, record, jobs, witness, 2, 64)
+            del observations["open"]
+            with self.assertRaisesRegex(RuntimeError, "both native fault outcomes"):
+                verify_fault_outcomes(case, record, jobs, witness, 2, 64)
+
+    def test_tail_loss_requires_exact_missing_sequence(self):
+        aof_segments.require_tail_loss({"missing_ids": [3, 4], "wrong_bodies": 0}, 3, 5)
+        with self.assertRaisesRegex(RuntimeError, "tail-loss"):
+            aof_segments.require_tail_loss(
+                {"missing_ids": [2, 4], "wrong_bodies": 0}, 3, 5
+            )
 
 
 if __name__ == "__main__":

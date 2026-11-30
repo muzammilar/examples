@@ -11,8 +11,7 @@ import shutil
 import struct
 import time
 import uuid
-import zlib
-
+import aof_evidence
 import experiment as bench
 import ingestion
 from journal_restore import fingerprint
@@ -29,67 +28,26 @@ def payload(identity, size):
     )
 
 
-def layout(data):
-    """Locate controlled faults in the pinned fixture, not a replacement AOF reader."""
-    records, commits, offset = [], [], 0
-    while offset < len(data):
-        if offset + HEADER.size > len(data):
-            raise ValueError("fixture has an incomplete header")
-        length, crc = HEADER.unpack_from(data, offset)
-        if length == COMMIT_LENGTH:
-            if crc != COMMIT_MAGIC:
-                raise ValueError("fixture commit marker differs")
-            commits.append({"offset": offset, "committed_records": len(records)})
-            offset += HEADER.size
-            continue
-        end = offset + HEADER.size + length
-        if not 64 <= length <= 1024**2 or end > len(data):
-            raise ValueError("fixture record size differs")
-        body = data[offset + HEADER.size : end]
-        if zlib.crc32(data[offset : offset + 4] + body) != crc:
-            raise ValueError("fixture CRC differs from pinned length+payload format")
-        records.append(
-            {"offset": offset, "payload_offset": offset + HEADER.size, "end": end}
+def fault_plan(data):
+    plan = aof_evidence.run("fault-plan", data=data, rejection=ValueError)
+    return {
+        name: plan[name]
+        for name in (
+            "payload",
+            "length",
+            "middle-commit",
+            "last-commit",
+            "uncommitted-trailer",
         )
-        offset = end
-    if (
-        len(records) < 300
-        or len(commits) < 3
-        or commits[-1]["committed_records"] != len(records)
-    ):
-        raise ValueError(
-            "fixture needs at least three committed groups and no uncommitted suffix"
-        )
-    return records, commits
-
-
-def faults(data):
-    records, commits = layout(data)
-    record = records[len(records) // 2]
-    selected = {
-        "payload": record["end"] - 1,
-        "length": record["offset"],
-        "middle-commit": commits[len(commits) // 2]["offset"] + 4,
-        "last-commit": commits[-1]["offset"] + 4,
     }
-    result = {}
-    for name, offset in selected.items():
-        changed = bytearray(data)
-        changed[offset] ^= 1
-        result[name] = (
-            bytes(changed),
-            {
-                "offset": offset,
-                "old_byte": data[offset],
-                "new_byte": changed[offset],
-                "bits_changed": 1,
-            },
-        )
-    result["uncommitted-trailer"] = (
-        data + b"\x01\x02\x03",
-        {"appended_hex": "010203", "bytes_added": 3},
-    )
-    return result
+
+
+def edited_segment(data, detail):
+    if "offset" not in detail:
+        return data + bytes.fromhex(detail["appended_hex"])
+    changed = bytearray(data)
+    changed[detail["offset"]] = detail["new_byte"]
+    return changed
 
 
 def clone(source, destination):
@@ -104,51 +62,15 @@ def clone(source, destination):
 
 
 def scan_proof(path, rows, size, witness):
-    expected = json.loads(witness.read_text())
-    if (
-        expected["acknowledged_prefix"] != rows
-        or expected["bytes_per_payload"] != size
-        or len(expected["payload_sha256_by_lsn"]) != rows
-    ):
-        raise RuntimeError("persisted witness differs from the declared fixture")
-    seen, wrong = set(), []
-    with path.open("rb") as stream:
-        for line in stream:
-            raw_id, body = line.removesuffix(b"\n").split(b"\t", 1)
-            identity = int(raw_id)
-            if identity in seen or not 0 <= identity < rows:
-                raise RuntimeError("unexpected/duplicate native LSN")
-            seen.add(identity)
-            if (
-                len(body) != size
-                or hashlib.sha256(body).hexdigest()
-                != expected["payload_sha256_by_lsn"][identity]
-            ):
-                wrong.append(identity)
-    missing = sorted(set(range(rows)) - seen)
-    return {
-        "acknowledged": rows,
-        "bodies_verified": len(seen) - len(wrong),
-        "missing_acknowledged": len(missing),
-        "missing_ids": missing,
-        "wrong_bodies": len(wrong),
-        "wrong_ids": wrong,
-        "duplicate_ids": 0,
-    }
+    return aof_evidence.run("scan", path, witness, rows, size)
 
 
 def native_status(root, mode):
-    matches = [
-        line.split("\t")
-        for line in (root / "native.log").read_text().splitlines()
-        if line.startswith(mode.upper() + "\t")
-    ]
-    if len(matches) != 1:
-        raise RuntimeError("missing/ambiguous native application result")
-    return list(map(int, matches[0][1:]))
+    return aof_evidence.run("status", root / "native.log", mode)
 
 
 def run():
+    aof_evidence.preflight()
     started, cpu = time.monotonic_ns(), time.process_time_ns()
     rows = bench.integer("AOF_ROWS", 10000, 300, 1000000)
     size = bench.integer("AOF_BYTES", 1024, 64, 1024**2)
@@ -167,6 +89,8 @@ def run():
     root.mkdir(parents=True)
     tracked = [
         Path(__file__),
+        Path(aof_evidence.__file__),
+        *aof_evidence.SOURCES,
         bench.ROOT / "projects/rayforce-journal/scripts/journal_tail.py",
         bench.ROOT / "projects/rayforce-journal/scripts/journal_volume.py",
         bench.ROOT / "projects/rayforce-journal/scripts/journal_restore.py",
@@ -261,7 +185,8 @@ def run():
     ):
         raise RuntimeError("healthy full-body baseline failed; do not inject faults")
     cases, integrity_failed = {}, False
-    for name, (changed, fault) in faults(data).items():
+    for name, fault in fault_plan(data).items():
+        changed = edited_segment(data, fault)
         preserved = root / name / "damaged-source"
         clone(seed / "state", preserved)
         with (preserved / source.name).open("wb") as stream:

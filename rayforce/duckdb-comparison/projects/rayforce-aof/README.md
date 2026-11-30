@@ -31,3 +31,31 @@ are currently paused; these commands document the existing workflows.
 
 - [Aof](docs/AOF.md)
 - [Aof Segments](docs/AOF_SEGMENTS.md)
+
+## AOF verification
+
+`make check-controls` builds the local C++20 verifier with CMake, OpenSSL,
+zlib and nlohmann JSON. The verifier checks record boundaries and CRCs before
+planning the edits, reads native result codes and checks each exported body
+against the external ACK witness. The controller makes each edit on its own copy.
+
+An offline control built the pinned Rayforce 3.0.2 source on arm64 macOS. It
+verified 300 single-segment bodies and 1,200 bodies across 22 rotated segments.
+The C++ checker reproduced the Python verdicts and all 62 checked input hashes
+stayed unchanged. The persisted Linux reports retain their original results.
+Deleting the last rotated segment made exactly LSNs 1176–1199 unreadable, which
+the complete readback identified as 24 lost acknowledged bodies.
+
+| Edit on the 300-row fixture | Native open | Missing acknowledged bodies |
+|---|---|---:|
+| Payload bit | CRC rejection, code 10 | No successful reopen |
+| Record length bit | Succeeded | 200 |
+| Middle commit marker bit | Succeeded | 200 |
+| Final commit marker bit | Succeeded | 100 |
+| Three-byte uncommitted suffix | Succeeded | 0 |
+
+This control used isolated local files. A fresh Compose lifecycle and
+comparative performance measurements remain unrun for this port. The host
+controller's wall time includes its verifier child processes. Its process CPU
+and peak RSS exclude those children, so the controller costs are measured over
+a different scope than the earlier in-process Python verifier.

@@ -10,6 +10,7 @@ import time
 import uuid
 
 import aof
+import aof_evidence
 import experiment as bench
 import ingestion
 from journal_restore import archive_compressibility, fingerprint
@@ -21,7 +22,17 @@ def require_complete(proof):
         raise RuntimeError("independent witness rejects incomplete/corrupt AOF")
 
 
+def require_tail_loss(proof, first_lsn, rows):
+    if (
+        not 0 < first_lsn < rows
+        or proof["missing_ids"] != list(range(first_lsn, rows))
+        or proof["wrong_bodies"]
+    ):
+        raise RuntimeError("controlled tail-loss observation differs")
+
+
 def run():
+    aof_evidence.preflight()
     rows = bench.integer("AOF_ROWS", 10000, 300, 1000000)
     size = bench.integer("AOF_BYTES", 1024, 64, 1024**2)
     limit = bench.integer("AOF_SEGMENT_LIMIT", 67108864, 4096, 256 * 1024**2)
@@ -35,6 +46,8 @@ def run():
     started, cpu = time.monotonic_ns(), time.process_time_ns()
     tracked = [
         Path(__file__),
+        Path(aof_evidence.__file__),
+        *aof_evidence.SOURCES,
         *[
             bench.ROOT / name
             for name in (
@@ -248,14 +261,7 @@ def run():
                     )
                     observation["proof"] = proof
                     if fault == "missing-tail":
-                        if (
-                            proof["missing_acknowledged"]
-                            != edit["deleted_acknowledged_records"]
-                            or proof["wrong_bodies"]
-                        ):
-                            raise RuntimeError(
-                                "deleted-tail loss differs from independent ACK witness"
-                            )
+                        require_tail_loss(proof, expected_next, rows)
                         try:
                             require_complete(proof)
                         except RuntimeError:

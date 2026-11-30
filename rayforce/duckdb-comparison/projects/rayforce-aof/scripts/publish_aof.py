@@ -5,7 +5,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from aof import faults, scan_proof
+from aof import edited_segment, fault_plan, native_status, scan_proof
 import experiment as bench
 import ingestion
 from journal_restore import fingerprint
@@ -13,6 +13,53 @@ from journal_restore import fingerprint
 
 def load(path):
     return json.loads(path.read_text())
+
+
+def verify_fault_outcomes(directory, record, jobs, witness, rows, size):
+    observations = record["observations"]
+    if set(observations) != {"open", "scan"}:
+        raise RuntimeError("both native fault outcomes are required")
+    failed = False
+    for mode, saved in observations.items():
+        stage = directory / mode
+        status = native_status(stage, mode)
+        exit_code = jobs[f"{directory.name}/{mode}"]["exit_code"]
+        changed = fingerprint(sorted((stage / "state").glob("*.aof"))) != record[
+            "damaged_files"
+        ]
+        if (
+            any(type(value) is not int for value in saved["native_status"])
+            or status != saved["native_status"]
+            or type(exit_code) is not int
+            or type(saved["exit_code"]) is not int
+            or exit_code != saved["exit_code"]
+            or saved["files_changed"] is not changed
+            or (mode == "scan" and changed)
+        ):
+            raise RuntimeError("native fault outcome differs from the saved evidence")
+        if status[0] == 10:
+            if exit_code != 2 or changed or "proof" in saved:
+                raise RuntimeError("invalid native corruption rejection")
+            continue
+        if status[0] != 0 or exit_code != 0:
+            raise RuntimeError("unexpected native fault outcome")
+        export = stage
+        export_status = status
+        if mode == "open":
+            export = directory / "scan-after-open"
+            export_status = native_status(export, "scan")
+            if jobs[f"{directory.name}/scan-after-open"]["exit_code"] != 0:
+                raise RuntimeError("opened copy could not be scanned")
+        proof = scan_proof(export / "state/aof-export.tsv", rows, size, witness)
+        seen = proof["bodies_verified"] + proof["wrong_bodies"]
+        if (
+            export_status != [0, seen, seen]
+            or (mode == "open" and status[1] != seen)
+            or proof != saved.get("proof")
+        ):
+            raise RuntimeError("recorded corrupted-copy export differs from the oracle")
+        failed |= bool(proof["missing_acknowledged"] or proof["wrong_bodies"])
+    return failed
 
 
 def publish(root):
@@ -38,7 +85,8 @@ def publish(root):
     original = sorted((root / "seed/state").glob("*.aof"))
     if len(original) != 1 or fingerprint(original) != result["original_files"]:
         raise RuntimeError("original committed segment changed")
-    expected_faults = faults(original[0].read_bytes())
+    original_segment = original[0].read_bytes()
+    expected_faults = fault_plan(original_segment)
     if result["cases"].keys() != expected_faults.keys():
         raise RuntimeError("fault matrix is incomplete")
     failed = False
@@ -60,7 +108,8 @@ def publish(root):
             raise RuntimeError(
                 "healthy/backup export differs from the independent oracle"
             )
-    for name, (changed, detail) in expected_faults.items():
+    for name, detail in expected_faults.items():
+        changed = edited_segment(original_segment, detail)
         record = result["cases"][name]
         preserved = root / name / "damaged-source"
         if (
@@ -70,26 +119,10 @@ def publish(root):
             != hashlib.sha256(changed).hexdigest()
         ):
             raise RuntimeError("controlled fault or preserved evidence changed")
-        for mode, observation in record["observations"].items():
-            proof = observation.get("proof", {})
-            if proof:
-                stage_name = "scan-after-open" if mode == "open" else "scan"
-                if (
-                    scan_proof(
-                        root / name / stage_name / "state/aof-export.tsv",
-                        rows,
-                        size,
-                        root / "witness.json",
-                    )
-                    != proof
-                ):
-                    raise RuntimeError(
-                        "recorded corrupted-copy export differs from the oracle"
-                    )
-            failed |= bool(
-                proof.get("missing_acknowledged") or proof.get("wrong_bodies")
-            )
-    if result["integrity_passed"] != (not failed):
+        failed |= verify_fault_outcomes(
+            root / name, record, result["native_jobs"], root / "witness.json", rows, size
+        )
+    if result["integrity_passed"] is not (not failed):
         raise RuntimeError("AOF integrity verdict disagrees with body evidence")
     images = set()
     for name, metrics in result["native_jobs"].items():

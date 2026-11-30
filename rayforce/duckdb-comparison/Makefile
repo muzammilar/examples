@@ -23,7 +23,7 @@ up:
 	python3 scripts/experiment.py prepare
 test: check-controls
 	python3 scripts/experiment.py test
-check-controls: native-snapshot-build
+check-controls: native-snapshot-build build-aof-proof
 	python3 -m unittest test_controller test_ingestion test_persistence test_live_journal test_journal_tail test_journal_corruption test_journal_header test_aof test_duckdb_recovery
 benchmark:
 	python3 scripts/experiment.py benchmark
@@ -132,7 +132,10 @@ report-journal-header:
 	@test -n "$(HEADER_RESULT)" || { echo 'Set HEADER_RESULT to an explicit journal-header directory'; exit 1; }
 	python3 projects/rayforce-journal/scripts/journal_header.py --publish "$(HEADER_RESULT)"
 
-.PHONY: test-aof-integrity
+.PHONY: build-aof-proof test-aof-integrity
+build-aof-proof:
+	$(MAKE) -C projects/rayforce-aof build-aof-proof
+
 test-aof-integrity: check-controls
 	python3 projects/rayforce-aof/scripts/aof.py
 
@@ -143,13 +146,13 @@ test-aof-segments: check-controls
 
 AOF_SEGMENT_RESULT ?=
 .PHONY: report-aof-segments
-report-aof-segments:
+report-aof-segments: build-aof-proof
 	@test -n "$(AOF_SEGMENT_RESULT)" || { echo 'Set AOF_SEGMENT_RESULT to an explicit aof-segments result directory'; exit 1; }
 	python3 projects/rayforce-aof/scripts/publish_aof_segments.py "$(AOF_SEGMENT_RESULT)"
 
 AOF_RESULT ?=
 .PHONY: report-aof
-report-aof:
+report-aof: build-aof-proof
 	@test -n "$(AOF_RESULT)" || { echo 'Set AOF_RESULT to an explicit AOF result directory'; exit 1; }
 	python3 projects/rayforce-aof/scripts/publish_aof.py "$(AOF_RESULT)"
 
