@@ -8,8 +8,9 @@ container has 2 CPUs / 2 GiB. No host ports are published.
 
 ## Quick start
 
-Prerequisites: Docker Compose, Make and Python 3. Allow at least 10 GiB Docker RAM
-and 10 GiB free Docker disk, plus room for downloaded images.
+Prerequisites include Docker Compose, Make, Python 3 and the repository's Rust
+toolchain. Allow at least 10 GiB Docker RAM and 10 GiB free Docker disk, plus
+room for downloaded images.
 
 1. `make docker-up` — build the Go workload/server probe and start three peers.
 2. `make up` — create collections, load identical vectors and wait for indexing.
@@ -20,7 +21,12 @@ and 10 GiB free Docker disk, plus room for downloaded images.
 Use `make up POINTS=100000 DIMENSIONS=384`; retain these same variables for all
 subsequent commands. `QUERIES=100 HNSW_EF=128 CONCURRENCY=4 DURATION=10` control
 the benchmark. Each duration applies to one search variant. Results are local,
-ignored files under `results/`; a clean lifecycle archives earlier results.
+ignored files under `results/`. Before Docker starts, `make docker-up` builds
+the Rust helper through the tracked `lifecycle-archive/` link. A clean run is
+archived after its cleanup receipt and removal of its Compose resources are
+verified. Resume an interrupted move with `make archive-completed-lifecycle`.
+Offline replay preserved all **67** saved files. Native archive controls run
+with `make check-lifecycle-archive`.
 
 ## What it measures
 

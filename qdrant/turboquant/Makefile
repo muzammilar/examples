@@ -13,8 +13,7 @@ COMPOSE := docker compose
 RUN := $(COMPOSE) run --rm vector-workload
 .NOTPARALLEL:
 .PHONY: docker-up up test benchmark failover write-leader-failure disk-failure recover test-production status down docker-down
-docker-up:
-	python3 scripts/lifecycle.py $(COMPOSE_PROJECT_NAME)
+docker-up: archive-completed-lifecycle
 	mkdir -p results
 	$(COMPOSE) build q0 vector-workload
 	$(COMPOSE) up -d --wait --wait-timeout 300 q0 q1 q2
@@ -60,8 +59,8 @@ override OBSERVATION_LINK := ../../../greptimedb/docker-compose-cluster/scripts/
 override OBSERVATION_BRIDGE := ../../../postgres/neon/kubernetes-statefulset/scripts/production_observations.py
 
 .PHONY: guard-fault-scripts guard-observation-build build-observation-report check-observation-report
-failover write-leader-failure disk-failure: build-observation-report
-recover: guard-fault-scripts
+failover write-leader-failure disk-failure: guard-archive-state build-observation-report
+recover: guard-archive-state guard-fault-scripts
 guard-fault-scripts:
 	@test -d scripts && test ! -L scripts || { echo 'Fault scripts must use the checkout directory' >&2; exit 1; }
 	@for script in scripts/fault.py scripts/live_observer.py; do \
@@ -85,3 +84,5 @@ check-observation-report: build-observation-report
 	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)" -- -D warnings
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
 	python3 -m unittest discover -s tests -p 'test_production_observations.py'
+
+include ../../tools/compose-archive.mk

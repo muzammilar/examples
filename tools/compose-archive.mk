@@ -1,3 +1,4 @@
+# Include from a Compose example two directories below the checkout root.
 override ARCHIVE_SOURCE := lifecycle-archive
 override ARCHIVE_LINK := ../../greptimedb/single-node/context-preparer
 override ARCHIVE_BUILD := .build/lifecycle-archive

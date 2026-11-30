@@ -56,4 +56,4 @@ check-prepare-rust: guard-prepare-build
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --all-targets -- -D warnings
 
-include ../compose-archive.mk
+include ../../tools/compose-archive.mk
