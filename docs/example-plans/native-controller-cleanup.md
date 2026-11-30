@@ -69,12 +69,10 @@ Rust** and **5,503 to C++**. The ledger records partial owners separately from
 their original line counts. Pinot's migration retired its two shared-source
 aliases and the final 113 SlateDB helper lines they referenced.
 
-After the CedarDB family, the next controller ports are SlateDB Kubernetes
-(2,456 original Python lines to Rust), Ozone S3 recovery (1,702 to Rust), and
-Pinot Kubernetes (2,112 to Rust). Preserve their existing application languages;
-these are cleanup and migration tasks, not new performance campaigns. Language
-variety across subsequent examples follows the repository guide while respecting
-this migration's approved source-line allocation.
+After the CedarDB family, the completed controller ports covered SlateDB
+Kubernetes, Ozone S3 recovery and Pinot Kubernetes. The next partial ports use C++
+for DuckDB/ZFS archive replay and Rust for the shared S3 workload. Count retirement
+only after the relevant original Python files can be removed.
 
 | Source owner | Destination | Original Python lines | Validation/status |
 |---|---|---:|---|
@@ -85,6 +83,8 @@ this migration's approved source-line allocation.
 | CedarDB recovery and both projects | C++ | 5,264 | Complete: three independent reviews, strict LLVM 22 and ASan/UBSan, historical numeric replay, two fresh 10,000-row lifecycles, six append recovery cases, healthy/crash mutations and short four-cell reporting diagnostic; Go application unchanged |
 | SlateDB Kubernetes | Rust | 2,456 | 88 offline tests, three independent reviews, 115,736 exact ACK keys, native fencing and PVC/PV-bound restart, retained setup and repeated cleanup. The last shared helpers were removed with the Pinot port. |
 | Pinot Kubernetes | Rust | 2,112 | Three independent reviews, 83 offline tests, native lifecycle and repeated cleanup. 40,000 control ACKs and 400,000 fault-case ACKs with exact latest-state reconciliation. Three live queries timed out during the worker pause. Historical trials replayed separately. |
+| DuckDB/ZFS recovery | C++ | 4,260 | Partial. The active host archive checker replays 7,453,000 retained bodies. Python still owns guest workloads, fixture registration, fencing and cleanup authorization. Zero lines retired. |
+| Garage and shared S3 workload | Rust | 2,710 + 1,800 | Partial. The opt-in Garage fixture passed healthy API and full-body readback. Default lifecycle, fault, benchmark and other backend consumers still use Python. Zero lines retired. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
