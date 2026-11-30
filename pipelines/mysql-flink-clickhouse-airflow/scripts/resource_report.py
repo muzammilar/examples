@@ -1,137 +1,81 @@
-"""Summarize observed Docker counters, keeping measurement gaps explicit."""
+"""Run the source-bound native reducer against one saved Docker resource stream."""
 
-import datetime
-import json
-import re
+import hashlib
 from pathlib import Path
+import stat
+import subprocess
 import sys
 
 
-def main():
-    path = Path(sys.argv[1])
-    actors = {}
-    peak_total_memory = 0
-    total_memory = 0
-    samples = 0
-    for line in path.open():
-        row = json.loads(line)
-        if row["type"] == "environment":
-            environment = row
-            continue
-        total_memory += sum(
-            a.get("counters", {}).get("memory_stats", {}).get("usage", 0)
-            for a in row["actors"]
-        )
-        samples += 1
-        peak_total_memory = max(
-            peak_total_memory,
-            sum(
-                a.get("counters", {}).get("memory_stats", {}).get("usage", 0)
-                for a in row["actors"]
-            ),
-        )
-        for actor in row["actors"]:
-            if "counters" not in actor:
-                continue
-            record = actors.setdefault(
-                actor["id"],
-                {"name": actor["names"][0], "samples": 0, "peak_memory_bytes": 0},
-            )
-            record["samples"] += 1
-            record["memory_sum_bytes"] = record.get("memory_sum_bytes", 0) + actor[
-                "counters"
-            ].get("memory_stats", {}).get("usage", 0)
-            record["peak_memory_bytes"] = max(
-                record["peak_memory_bytes"],
-                actor["counters"].get("memory_stats", {}).get("usage", 0),
-            )
-            counters = actor["counters"]
-            values = {
-                "cpu_core_s": counters.get("cpu_stats", {})
-                .get("cpu_usage", {})
-                .get("total_usage", 0)
-                / 1e9
-            }
-            for direction in ("rx", "tx"):
-                values["network_" + direction + "_bytes"] = sum(
-                    interface[direction + "_bytes"]
-                    for interface in (counters.get("networks") or {}).values()
-                )
-            for metric, unit in (
-                ("io_service_bytes_recursive", "bytes"),
-                ("io_serviced_recursive", "ios"),
-            ):
-                for value in counters.get("blkio_stats", {}).get(metric) or []:
-                    key = "disk_" + value["op"].lower() + "_" + unit
-                    values[key] = values.get(key, 0) + value["value"]
-            stamp = datetime.datetime.fromisoformat(
-                re.sub(r"(\.\d{6})\d+", r"\1", counters["read"].replace("Z", "+00:00"))
-            ).timestamp()
-            record.setdefault("first_stamp", stamp)
-            if "last" in record:
-                totals = record.setdefault("counter_deltas", {})
-                for key, value in values.items():
-                    if key not in record["last"]:
-                        continue
-                    delta = value - record["last"][key]
-                    if delta < 0:
-                        record["counter_resets"] = record.get("counter_resets", 0) + 1
-                        delta = value
-                    totals[key] = totals.get(key, 0) + delta
-                if (
-                    stamp > record["last_stamp"]
-                    and values["cpu_core_s"] >= record["last"]["cpu_core_s"]
-                ):
-                    utilization = (
-                        100
-                        * (values["cpu_core_s"] - record["last"]["cpu_core_s"])
-                        / (stamp - record["last_stamp"])
-                    )
-                    record["cpu_utilization_pct_one_core_min"] = min(
-                        record.get("cpu_utilization_pct_one_core_min", utilization),
-                        utilization,
-                    )
-                    record["cpu_utilization_pct_one_core_max"] = max(
-                        record.get("cpu_utilization_pct_one_core_max", utilization),
-                        utilization,
-                    )
-            record["last"] = values
-            record["last_stamp"] = stamp
-            if "configuration" in actor:
-                record["configuration"] = actor["configuration"]
-    for actor in actors.values():
-        duration = actor["last_stamp"] - actor.pop("first_stamp")
-        actor["observed_s"] = duration
-        actor["sampled_mean_memory_bytes"] = (
-            actor.pop("memory_sum_bytes") / actor["samples"]
-        )
-        if duration > 0:
-            actor["cpu_utilization_pct_one_core_average"] = (
-                100 * actor.get("counter_deltas", {}).get("cpu_core_s", 0) / duration
-            )
-        actor["container_lifetime_counters_at_last_sample"] = actor.pop("last")
-        actor.pop("last_stamp")
-        actor.setdefault("counter_deltas", {})
-    print(
-        json.dumps(
-            {
-                "evidence": str(path),
-                "environment": environment,
-                "sampled_aggregate_memory_peak_bytes": peak_total_memory,
-                "sampled_aggregate_memory_mean_bytes": (
-                    total_memory / samples if samples else None
-                ),
-                "actors": list(actors.values()),
-                "limits": [
-                    "Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.",
-                    "Short-lived actors may be missed; use native pre-exit cgroup counters as well.",
-                    "CPU utilization is interval-average percent of one core; short spikes may be missed.",
-                    "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero.",
-                ],
-            },
-            indent=2,
-        )
+ROOT = Path(__file__).resolve().parents[1]
+BINARY = ROOT / ".build/resource-evidence/cdc-resource-evidence"
+SOURCES = tuple(
+    ROOT / "resource-evidence" / name for name in ("CMakeLists.txt", "main.cpp")
+)
+
+
+def regular_file(path):
+    metadata = path.stat(follow_symlinks=False)
+    if not stat.S_ISREG(metadata.st_mode) or any(
+        parent.is_symlink() for parent in path.absolute().parents
+    ):
+        raise RuntimeError(f"Expected a regular unlinked resource input: {path}")
+    return metadata
+
+
+def digest(path):
+    regular_file(path)
+    with path.open("rb") as result:
+        return hashlib.file_digest(result, "sha256").hexdigest()
+
+
+def native_identity():
+    sources = "".join(digest(path) for path in SOURCES)
+    return hashlib.sha256(sources.encode("ascii")).hexdigest(), digest(BINARY)
+
+
+def stream_identity(path):
+    result = regular_file(path)
+    return (
+        result.st_dev,
+        result.st_ino,
+        result.st_size,
+        result.st_mtime_ns,
+        result.st_ctime_ns,
     )
+
+
+def reduce(path):
+    try:
+        identity = native_identity()
+    except FileNotFoundError as error:
+        raise RuntimeError(
+            "Native resource reducer is missing; run make build-resource-evidence"
+        ) from error
+    compiled = subprocess.check_output(
+        [BINARY, "--source-sha256"], text=True, timeout=15, env={}
+    ).strip()
+    if compiled != identity[0] or native_identity() != identity:
+        raise RuntimeError(
+            "Native resource reducer is stale; run make build-resource-evidence"
+        )
+    before = stream_identity(path)
+    report = subprocess.run(
+        [BINARY, path], text=True, capture_output=True, timeout=120, env={}
+    )
+    if report.returncode:
+        raise RuntimeError(report.stderr.strip() or "Native resource report failed")
+    if stream_identity(path) != before or native_identity() != identity:
+        raise RuntimeError(
+            "Resource evidence or its native reducer changed during reduction"
+        )
+    return report.stdout
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: resource_report.py RESOURCE.jsonl")
+    sys.stdout.write(reduce(Path(sys.argv[1])))
 
 
 if __name__ == "__main__":

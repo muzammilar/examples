@@ -149,7 +149,7 @@ def main():
 
     streams = []
     for path in sorted((ROOT / "results").glob("resources-*.jsonl")):
-        with path.open() as source:
+        with case_file(path).open() as source:
             header = json.loads(next(source))
         commands = header.get("command", [])
         if header.get("fixture") == fixture and any(
@@ -173,16 +173,18 @@ def main():
         ]
         if not candidates:
             raise RuntimeError("No resource stream covers executed case: " + kind)
-        chosen, _ = max(candidates, key=lambda item: item[1]["run_id"])
-        coverage.setdefault(chosen, []).append(kind)
+        chosen, header = max(candidates, key=lambda item: item[1]["run_id"])
+        coverage.setdefault(chosen, (header, []))[1].append(kind)
     resources = []
-    for stream, kinds in coverage.items():
+    for stream, (header, kinds) in coverage.items():
         summary = json.loads(
             subprocess.check_output(
                 [sys.executable, str(ROOT / "scripts/resource_report.py"), str(stream)],
                 text=True,
             )
         )
+        if summary["environment"] != header:
+            raise RuntimeError("Resource stream environment changed: " + str(stream))
         resources.append(
             {
                 "cases_covered": kinds,

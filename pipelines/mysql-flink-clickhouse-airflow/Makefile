@@ -59,19 +59,19 @@ remove:
 	$(PYTHON) scripts/control.py down
 docker-down: ## Destroy verified example-owned infrastructure.
 	$(PYTHON) scripts/control.py docker-down
-report: build-report-evidence
+report: build-report-evidence build-resource-evidence
 	$(PYTHON) scripts/curate.py
 
-override REPORT_SOURCE := report-evidence
-override REPORT_BUILD := .build/report-evidence
-.PHONY: guard-report-evidence build-report-evidence check-report-evidence
-guard-report-evidence:
+.PHONY: guard-report-evidence build-report-evidence check-report-evidence guard-resource-evidence build-resource-evidence check-resource-evidence
+guard-report-evidence guard-resource-evidence:
 	@test ! -L .build || { echo 'Refuse linked report build state' >&2; exit 1; }
-	@for directory in "$(REPORT_SOURCE)" "$(REPORT_BUILD)"; do \
+	@for directory in "$(@:guard-%=%)" ".build/$(@:guard-%=%)"; do \
 	  test ! -L "$$directory" && { test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; }; } || { echo "Refuse linked report checker contents in $$directory" >&2; exit 1; }; \
 	done
-build-report-evidence: guard-report-evidence
-	cmake -S "$(REPORT_SOURCE)" -B "$(REPORT_BUILD)" -DCMAKE_BUILD_TYPE=Release
-	cmake --build "$(REPORT_BUILD)" --parallel 1
+build-report-evidence build-resource-evidence: build-%: guard-%
+	cmake -S "$*" -B ".build/$*" -DCMAKE_BUILD_TYPE=Release
+	cmake --build ".build/$*" --parallel 1
 check-report-evidence: build-report-evidence
 	CDC_CHECK_REPORT_EVIDENCE=1 $(PYTHON) -m unittest discover -s tests -p test_report_evidence.py
+check-resource-evidence: build-resource-evidence
+	CDC_CHECK_RESOURCE_EVIDENCE=1 $(PYTHON) -m unittest discover -s tests -p test_resource_report_evidence.py

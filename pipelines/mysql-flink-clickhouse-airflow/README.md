@@ -64,7 +64,10 @@ use the Go workload and Python controller and do not require a host C++ compiler
 The native case reporter reproduced the four retained passing cases and their
 operation summaries from the original artifacts. Full publication replay kept all
 six failed attempts and all three resource windows. The 89 retained input hashes
-matched. This check reused saved evidence without rerunning the pipeline.
+matched. The C++ resource reducer matched every field across those three windows,
+covering 908 snapshots and 19,957 actor observations, including the window with a
+failed backfill. `make check-resource-evidence` runs its offline controls. These
+checks reused saved evidence without rerunning the pipeline.
 
 The [recovery guide](docs/RECOVERY.md) records the exact case boundaries, controller
 failures, corrections and unrun future faults. Failed statuses remain failed even
