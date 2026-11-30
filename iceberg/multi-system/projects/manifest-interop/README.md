@@ -49,6 +49,14 @@ Live fault orchestration and source-case validation use the Python controller.
 The [ClickHouse manifest-format failure](reports/CURRENT_INTEROP_RESULTS.json)
 was a separate experiment and remains documented below.
 
+The same executable can score one observation with `--assess` and a JSON
+document on stdin. Supply `mode`, `state`, `report` (or null), `journal`
+(the raw JSONL text), `stderr`, `rows` and `metadata_prefix`. The command
+accepts up to 8 MiB and returns the lane decision. A valid native abort
+produces `"passed": false` with exit 0. Invalid or unpublishable observations
+exit 2. All four captured lanes matched their archived verdicts, and eight
+mutated inputs were rejected. The running controller still scores in Python.
+
 ## Guides
 
 - [Clickhouse Manifest Issue](docs/CLICKHOUSE_MANIFEST_ISSUE.md)

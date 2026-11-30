@@ -232,6 +232,14 @@ Outcome assess_probe(std::string_view mode, const json &state,
   return Outcome::handled_error;
 }
 
+json score_observation(const json &observation) {
+  return decision(assess_probe(
+      string(observation, "mode"), observation.at("state"),
+      observation.at("report"), string(observation, "journal"),
+      string(observation, "stderr"), integer(observation, "rows"),
+      string(observation, "metadata_prefix")));
+}
+
 json replay_case(const fs::path &path) {
   const auto case_dir =
       real_directory(path.filename().empty() ? path.parent_path() : path);
