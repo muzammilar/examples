@@ -52,6 +52,12 @@ goes to ignored `results/reports/<case-id>.json`. The report checks shared fixtu
 identity, fenced journals and independent readback before preserving a passing
 verdict. `make check-report` runs the Rust checks.
 
+The native gate checks old and recent visibility for all three signals and
+requires newer ACKs after a fault. It ignores a still-incomplete final reader
+record. It also hashes the stopped histories and validates existing fences.
+Offline replay matched 60 readiness checks across 15 reader journals and 22
+fences. All 103 input hashes stayed unchanged. A fresh Compose run remains unrun.
+
 `make resource-report WINDOW=results/resources-<run>.jsonl` prints just Docker
 counter summaries. Pass `PHASE_PREFIX` for comma-separated phase prefixes. The
 same reducer source serves the ClickStack replica, Pinot delivery, SlateDB

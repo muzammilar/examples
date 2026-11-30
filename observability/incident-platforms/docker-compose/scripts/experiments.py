@@ -1,7 +1,5 @@
 """Bounded live native-ingress cases; fault/recovery evidence stays per case."""
 
-from datetime import datetime
-import hashlib
 import json
 import subprocess
 import threading
@@ -26,6 +24,23 @@ from control import (
 )
 
 ACTORS = ["incident-workload", "incident-publisher", "incident-reader"]
+REPORTER = ROOT / ".build/case-report/debug/incident-compose-case-report"
+
+
+def live_evidence(*args):
+    if not REPORTER.is_file() or REPORTER.resolve() != REPORTER:
+        raise RuntimeError("Run make build-case-report before checking live evidence")
+    result = subprocess.run(
+        [REPORTER, *args],
+        cwd=ROOT,
+        env={},
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Native live evidence check failed")
+    return json.loads(result.stdout)
 
 
 def running_actors():
@@ -82,19 +97,18 @@ def stop_actor(identifier, role, directory):
 def fence(directory):
     if running_actors():
         raise RuntimeError("Cannot fence live actors")
-    hashes = {
-        s: hashlib.sha256((directory / s / "requests.jsonl").read_bytes()).hexdigest()
-        for s in ["metrics", "logs", "traces"]
-    }
-    proof = directory / "fenced.json"
-    if proof.exists():
-        if json.loads(proof.read_text())["histories"] != hashes:
-            raise RuntimeError("Previously fenced histories changed")
-        return
-    save(
-        proof,
-        {"actors_stopped": True, "histories": hashes, "fenced_at_unix_s": time.time()},
-    )
+    evidence = live_evidence("--fence", directory)
+    if not evidence["existing"]:
+        if running_actors():
+            raise RuntimeError("Actors resumed before the fence was published")
+        save(
+            directory / "fenced.json",
+            {
+                "actors_stopped": True,
+                "histories": evidence["histories"],
+                "fenced_at_unix_s": time.time(),
+            },
+        )
 
 
 def readback(fixture, directory, destination, backend_name="openobserve"):
@@ -196,28 +210,7 @@ def disk_snapshot(path, label, roles=None):
 
 
 def live_ready(directory, after=None):
-    rows = events(directory / "reader/reads.jsonl")
-    for signal in ["metrics", "logs", "traces"]:
-        for age in ["old", "recent"]:
-            candidates = [
-                r
-                for r in rows
-                if r["signal"] == signal
-                and r["kind"] == age
-                and r["result"] == "visible"
-            ]
-            if after is not None and age == "recent":
-                candidates = [
-                    r
-                    for r in candidates
-                    if datetime.fromisoformat(
-                        r["ack_completed_at"].replace("Z", "+00:00")
-                    )
-                    > datetime.fromisoformat(after.replace("Z", "+00:00"))
-                ]
-            if not candidates:
-                return False
-    return True
+    return live_evidence("--live-ready", directory, after or "")
 
 
 def wait_ready(directory, actors, after=None):

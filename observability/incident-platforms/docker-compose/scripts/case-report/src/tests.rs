@@ -1,4 +1,4 @@
-use super::{Stamp, history, sha256};
+use super::{Stamp, history, live, sha256};
 use serde_json::{Map, json};
 use std::{fs, path::Path};
 
@@ -17,6 +17,67 @@ fn compaction_keeps_count_and_reports_truncated_ranges() {
     assert_eq!(ranges[99], json!([198, 199]));
     assert!(counts.get("missing_acknowledged_ids").is_none());
     assert!(history::compact_ids(&mut json!({"signals":{"metrics":null}})).is_err());
+}
+
+#[test]
+fn live_visibility_ignores_partial_lines_and_requires_new_recent_acks() {
+    let root = tempfile::tempdir().unwrap();
+    let case = root.path().join("results/case");
+    let reader = case.join("reader");
+    fs::create_dir_all(&reader).unwrap();
+    let path = reader.join("reads.jsonl");
+    assert!(!live::ready(root.path(), &case, "").unwrap());
+    let body = ["metrics", "logs", "traces"]
+        .into_iter()
+        .flat_map(|signal| {
+            ["old", "recent"].map(|kind| {
+                json!({
+                    "signal": signal,
+                    "kind": kind,
+                    "result": "visible",
+                    "ack_completed_at": "2026-11-30T00:00:00.000000900Z",
+                })
+                .to_string()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&path, &body).unwrap();
+    assert!(!live::ready(root.path(), &case, "").unwrap());
+    fs::write(&path, format!("{body}\n")).unwrap();
+    assert!(live::ready(root.path(), &case, "").unwrap());
+    assert!(!live::ready(root.path(), &case, "2026-11-30T00:00:00Z").unwrap());
+    assert!(live::ready(root.path(), &case, "2026-11-29T23:59:59Z").unwrap());
+    fs::write(&path, format!("{body}\nbroken\n")).unwrap();
+    assert!(live::ready(root.path(), &case, "").is_err());
+}
+
+#[test]
+fn stopped_fence_requires_the_same_histories_and_a_true_fence() {
+    let root = tempfile::tempdir().unwrap();
+    let case = root.path().join("results/case");
+    for signal in ["metrics", "logs", "traces"] {
+        fs::create_dir_all(case.join(signal)).unwrap();
+        fs::write(case.join(signal).join("requests.jsonl"), signal).unwrap();
+    }
+    let result = live::fence(root.path(), &case).unwrap();
+    assert_eq!(result["existing"], false);
+    assert_eq!(result["histories"]["traces"], sha256(b"traces"));
+    let proof = case.join("fenced.json");
+    fs::write(
+        &proof,
+        json!({"actors_stopped":false,"histories":result["histories"]}).to_string(),
+    )
+    .unwrap();
+    assert!(live::fence(root.path(), &case).is_err());
+    fs::write(
+        &proof,
+        json!({"actors_stopped":true,"histories":result["histories"]}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(live::fence(root.path(), &case).unwrap()["existing"], true);
+    fs::write(case.join("traces/requests.jsonl"), b"changed").unwrap();
+    assert!(live::fence(root.path(), &case).is_err());
 }
 
 #[test]

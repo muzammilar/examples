@@ -87,7 +87,8 @@ override REPORT_MANIFEST := scripts/case-report/Cargo.toml
 override REPORT_BUILD := .build/case-report
 override RESOURCE_MANIFEST := scripts/resource-reducer/Cargo.toml
 override RESOURCE_BUILD := .build/resource-reducer
-.PHONY: report check-report resource-report check-resource-reducer guard-report-build
+.PHONY: report check-report resource-report check-resource-reducer guard-report-build build-case-report
+check driver-control verify-control full ingress-crash up test down: build-case-report
 guard-report-build:
 	@test ! -L .build && test ! -L "$(REPORT_BUILD)" && test ! -L "$(RESOURCE_BUILD)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
 	@test ! -L scripts || { echo 'Report scripts must use the local source directory' >&2; exit 1; }
@@ -101,6 +102,9 @@ guard-report-build:
 report: guard-report-build
 	@test -n "$$CASE" || { echo 'Set CASE to the retained case ID' >&2; exit 1; }
 	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)" -- "$$CASE" "$${RESOURCES:-}"
+
+build-case-report: guard-report-build
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)"
 
 check-report: guard-report-build
 	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check

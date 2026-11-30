@@ -1,5 +1,6 @@
 //! Curate a retained platform case without starting its services or editing its source evidence.
 mod history;
+mod live;
 
 use chrono::{DateTime, FixedOffset};
 use serde_json::{Map, Value, json};
@@ -313,10 +314,25 @@ fn publish(root: &Path, run: &str, resources: &str) -> Result<PathBuf> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
-    let [run, paths] = args.as_slice() else {
-        return Err(invalid("Expected CASE RESOURCES"));
+    let root = env::current_dir()?;
+    let value = match args.as_slice() {
+        [mode, directory, cutoff] if mode == "--live-ready" => {
+            json!(live::ready(&root, Path::new(directory), cutoff)?)
+        }
+        [mode, directory] if mode == "--fence" => live::fence(&root, Path::new(directory))?,
+        [run, paths] => {
+            println!("{}", publish(&root, run, paths)?.display());
+            return Ok(());
+        }
+        _ => {
+            return Err(invalid(
+                "Expected CASE RESOURCES | --live-ready DIRECTORY CUTOFF | --fence DIRECTORY",
+            ));
+        }
     };
-    println!("{}", publish(&env::current_dir()?, run, paths)?.display());
+    let mut output = io::stdout().lock();
+    serde_json::to_writer(&mut output, &value).map_err(io::Error::other)?;
+    writeln!(output)?;
     Ok(())
 }
 
