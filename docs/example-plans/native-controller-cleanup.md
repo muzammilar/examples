@@ -103,6 +103,9 @@ was authorized or run by this port.
 
 ## Independent follow-up audit
 
+See the [five-pass correctness, performance and code quality review](native-controller-review.md)
+for the latest findings and their validation scope.
+
 After migration, audit each example through its Make entry points, native
 ownership checks, correctness oracle, archive and cleanup. Cross-check the
 README against the retained witnesses before changing a reported result.
