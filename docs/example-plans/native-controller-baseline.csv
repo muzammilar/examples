@@ -30,7 +30,7 @@ iceberg/multi-system/projects/duckdb-clickhouse/http,2,297,265,C++,partial,48
 iceberg/multi-system/projects/duckdb-iceberg,7,1966,1849,C++,planned,0
 iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,77
 iceberg/trino-minio,2,269,240,C++,planned,0
-juicefs/dependency-recovery,11,1716,1607,Rust,partial,278
+juicefs/dependency-recovery,11,1716,1607,Rust,partial,425
 kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,0
 kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,304
 kafka/strimzi-jbod,6,2684,2530,C++,partial,245
@@ -41,7 +41,7 @@ mysql/vitess-docker-compose-cluster,4,1117,1037,Python,planned,0
 object-storage,13,1800,1659,Rust,partial,0
 observability/clickstack-multi-instance,9,1584,1477,Rust,partial,204
 observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,794
-observability/incident-platforms/docker-compose,15,3637,3408,Rust,planned,0
+observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,170
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,planned,0
 observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,285
 observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,planned,0
