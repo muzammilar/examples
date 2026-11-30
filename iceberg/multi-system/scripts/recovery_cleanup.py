@@ -118,37 +118,21 @@ def results_root():
     return results
 
 
+def fixture_registry(operation):
+    from compound_archive import run_evidence_checker
+
+    return run_evidence_checker(
+        ["--check-fixture-registry", str(control.ROOT)],
+        request={
+            "operation": operation,
+            "profile": control.lab.PROFILE,
+            "variant": control.lab.VARIANT,
+        },
+    )
+
+
 def index_records():
-    results = results_root()
-    path = results / "fixture-index.jsonl"
-    if not path.exists():
-        return []
-    regular(path, results)
-    body = path.read_bytes()
-    if body and not body.endswith(b"\n"):
-        raise RuntimeError("torn fixture index; preserve it")
-    records, seen = [], set()
-    for line in body.splitlines():
-        value = json.loads(line)
-        identifier = valid_uuid(value["run_id"])
-        if value["version"] != 1 or value["kind"] != "register" or identifier in seen:
-            raise RuntimeError("invalid/duplicate fixture index entry")
-        if type(value["registered_ns"]) is not int or value["registered_ns"] <= 0:
-            raise RuntimeError("invalid fixture registration time")
-        volume_key(value["volume"])
-        path = Path(value["case"])
-        if (
-            path.is_absolute()
-            or ".." in path.parts
-            or path.name != identifier
-            or path.parent.name != "production"
-        ):
-            raise RuntimeError("invalid indexed case path")
-        control.lab.validate_results(control.ROOT / path, control.ROOT)
-        regular(control.ROOT / path, results)
-        seen.add(identifier)
-        records.append(value)
-    return records
+    return fixture_registry("index")
 
 
 def register_fixture(case, metadata=None):
@@ -189,34 +173,10 @@ def register_fixture(case, metadata=None):
 
 
 def cases_by_volume():
-    results, groups = results_root(), {}
-    records = index_records()
-    indexed = set()
-    for record in records:
-        case = regular(control.ROOT / record["case"], results)
-        metadata = load(case / "case.json", case)
-        if (
-            metadata["kind"] not in CASE_KINDS
-            or metadata["project"] != control.PROJECT
-            or metadata["run_id"] != case.name
-            or digest(case / "case.json") != record["case_sha256"]
-            or volume_key(metadata["volume"]) != volume_key(record["volume"])
-        ):
-            raise RuntimeError("indexed case identity/metadata changed")
-        indexed.add(case.resolve())
-        groups.setdefault(volume_key(metadata["volume"]), []).append((case, metadata))
-    actual = {
-        regular(path, results).resolve()
-        for path in results.glob("**/production/*")
-        if path.is_dir()
-        and not (
-            control.lab.PROFILE == "historical"
-            and path.is_relative_to(control.ROOT / "results/current")
-        )
+    return {
+        tuple(group["volume"]): [(Path(path), data) for path, data in group["cases"]]
+        for group in fixture_registry("groups")
     }
-    if actual != indexed:
-        raise RuntimeError("missing or unregistered recovery case; retain storage")
-    return groups
 
 
 def event_time(path):

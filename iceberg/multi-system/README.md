@@ -80,6 +80,12 @@ operation summaries for `make storage-crash` and `make compactor-crash` and can
 replay retained journals offline. Those two fault targets require the reporter's
 native build dependencies.
 
+The native cleanup gate checks the fixture index, case metadata hashes and
+complete case inventory before grouping cases by storage volume. Offline replay
+matched four historical cases across two volumes and three current cases on
+one volume. Nine input hashes stayed unchanged. The current compactor fixture
+still cannot qualify for cleanup because its required evidence is missing.
+
 ## Future work / TODO
 
 Deferred checks for supported configurations; these are **not executed coverage**.

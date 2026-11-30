@@ -605,6 +605,27 @@ class EvidenceGates(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "missing or unregistered"):
             cleanup.cases_by_volume()
 
+    def test_index_refuses_duplicate_fields_and_dangling_links(self):
+        index = self.root / "results/fixture-index.jsonl"
+        original = index.read_bytes()
+        index.write_bytes(b'{"version": 1, ' + original[1:])
+        with self.assertRaisesRegex(RuntimeError, "duplicate key"):
+            cleanup.index_records()
+        index.unlink()
+        index.symlink_to("absent-fixture-index")
+        with self.assertRaisesRegex(RuntimeError, "symlinked evidence"):
+            cleanup.index_records()
+        self.assertTrue(index.is_symlink())
+
+    def test_case_refuses_nul_even_with_matching_index_digest(self):
+        case_metadata = self.case / "case.json"
+        case_metadata.write_bytes(case_metadata.read_bytes() + b"\0trailing bytes")
+        index = self.root / "results/fixture-index.jsonl"
+        record = json.loads(index.read_bytes()) | {"case_sha256": sha(case_metadata)}
+        index.write_text(json.dumps(record) + "\n")
+        with self.assertRaisesRegex(RuntimeError, "NUL in fixture registry"):
+            cleanup.cases_by_volume()
+
     def test_closed_fixture_checks_are_offline(self):
         checked = cleanup.check_histories()
         directory = self.root / "results/lifecycle" / OTHER
