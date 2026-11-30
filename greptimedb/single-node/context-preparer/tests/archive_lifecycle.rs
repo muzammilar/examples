@@ -30,6 +30,7 @@ case "$*" in
     'ps -aq --filter label=com.docker.compose.project=greptime-fixture') response=$FAKE_CONTAINERS ;;
     'volume ls -q --filter label=com.docker.compose.project=greptime-fixture') response=$FAKE_VOLUMES ;;
     "ps -aq --filter label=com.docker.compose.project.working_dir=$(pwd -P)") response=$FAKE_DIRECTORY_CONTAINERS ;;
+    "ps -aq --filter label=com.docker.compose.project.working_dir=$(pwd -P)/dependencies") response=$FAKE_DIRECTORY_CONTAINERS ;;
     *) exit 98 ;;
 esac
 printf '%s\n' "$*" >> docker.calls
@@ -48,6 +49,25 @@ printf ' %s\n' "$response"
         fs::create_dir(&self.results)?;
         fs::write(self.results.join("cleanup.json"), MARKER)?;
         fs::write(self.results.join("journal.jsonl"), b"journal\n")
+    }
+
+    fn setup_kind(&self) -> io::Result<()> {
+        self.setup()?;
+        fs::create_dir(self.root.path().join("dependencies"))?;
+        let generated = self.root.path().join("config/generated");
+        fs::create_dir_all(&generated)?;
+        fs::write(generated.join("zone.toml"), b"local zone configuration\n")?;
+        let kind = self.root.path().join("kind");
+        fs::write(
+            &kind,
+            r#"#!/bin/sh
+set -eu
+test "$*" = 'get clusters'
+if [ "$FAKE_KIND" = error ]; then exit 23; fi
+printf '%s\n' "$FAKE_KIND"
+"#,
+        )?;
+        fs::set_permissions(kind, fs::Permissions::from_mode(0o755))
     }
 
     fn start_pending(&self) -> io::Result<PathBuf> {
@@ -86,6 +106,18 @@ printf ' %s\n' "$response"
         self.run_with_daemon(states, "daemon-fixture")
     }
 
+    fn run_kind(&self, cluster: &str, list: &str, containers: &str) -> io::Result<Output> {
+        Command::new(env!("CARGO_BIN_EXE_archive-lifecycle"))
+            .args(["--kind", cluster, PROJECT])
+            .current_dir(self.root.path())
+            .env("PATH", self.root.path())
+            .env("FAKE_CONTAINERS", "")
+            .env("FAKE_VOLUMES", "")
+            .env("FAKE_DIRECTORY_CONTAINERS", containers)
+            .env("FAKE_KIND", list)
+            .output()
+    }
+
     fn check_no_docker(&self) {
         assert!(!self.root.path().join("docker.calls").exists());
     }
@@ -111,6 +143,92 @@ printf ' %s\n' "$response"
         assert_eq!(fs::read(destination.join("cleanup.json"))?, expected_marker);
         Ok(destination)
     }
+}
+
+#[test]
+fn kind_archives_support_configuration_only_after_both_runtimes_are_clear() -> io::Result<()> {
+    let lab = Lab::new()?;
+    lab.setup_kind()?;
+    let generated = lab.root.path().join("config/generated");
+    for (list, containers, success) in [
+        ("unrelated\noperator-fixture", "", true),
+        ("error", "", false),
+        ("error", "support-container", true),
+    ] {
+        let output = lab.run_kind("operator-fixture", list, containers)?;
+        assert_eq!(output.status.success(), success, "{output:?}");
+        assert!(output.stdout.is_empty());
+        assert!(generated.is_dir());
+        assert_eq!(fs::read(lab.results.join("cleanup.json"))?, MARKER);
+    }
+    let output = lab.run_kind("operator-fixture", "unrelated\noperator-fixture-old", "")?;
+    assert!(output.status.success(), "{output:?}");
+    assert!(!generated.exists());
+    let archive = fs::read_dir(&lab.results)?.next().unwrap()?.path();
+    assert_eq!(fs::read(archive.join("cleanup.json"))?, MARKER);
+    assert_eq!(
+        fs::read(archive.join("support-generated-config/zone.toml"))?,
+        b"local zone configuration\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn kind_resumes_staged_config_only_with_its_original_cluster() -> io::Result<()> {
+    let lab = Lab::new()?;
+    lab.setup_kind()?;
+    let payload = lab.start_pending()?;
+    let inventory = payload.parent().unwrap().join("inventory.json");
+    fs::write(
+        inventory,
+        br#"["archive-123","greptime-fixture",["cleanup.json","journal.jsonl","support-generated-config"],"operator-fixture",true]"#,
+    )?;
+    fs::rename(
+        lab.root.path().join("config/generated"),
+        payload.join("support-generated-config"),
+    )?;
+    assert!(!lab.run_kind("different-kind", "", "")?.status.success());
+    assert!(!lab.run([""; 3])?.status.success());
+    lab.check_no_docker();
+    assert!(
+        !lab.run_kind("operator-fixture", "operator-fixture", "")?
+            .status
+            .success()
+    );
+    assert!(payload.join("support-generated-config/zone.toml").is_file());
+    let output = lab.run_kind("operator-fixture", "", "")?;
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read(
+            lab.results
+                .join("archive-123/support-generated-config/zone.toml")
+        )?,
+        b"local zone configuration\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn kind_rejects_a_linked_config_parent_or_output_name_collision() -> io::Result<()> {
+    let lab = Lab::new()?;
+    lab.setup_kind()?;
+    let root = lab.root.path();
+    let config = root.join("config");
+    let relocated = root.join("other-config");
+    fs::rename(&config, &relocated)?;
+    symlink(&relocated, &config)?;
+    assert!(!lab.run_kind("operator-fixture", "", "")?.status.success());
+    assert!(relocated.join("generated/zone.toml").is_file());
+    fs::remove_file(&config)?;
+    fs::rename(relocated, &config)?;
+    let duplicate = lab.results.join("support-generated-config");
+    fs::write(&duplicate, b"earlier evidence")?;
+    assert!(!lab.run_kind("operator-fixture", "", "")?.status.success());
+    assert!(config.join("generated/zone.toml").is_file());
+    assert_eq!(fs::read(duplicate)?, b"earlier evidence");
+    assert_eq!(fs::read(lab.results.join("cleanup.json"))?, MARKER);
+    assert!(!lab.results.join(".archive-pending").exists());
+    Ok(())
 }
 
 #[test]

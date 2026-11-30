@@ -20,8 +20,7 @@ export SERIES POINTS LOGS
 RUN := $(KUBECTL) -n $(NAMESPACE) exec client -- client
 .NOTPARALLEL:
 .PHONY: kind-up up test benchmark status cli down kind-down scale-out scale-in failover disk-failure scale-up scale-down rolling-restart chaos-node chaos-operator chaos-wal-quorum test-production
-kind-up:
-	python3 scripts/lifecycle.py greptime-kind-support greptime-operator
+kind-up: archive-lifecycle-rust
 	python3 scripts/prepare.py telemetry-workload
 	python3 scripts/config.py
 	$(SUPPORT) dependencies
@@ -30,6 +29,10 @@ kind-up:
 	@for node in $$(kind get nodes --name $(CLUSTER_NAME)); do docker network connect --gw-priority -1 $(SUPPORT_PROJECT)_default $$node || docker network inspect $(SUPPORT_PROJECT)_default --format '{{range .Containers}}{{println .Name}}{{end}}' | rg -qx "$$node"; done
 	python3 scripts/pin_node_ips.py
 	python3 scripts/load_image.py greptime-kind-support-client:dev greptime/greptimedb:$(DB_VERSION)
+up test benchmark down kind-down scale-out scale-in failover disk-failure scale-up scale-down rolling-restart chaos-node chaos-operator chaos-wal-quorum drain chaos-network chaos-oom chaos-cpu upgrade: guard-archive-state
+guard-archive-state:
+	@test ! -L results || { echo 'Results must be a real directory'; exit 1; }
+	@test ! -e results/.archive-pending && test ! -L results/.archive-pending || { echo 'Pending archive: resume with make archive-lifecycle-rust'; exit 1; }
 up:
 	python3 scripts/version_guard.py
 	python3 scripts/wal_ready.py prepare
@@ -98,6 +101,24 @@ kind-down:
 # Local build context is generated from the tracked source link.
 clean-build:
 	rm -rf .build
+
+# Reuse only the tracked archive source with example-owned Cargo output.
+CARGO ?= cargo
+override ARCHIVE_MANIFEST := context-preparer/Cargo.toml
+override ARCHIVE_TARGET := .build/context-preparer
+.PHONY: guard-archive-build guard-archive-state archive-lifecycle-rust
+guard-archive-build:
+	@test -L context-preparer && test "$$(readlink context-preparer)" = ../single-node/context-preparer || { echo 'Expected the tracked Greptime context-preparer source link'; exit 1; }
+	@test "$$(cd context-preparer && pwd -P)" = "$$(cd .. && pwd -P)/single-node/context-preparer" || { echo 'Context-preparer source escaped the tracked checkout path'; exit 1; }
+	@links=$$(find ../single-node/context-preparer -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Context-preparer source contains a linked path'; exit 1; }
+	@test ! -L .build && test ! -L "$(ARCHIVE_TARGET)" || { echo 'Build paths must be real directories'; exit 1; }
+	@if test -d "$(ARCHIVE_TARGET)"; then \
+	  links=$$(find "$(ARCHIVE_TARGET)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Cargo target contains a linked path'; exit 1; }; \
+	fi
+archive-lifecycle-rust: guard-archive-build
+	$(CARGO) run --locked --jobs 1 --manifest-path "$(ARCHIVE_MANIFEST)" --target-dir "$(ARCHIVE_TARGET)" --features archive --bin archive-lifecycle -- --kind '$(CLUSTER_NAME)' '$(SUPPORT_PROJECT)'
 
 .PHONY: drain chaos-network chaos-oom chaos-cpu upgrade test-resilience
 drain:

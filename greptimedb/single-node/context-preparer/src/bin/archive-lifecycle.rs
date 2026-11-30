@@ -18,6 +18,7 @@ const PLAN: &str = "inventory.json";
 const PLAN_TMP: &str = "inventory.tmp";
 const PAYLOAD: &str = "payload";
 const ARCHIVE_PREFIX: &str = "archive-";
+const GENERATED_CONFIG: &str = "support-generated-config";
 const MARKER_LIMIT: u64 = 64 * 1024;
 const PLAN_LIMIT: u64 = 1024 * 1024;
 
@@ -152,11 +153,12 @@ fn cleanup_marker(path: &Path) -> io::Result<Option<CleanupMarker>> {
     Ok(Some(CleanupMarker { owner }))
 }
 
-fn docker_query(docker: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
-    let result = Command::new(docker).args(args).output()?;
+fn runtime_query(program: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
+    let result = Command::new(program).args(args).output()?;
     if !result.status.success() {
         return Err(io::Error::other(format!(
-            "Docker {args:?} failed ({}): {}",
+            "{} {args:?} failed ({}): {}",
+            program.display(),
             result.status,
             String::from_utf8_lossy(&result.stderr).trim()
         )));
@@ -174,7 +176,7 @@ fn verify_evidence_owner(
             "Evidence belongs to a different Compose project",
         ));
     }
-    let actual = docker_query(docker, &["info", "--format", "{{.ID}}"])?;
+    let actual = runtime_query(docker, &["info", "--format", "{{.ID}}"])?;
     let actual = std::str::from_utf8(&actual).map_err(io::Error::other)?;
     if owner.daemon_id != actual.trim() {
         return Err(io::Error::other(
@@ -196,7 +198,7 @@ fn project_has_state(docker: &Path, root: &Path, project: &str) -> io::Result<bo
         ["volume", "ls", "-q", "--filter", &project_label].as_slice(),
         ["ps", "-aq", "--filter", &directory_label].as_slice(),
     ] {
-        if docker_query(docker, args)?
+        if runtime_query(docker, args)?
             .iter()
             .any(|byte| !byte.is_ascii_whitespace())
         {
@@ -235,19 +237,30 @@ struct Inventory {
     target: String,
     project: String,
     names: BTreeSet<String>,
+    cluster: Option<String>,
+    generated_config: bool,
 }
 
 fn read_inventory(pending: &Path) -> io::Result<Option<Inventory>> {
     let Some(value) = read_json(&pending.join(PLAN), PLAN_LIMIT)? else {
         return Ok(None);
     };
-    let (target, project, names): (String, String, BTreeSet<String>) =
-        serde_json::from_value(value).map_err(io::Error::other)?;
+    let (target, project, names, cluster, generated_config) = match value.as_array() {
+        Some(fields) if fields.len() == 3 => {
+            let (target, project, names) =
+                serde_json::from_value(value).map_err(io::Error::other)?;
+            (target, project, names, None, false)
+        }
+        _ => serde_json::from_value(value).map_err(io::Error::other)?,
+    };
+    let target: String = target;
+    let names: BTreeSet<String> = names;
     let valid_target = target
         .strip_prefix(ARCHIVE_PREFIX)
         .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
     if !valid_target
         || !names.contains(MARKER)
+        || generated_config && (cluster.is_none() || !names.contains(GENERATED_CONFIG))
         || names.iter().any(|name| {
             Path::new(name).file_name() != Some(OsStr::new(name))
                 || name == PENDING
@@ -260,6 +273,8 @@ fn read_inventory(pending: &Path) -> io::Result<Option<Inventory>> {
         target,
         project,
         names,
+        cluster,
+        generated_config,
     }))
 }
 
@@ -267,6 +282,8 @@ fn reserve_inventory(
     pending: &Path,
     project: &str,
     names: BTreeSet<String>,
+    cluster: Option<&str>,
+    generated_config: bool,
 ) -> io::Result<Inventory> {
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -276,9 +293,21 @@ fn reserve_inventory(
         target: format!("{ARCHIVE_PREFIX}{timestamp}"),
         project: project.to_owned(),
         names,
+        cluster: cluster.map(str::to_owned),
+        generated_config,
     };
-    let body = serde_json::to_vec(&(&inventory.target, &inventory.project, &inventory.names))
-        .map_err(io::Error::other)?;
+    let body = if cluster.is_some() {
+        serde_json::to_vec(&(
+            &inventory.target,
+            &inventory.project,
+            &inventory.names,
+            &inventory.cluster,
+            inventory.generated_config,
+        ))
+    } else {
+        serde_json::to_vec(&(&inventory.target, &inventory.project, &inventory.names))
+    }
+    .map_err(io::Error::other)?;
     if body.len() as u64 > PLAN_LIMIT {
         return Err(io::Error::other("Archive inventory exceeds 1 MiB"));
     }
@@ -297,6 +326,7 @@ fn reserve_inventory(
 fn archive(
     root: &Path,
     project: &str,
+    cluster: Option<&str>,
     docker: &Path,
     check_only: bool,
 ) -> io::Result<Option<PathBuf>> {
@@ -317,12 +347,11 @@ fn archive(
     let has_pending = directory_exists(&pending)?;
     let payload = pending.join(PAYLOAD);
     let inventory = read_inventory(&pending)?;
-    if inventory
-        .as_ref()
-        .is_some_and(|inventory| inventory.project != project)
-    {
+    if inventory.as_ref().is_some_and(|inventory| {
+        inventory.project != project || inventory.cluster.as_deref() != cluster
+    }) {
         return Err(io::Error::other(
-            "Resume the pending archive with its original Compose project name",
+            "Resume the pending archive with its original Compose project name and kind cluster",
         ));
     }
     let has_payload = directory_exists(&payload)?;
@@ -397,16 +426,49 @@ fn archive(
     if check_only {
         return Ok(None);
     }
-    if project_has_state(docker, root, project)? {
+    let compose_directory = if cluster.is_some() {
+        root.join("dependencies")
+    } else {
+        root.to_owned()
+    };
+    let has_state = project_has_state(docker, &compose_directory, project)?
+        || match cluster {
+            Some(cluster) => {
+                let names = runtime_query(Path::new("kind"), &["get", "clusters"])?;
+                std::str::from_utf8(&names)
+                    .map_err(io::Error::other)?
+                    .split_whitespace()
+                    .any(|name| name == cluster)
+            }
+            None => false,
+        };
+    if has_state {
         if has_pending {
             return Err(io::Error::other(
-                "Cannot resume a pending archive while the Compose project has state",
+                "Cannot resume a pending archive while the Compose project or kind cluster has state",
             ));
         }
         return Ok(None);
     }
 
-    let active = evidence_names(&results, true)?;
+    let config = root.join("config");
+    let generated = config.join("generated");
+    let has_generated =
+        cluster.is_some() && directory_exists(&config)? && directory_exists(&generated)?;
+    let mut active = evidence_names(&results, true)?;
+    if let Some(plan) = &inventory
+        && ((!plan.generated_config && has_generated)
+            || (plan.generated_config && active.contains(GENERATED_CONFIG)))
+    {
+        return Err(io::Error::other(
+            "Generated support config differs from its pending inventory",
+        ));
+    }
+    if has_generated && !active.insert(GENERATED_CONFIG.to_owned()) {
+        return Err(io::Error::other(
+            "Results already contain a support-generated-config entry",
+        ));
+    }
     let Inventory {
         target,
         names: expected,
@@ -417,7 +479,7 @@ fn archive(
             if !has_pending {
                 fs::create_dir(&pending)?;
             }
-            reserve_inventory(&pending, project, active.clone())?
+            reserve_inventory(&pending, project, active.clone(), cluster, has_generated)?
         }
     };
     let destination = results.join(target);
@@ -446,10 +508,16 @@ fn archive(
             .filter(|name| name.as_str() != MARKER)
             .chain(active.get(MARKER))
         {
-            fs::rename(results.join(name), payload.join(name))?;
+            let source = if has_generated && name == GENERATED_CONFIG {
+                generated.clone()
+            } else {
+                results.join(name)
+            };
+            fs::rename(source, payload.join(name))?;
         }
         if !evidence_names(&results, true)?.is_empty()
             || evidence_names(&payload, false)? != expected
+            || (cluster.is_some() && directory_exists(&config)? && directory_exists(&generated)?)
         {
             return Err(io::Error::other(
                 "Evidence changed while staging the pending archive",
@@ -464,16 +532,25 @@ fn archive(
 
 fn main() -> io::Result<()> {
     let args = env::args().skip(1).collect::<Vec<_>>();
-    let (project, check_only) = match args.as_slice() {
-        [project] => (project, false),
-        [flag, project] if flag == "--check-owner" => (project, true),
+    let (project, cluster, check_only) = match args.as_slice() {
+        [project] => (project, None, false),
+        [flag, project] if flag == "--check-owner" => (project, None, true),
+        [flag, cluster, project] if flag == "--kind" && !cluster.is_empty() => {
+            (project, Some(cluster.as_str()), false)
+        }
         _ => {
             return Err(io::Error::other(
-                "Usage: archive-lifecycle [--check-owner] COMPOSE_PROJECT_NAME",
+                "Usage: archive-lifecycle [--check-owner | --kind CLUSTER] COMPOSE_PROJECT_NAME",
             ));
         }
     };
-    if let Some(destination) = archive(Path::new("."), project, Path::new("docker"), check_only)? {
+    if let Some(destination) = archive(
+        Path::new("."),
+        project,
+        cluster,
+        Path::new("docker"),
+        check_only,
+    )? {
         println!(
             "Previous completed lifecycle evidence preserved in {}",
             destination

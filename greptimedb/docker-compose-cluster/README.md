@@ -15,8 +15,20 @@ VictoriaMetrics and VictoriaLogs baselines receive exactly the same generated da
 Requires ARM64 Docker (tested native aarch64), Compose with `include` support,
 Python 3, Rust 1.98+ with Cargo, and at least 24 GiB Docker RAM for the complete
 local comparison. Services and the Go workload run in Docker. The host uses
-Python for orchestration and Rust to prepare the build context. After teardown,
-seeding a fresh database archives the old results.
+Python for orchestration and Rust for build context preparation and lifecycle
+archiving.
+
+After `make down` and `make docker-down`, the next `make docker-up` archives the
+finished results before provisioning new containers. It requires a successful
+workload-cleanup receipt and checks for remaining Compose containers and volumes.
+Run lifecycle commands serially with the same Compose project and Docker daemon.
+Resume after interrupting the archiver with `make archive-lifecycle-rust`.
+Reseeding with retained infrastructure still uses the Go workload's file-by-file
+rotation.
+
+The Rust and Python archive commands matched all 43 archived paths and file
+checksums on copies of the preserved results using simulated Docker listings.
+Startup and teardown guards were checked independently of live Docker services.
 
 ## Setup
 
@@ -203,6 +215,8 @@ a separately selected depth; this list does not restart paused experiments.
 
 - [`scripts/`](scripts/): lifecycle, fault and report controllers.
 - [`config/`](config/): contracts and configuration.
+- [`context-preparer/`](context-preparer/): tracked link to the Rust build context
+  preparer and lifecycle archiver, built into this example's ignored `.build/`.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.

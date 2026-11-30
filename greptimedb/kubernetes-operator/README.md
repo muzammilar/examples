@@ -7,7 +7,8 @@ changes and failure/recovery while a separately journaled SQL producer runs.
 
 ## Quick start
 
-Prerequisites: Docker, Make, Python 3, kind, kubectl and Helm (`nix develop`).
+Prerequisites: Docker, Make, Python 3, Rust 1.98+ with Cargo, kind, kubectl and Helm
+(`nix develop`).
 Allow 20 GiB Docker RAM and 10 GiB free disk for this example alone. Versions are
 pinned; all database/workload images used here run natively on ARM64.
 
@@ -339,6 +340,21 @@ gitignored and is never committed. The application runs as this example’s
 Compose service or Kubernetes workload Pod; its lifecycle needs no sibling
 example’s running services or generated state.
 
+After `make down` and `make kind-down`, the next `make kind-up` uses the Rust
+lifecycle archiver before provisioning. It requires a cleanup receipt and checks
+for the named kind cluster and its support Compose containers and volumes. If
+`config/generated/` still exists, it moves into the results archive as
+`support-generated-config/`. Keep these directories on the same filesystem.
+Run lifecycle commands serially. Resume after interrupting the archiver with
+`make archive-lifecycle-rust` under the same kind cluster name, support Compose
+project and Docker daemon. Reseeding on retained
+infrastructure still uses the Go workload's file-by-file rotation.
+
+On copies of the preserved results with simulated Docker and kind listings, the
+Rust and Python archive commands matched all 214 archive paths and file
+checksums, including a generated support-config fixture. The migration was
+qualified offline.
+
 Kubelet override reference: [kubeadm kubelet integration](https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/kubelet-integration/).
 
 ## Future work / TODO
@@ -356,6 +372,8 @@ a separately selected depth; this list does not restart paused experiments.
 
 - [`scripts/`](scripts/): lifecycle, fault and report controllers.
 - [`config/`](config/): contracts and configuration.
+- [`context-preparer/`](context-preparer/): tracked link to the Rust archive
+  controller, built into this example's ignored `.build/`.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.

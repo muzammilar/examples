@@ -16,8 +16,7 @@ RUN := $(COMPOSE) run --rm client
 config:
 	python3 scripts/garage_config.py
 	mkdir -p results
-dependencies: config
-	python3 scripts/lifecycle.py $(COMPOSE_PROJECT_NAME)
+dependencies: archive-lifecycle-rust config
 	$(MAKE) build-workload
 	$(COMPOSE) up -d --wait garage0 garage1 garage2 garage3 garage4 garage5 garage6 garage7 garage8 s3 meta-store0 meta-store1 meta-store2 wal0 wal1 wal2
 	python3 scripts/garage_bootstrap.py
@@ -28,6 +27,10 @@ dependencies: config
 docker-up: dependencies
 	$(COMPOSE) up -d --wait meta0 meta1 meta2
 	$(COMPOSE) up -d --wait data0 data1 data2 front0 front1 vmstore0 vmstore1 vmstore2 vminsert vmselect vlogs
+up test benchmark down docker-down failover disk-failure scale-out scale-in: guard-archive-state
+guard-archive-state:
+	@test ! -L results || { echo 'Results must be a real directory'; exit 1; }
+	@test ! -e results/.archive-pending && test ! -L results/.archive-pending || { echo 'Pending archive: resume with make archive-lifecycle-rust'; exit 1; }
 up:
 	$(RUN) seed
 test:
@@ -72,7 +75,7 @@ clean-build:
 CARGO ?= cargo
 override CONTEXT_MANIFEST := context-preparer/Cargo.toml
 override CONTEXT_TARGET := .build/context-preparer
-.PHONY: guard-prepare-build prepare-rust check-prepare-rust build-workload
+.PHONY: guard-prepare-build prepare-rust check-prepare-rust build-workload guard-archive-state archive-lifecycle-rust
 guard-prepare-build:
 	@test -L context-preparer && test "$$(readlink context-preparer)" = ../single-node/context-preparer || { echo 'Expected the tracked Greptime context-preparer source link'; exit 1; }
 	@test "$$(cd context-preparer && pwd -P)" = "$$(cd .. && pwd -P)/single-node/context-preparer" || { echo 'Context-preparer source escaped the tracked checkout path'; exit 1; }
@@ -87,7 +90,9 @@ build-workload: prepare-rust
 	$(COMPOSE) build client vlogs
 prepare-rust: guard-prepare-build
 	$(CARGO) run --locked --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
+archive-lifecycle-rust: guard-prepare-build
+	$(CARGO) run --locked --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --features archive --bin archive-lifecycle -- "$$COMPOSE_PROJECT_NAME"
 check-prepare-rust: guard-prepare-build
 	$(CARGO) fmt --manifest-path "$(CONTEXT_MANIFEST)" -- --check
-	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
-	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --all-targets -- -D warnings
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --features archive
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --features archive --all-targets -- -D warnings
