@@ -7,7 +7,7 @@ export COMPOSE_PROJECT_NAME := obs-greptime-victoria-single
 COMPOSE := docker compose --project-name $(COMPOSE_PROJECT_NAME)
 .NOTPARALLEL:
 .PHONY: verify-retained retained-case check docker-up infrastructure up driver-control driver-case correctness common-case test status
-check:
+check: build-comparison-witness
 	$(PYTHON) -m unittest discover -s tests
 	$(PYTHON) scripts/prepare.py
 	$(COMPOSE) --profile greptime --profile victoria --profile tools config --quiet
@@ -106,7 +106,7 @@ benchmark-case:
 override COMPARISON_MANIFEST := scripts/comparison-report/Cargo.toml
 override COMPARISON_TARGET := .build/comparison-report
 export WINDOW
-.PHONY: comparison-report resource-report guard-comparison-build check-comparison-report
+.PHONY: comparison-report resource-report guard-comparison-build check-comparison-report build-comparison-witness check-witness
 guard-comparison-build:
 	@test ! -L .build && test ! -L "$(COMPARISON_TARGET)" || { echo 'Comparison build paths must be real directories' >&2; exit 1; }
 	@test ! -L scripts || { echo 'Report scripts must use the local source directory' >&2; exit 1; }
@@ -131,3 +131,14 @@ check-comparison-report: guard-comparison-build
 	$(CARGO) fmt --manifest-path "$(COMPARISON_MANIFEST)" -- --check
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)"
 	$(CARGO) clippy --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" --all-targets -- -D warnings
+
+build-comparison-witness: guard-comparison-build
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)"
+
+check-witness: build-comparison-witness
+	$(PYTHON) -m unittest discover -s tests
+
+driver-control driver-case correctness common-case verify-retained retained-case \
+native-control native-case native-correctness native-full-case down remove docker-down \
+live-control live-case crash-metrics metrics-fault-case crash-logs logs-fault-case \
+recover-witness witness-case batch-screen batch-case query-screen query-case benchmark benchmark-case: build-comparison-witness

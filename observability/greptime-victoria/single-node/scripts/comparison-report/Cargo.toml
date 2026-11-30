@@ -7,6 +7,10 @@ rust-version = "1.98"
 [dependencies]
 chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
 docker-resource-reducer = { path = "../resource-reducer" }
+serde_core = "=1.0.229"
 serde_json = { version = "=1.0.151", features = ["float_roundtrip"] }
 sha2 = "=0.10.9"
 tempfile = "=3.23.0"
+
+[build-dependencies]
+sha2 = "=0.10.9"

@@ -15,7 +15,7 @@ measured successes and buffered ACK loss. Clustered/deeper coverage remains
 4. `make down` — reconcile every retained witness and stop this generation, keeping its volumes.
 5. `make docker-down` — destroy only its verified containers/volumes/network and local workload-image tag.
 
-Prerequisites: Docker Compose and Python 3.13 (tested). Backends use the same
+Prerequisites are Docker Compose, Python 3.13 and Rust/Cargo 1.98. Backends use the same
 **4 CPU / 4 GiB total** budget: GreptimeDB gets all of it; VictoriaMetrics and
 VictoriaLogs get **2 CPU / 2 GiB each**. The identical Go workload gets **1 CPU /
 512 MiB**. Only one backend runs at a time. At least 8 GiB of free Docker disk is
@@ -28,7 +28,7 @@ services on an internal network.
 `make verify-retained` reads saved input without replaying it. `make report`
 curates actual evidence and refuses a healthy-baseline report unless both latest
 million-record protocol cases passed. `make recovery-report` retains the original
-crash verdicts and later witness replay. Both use Cargo and the shared Python
+crash verdicts and later witness replay. Both use Cargo and the shared Rust
 resource reducer and write offline summaries to ignored `results/reports/`.
 Lifecycle/fault controllers are exclusive.
 
@@ -107,6 +107,17 @@ Retired fixture/witness hashes remain immutable and are checked before old data
 is skipped. Destruction refuses a stale receipt or a receipt for another fixture.
 The first million-record cases ran through independent targets after small driver
 controls; the combined `make test` target invokes those same tested functions.
+
+Run `make check-witness check-comparison-report` for offline lifecycle and
+readback controls. The active Rust gate checks the current stop receipt before
+volume deletion, binds each retired case to its archived stop and cleanup, and
+checks readback IDs against the actual ACK ranges. The Python controller still
+owns Docker operations, and the Go workload still verifies stored bodies.
+The offline replay matched 224 witness hashes across 22 cases, seven archived
+teardowns, 31 readbacks, and 28 live journals including 12 restart cutoffs.
+Three saved readbacks still report missing ACKs. A current stop receipt was
+tested by projecting an archived pair into an isolated temporary directory.
+No live operations or performance trials ran for this change.
 
 ## Repeated ingestion and query results
 

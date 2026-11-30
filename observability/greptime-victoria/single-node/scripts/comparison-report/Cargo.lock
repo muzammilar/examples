@@ -119,6 +119,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "docker-resource-reducer",
+ "serde_core",
  "serde_json",
  "sha2",
  "tempfile",

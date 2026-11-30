@@ -155,13 +155,14 @@ def audit_retained():
         raise RuntimeError("Stop live actors before a frozen-history audit")
     audit = ROOT / "results/audits" / uuid.uuid4().hex
     audit.mkdir(parents=True)
+    from lifecycle import retired_cases
+
     verified, passed = [], False
     try:
+        retired = retired_cases()
         assert_source(audit)
         for case in sorted((ROOT / "results/cases").glob("*/case.json")):
-            from lifecycle import is_retired
-
-            if is_retired(case):
+            if case.parent.name in retired:
                 continue
             if json.loads(case.read_text())["kind"] in [
                 "live-recovery",

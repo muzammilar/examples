@@ -1,6 +1,5 @@
 """Keep writer/readers live; recover the same owned process/storage and reconcile."""
 
-from datetime import datetime
 import json
 import os
 import subprocess
@@ -23,20 +22,8 @@ from lab import (
     native_cgroups,
     running_actors,
 )
-from lifecycle import is_retired
-
-
-def events(path):
-    if not path.exists():
-        return []
-    raw = path.read_bytes()
-    if raw and not raw.endswith(b"\n"):
-        raw = raw.rsplit(b"\n", 1)[0] if b"\n" in raw else b""
-    return [json.loads(line) for line in raw.splitlines() if line]
-
-
-def stamp(value):
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+from lifecycle import retired_cases
+import witness_gate
 
 
 def inspect_actor(identifier, role):
@@ -65,25 +52,17 @@ def wait(predicate, timeout, actors):
     raise TimeoutError("Live phase deadline exceeded: " + predicate.__name__)
 
 
-def acknowledged(path):
-    return [
-        r
-        for r in events(path / "requests.jsonl")
-        if r["event"] == "response" and r["outcome"] == "accepted"
-    ]
-
-
-def application_ready(path):
-    return len(acknowledged(path)) >= 5 and all(
-        any(
-            r["kind"] == kind and r["result"] == "visible"
-            for r in events(path / "reads.jsonl")
-        )
-        for kind in ["old", "recent"]
+def visibility(directories, since=None):
+    return witness_gate.run(
+        "live-observations",
+        since or "-",
+        *(str(directory.relative_to(ROOT)) for directory in directories),
     )
 
 
 def history_readback(backend, signal, fixture, directory, report):
+    if fixture != directory.parents[1] / "fixture.json":
+        raise RuntimeError("History readback fixture does not belong to the actor")
     report.parent.mkdir(parents=True, exist_ok=True)
     result = workload(
         "--mode=verify-history",
@@ -97,10 +76,15 @@ def history_readback(backend, signal, fixture, directory, report):
     report.with_suffix(".log").write_text(result.stdout + "\n" + result.stderr)
     if result.returncode:
         raise RuntimeError("History/body oracle failed: " + result.stderr)
-    value = json.loads(report.read_text())
-    if not value["complete"] or value["result"]["unexpected_ids"]:
-        raise RuntimeError("Incomplete or unexpected readback")
-    return value
+    return admit_readback(directory, report)
+
+
+def admit_readback(directory, report):
+    return witness_gate.run(
+        "readback-admission",
+        str(directory.relative_to(ROOT)),
+        str(report.relative_to(ROOT)),
+    )
 
 
 def verify_live_case(case, audit):
@@ -136,11 +120,12 @@ def run_case(kind, audit):
     if kind not in ["live-control", "crash-metrics", "crash-logs"]:
         raise ValueError(kind)
     audit()
+    retired = retired_cases()
     candidates = [
         p
         for p in (ROOT / "results/cases").glob("*/case.json")
         if json.loads(p.read_text())["kind"] == "healthy-common-otlp"
-        and not is_retired(p)
+        and p.parent.name not in retired
         and json.loads((p.parent / "status.json").read_text())["passed"]
     ]
     if not candidates:
@@ -214,8 +199,11 @@ def run_case(kind, audit):
                     ):
                         raise RuntimeError("Live actor budget differs")
                     actors.append((identifier, actor_role, directory))
+                directories = [directory for _, _, directory in actors]
                 wait(
-                    lambda: all(application_ready(d) for _, _, d in actors), 45, actors
+                    lambda: all(row["ready"] for row in visibility(directories)),
+                    45,
+                    actors,
                 )
                 if kind == "live-control":
                     start = time.monotonic()
@@ -248,18 +236,13 @@ def run_case(kind, audit):
                         wait(lambda: True, 2, actors)
                         time.sleep(0.5)
                     held = {
-                        signal: {
-                            "accepted_requests": len(
-                                acknowledged(path / backend / signal)
-                            ),
-                            "unacknowledged_requests": sum(
-                                r["event"] == "response" and r["outcome"] != "accepted"
-                                for r in events(
-                                    path / backend / signal / "requests.jsonl"
-                                )
-                            ),
+                        folder.name: {
+                            key: row[key]
+                            for key in ("accepted_requests", "unacknowledged_requests")
                         }
-                        for signal in ["metrics", "logs"]
+                        for folder, row in zip(
+                            directories, visibility(directories), strict=True
+                        )
                     }
                     save(
                         path / (backend + "-held.json"),
@@ -276,13 +259,8 @@ def run_case(kind, audit):
 
                     def recovered():
                         return all(
-                            any(
-                                r["kind"] == "recent"
-                                and r["result"] == "visible"
-                                and stamp(r["ack_completed_at"]) > stamp(started)
-                                for r in events(directory / "reads.jsonl")
-                            )
-                            for _, _, directory in actors
+                            row["post_restart_visible"]
+                            for row in visibility(directories, since=started)
                         )
 
                     wait(recovered, 120, actors)
@@ -374,6 +352,8 @@ def recover_witness():
     run = os.environ.get("CASE", "")
     if len(run) != 32 or any(c not in "0123456789abcdef" for c in run):
         raise ValueError("CASE must be the preserved case's 32-character run ID")
+    if run in retired_cases():
+        raise RuntimeError("Cannot replay into a retired fixture")
     if running_actors():
         raise RuntimeError("Freeze all live actors before witnessed recovery")
     path = ROOT / "results/cases" / run
@@ -418,6 +398,7 @@ def replay_known_loss(path, signal):
     backend = "victoria"
     directory = path / backend / signal
     report = directory / "reconciliation-before.json"
+    admit_readback(directory, report)
     started = json.loads((path / "victoria-recovery.json").read_text())["started_at"]
     phase("external-witness-replay:" + backend + ":" + signal)
     result = workload(

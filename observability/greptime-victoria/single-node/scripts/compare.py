@@ -16,15 +16,16 @@ from lab import (
     owned,
     disk_snapshot,
 )
-from lifecycle import is_retired
+from lifecycle import retired_cases
 
 
 def current_fixture():
+    retired = retired_cases()
     choices = [
         p
         for p in (ROOT / "results/cases").glob("*/case.json")
         if json.loads(p.read_text())["kind"] == "healthy-common-otlp"
-        and not is_retired(p)
+        and p.parent.name not in retired
         and json.loads((p.parent / "status.json").read_text())["passed"]
     ]
     if not choices:

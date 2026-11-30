@@ -3,6 +3,7 @@ mod baseline;
 mod cells;
 mod recovery;
 mod resources;
+mod witness;
 
 use chrono::{DateTime, FixedOffset, SecondsFormat, Timelike};
 use serde_json::{Map, Value, json};
@@ -340,6 +341,30 @@ fn publish(reports: &Path, name: &str, report: &Value) -> io::Result<()> {
 fn main() -> io::Result<()> {
     let root = env::current_dir()?;
     let args: Vec<_> = env::args().skip(1).collect();
+    if args == ["--source-sha256"] {
+        let mut stream = io::stdout().lock();
+        writeln!(stream, "{}", env!("COMPARISON_REPORT_SOURCE_SHA256"))?;
+        stream.flush()?;
+        return Ok(());
+    }
+    let admission = match args.as_slice() {
+        [mode] if mode == "witness-inventory" => Some(witness::inventory(&root)?),
+        [mode] if mode == "teardown-admission" => Some(witness::teardown(&root)?),
+        [mode, cut, paths @ ..] if mode == "live-observations" && !paths.is_empty() => {
+            Some(witness::live(&root, cut, paths)?)
+        }
+        [mode, directory, report] if mode == "readback-admission" => {
+            Some(witness::readback(&root, directory, report)?)
+        }
+        _ => None,
+    };
+    if let Some(admission) = admission {
+        let mut stream = io::stdout().lock();
+        serde_json::to_writer(&mut stream, &admission).map_err(io::Error::other)?;
+        writeln!(stream)?;
+        stream.flush()?;
+        return Ok(());
+    }
     if let [mode, window] = args.as_slice()
         && mode == "resources"
     {

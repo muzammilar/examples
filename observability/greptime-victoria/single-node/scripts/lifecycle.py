@@ -1,44 +1,19 @@
 """Verified teardown and explicit retirement of this example's data generations."""
 
-import hashlib
 import json
 import subprocess
 import uuid
 
 from lab import ROOT, PROJECT, BACKENDS, command, save, running_actors
+import witness_gate
 
 
-def witness_hashes():
-    paths = set()
-    for name in ["case.json", "fixture.json", "requests.jsonl", "configuration.json"]:
-        paths.update((ROOT / "results/cases").rglob(name))
-    return {
-        str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in sorted(paths)
-    }
+def inventory():
+    return witness_gate.run("witness-inventory", root=ROOT)
 
 
-def is_retired(case):
-    registry = ROOT / "results/retired-cases.json"
-    if not registry.exists():
-        return False
-    receipt = json.loads(registry.read_text()).get(case.parent.name)
-    if not receipt:
-        return False
-    evidence = json.loads((ROOT / receipt).read_text())
-    if (
-        case.parent.name not in evidence["cases"]
-        or not evidence["owned_resources_absent"]
-    ):
-        raise RuntimeError("Retired fixture lacks completed cleanup evidence")
-    for name, expected in evidence["witnesses"].items():
-        source = ROOT / name
-        if (
-            not source.is_file()
-            or hashlib.sha256(source.read_bytes()).hexdigest() != expected
-        ):
-            raise RuntimeError("Retired witness changed: " + name)
-    return True
+def retired_cases():
+    return inventory()["retired"].keys()
 
 
 def remove(audit):
@@ -49,16 +24,13 @@ def remove(audit):
     plan = json.loads((ROOT / "results/plan.json").read_text())
     plan["state"] = "removed"
     save(ROOT / "results/plan.json", plan)
+    witness = inventory()
     save(
         ROOT / "results/verified-down.json",
         {
             "verified": True,
-            "witnesses": witness_hashes(),
-            "cases": [
-                p.parent.name
-                for p in sorted((ROOT / "results/cases").glob("*/case.json"))
-                if not is_retired(p)
-            ],
+            "witnesses": witness["witnesses"],
+            "cases": witness["cases"],
             "scope": "Acknowledged input/readback verified before stopping backend containers; owned volumes retained until docker-down",
         },
     )
@@ -66,9 +38,9 @@ def remove(audit):
 
 def destroy():
     receipt_path = ROOT / "results/verified-down.json"
-    evidence = json.loads(receipt_path.read_text())
-    if not evidence["verified"] or evidence["witnesses"] != witness_hashes():
-        raise RuntimeError("Missing or stale verified teardown receipt")
+    evidence = witness_gate.run("teardown-admission", root=ROOT)
+    if command("ps", "--quiet", "--status", "running").stdout.strip():
+        raise RuntimeError("Owned services restarted after the verified stop; run make down")
     tag = "obs-greptime-victoria-single-workload:local"
     image = subprocess.check_output(
         ["docker", "image", "inspect", "--format", "{{.Id}}", tag], text=True
