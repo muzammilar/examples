@@ -1,6 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 PYTHON ?= python3
+CARGO ?= cargo
 export LAB_UID := $(shell id -u)
 export COMPOSE_PROJECT_NAME := obs-greptime-victoria-single
 COMPOSE := docker compose --project-name $(COMPOSE_PROJECT_NAME)
@@ -102,6 +103,16 @@ benchmark:
 benchmark-case:
 	$(PYTHON) scripts/control.py benchmark
 
-.PHONY: comparison-report
-comparison-report:
-	$(PYTHON) scripts/curate_comparison.py
+override COMPARISON_MANIFEST := scripts/comparison-report/Cargo.toml
+override COMPARISON_TARGET := .build/comparison-report
+.PHONY: comparison-report guard-comparison-build check-comparison-report
+guard-comparison-build:
+	@test ! -L .build && test ! -L "$(COMPARISON_TARGET)" || { echo 'Comparison build paths must be real directories' >&2; exit 1; }
+
+comparison-report: guard-comparison-build
+	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- "$(PYTHON)"
+
+check-comparison-report: guard-comparison-build
+	$(CARGO) fmt --manifest-path "$(COMPARISON_MANIFEST)" -- --check
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)"
+	$(CARGO) clippy --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" --all-targets -- -D warnings

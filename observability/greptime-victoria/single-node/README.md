@@ -137,6 +137,9 @@ and is distinct from wire gzip or whole-volume allocation.
 `make comparison-report` expose this bounded work. `benchmark` verifies and
 recycles this example's own volumes between its three trials; original witnesses
 remain in ignored results. Twelve Go checks and three cleanup guards pass.
+`comparison-report` replays retained evidence offline with Rust and the shared
+Python resource reducer. Run `make check-comparison-report` for its parser and
+publication checks.
 
 ## Live crash and recovery results
 
