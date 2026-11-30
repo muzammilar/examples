@@ -1,11 +1,13 @@
 use crate::Result;
 use nix::{
+    libc,
     sys::signal::{Signal, killpg},
     unistd::Pid,
 };
 use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
+    io,
     path::PathBuf,
     process::{Output, Stdio},
     time::Duration,
@@ -186,6 +188,7 @@ async fn execute(command: &mut Command, limit: Duration) -> Result<Output> {
     }
     let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let mut exits = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::child())?;
     command
         .process_group(0)
         .kill_on_drop(true)
@@ -204,35 +207,218 @@ async fn execute(command: &mut Command, limit: Duration) -> Result<Output> {
     let mut captured_stdout = Vec::new();
     let mut captured_stderr = Vec::new();
     let collect = async {
-        let (status, _, _) = tokio::try_join!(
-            child.wait(),
+        tokio::try_join!(
+            observe_exit(group, &mut exits),
             bounded_output(&mut stdout, &mut captured_stdout),
             bounded_output(&mut stderr, &mut captured_stderr)
         )?;
-        Ok::<_, std::io::Error>(status)
+        Ok::<_, io::Error>(())
     };
     let failure = tokio::select! {
+        biased;
+        _ = interrupt.recv() => Some("Controller received SIGINT".to_owned()),
+        _ = terminate.recv() => Some("Controller received SIGTERM".to_owned()),
         outcome = timeout(limit, collect) => match outcome {
-            Ok(Ok(status)) => match killpg(group, Signal::SIGKILL) {
-                Err(nix::errno::Errno::ESRCH) => return Ok(Output { status, stdout: captured_stdout, stderr: captured_stderr }),
-                Ok(()) => "A descendant outlived the native CLI; its owned group was killed".to_owned(),
-                Err(error) => format!("Could not fence the completed CLI's process group: {error}"),
+            Ok(Ok(())) => match live_descendants(group) {
+                Ok(false) => None,
+                Ok(true) => Some("A descendant outlived the native CLI".to_owned()),
+                Err(error) => Some(format!("Could not observe the completed CLI's process group: {error}")),
             },
-            Ok(Err(error)) => format!("Subprocess capture failed: {error}"),
-            Err(_) => format!("Command exceeded {}s", limit.as_secs_f64()),
+            Ok(Err(error)) => Some(format!("Subprocess capture failed: {error}")),
+            Err(_) => Some(format!("Command exceeded {}s", limit.as_secs_f64())),
         },
-        _ = interrupt.recv() => "Controller received SIGINT".to_owned(),
-        _ = terminate.recv() => "Controller received SIGTERM".to_owned(),
     };
-    // The Compose CLI launches a plugin process. Kill the owned process group,
-    // not just its parent, before releasing this example's lifecycle lock.
-    let cancellation = killpg(group, Signal::SIGKILL);
-    let reaped = child.wait().await;
+    // Keep the unreaped leader's identity reserved through the group fence.
+    let stopped = timeout(Duration::from_secs(2), async {
+        fence_group(group).await?;
+        child.wait().await
+    })
+    .await;
+    let failure = match (failure, stopped) {
+        (None, Ok(Ok(status))) => {
+            return Ok(Output {
+                status,
+                stdout: captured_stdout,
+                stderr: captured_stderr,
+            });
+        }
+        (Some(error), Ok(Ok(_))) => format!("{error}; owned group stopped and leader reaped"),
+        (error, stopped) => format!(
+            "{}; group stop/reap={stopped:?}",
+            error.as_deref().unwrap_or("Native process fencing failed")
+        ),
+    };
     std::fs::create_dir_all(&evidence_root)?;
     let prefix = evidence_root.join(crate::state::unique_name()?);
     std::fs::write(prefix.with_extension("stdout"), captured_stdout)?;
     std::fs::write(prefix.with_extension("stderr"), captured_stderr)?;
-    Err(format!("{failure}; group cancellation={cancellation:?}, child reap={reaped:?}; mutating effects remain ambiguous; captures: {}", prefix.display()).into())
+    Err(format!(
+        "{failure}; mutating effects remain ambiguous; captures: {}",
+        prefix.display()
+    )
+    .into())
+}
+
+async fn observe_exit(group: Pid, exits: &mut tokio::signal::unix::Signal) -> io::Result<()> {
+    while !exited_without_reaping(group)? {
+        exits
+            .recv()
+            .await
+            .ok_or_else(|| io::Error::other("SIGCHLD observer closed"))?;
+    }
+    Ok(())
+}
+
+fn exited_without_reaping(group: Pid) -> io::Result<bool> {
+    // nix 0.30 does not expose waitid on macOS. WNOWAIT retains the owned
+    // child's PID, and zeroed siginfo covers a WNOHANG check with no exit.
+    loop {
+        let mut info = std::mem::MaybeUninit::<libc::siginfo_t>::zeroed();
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                group.as_raw() as libc::id_t,
+                info.as_mut_ptr(),
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if result == 0 {
+            return Ok(unsafe { info.assume_init().si_pid() } == group.as_raw());
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
+}
+
+async fn fence_group(group: Pid) -> io::Result<()> {
+    exited_without_reaping(group)?; // Reject ECHILD before signaling a group.
+    match killpg(group, Signal::SIGKILL) {
+        Ok(()) | Err(nix::errno::Errno::ESRCH) => {}
+        // Darwin returns EPERM for a group containing only zombies.
+        Err(nix::errno::Errno::EPERM)
+            if exited_without_reaping(group)? && !live_descendants(group)? => {}
+        Err(error) => return Err(error.into()),
+    }
+    while !exited_without_reaping(group)? || live_descendants(group)? {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn live_descendants(group: Pid) -> io::Result<bool> {
+    let mut pids = [0i32; 1024];
+    let count = unsafe {
+        *libc::__error() = 0;
+        libc::proc_listpgrppids(
+            group.as_raw(),
+            pids.as_mut_ptr().cast(),
+            std::mem::size_of_val(&pids) as i32,
+        )
+    };
+    if !(0..1024).contains(&count)
+        || (count == 0 && io::Error::last_os_error().raw_os_error() != Some(0))
+    {
+        return Err(io::Error::other("Cannot enumerate the owned process group"));
+    }
+    for &pid in &pids[..count as usize] {
+        if pid == group.as_raw() {
+            continue;
+        }
+        let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::zeroed();
+        let size = unsafe {
+            *libc::__error() = 0;
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDTBSDINFO,
+                0,
+                info.as_mut_ptr().cast(),
+                std::mem::size_of::<libc::proc_bsdinfo>() as i32,
+            )
+        };
+        if size == 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+            continue;
+        }
+        if size as usize != std::mem::size_of::<libc::proc_bsdinfo>() {
+            return Err(io::Error::other("Cannot observe process group member"));
+        }
+        let info = unsafe { info.assume_init() };
+        if info.pbi_pgid == group.as_raw() as u32 && info.pbi_status != libc::SZOMB {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(target_os = "linux")]
+fn live_descendants(group: Pid) -> io::Result<bool> {
+    for entry in std::fs::read_dir("/proc")? {
+        let entry = entry?;
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<i32>() else {
+            continue;
+        };
+        if pid == group.as_raw() {
+            continue;
+        }
+        let stat = match std::fs::read(entry.path().join("stat")) {
+            Ok(stat) => stat,
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound
+                    || error.raw_os_error() == Some(libc::ESRCH) =>
+            {
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        if linux_stat_member_is_live(&stat, group)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn linux_stat_member_is_live(stat: &[u8], group: Pid) -> io::Result<bool> {
+    // The parenthesized command name may contain spaces, ')' or non-UTF-8 bytes.
+    let stat = String::from_utf8_lossy(stat);
+    let mut fields = stat
+        .rsplit_once(") ")
+        .ok_or_else(|| io::Error::other("Invalid process stat"))?
+        .1
+        .split_whitespace();
+    let state = fields
+        .next()
+        .ok_or_else(|| io::Error::other("Missing process state"))?;
+    let member_group = fields
+        .nth(1)
+        .and_then(|value| value.parse::<i32>().ok())
+        .ok_or_else(|| io::Error::other("Missing process group"))?;
+    if member_group != group.as_raw() {
+        return Ok(false);
+    }
+    match state {
+        "Z" => {
+            // num_threads (field 20) is 15 fields after pgrp (field 5).
+            // A zombie thread-group leader can still have live sibling threads.
+            let threads = fields
+                .nth(14)
+                .and_then(|value| value.parse::<u32>().ok())
+                .ok_or_else(|| io::Error::other("Missing process thread count"))?;
+            Ok(threads > 1)
+        }
+        "X" => Ok(false),
+        _ => Ok(true),
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn live_descendants(_: Pid) -> io::Result<bool> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Process group observation requires Linux or macOS",
+    ))
 }
 
 async fn bounded_output(
@@ -278,6 +464,33 @@ mod tests {
         assert_ne!(project_name(first), project_name(second));
     }
 
+    #[test]
+    fn linux_zombie_leader_can_still_have_live_threads() -> Result<()> {
+        let group = Pid::from_raw(44);
+        let fields = ["0"; 14].join(" "); // Fields 6 through 19.
+        let member = |state, group, threads| {
+            format!("124 (plugin) name) {state} 1 {group} {fields} {threads} 0 0")
+        };
+        assert!(!linux_stat_member_is_live(
+            member("Z", 44, 1).as_bytes(),
+            group
+        )?);
+        assert!(linux_stat_member_is_live(
+            member("Z", 44, 2).as_bytes(),
+            group
+        )?);
+        assert!(linux_stat_member_is_live(
+            member("S", 44, 1).as_bytes(),
+            group
+        )?);
+        assert!(!linux_stat_member_is_live(
+            member("Z", 45, 2).as_bytes(),
+            group
+        )?);
+        assert!(linux_stat_member_is_live(b"124 (plugin) Z 1 44", group).is_err());
+        Ok(())
+    }
+
     #[tokio::test(flavor = "current_thread")]
     async fn capture_preserves_both_streams_and_exit_failure() -> Result<()> {
         let output = execute(
@@ -288,6 +501,23 @@ mod tests {
         assert_eq!(output.stdout, b"out");
         assert_eq!(output.stderr, b"err");
         assert!(successful(output, "fixture").is_err());
+        Ok(())
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn exited_leader_is_still_waitable_through_group_fence() -> Result<()> {
+        let mut exits = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::child())?;
+        let mut child = Command::new("sh")
+            .args(["-c", "exit 7"])
+            .process_group(0)
+            .kill_on_drop(true)
+            .spawn()?;
+        let group = Pid::from_raw(child.id().ok_or("Missing fixture process ID")?.try_into()?);
+        timeout(Duration::from_secs(2), observe_exit(group, &mut exits)).await??;
+        assert!(exited_without_reaping(group)?);
+        timeout(Duration::from_secs(2), fence_group(group)).await??;
+        assert!(exited_without_reaping(group)?);
+        assert_eq!(child.wait().await?.code(), Some(7));
         Ok(())
     }
 
@@ -319,8 +549,8 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn timeout_kills_plugin_descendants_and_preserves_partial_output() -> Result<()> {
         let directory = crate::state::test_directory("descendant")?;
-        // The parent exits, but its plugin keeps the capture pipes open. Killing
-        // only the already-reaped parent would leave this child alive.
+        // The parent exits, but its plugin keeps the capture pipes open. The
+        // timeout must still fence the whole group with the leader reserved.
         let mut fixture = Command::new("sh");
         fixture
             .current_dir(&directory)

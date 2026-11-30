@@ -6,7 +6,7 @@ a highly available cluster. Buckets use `OBJECT_STORE` layout and `RATIS/ONE`.
 
 ## Quick start
 
-Requires Docker Compose and Rust/Cargo 1.98 or newer on a Unix host. From the
+Requires Docker Compose and Rust/Cargo 1.98 or newer on Linux or macOS. From the
 repository root, `EXAMPLES_LOAD_DOTENV=0 nix develop` supplies the pinned toolchain;
 then change into this directory. Make builds the native Rust deployment controller
 with its committed Cargo lockfile. The Rust S3 workload builds inside Docker.
@@ -53,11 +53,20 @@ locations before deleting infrastructure; regular hardlinks remain supported.
 regressions cover incomplete/ambiguous writers, incorrect readback summaries,
 source-cache invalidation, serial locking, changed resource identities, archive
 collisions and every source-move interruption boundary. Subprocess tests exercise
-output limits, deadlines and SIGINT/SIGTERM with a descendant process; cancellation
-kills the owned CLI/plugin process group before the controller releases its lock.
-Descendants remaining after CLI exit are also fenced and reported as ambiguous,
-including when they closed or redirected their output streams.
-It does not prove that an already accepted Docker-daemon operation was cancelled.
+output limits, deadlines and SIGINT/SIGTERM with a descendant process. The leader
+stays waitable until the controller fences the owned CLI/plugin process group.
+Descendants remaining after CLI exit are fenced and reported as ambiguous even
+if they redirected their output streams. The controller uses macOS process-group
+inspection or readable Linux procfs in its own PID namespace to check that the
+group has stopped. In a container, use that container's private procfs. The
+two-second fencing and reap timeout bounds asynchronous waiting. Synchronous OS
+observations cannot be cancelled independently. An accepted Docker-daemon
+operation can still complete after its CLI exits.
+
+The updated runner passed all 27 controls on ARM64 macOS and Linux, including
+process-group fencing, signal interruption and a synthetic procfs record for a
+zombie leader with live sibling threads. The Linux run used a disposable
+container and its own `/proc`.
 
 Teardown seals a fresh source/readback proof and reserves an exclusively owned
 archive before deleting anything. `make docker-down` can resume after partial
