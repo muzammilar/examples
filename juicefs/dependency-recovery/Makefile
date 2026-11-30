@@ -22,7 +22,22 @@ test-production:
 	$(MAKE) metadata-outage
 	$(MAKE) object-store-outage
 	$(MAKE) verify
-report:
-	$(PYTHON) scripts/report.py
+report: guard-report-build
+	$(CARGO) run --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 status:
 	docker compose ps --all
+
+CARGO ?= cargo
+override REPORT_MANIFEST := scripts/report-curator/Cargo.toml
+override REPORT_TARGET := .build/report-curator
+.PHONY: guard-report-build check-report
+guard-report-build:
+	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
+	@if test -d "$(REPORT_TARGET)"; then \
+	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Report build contains a linked path' >&2; exit 1; }; \
+	fi
+check-report: guard-report-build
+	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings

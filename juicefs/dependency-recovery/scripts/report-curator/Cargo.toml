@@ -1,0 +1,11 @@
+[package]
+name = "juicefs-qualification-report"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+
+[dependencies]
+chrono = { version = "=0.4.45", default-features = false, features = ["std"] }
+serde_json = { version = "=1.0.151", features = ["float_roundtrip"] }
+sha2 = "=0.10.9"
+tempfile = "=3.23.0"

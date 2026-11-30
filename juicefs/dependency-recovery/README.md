@@ -33,8 +33,8 @@ requires verified teardown; never delete witnesses to make a failed run pass.
   no sibling Makefile, generated state or host application toolchain is required.
 - `compose.yaml`, `deploy/`: pinned images, explicit lab-only endpoints/credentials,
   resource limits and the checked-in backend/client contract.
-- `scripts/`: standard-library lifecycle, independent byte oracle, resource
-  observer, native metadata/object checks and result curator.
+- `scripts/`: Python lifecycle, independent byte oracle, resource observer and
+  native metadata/object checks. `scripts/report-curator/` is the Rust publisher.
 - `tests/`: offline oracle and Docker identity regression tests.
 - `reports/QUALIFICATION.json`: curated successful and failed outcomes from both
   fixtures; raw logs, histories and logical archives remain ignored in `results/`.
@@ -76,6 +76,15 @@ copies share one Docker VM, so this does not prove host/power-loss durability.
 | `make test-production` | Serial locks, metadata outage, S3 outage and final verification |
 | `make backup` | Fenced, hash-verified logical evidence copy; not a restore qualification |
 | `make report` | Curate every phase, including rejected and failed probes |
+
+`make report` uses Rust 1.98+ and Cargo. It reads the saved `results/` tree and
+atomically publishes `reports/QUALIFICATION.json` after parsing the evidence.
+`make check-report` runs the offline Rust controls. On copies of the 20 saved
+phases, the Make target matched the original Python and the committed report
+field for field, including all 17 passing and 3 failed phases. No lab ran for
+this comparison. Resource deltas use recorded container start epochs. The
+observer samples identity before reading counters, so a restart between those
+calls cannot be resolved from the saved samples.
 
 ## Executed results — 2026-11-27, level 3
 
