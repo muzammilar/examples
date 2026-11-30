@@ -122,6 +122,13 @@ Run these before the two cleanup commands. Each has an independent journal and
 full baseline/historical reconciliation; the producer remains running through
 native failover/recovery or migration.
 
+These targets build the Rust observation reducer before they start live work.
+It reads the joined writer and reader journals, assigns completed requests to
+their recorded phases and rejects contradictory timestamps. The offline replay
+matched four Compose cases. Run `make check-observation-report` for its controls.
+The rate calculation needs aligned host and workload clocks. A completion outside
+the recorded interval fails the observation report and leaves the journals intact.
+
 | Command | Native operation | Observed result |
 |---|---|---|
 | `make failover` | Kill owning datanode; retained disk | 37,500 ACK rows; 18,500 during 30.35 s hold; routes ready 36.23 s; full check 59.75 s; 1 ambiguous batch; 45 read errors |

@@ -103,6 +103,22 @@ clean-build:
 
 # Reuse the tracked Rust tools with example-owned Cargo and build contexts.
 CARGO ?= cargo
+override OBSERVATION_SOURCE := scripts/observation-report
+override OBSERVATION_BUILD := .build/observation-report
+.PHONY: build-observation-report check-observation-report guard-observation-build
+failover disk-failure scale-out scale-in scale-up scale-down rolling-restart chaos-node chaos-operator chaos-wal-quorum drain chaos-network chaos-oom chaos-cpu upgrade: build-observation-report
+guard-observation-build:
+	@test -L "$(OBSERVATION_SOURCE)" && test "$$(readlink "$(OBSERVATION_SOURCE)")" = ../../docker-compose-cluster/scripts/observation-report || { echo 'Expected tracked observation reporter source link'; exit 1; }
+	@test "$$(cd "$(OBSERVATION_SOURCE)" && pwd -P)" = "$$(cd .. && pwd -P)/docker-compose-cluster/scripts/observation-report" || { echo 'Observation reporter source escaped the tracked checkout path'; exit 1; }
+	@test ! -L .build && test ! -L "$(OBSERVATION_BUILD)" || { echo 'Observation reporter build paths must be real directories'; exit 1; }
+	@for directory in ../docker-compose-cluster/scripts/observation-report "$(OBSERVATION_BUILD)"; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo "Refuse linked reporter contents in $$directory"; exit 1; }; \
+	done
+build-observation-report: guard-observation-build
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
+check-observation-report: guard-observation-build
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
+
 override CONTEXT_MANIFEST := context-preparer/Cargo.toml
 override CONTEXT_TARGET := .build/context-preparer
 .PHONY: guard-prepare-build guard-archive-state archive-lifecycle-rust prepare-rust

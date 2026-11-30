@@ -73,6 +73,21 @@ clean-build:
 
 # Reuse tracked Rust source, with this example's own context and Cargo outputs.
 CARGO ?= cargo
+override OBSERVATION_SOURCE := scripts/observation-report
+override OBSERVATION_BUILD := .build/observation-report
+.PHONY: build-observation-report check-observation-report guard-observation-build
+failover disk-failure scale-out scale-in: build-observation-report
+guard-observation-build:
+	@test -d "$(OBSERVATION_SOURCE)" && test ! -L "$(OBSERVATION_SOURCE)" || { echo 'Expected local observation reporter source'; exit 1; }
+	@test ! -L .build && test ! -L "$(OBSERVATION_BUILD)" || { echo 'Observation reporter build paths must be real directories'; exit 1; }
+	@for directory in "$(OBSERVATION_SOURCE)" "$(OBSERVATION_BUILD)"; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo "Refuse linked reporter contents in $$directory"; exit 1; }; \
+	done
+build-observation-report: guard-observation-build
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
+check-observation-report: guard-observation-build
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
+
 override CONTEXT_MANIFEST := context-preparer/Cargo.toml
 override CONTEXT_TARGET := .build/context-preparer
 .PHONY: guard-prepare-build prepare-rust check-prepare-rust build-workload guard-archive-state archive-lifecycle-rust

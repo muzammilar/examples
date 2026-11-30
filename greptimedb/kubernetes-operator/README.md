@@ -54,6 +54,11 @@ WAL and object-storage replication provide distinct durable copies.
 
 Run after `make up`; `make test-production` runs the implemented cases serially.
 Each case uses a new journal name and preserves previous acknowledged histories.
+The fault targets build the Rust observation reducer into this example's own
+ignored `.build/` from the tracked source link. The offline replay matched all
+19 saved Kubernetes phase summaries. Run `make check-observation-report` for
+its interval and correctness controls. The run needs aligned host and Pod clocks
+to assign completions and rates to the recorded phases.
 
 | Command | Injection and recovery |
 |---|---|
