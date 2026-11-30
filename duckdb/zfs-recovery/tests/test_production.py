@@ -524,21 +524,19 @@ class NativeArchiveReplayTests(unittest.TestCase):
         original = production.ROOT
         for name, delta in (
             (name, delta)
-            for name in ("history.cpp", "history.hpp", "CMakeLists.txt")
+            for name in (
+                "history.cpp",
+                "history.hpp",
+                "CMakeLists.txt",
+                "resource_summary.cpp",
+            )
             for delta in (0, -1_000_000_000)
         ):
             with self.subTest(name=name, delta=delta), fixture_directory() as directory:
                 root = Path(directory)
                 source = root / "recovery-audit"
                 source.mkdir()
-                for input_name in (
-                    "CMakeLists.txt",
-                    "history.cpp",
-                    "history.hpp",
-                    "journal.cpp",
-                    "journal.hpp",
-                    "main.cpp",
-                ):
+                for input_name in production.AUDIT_SOURCES:
                     shutil.copy2(
                         original / "recovery-audit" / input_name, source / input_name
                     )
@@ -548,6 +546,9 @@ class NativeArchiveReplayTests(unittest.TestCase):
                 archive, _ = self.fixture(root)
                 with patch.object(production, "ROOT", root):
                     self.assertIs(production.replay_archive(archive)["passed"], True)
+                    self.assertEqual(
+                        production.resource_summary(root, [])["primary"]["samples"], 0
+                    )
                     edited = source / name
                     previous = edited.stat()
                     edited.write_bytes(
@@ -561,6 +562,10 @@ class NativeArchiveReplayTests(unittest.TestCase):
                     )
                     with self.assertRaisesRegex(RuntimeError, "source content differs"):
                         production.replay_archive(archive)
+                    with self.assertRaisesRegex(
+                        RuntimeError, "differs from current source"
+                    ):
+                        production.resource_summary(root, [])
 
     def test_make_refuses_linked_build_parents_before_cmake(self):
         makefile = production.ROOT / "Makefile"

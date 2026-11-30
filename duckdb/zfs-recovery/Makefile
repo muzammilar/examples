@@ -57,7 +57,7 @@ disk-test: boot-profile-check
 	python3 scripts/production.py register-fixture
 	$(RUN) disk-test
 
-crash-test: boot-profile-check
+crash-test: native-build boot-profile-check
 	@mkdir -p "$(RESULTS_DIR)"
 	python3 scripts/production.py crash
 
@@ -118,8 +118,11 @@ docker-down: native-build
 .PHONY: native-build native-check
 native-build:
 	@test ! -L .build && test ! -L .build/recovery-audit || { echo 'Refuse linked native build path'; exit 1; }
+	@test ! -L recovery-audit || { echo 'Refuse linked native source path'; exit 1; }
 	@mkdir -p .build/recovery-audit
 	@test "$$(cd .build/recovery-audit && pwd -P)" = "$$(pwd -P)/.build/recovery-audit" || { echo 'Native build escaped owned space'; exit 1; }
+	@links=$$(find recovery-audit .build/recovery-audit -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Refuse linked native source or build files'; exit 1; }
 	cmake -S recovery-audit -B .build/recovery-audit -DCMAKE_BUILD_TYPE=Debug
 	cmake --build .build/recovery-audit --parallel 1
 

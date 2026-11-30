@@ -24,6 +24,15 @@ PROJECT = "duckdb-zfs-recovery"
 COMPOSE = ["docker", "compose", "--profile", "tools"]
 CONTROLLER_SERVICES = ("controller", "live-controller", "archive-controller")
 ARCHIVE_IMAGE = "duckdb-zfs-archive-controller:dev"
+AUDIT_SOURCES = (
+    "CMakeLists.txt",
+    "history.cpp",
+    "history.hpp",
+    "journal.cpp",
+    "journal.hpp",
+    "main.cpp",
+    "resource_summary.cpp",
+)
 
 
 def run(command, timeout=60, *, env=None):
@@ -192,108 +201,25 @@ class Resources:
 
 def resource_summary(root, records=None):
     records = history.events(root / "resources.jsonl") if records is None else records
-    output = {}
-    for role in ("primary", "standby", "controller"):
-        samples = [e for e in records if e["role"] == role]
-        valid = [e["sample"] for e in samples if "unavailable" not in e["sample"]]
-        deltas, memory, resets = [], [], 0
-        previous = None
-        io_totals = {}
-        io_seconds = {}
-        for value in valid:
-            cpu = dict(line.split() for line in value["cpu.stat"].splitlines())
-            current = {
-                "ns": value["monotonic_ns"],
-                "cpu": int(cpu["usage_usec"]),
-                "generation": value["process_started_ticks"],
-                "user": int(cpu["user_usec"]),
-                "system": int(cpu["system_usec"]),
-            }
-            memory.append(int(value["memory.current"]))
-            io = {}
-            for line in value["io.stat"].splitlines():
-                device, *fields = line.split()
-                io[device] = {
-                    k: int(v) for field in fields for k, _, v in [field.partition("=")]
-                }
-                if not fields:
-                    io[device] = {
-                        key: 0 for key in ("rbytes", "wbytes", "rios", "wios")
-                    }
-            current["io"] = io
-            if previous:
-                seconds = (current["ns"] - previous["ns"]) / 1e9
-                change = current["cpu"] - previous["cpu"]
-                if change < 0 or current["generation"] != previous["generation"]:
-                    resets += 1
-                elif seconds > 0:
-                    deltas.append(
-                        (
-                            change / 1e6,
-                            seconds,
-                            (current["user"] - previous["user"]) / 1e6,
-                            (current["system"] - previous["system"]) / 1e6,
-                        )
-                    )
-                    for device, counters in io.items():
-                        if device not in previous["io"]:
-                            continue
-                        for field, count in counters.items():
-                            delta = count - previous["io"][device].get(field, count)
-                            if delta >= 0:
-                                key = device + ":" + field
-                                io_totals[key] = io_totals.get(key, 0) + delta
-                                io_seconds[key] = io_seconds.get(key, 0) + seconds
-            previous = current
-        output[role] = {
-            "samples": len(samples),
-            "unavailable_samples": len(samples) - len(valid),
-            "observed_cpu_core_seconds": sum(d[0] for d in deltas) if deltas else None,
-            "observed_user_cpu_core_seconds": sum(d[2] for d in deltas)
-            if deltas
-            else None,
-            "observed_system_cpu_core_seconds": sum(d[3] for d in deltas)
-            if deltas
-            else None,
-            "observed_cpu_percent_one_core_100": sum(d[0] for d in deltas)
-            / sum(d[1] for d in deltas)
-            * 100
-            if deltas
-            else None,
-            "peak_sampled_cpu_percent_one_core_100": max(
-                (d[0] / d[1] * 100 for d in deltas), default=None
-            ),
-            "counter_resets_excluded": resets,
-            "memory_mean_bytes": sum(memory) / len(memory) if memory else None,
-            "memory_sampled_max_bytes": max(memory, default=None),
-            "native_memory_peak_bytes": max(
-                (int(v["memory.peak"]) for v in valid), default=None
-            ),
-            "block_io_by_device_counter": {
-                key: {
-                    "observed_delta": value,
-                    "observed_seconds": io_seconds[key],
-                    "per_second": value / io_seconds[key],
-                }
-                for key, value in io_totals.items()
-            }
-            or None,
-            "storage_peak_logical_bytes": max(
-                (sum(f["logical_bytes"] for f in v["storage"].values()) for v in valid),
-                default=None,
-            ),
-            "storage_peak_allocated_bytes": max(
-                (
-                    sum(f["allocated_bytes"] for f in v["storage"].values())
-                    for v in valid
-                ),
-                default=None,
-            ),
-        }
-    output["scope"] = (
-        "Native Docker cgroup counters including QEMU/guest work and charged file cache. Approximately1s plus sequential docker-exec overhead; actual sample timestamps retained. Reset/initial/final partial CPU/IO intervals excluded. Disk logical sparse capacity is different from allocated bytes. Per-device bytes/operation counters cannot be summed across stacked layers. Physical disk latency/queue depth unavailable. Network and per-phase raw samples retained. Functional co-tenancy is allowed; no capacity ranking."
+    binary = native_audit_binary()
+    before = audit_identity(binary)
+    receipt = run([str(binary), "source-sha256"], env={})
+    if receipt != before[0] or audit_identity(binary) != before:
+        raise RuntimeError("native resource reducer differs from current source")
+    output = subprocess.run(
+        [str(binary), "resource-summary"],
+        cwd=ROOT,
+        input=json.dumps(records, allow_nan=False, separators=(",", ":")),
+        text=True,
+        capture_output=True,
+        env={},
+        timeout=120,
     )
-    return output
+    if output.returncode:
+        raise RuntimeError(output.stderr.strip() or "native resource reduction failed")
+    if audit_identity(binary) != before:
+        raise RuntimeError("native resource reducer changed during the operation")
+    return json.loads(output.stdout)
 
 
 def source_hashes(*, include_guest_archive=False):
@@ -942,12 +868,31 @@ def teardown_guard():
                 raise RuntimeError("prior case's post-fault export changed")
 
 
-def replay_archive(root):
+def native_audit_binary():
     binary = ROOT / ".build/recovery-audit/ducklab-history"
     if any(path.is_symlink() for path in (ROOT / ".build", binary.parent, binary)):
         raise RuntimeError("refuse symlinked native archive runner or build parent")
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise RuntimeError("native archive checker missing; run make native-build")
+    return binary
+
+
+def audit_source_sha256():
+    digest = hashlib.sha256()
+    for name in AUDIT_SOURCES:
+        source = hashlib.sha256((ROOT / "recovery-audit" / name).read_bytes()).hexdigest()
+        digest.update(f"{name}:{source}\n".encode())
+    return digest.hexdigest()
+
+
+def audit_identity(binary):
+    with binary.open("rb") as stream:
+        executable = hashlib.file_digest(stream, "sha256").hexdigest()
+    return audit_source_sha256(), executable
+
+
+def replay_archive(root):
+    binary = native_audit_binary()
     try:
         result = subprocess.run(
             [str(binary), "replay-archive", str(root.resolve(strict=True))],
@@ -980,18 +925,7 @@ def replay_archive(root):
         raise RuntimeError(
             "native archive checker did not return its exact success contract"
         )
-    digest = hashlib.sha256()
-    for name in (
-        "CMakeLists.txt",
-        "history.cpp",
-        "history.hpp",
-        "journal.cpp",
-        "journal.hpp",
-        "main.cpp",
-    ):
-        source = hashlib.sha256((ROOT / "recovery-audit" / name).read_bytes()).hexdigest()
-        digest.update(f"{name}:{source}\n".encode())
-    if value["source_sha256"] != digest.hexdigest():
+    if value["source_sha256"] != audit_source_sha256():
         raise RuntimeError(
             "native archive checker source content differs; run make native-build"
         )

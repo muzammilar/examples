@@ -1,10 +1,33 @@
 #include "history.hpp"
+#include <array>
 #include <iostream>
 int main(int argc, char **argv) {
   try {
+    if (ducklab::history_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
+        ducklab::journal_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
+        ducklab::resource_source_sha256() != DUCKLAB_SOURCE_DIGEST)
+      throw std::runtime_error(
+          "compiled audit objects have different source identities");
     ducklab::json result;
     const std::string action = argc > 1 ? argv[1] : "";
-    if (action == "reconcile" && argc == 5)
+    if (action == "source-sha256" && argc == 2) {
+      if (!(std::cout << DUCKLAB_SOURCE_DIGEST << '\n' << std::flush))
+        throw std::runtime_error("source receipt write failed");
+      return 0;
+    }
+    if (action == "resource-summary" && argc == 2) {
+      std::string body;
+      std::array<char, 65536> block{};
+      while (std::cin.read(block.data(), block.size()) || std::cin.gcount()) {
+        if (body.size() + static_cast<std::size_t>(std::cin.gcount()) >
+            64 * 1024 * 1024)
+          throw std::runtime_error("resource input exceeds 64 MiB");
+        body.append(block.data(), static_cast<std::size_t>(std::cin.gcount()));
+      }
+      if (!std::cin.eof() || std::cin.bad())
+        throw std::runtime_error("resource input read failed");
+      result = ducklab::resource_summary(ducklab::json::parse(body));
+    } else if (action == "reconcile" && argc == 5)
       result = ducklab::reconcile(argv[2], argv[3], ducklab::load(argv[4]));
     else if (action == "legacy" && argc == 5)
       result =
@@ -17,8 +40,10 @@ int main(int argc, char **argv) {
     } else
       throw std::runtime_error(
           "usage: ducklab-history reconcile CSV HISTORY CONFIG | legacy CSV "
-          "HISTORY OPTIONS | witness-hashes ROOT | replay-archive ARCHIVE");
-    std::cout << result.dump(2) << '\n';
+          "HISTORY OPTIONS | witness-hashes ROOT | replay-archive ARCHIVE | "
+          "resource-summary < ARRAY | source-sha256");
+    if (!(std::cout << result.dump(2) << '\n' << std::flush))
+      throw std::runtime_error("audit output failed");
     return 0;
   } catch (const std::exception &error) {
     std::cerr << "ducklab-history: " << error.what() << '\n';

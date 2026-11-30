@@ -24,13 +24,13 @@ make check-controls
 make native-replay ARCHIVE=results/<run>/archive-verification-<id>
 ```
 
-The lock pins LLVM 22.1.8 and nlohmann JSON 3.12.0. macOS SHA256 uses the system
+The lock pins LLVM 22.1.8, nlohmann JSON 3.12.0 and Boost 1.91 headers. macOS SHA256 uses the system
 CommonCrypto SDK. Linux requires OpenSSL 3 development files and is unverified
 here. All build output stays in this example's ignored `.build/recovery-audit/`.
 No guest binary is built or copied by this host integration.
 
 `native-replay` calls the real `production.py replay-archive` command. Make also
-builds the checker before `check-controls`, `retire-failed-suite` and `docker-down`.
+builds the checker before `check-controls`, `crash-test`, `retire-failed-suite` and `docker-down`.
 Thus a clean checkout, or cleanup after removing `.build/`, needs the C++
 toolchain before deletion authorization can run. An unavailable/failed build
 blocks cleanup; there is no fallback to the former Python archive implementation.
@@ -46,10 +46,11 @@ exact `passed`/`scope`/`source_sha256` keys, a strict boolean true, the native
 offline-replay scope and empty stderr. CMake embeds a digest of the exact
 production C++/header/CMake bytes; before accepting success, Python recomputes
 and compares that digest. The ordered inputs are `CMakeLists.txt`, `history.cpp`,
-`history.hpp`, `journal.cpp`, `journal.hpp` and `main.cpp`: SHA256 of each file,
-then SHA256 of the concatenated `filename:hex-digest\n` entries. Digest changes
-also change compilation flags on every production target, forcing a rebuild
-even when edited files retain equal/older timestamps. Nonzero exits include at most 3,000 stderr characters and keep
+`history.hpp`, `journal.cpp`, `journal.hpp`, `main.cpp` and `resource_summary.cpp`.
+CMake hashes each file and then hashes the ordered file names and digests.
+Content-named build inputs and a receipt from each compiled source file prevent
+mixed objects when patched files retain older or equal timestamps.
+Nonzero exits include at most 3,000 stderr characters and keep
 the original subprocess exception chained. Timeout, malformed/duplicate JSON and
 wrong success contracts fail closed, without retries or resetting evidence.
 Future source inventories include the native oracle's C++/header/CMake files.
@@ -88,3 +89,14 @@ Verified offline on ARM64 macOS with LLVM 22.1.8 and Python 3.12.13:
 These are offline integration results. No new Docker/guest recovery lifecycle,
 production qualification or benchmark is claimed; all earlier good/bad outcomes
 and unrun limits remain in the main README and original reports.
+
+
+## Cgroup resource reduction
+
+The crash and full-test controllers collect the same native samples and delegate
+counter reduction to `ducklab-history resource-summary`. They verify the source
+and executable digest around reduction. The C++ path reproduced the Python
+output field for field across 12 retained streams and 23,372 samples on macOS,
+including CPU intervals, process resets, memory and virtual-disk measurements.
+CTest covers unavailable samples, resets, exact integer counters and malformed
+inputs. Live VM execution with this reducer remains unrun.

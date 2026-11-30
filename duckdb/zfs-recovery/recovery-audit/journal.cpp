@@ -8,6 +8,9 @@
 #include <system_error>
 #include <unistd.h>
 namespace ducklab {
+std::string_view journal_source_sha256() noexcept {
+  return DUCKLAB_SOURCE_DIGEST;
+}
 namespace {
 [[noreturn]] void system_error(const char *operation) {
   throw std::system_error(errno, std::generic_category(), operation);

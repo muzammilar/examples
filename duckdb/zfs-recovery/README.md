@@ -15,8 +15,9 @@ replication experiments, see the [dedicated ZFS lab](../../zfs/storage-lab/READM
 ## Quick start
 
 Prerequisites: ARM64 Docker with Compose v2, Python 3.11+, Make and `ssh-keygen`.
-Host archive replay also requires CMake and the repository’s pinned LLVM 22 dev
-shell (`EXAMPLES_LOAD_DOTENV=0 nix develop`); keep Python 3.11+ on its PATH. Linux
+Host archive replay and cgroup reporting require CMake, Boost headers and the
+repository’s pinned LLVM 22 dev shell (`EXAMPLES_LOAD_DOTENV=0 nix develop`).
+Keep Python 3.11+ on its PATH. Linux
 hosts also need OpenSSL 3 development files; that host build is unverified.
 `docker-down` builds this checker before deletion authorization, including from a
 clean checkout without `.build/`. An unavailable toolchain fails closed. Allow 8 GiB
@@ -636,7 +637,7 @@ transport binding end to end and activation remain pending review.
 
 - [`scripts/`](scripts/): lifecycle, fault and report controllers.
 - [`host-control/`](host-control/README.md): opt-in read-only fixture identity; no mutation authorization.
-- [`recovery-audit/`](recovery-audit/): active host archive replay oracle and opt-in journal APIs, with CMake/CTest.
+- [`recovery-audit/`](recovery-audit/): host archive replay, cgroup counter reduction and opt-in journal APIs, with CMake/CTest.
 - [`docs/archive-replay.md`](docs/archive-replay.md): active host archive replay, build requirements and validation.
 - [`tests/`](tests/): offline controller tests.
 - [`reports/`](reports/): compact tracked result summaries.

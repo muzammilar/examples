@@ -18,6 +18,9 @@
 #include <openssl/evp.h>
 #endif
 namespace ducklab {
+std::string_view history_source_sha256() noexcept {
+  return DUCKLAB_SOURCE_DIGEST;
+}
 namespace {
 [[noreturn]] void fail(const std::string &message) {
   throw std::runtime_error(message);
@@ -195,7 +198,7 @@ bool contains(const json &labels, const std::string &label) {
 using LegacyRange = std::pair<std::int64_t, std::int64_t>;
 
 std::map<LegacyRange, std::string> legacy_acknowledgements(const fs::path &root,
-                                                          const json &labels) {
+                                                           const json &labels) {
   std::map<LegacyRange, std::string> acknowledged;
   for (const auto &label_json : labels) {
     auto label = label_json.get<std::string>();
