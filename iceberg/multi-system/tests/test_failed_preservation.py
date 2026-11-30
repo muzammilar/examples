@@ -1,6 +1,7 @@
 """Preservation must fail closed on changed evidence and unknown runtime state."""
 
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -75,7 +76,34 @@ class FailedPreservation(unittest.TestCase):
                 with self.subTest(name=name), self.assertRaises(RuntimeError):
                     preservation.local_path(root, name)
 
-    def test_corrupt_preserved_source_and_artifacts_are_rejected(self):
+    def test_replay_rejects_tied_attempts_and_a_nonregular_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            case = root / str(uuid.uuid4())
+            receipts = case / preservation.DIRECTORY
+            for _ in range(2):
+                attempt = receipts / str(uuid.uuid4())
+                attempt.mkdir(parents=True)
+                (attempt / "invocation.json").write_text(
+                    json.dumps(
+                        {
+                            "run_id": case.name,
+                            "archive_id": attempt.name,
+                            "started_ns": 5,
+                        }
+                    )
+                )
+            with patch.object(preservation.cleanup, "results_root", return_value=root):
+                with self.assertRaisesRegex(
+                    RuntimeError, "timestamps are invalid or tied"
+                ):
+                    preservation.replay(case)
+            fifo = attempt / "receipt.json"
+            os.mkfifo(fifo)
+            with self.assertRaisesRegex(RuntimeError, "receipt must be a regular file"):
+                preservation.read_receipt(fifo, case)
+
+    def test_original_seals_and_stopped_process_identity(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             case = root / "6191b730-b1aa-4cbf-8371-13952cf26a54"
@@ -95,6 +123,7 @@ class FailedPreservation(unittest.TestCase):
                     "run_id": case.name,
                     "project": preservation.control.PROJECT,
                     "kind": "iceberg-compactor-crash",
+                    "created_ns": 1,
                     "source_sha256": files,
                 },
             )
@@ -151,6 +180,43 @@ class FailedPreservation(unittest.TestCase):
                     )
                 )
                 with self.assertRaisesRegex(RuntimeError, "original artifact changed"):
+                    preservation.original_evidence(case)
+
+                save(
+                    "failure.json", {"passed": False, "native_storage_preserved": True}
+                )
+                actor = case / "processes/verifier"
+                actor.mkdir(parents=True)
+                (case / "maintenance").mkdir()
+                launch = "processes/verifier/launch.json"
+                save(launch, {"run_id": case.name, "invocation": "verifier"})
+                original = json.loads((case / "original-seal.json").read_text())
+                original["files"][launch] = {
+                    "sha256": digest(case / launch),
+                    "bytes": (case / launch).stat().st_size,
+                }
+                save("original-seal.json", original)
+                plan["original_seal"]["sha256"] = digest(case / "original-seal.json")
+                record = {
+                    "id": "a" * 64,
+                    "image_id": "sha256:" + "b" * 64,
+                    "restart_count": 9007199254740993,
+                    "state": {
+                        "StartedAt": "2026-11-22T12:00:00Z",
+                        "FinishedAt": "2026-11-22T12:01:00Z",
+                        "Running": False,
+                        "Pid": 0,
+                        "ExitCode": 0,
+                    },
+                }
+                save("processes/verifier/started.json", record)
+                save("processes/verifier/ended.json", record)
+                self.assertEqual(
+                    len(preservation.original_evidence(case)["clients"]), 1
+                )
+                record["restart_count"] = 9007199254740992.0
+                save("processes/verifier/ended.json", record)
+                with self.assertRaisesRegex(RuntimeError, "expected bounded integer"):
                     preservation.original_evidence(case)
 
     def test_runtime_listing_error_never_proves_container_absence(self):

@@ -6,13 +6,18 @@ do not synthesize missing operational evidence or make a failed run pass.
 
 import argparse
 import fcntl
+import hashlib
+import json
+import os
 from pathlib import Path
+import stat
 import time
 import uuid
 
 import cold_cleanup
 import cold_readback
 import cold_storage
+from compound_archive import run_evidence_checker
 import recovery_cleanup as cleanup
 import recovery_control as control
 
@@ -20,8 +25,13 @@ PLANS = control.ROOT / "config/failed-preservation-plans.json"
 DIRECTORY = "preservation-receipts"
 
 
+def read_plans():
+    body = cleanup.regular(PLANS, control.ROOT).read_bytes()
+    return json.loads(body), hashlib.sha256(body).hexdigest()
+
+
 def plan_for(case):
-    plans = cleanup.load(PLANS, control.ROOT)
+    plans, _ = read_plans()
     return plans.get(case.name)
 
 
@@ -30,13 +40,6 @@ def local_path(root, name):
     if path.is_absolute() or not path.parts or ".." in path.parts:
         raise RuntimeError("preservation reference escaped its owner")
     return cleanup.regular(root / path, root)
-
-
-def pinned(root, reference):
-    path = local_path(root, reference["file"])
-    if cleanup.digest(path) != reference["sha256"]:
-        raise RuntimeError("reviewed preservation input changed: " + reference["file"])
-    return cleanup.load(path, root)
 
 
 def controller_source(name):
@@ -64,114 +67,20 @@ def controller_source(name):
     return target
 
 
-def original_evidence(value):
-    case = cleanup.regular(Path(value).resolve(), cleanup.results_root())
-    plan = plan_for(case)
+def original_evidence(value, *, plan=None):
+    case = cleanup.regular(Path(value).absolute(), cleanup.results_root())
+    if plan is None:
+        plan = plan_for(case)
     if not plan or local_path(control.ROOT, plan["case"]) != case:
         raise RuntimeError("failed run has no matching reviewed preservation plan")
-    metadata = cleanup.load(case / "case.json", case)
-    failure = cleanup.load(case / "failure.json", case)
-    if (
-        cleanup.digest(case / "case.json") != plan["case_sha256"]
-        or metadata["run_id"] != case.name
-        or metadata["project"] != control.PROJECT
-        or metadata["kind"] not in cleanup.CASE_KINDS
-        or failure.get("passed") is not False
-        or failure.get("native_storage_preserved") is not True
-        or (case / "result.json").exists()
-    ):
-        raise RuntimeError(
-            "original failed identity, verdict or storage status changed"
-        )
-    source = pinned(case, plan["source_seal"])
-    original = pinned(case, plan["original_seal"])
-    if (
-        source["run_id"] != case.name
-        or original["run_id"] != case.name
-        or source["case_sha256"] != plan["case_sha256"]
-        or source["files"] != metadata["source_sha256"]
-        or not original["files"]
-    ):
-        raise RuntimeError("original source/artifact seal differs from failed case")
-    source_root = local_path(case, plan["source_seal"]["source_root"])
-    for name, sha in source["files"].items():
-        if cleanup.digest(local_path(source_root, name)) != sha:
-            raise RuntimeError("preserved original source changed")
-    for name, expected in original["files"].items():
-        path = local_path(case, name)
-        if (
-            cleanup.digest(path) != expected["sha256"]
-            or path.stat().st_size != expected["bytes"]
-        ):
-            raise RuntimeError("preserved original artifact changed")
-    original_dirs = {
-        str(Path(n).parent) for n in original["files"] if n.endswith("/launch.json")
-    }
-    clients, found = [], set()
-    for parent in ("processes", "maintenance"):
-        for directory in sorted((case / parent).iterdir()):
-            cleanup.regular(directory, case)
-            relative = str(directory.relative_to(case))
-            launch, started, ended = [
-                cleanup.load(directory / name, case)
-                for name in ("launch.json", "started.json", "ended.json")
-            ]
-            if relative in original_dirs:
-                found.add(relative)
-            elif (
-                parent != "processes"
-                or launch["service"] != "recovery-tools"
-                or launch["command"] != "recovery-verify"
-            ):
-                raise RuntimeError(
-                    "later failed-case actor is not a read-only verifier"
-                )
-            if (
-                launch["run_id"] != case.name
-                or launch["invocation"] != directory.name
-                or any(
-                    ended[k] != started[k] for k in ("id", "image_id", "restart_count")
-                )
-                or ended["state"]["StartedAt"] != started["state"]["StartedAt"]
-                or ended["state"]["Running"]
-                or ended["state"]["Pid"] != 0
-            ):
-                raise RuntimeError(
-                    "failed-case actor identity or terminal fence differs"
-                )
-            clients.append(
-                {
-                    "directory": relative,
-                    "launch": launch,
-                    "record": {
-                        k: ended[k]
-                        for k in ("id", "image_id", "state", "restart_count")
-                    },
-                }
-            )
-    if (
-        not original_dirs
-        or found != original_dirs
-        or len({v["record"]["id"] for v in clients}) != len(clients)
-    ):
-        raise RuntimeError("original actor registry is incomplete or duplicated")
-    files, latest = {}, metadata["created_ns"]
-    for path in sorted(case.rglob("*")):
-        relative = path.relative_to(case)
-        if relative.parts[0] == DIRECTORY:
-            continue
-        cleanup.regular(path, case)
-        if path.is_file():
-            files[str(relative)] = cleanup.digest(path)
-            if path.suffix in (".json", ".jsonl"):
-                latest = max(latest, cleanup.event_time(path))
-    return {
-        "metadata": metadata,
-        "plan": plan,
-        "files": files,
-        "clients": clients,
-        "latest_operation_ns": latest,
-    }
+    return run_evidence_checker(
+        ["--failed-preservation", str(case)],
+        request={
+            "plan": plan,
+            "project": control.PROJECT,
+            "kinds": sorted(cleanup.CASE_KINDS),
+        },
+    )
 
 
 def fingerprint(case):
@@ -307,24 +216,28 @@ def native_fences(case, clients):
 
 def archive(case):
     """Read-only publication; no teardown hook consumes this receipt yet."""
-    case = Path(case).resolve()
-    evidence = original_evidence(case)
+    case = Path(case).absolute()
+    plans, plan_sha256 = read_plans()
+    evidence = original_evidence(case, plan=plans.get(case.name, {}))
     proof = preservation(case, evidence)
+    sources = control.sources()
+    if sources.get(str(PLANS.relative_to(control.ROOT))) != plan_sha256:
+        raise RuntimeError("preservation plan changed before source capture")
     directory = cleanup.regular(case / DIRECTORY / str(uuid.uuid4()), case)
     directory.mkdir(parents=True)
     invocation = {
         "run_id": case.name,
         "archive_id": directory.name,
         "started_ns": time.time_ns(),
-        "plan_sha256": cleanup.digest(PLANS),
-        "source_sha256": control.sources(),
+        "plan_sha256": plan_sha256,
+        "source_sha256": sources,
     }
     control.save(directory / "invocation.json", invocation)
     try:
         for name, sha in invocation["source_sha256"].items():
             source = controller_source(name)
             data = source.read_bytes()
-            if cleanup.digest(source) != sha:
+            if hashlib.sha256(data).hexdigest() != sha:
                 raise RuntimeError("controller source changed before preservation")
             destination = local_path(directory, "controller-source/" + name)
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -335,7 +248,8 @@ def archive(case):
         fences = native_fences(case, evidence["clients"])
         # Recheck the source and entire original witness after the external proof.
         if (
-            original_evidence(case) != evidence
+            cleanup.digest(PLANS) != plan_sha256
+            or original_evidence(case, plan=evidence["plan"]) != evidence
             or control.sources() != invocation["source_sha256"]
         ):
             raise RuntimeError("evidence or controller changed during preservation")
@@ -368,24 +282,44 @@ def archive(case):
     return directory / "receipt.json"
 
 
+def read_receipt(path, case):
+    path = cleanup.regular(path, case)
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise RuntimeError("preservation receipt must be a regular file")
+        limit = 4 * 1024 * 1024
+        data = stream.read(limit + 1)
+        if len(data) > limit:
+            raise RuntimeError("preservation receipt exceeds 4 MiB")
+    return json.loads(data)
+
+
 def replay(case):
     """Recheck the latest receipt offline; any newer incomplete attempt blocks it."""
-    case = cleanup.regular(Path(case).resolve(), cleanup.results_root())
+    case = cleanup.regular(Path(case).absolute(), cleanup.results_root())
     attempts = []
+    starts = set()
     for directory in (case / DIRECTORY).glob("*"):
         cleanup.regular(directory, case)
         cleanup.valid_uuid(directory.name)
-        invocation = cleanup.load(directory / "invocation.json", case)
+        if not directory.is_dir():
+            raise RuntimeError("preservation attempt must be a directory")
+        invocation = read_receipt(directory / "invocation.json", case)
         if (
             invocation["run_id"] != case.name
             or invocation["archive_id"] != directory.name
         ):
             raise RuntimeError("preservation invocation identity differs")
-        attempts.append((invocation["started_ns"], directory, invocation))
+        started = invocation["started_ns"]
+        if type(started) is not int or started <= 0 or started in starts:
+            raise RuntimeError("preservation attempt timestamps are invalid or tied")
+        starts.add(started)
+        attempts.append((started, directory, invocation))
     if not attempts:
         raise RuntimeError("failed case has no completed preservation receipt")
     _, directory, invocation = max(attempts)
-    receipt = cleanup.load(directory / "receipt.json", case)
+    receipt = read_receipt(directory / "receipt.json", case)
     if (
         receipt.get("passed") is not False
         or receipt.get("original_status") != "failed"
@@ -393,10 +327,12 @@ def replay(case):
         or receipt.get("teardown_authorized") is not False
         or receipt.get("run_id") != case.name
         or receipt.get("invocation") != invocation
-        or invocation["plan_sha256"] != cleanup.digest(PLANS)
     ):
         raise RuntimeError("preservation receipt is incomplete or changed its verdict")
-    evidence = original_evidence(case)
+    plans, plan_sha256 = read_plans()
+    if invocation["plan_sha256"] != plan_sha256:
+        raise RuntimeError("preservation receipt plan changed")
+    evidence = original_evidence(case, plan=plans.get(case.name, {}))
     proof = preservation(case, evidence)
     if (
         receipt["artifacts"] != evidence["files"]

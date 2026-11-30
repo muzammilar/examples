@@ -54,7 +54,9 @@ json identity(const json &record) {
                       record.at("restart_count"),
                       record.at("state").at("StartedAt")});
 }
-void fenced(const json &record) {
+} // namespace
+void require_stopped_process(const nlohmann::json &record) {
+  using namespace evidence_files;
   const auto &s = record.at("state");
   require(s.at("Running") == false && integer(s.at("Pid")) == 0 &&
               integer(s.at("ExitCode")) >= 0 &&
@@ -69,6 +71,7 @@ void fenced(const json &record) {
                                std::regex("sha256:[0-9a-f]{64}")),
           "positive stopped-process identity is required");
 }
+namespace {
 std::int64_t event_time(const fs::path &path, const fs::path &root,
                         const json &files) {
   const auto data = bound_bytes(path, root, files);
@@ -96,14 +99,14 @@ std::int64_t event_time(const fs::path &path, const fs::path &root,
   }
 }
 } // namespace
-json inventory(const fs::path &case_path) {
+json inventory(const fs::path &case_path, std::string_view excluded) {
   require(fs::is_directory(owned(case_path, case_path)),
           "missing case directory");
   json files = json::object();
   for (fs::recursive_directory_iterator entry(case_path), end; entry != end;
        ++entry) {
     const auto relative = entry->path().lexically_relative(case_path);
-    if (*relative.begin() == "compound-archives") {
+    if (relative.begin()->string() == excluded) {
       if (entry->is_directory())
         entry.disable_recursion_pending();
       continue;
@@ -116,6 +119,16 @@ json inventory(const fs::path &case_path) {
       files[relative.generic_string()] = digest(entry->path(), case_path);
   }
   return files;
+}
+std::int64_t latest_operation(const fs::path &case_path, const json &files,
+                              std::int64_t latest) {
+  for (const auto &[name, unused] : files.items()) {
+    (void)unused;
+    const fs::path path(name);
+    if (path.extension() == ".json" || path.extension() == ".jsonl")
+      latest = std::max(latest, event_time(case_path / path, case_path, files));
+  }
+  return latest;
 }
 json seal(const fs::path &case_path, const std::string &relative,
           const std::string &checksum, std::size_t count, const json &files,
@@ -161,7 +174,7 @@ json clients(const fs::path &case_path, const std::set<std::string> &originals,
                  started = load(directory / "started.json", case_path, files),
                  ended = load(directory / "ended.json", case_path, files);
       const auto relative = parent + "/" + name;
-      fenced(ended);
+      require_stopped_process(ended);
       require(launch.at("run_id") == run && launch.at("invocation") == name &&
                   identity(started) == identity(ended),
               "registered process identity/fence differs");
@@ -257,13 +270,8 @@ json original_evidence(const fs::path &input, const std::string &project) {
                 mounts[0].at("RW") == true,
             "storage failure/restart used different native storage");
   }
-  auto latest = integer(metadata.at("created_ns"));
-  for (const auto &[name, unused] : files.items()) {
-    (void)unused;
-    const fs::path p(name);
-    if (p.extension() == ".json" || p.extension() == ".jsonl")
-      latest = std::max(latest, event_time(case_path / p, case_path, files));
-  }
+  const auto latest =
+      latest_operation(case_path, files, integer(metadata.at("created_ns")));
   json failures = json::object();
   for (const auto name :
        {"case.json", "failure.json", "cleanup-errors.json",

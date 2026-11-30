@@ -23,6 +23,13 @@ proofs and saved process fences. A newer incomplete attempt blocks replay.
 Original source is preserved byte-for-byte; the controller's source is separately
 materialized, including only repository-tracked shared-source links.
 
+The original seal and process checks run in the local C++ evidence verifier.
+`make check-failed-preservation` rebuilt it and verified all 343 artifact hashes
+and 16 process records against the same saved receipt. The failure verdict and
+3,800,000-row restored proof survived replay unchanged. A control rejects
+rounded floating-point restart counts even when their values appear equal after
+conversion.
+
 The final publication and separate offline replay pass **224 controls**, with
 **76 original source files, 229 original artifacts, 343 total case artifacts and
 16 native process fences**. Both engines' restored proof reconciles **3,800,000

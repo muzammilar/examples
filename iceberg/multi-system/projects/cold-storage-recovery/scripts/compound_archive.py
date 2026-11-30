@@ -60,6 +60,7 @@ NATIVE_INPUTS = (
     "files.hpp",
     "prefault.cpp",
     "prefault.hpp",
+    "preservation.cpp",
 )
 
 
@@ -79,23 +80,28 @@ def _checker_identity():
 def original_evidence(value):
     """Read-only native proof of the original operational failure and its seals."""
     case = _case(value)
+    return run_evidence_checker([str(case), control.PROJECT])
+
+
+def run_evidence_checker(arguments, *, request=None):
     before = _checker_identity()
     receipt = subprocess.check_output(
         [str(BINARY), "--source-sha256"], text=True, timeout=30, env={}
     ).strip()
     if receipt != before[0] or _checker_identity() != before:
-        raise RuntimeError("Compound evidence checker is stale; rebuild it")
+        raise RuntimeError("Native evidence checker is stale; rebuild it")
     completed = subprocess.run(
-        [str(BINARY), str(case), control.PROJECT],
+        [str(BINARY), *arguments],
+        input=None if request is None else json.dumps(request, allow_nan=False),
         text=True,
         capture_output=True,
         timeout=120,
         env={},
     )
     if completed.returncode:
-        raise RuntimeError(completed.stderr.strip() or "Compound evidence check failed")
+        raise RuntimeError(completed.stderr.strip() or "Native evidence check failed")
     if _checker_identity() != before:
-        raise RuntimeError("Compound evidence checker changed during validation")
+        raise RuntimeError("Native evidence checker changed during validation")
     return json.loads(completed.stdout)
 
 
