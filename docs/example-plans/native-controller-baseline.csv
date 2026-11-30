@@ -15,14 +15,14 @@ flink/docker-compose-cluster,4,212,193,Python,planned,0
 flink/kubernetes-operator,5,368,332,Python,planned,0
 flink/single-node,2,96,87,Python,planned,0
 garage/s3-cluster,23,2710,2498,Rust,partial,139
-greptimedb/docker-compose-cluster,8,766,716,Rust,partial,105
-greptimedb/kubernetes-operator,17,2588,2444,Rust,partial,108
+greptimedb/docker-compose-cluster,8,766,716,Rust,partial,199
+greptimedb/kubernetes-operator,17,2588,2444,Rust,partial,202
 greptimedb/single-node,2,105,97,Rust,complete,105
 greptimedb/wal-bootstrap-reproducer,1,194,182,Rust,partial,0
 hadoop/metadata-ha,10,1212,1127,Python,planned,0
 hadoop/single-node,3,120,113,Python,planned,0
 iceberg/multi-system,16,7803,7318,C++,partial,315
-iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,planned,0
+iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,partial,138
 iceberg/multi-system/projects/compactor-recovery,4,2109,2005,C++,partial,546
 iceberg/multi-system/projects/duckdb-clickhouse,1,414,373,C++,partial,39
 iceberg/multi-system/projects/duckdb-clickhouse/clickhouse-scanner,9,2776,2623,C++,planned,0
@@ -39,7 +39,7 @@ mysql/customer-sharding,4,1160,1078,Python,planned,0
 mysql/ndb-cluster-docker-compose-cluster,4,1204,1123,Python,planned,0
 mysql/vitess-docker-compose-cluster,4,1117,1037,Python,planned,0
 object-storage,13,1800,1659,Rust,partial,0
-observability/clickstack-multi-instance,9,1584,1477,Rust,planned,0
+observability/clickstack-multi-instance,9,1584,1477,Rust,partial,204
 observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,378
 observability/incident-platforms/docker-compose,15,3637,3408,Rust,planned,0
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,planned,0
