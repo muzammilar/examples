@@ -28,7 +28,7 @@ iceberg/multi-system/projects/duckdb-clickhouse,1,414,373,C++,partial,39
 iceberg/multi-system/projects/duckdb-clickhouse/clickhouse-scanner,9,2776,2623,C++,planned,0
 iceberg/multi-system/projects/duckdb-clickhouse/http,2,297,265,C++,partial,48
 iceberg/multi-system/projects/duckdb-iceberg,7,1966,1849,C++,planned,0
-iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,0
+iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,77
 iceberg/trino-minio,2,269,240,C++,planned,0
 juicefs/dependency-recovery,11,1716,1607,Rust,partial,278
 kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,0
@@ -43,7 +43,7 @@ observability/clickstack-multi-instance,9,1584,1477,Rust,planned,0
 observability/greptime-victoria/single-node,13,2767,2598,Rust,planned,0
 observability/incident-platforms/docker-compose,15,3637,3408,Rust,planned,0
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,planned,0
-observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,planned,0
+observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,285
 observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,planned,0
 observability/three-signal-incident/docker-compose,12,2010,1870,Rust,partial,131
 ozone/s3-recovery,12,1702,1579,Rust,complete,1702
