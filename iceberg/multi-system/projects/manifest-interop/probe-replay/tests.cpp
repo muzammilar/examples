@@ -1,10 +1,14 @@
 #include "replay.hpp"
 
+#include <array>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string>
+#include <unistd.h>
 
 namespace {
 
@@ -124,11 +128,136 @@ void controls() {
       "overflowing checksum");
 }
 
+void snapshot_identity() {
+  namespace fs = std::filesystem;
+  auto pattern =
+      (fs::temp_directory_path() / "manifest-snapshot-XXXXXX").string();
+  const auto temporary = mkdtemp(pattern.data());
+  if (!temporary)
+    throw std::runtime_error("cannot create fixture");
+  struct Cleanup {
+    fs::path path;
+    ~Cleanup() {
+      std::error_code error;
+      fs::remove_all(path, error);
+    }
+  } cleanup{temporary};
+  const std::string run = "5742e029-c49e-4e57-8832-ddc6495e1e8d";
+  const std::string table = "c530feb6-32f9-4738-89bc-df2e8683c852";
+  const auto root = cleanup.path / run;
+  const auto metadata =
+      "s3://warehouse/lab/recovery_5742e029c49e4e578832ddc6495e1e8d-" + table +
+      "/metadata/v1.metadata.json";
+  const auto owned_prefix =
+      "/warehouse/lab/recovery_5742e029c49e4e578832ddc6495e1e8d-" + table +
+      "/metadata/";
+  constexpr std::int64_t exact = 9007199254740993LL;
+  const json snapshot{{"table_uuid", table},
+                      {"snapshot_id", exact},
+                      {"metadata_location", metadata}};
+  const auto save = [](const fs::path &path, const json &value) {
+    fs::create_directories(path.parent_path());
+    std::ofstream out(path);
+    out << value.dump();
+    if (!out)
+      throw std::runtime_error("fixture write failed");
+  };
+  const auto raw = [](const fs::path &path, const std::string &value) {
+    std::ofstream out(path);
+    out << value;
+    if (!out)
+      throw std::runtime_error("fixture write failed");
+  };
+  save(root / "invocation.json",
+       {{"snapshot", snapshot}, {"engine", "2.0.1"}, {"known_rows", 10000}});
+  json lanes = json::array();
+  for (const auto mode : {"healthy", "drop-data-manifest"}) {
+    const bool healthy = std::string_view(mode) == "healthy";
+    const auto relative =
+        "recovery-" + run + "/manifest-probe-" + (healthy ? "1" : "2");
+    const auto probe = root / relative;
+    const json start{{"run_id", run},
+                     {"mode", mode},
+                     {"snapshot", snapshot},
+                     {"config_sha256", "cfg"}};
+    save(probe / "started.json", start);
+    save(probe / "native-version.json", {{"native_engine_version", "v2.0.1"}});
+    auto report = healthy ? success : failure;
+    report["run_id"] = run;
+    report["mode"] = mode;
+    report["snapshot"] = snapshot;
+    report["config_sha256"] = "cfg";
+    report["native_engine_version"] = "v2.0.1";
+    report["error"] =
+        "Server returned nothing: " + owned_prefix + "manifest.avro";
+    save(probe / "result.json", report);
+    auto begin = intent;
+    begin["request_uri"] = owned_prefix + "manifest.avro";
+    auto end = begin;
+    end["action"] = "manifest-connection-closed";
+    end["ns"] = begin["ns"].get<std::int64_t>() + 1;
+    raw(probe / "requests.jsonl", healthy
+                                      ? line(with(begin, "action", "forward"))
+                                      : line(begin) + line(end));
+    const auto state = with(stopped, "ExitCode", healthy ? 0 : 1);
+    const json exit{{"id", mode},          {"state", state},
+                    {"image_id", "image"}, {"restart_count", 0},
+                    {"forced", false},     {"aborted", false}};
+    const auto process = root / "processes" / mode;
+    save(process / "launch.json", {{"role", "manifest-" + std::string(mode)},
+                                   {"run_id", run},
+                                   {"invocation", mode},
+                                   {"extra",
+                                    {{"RECOVERY_MANIFEST_MODE", mode},
+                                     {"RECOVERY_PROBE_METADATA", metadata},
+                                     {"RECOVERY_PROBE_SNAPSHOT", exact},
+                                     {"RECOVERY_PROBE_TABLE_UUID", table}}}});
+    save(process / "ended.json", exit);
+    save(process / "observation-1/state.json", exit);
+    save(process / "observation-1/logs-command.json", {{"exit_code", 0}});
+    raw(process / "observation-1/stderr.log", "");
+    json lane{{"mode", mode},
+              {"engine", "v2.0.1"},
+              {"probe", relative},
+              {"native_exit", exit},
+              {"passed", true},
+              {"native_query_passed", healthy},
+              {"backend_contract_passed", true}};
+    if (!healthy)
+      lane["expected_sql_error"] = true;
+    lanes.push_back(lane);
+  }
+  save(root / "result.json", {{"results", lanes},
+                              {"error", nullptr},
+                              {"cleanup_errors", json::array()},
+                              {"passed", true},
+                              {"reproduced_native_abort", false}});
+  if (!manifest::replay_case(root).at("passed").get<bool>())
+    throw std::runtime_error("large integral snapshot failed");
+  const std::array<std::pair<fs::path, json::json_pointer>, 4> boundaries{
+      {{root / "invocation.json", json::json_pointer("/snapshot/snapshot_id")},
+       {root / ("recovery-" + run) / "manifest-probe-1/started.json",
+        json::json_pointer("/snapshot/snapshot_id")},
+       {root / ("recovery-" + run) / "manifest-probe-1/result.json",
+        json::json_pointer("/snapshot/snapshot_id")},
+       {root / "processes/healthy/launch.json",
+        json::json_pointer("/extra/RECOVERY_PROBE_SNAPSHOT")}}};
+  for (const auto &[path, key] : boundaries) {
+    const auto original = json::parse(std::ifstream(path));
+    auto damaged = original;
+    damaged[key] = static_cast<double>(exact);
+    save(path, damaged);
+    rejected([&] { manifest::replay_case(root); }, "rounded snapshot ID");
+    save(path, original);
+  }
+}
+
 } // namespace
 
 int main() {
   try {
     controls();
+    snapshot_identity();
     return 0;
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

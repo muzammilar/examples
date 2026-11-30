@@ -1,9 +1,13 @@
 #include "report.hpp"
 
+#include <array>
 #include <cstdlib>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <nlohmann/json.hpp>
+#include <openssl/evp.h>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -58,6 +62,19 @@ void write(const fs::path &path, std::string_view bytes) {
   output << bytes;
   output.close();
   expect(static_cast<bool>(output), "Could not write test fixture");
+}
+
+std::string digest(const std::string &bytes) {
+  std::array<unsigned char, EVP_MAX_MD_SIZE> hash{};
+  unsigned length = 0;
+  expect(EVP_Digest(bytes.data(), bytes.size(), hash.data(), &length,
+                    EVP_sha256(), nullptr) == 1,
+         "SHA failed");
+  std::ostringstream out;
+  out << std::hex << std::setfill('0');
+  for (unsigned i = 0; i < length; ++i)
+    out << std::setw(2) << unsigned(hash[i]);
+  return out.str();
 }
 
 void workload() {
@@ -147,6 +164,32 @@ void compression() {
   expect(measurement.at("qualified_verification") == false &&
              measurement.at("encoded_parquet_chunk_compression_ratio") == 2.5,
          "Diagnostic storage measurement changed qualification");
+
+  auto metrics = json::parse(std::ifstream(storage));
+  constexpr std::int64_t exact = 9007199254740993LL;
+  metrics["snapshot"]["snapshot_id"] = exact;
+  proof["snapshot"]["snapshot_id"] = exact;
+  proof["storage_metrics"]["snapshot"]["snapshot_id"] = exact;
+  proof["storage_metrics"]["sha256"] = digest(metrics.dump());
+  write(storage, metrics.dump());
+  write(path / "verified.json", proof.dump());
+  recovery::operation_summary(fixture.scenario);
+  for (int boundary = 0; boundary < 3; ++boundary) {
+    auto damaged = proof;
+    auto measured = metrics;
+    const auto rounded = static_cast<double>(exact);
+    if (boundary == 0)
+      damaged["snapshot"]["snapshot_id"] = rounded;
+    else if (boundary == 1)
+      damaged["storage_metrics"]["snapshot"]["snapshot_id"] = rounded;
+    else
+      measured["snapshot"]["snapshot_id"] = rounded;
+    damaged["storage_metrics"]["sha256"] = digest(measured.dump());
+    write(storage, measured.dump());
+    write(path / "verified.json", damaged.dump());
+    rejected(fixture.scenario, "integer");
+  }
+  write(storage, metrics.dump());
 
   proof["config_sha256"] = "other";
   write(path / "verified.json", proof.dump());

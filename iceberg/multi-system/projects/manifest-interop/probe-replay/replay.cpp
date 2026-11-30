@@ -42,6 +42,12 @@ std::int64_t integer(const json &value, std::string_view key) {
   return field.get<std::int64_t>();
 }
 
+std::int64_t snapshot_id(const json &snapshot) {
+  const auto id = integer(snapshot, "snapshot_id");
+  require(id > 0, "Expected a positive integral snapshot ID");
+  return id;
+}
+
 bool flag(const json &value, std::string_view key) {
   return value.at(key).get<bool>();
 }
@@ -170,6 +176,8 @@ std::string matching_stderr(const fs::path &processes, std::string_view mode,
     if (string(launch, "role") != "manifest-" + std::string(mode))
       continue;
     require(found.empty(), "More than one process matches the probe mode");
+    require(integer(launch.at("extra"), "RECOVERY_PROBE_SNAPSHOT") > 0,
+            "Expected a positive integral launch snapshot ID");
     require(
         string(launch, "run_id") == run &&
             string(launch, "invocation") == directory.filename().string() &&
@@ -291,7 +299,7 @@ json replay_case(const fs::path &path) {
               metadata.ends_with(".metadata.json") &&
               metadata.substr(key_prefix.size()).find_first_of("/%\\?#\r\n") ==
                   metadata.npos &&
-              integer(snapshot, "snapshot_id") > 0,
+              snapshot_id(snapshot) > 0,
           "Invocation snapshot is outside the exact owned table");
   const auto engine = "v" + string(invocation, "engine");
   const auto rows = integer(invocation, "known_rows");
@@ -317,6 +325,7 @@ json replay_case(const fs::path &path) {
     const auto workload = real_directory(case_dir / ("recovery-" + run));
     const auto probe = real_directory(workload / fs::path(relative).filename());
     const auto started = load(probe / "started.json");
+    snapshot_id(started.at("snapshot"));
     require(load(probe / "native-version.json") ==
                     json{{"native_engine_version", engine}} &&
                 started.at("run_id") == run && started.at("mode") == mode &&
@@ -326,6 +335,7 @@ json replay_case(const fs::path &path) {
     if (fs::symlink_status(probe / "result.json").type() !=
         fs::file_type::not_found) {
       report = load(probe / "result.json");
+      snapshot_id(report.at("snapshot"));
       require(report.at("run_id") == run && report.at("mode") == mode &&
                   report.at("config_sha256") == started.at("config_sha256") &&
                   report.at("snapshot") == snapshot &&

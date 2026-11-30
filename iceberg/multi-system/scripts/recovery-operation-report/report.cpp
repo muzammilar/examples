@@ -76,6 +76,13 @@ Count count(const json &value) {
       "Expected a nonnegative integer in recovery evidence");
 }
 
+std::int64_t snapshot_id(const json &snapshot) {
+  const auto id = count(snapshot.at("snapshot_id"));
+  if (id == 0 || id > static_cast<Count>(INT64_MAX))
+    throw std::runtime_error("Expected positive bounded integral snapshot ID");
+  return static_cast<std::int64_t>(id);
+}
+
 void add(Count &total, Count amount = 1) {
   if (amount > std::numeric_limits<Count>::max() - total)
     throw std::runtime_error("Recovery count overflow");
@@ -156,7 +163,11 @@ void read_verifications(const fs::path &root, const fs::path &case_directory,
                                storage_path.string());
     const auto bytes = std::move(storage_body).str();
     const auto storage = json::parse(bytes);
-    if (!proven(storage.at("passed")) ||
+    const auto reference_id = snapshot_id(reference.at("snapshot"));
+    const auto storage_id = snapshot_id(storage.at("snapshot"));
+    const auto proof_id = snapshot_id(proof.at("snapshot"));
+    if (reference_id != proof_id || storage_id != proof_id ||
+        !proven(storage.at("passed")) ||
         reference.at("file") != storage_path.filename().string() ||
         reference.at("sha256") != sha256(bytes) ||
         reference.at("snapshot") != proof.at("snapshot") ||
