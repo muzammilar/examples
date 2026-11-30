@@ -116,3 +116,19 @@ native-check: native-build
 native-replay: native-build
 	@test -n "$(ARCHIVE)" || { echo 'Set ARCHIVE=results/<run>/archive-verification-<id>'; exit 1; }
 	python3 scripts/production.py replay-archive "$(ARCHIVE)"
+
+# Read-only native host observations; no existing mutation caller uses this path.
+.PHONY: native-host-build native-host-check native-fixture-identity
+native-host-build:
+	@test ! -L .build && test ! -L .build/host-control || { echo 'Refuse linked host build path'; exit 1; }
+	@mkdir -p .build/host-control
+	@test "$$(cd .build/host-control && pwd -P)" = "$$(pwd -P)/.build/host-control" || { echo 'Host build escaped owned space'; exit 1; }
+	cmake -S host-control -B .build/host-control -DCMAKE_BUILD_TYPE=Debug
+	cmake --build .build/host-control --parallel 1
+
+native-host-check: native-host-build
+	ctest --test-dir .build/host-control --output-on-failure
+
+native-fixture-identity: native-host-build
+	@test -n "$(EVIDENCE)" || { echo 'Set EVIDENCE=.build/host-control/fixture-<unique-id> and DUCKLAB_DOCKER_HOST=unix:///local/docker.sock'; exit 1; }
+	.build/host-control/ducklab-host fixture-identity "$(EVIDENCE)"

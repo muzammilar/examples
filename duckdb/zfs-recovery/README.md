@@ -569,9 +569,18 @@ Guest workloads, exports and the VM entry point still use Python. No whole
 Python file has been retired; historical live results retain their original
 sources and do not qualify the new host integration's complete live lifecycle.
 
+## Read-only fixture identity
+
+The optional [`host-control/`](host-control/README.md) command observes the local
+Docker daemon and both VM container/volume identities before and after its read
+sequence. It retains raw evidence and preserves the legacy volume identity shape.
+It does not replace current Python mutation, registration or teardown callers;
+transport binding end to end and activation remain pending review.
+
 ## File organization
 
 - [`scripts/`](scripts/): lifecycle, fault and report controllers.
+- [`host-control/`](host-control/README.md): opt-in read-only fixture identity; no mutation authorization.
 - [`recovery-audit/`](recovery-audit/): active host archive replay oracle and opt-in journal APIs, with CMake/CTest.
 - [`docs/archive-replay.md`](docs/archive-replay.md): active host archive replay, build requirements and validation.
 - [`tests/`](tests/): offline controller tests.
