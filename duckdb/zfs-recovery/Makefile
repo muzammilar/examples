@@ -1,6 +1,7 @@
 export PYTHONPATH := $(CURDIR)/scripts:$(CURDIR)/tests
 SHELL := /bin/sh
-COMPOSE := docker compose
+.DEFAULT_GOAL := keys
+override COMPOSE := docker compose --project-name duckdb-zfs-recovery --project-directory "$(CURDIR)"
 LOCAL_UID := $(shell id -u)
 LOCAL_GID := $(shell id -g)
 export LOCAL_UID LOCAL_GID
@@ -23,15 +24,18 @@ export LIVE_BATCH_ROWS LIVE_WRITE_DELAY_S
 ARCHIVE_RUNTIME ?= python
 export ARCHIVE_RUNTIME
 override export DUCKLAB_ARCHIVE_IMAGE_REF := duckdb-zfs-archive-controller:dev
-RUN := $(COMPOSE) run --rm --name duckdb-zfs-recovery-controller controller
+override RUN := $(COMPOSE) run --rm --name duckdb-zfs-recovery-controller controller
 .NOTPARALLEL:
 .PHONY: docker-up up test disk-test crash-test replica-test benchmark status cli down docker-down keys check-controls test-production report-production verify-archives check-native-export check-native-fencing retire-failed-suite
-.PHONY: boot-profile-check
-keys:
+.PHONY: boot-profile-check key-path-check
+key-path-check:
+	python3 scripts/production.py key-path-check
+
+keys: key-path-check
 	@mkdir -p state/ssh "$(RESULTS_DIR)"
 	@test -f state/ssh/id_ed25519 || ssh-keygen -q -t ed25519 -N '' -f state/ssh/id_ed25519
 
-boot-profile-check:
+boot-profile-check: native-build
 	python3 scripts/production.py boot-profile-check
 
 docker-up: boot-profile-check keys
@@ -63,15 +67,15 @@ crash-test: native-build boot-profile-check
 
 check-controls: native-build
 	python3 -m unittest discover -s app -p 'test_*.py'
-	python3 -m unittest test_production
+	python3 -m unittest test_production test_runtime_admission
 
-check-native-export:
+check-native-export: key-path-check
 	$(COMPOSE) run --rm --entrypoint /opt/venv/bin/python controller /opt/lab/app/export_control.py
 
-check-native-fencing:
+check-native-fencing: key-path-check
 	$(COMPOSE) run --rm --entrypoint /opt/venv/bin/python controller /opt/lab/app/fencing_control.py
 
-retire-failed-suite: native-build
+retire-failed-suite: native-build key-path-check
 	@test -n "$(FAILED_SUITE)" || { echo 'Set FAILED_SUITE=results/<run>/full-suite-<id>'; exit 1; }
 	python3 scripts/production.py retire-failed-suite "$(FAILED_SUITE)"
 
@@ -93,14 +97,15 @@ benchmark: boot-profile-check
 	$(RUN) benchmark
 	$(MAKE) verify-archives
 
-status:
+status: key-path-check
 	$(COMPOSE) ps --all
 	$(RUN) status
 
-cli:
+cli: key-path-check
 	$(COMPOSE) exec primary ssh -i /keys/id_ed25519 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -p 2222 lab@127.0.0.1
 
-down:
+down: native-build
+	python3 scripts/production.py down-preflight
 	$(RUN) down
 
 docker-down: native-build
@@ -111,7 +116,7 @@ docker-down: native-build
 	  if [ -n "$$archive_image" ]; then docker image rm "$$archive_image"; fi
 	@if docker image inspect duckdb-zfs-lab:dev >/dev/null 2>&1; then docker image rm duckdb-zfs-lab:dev; fi
 	python3 scripts/production.py verify-teardown
-	@rm -f state/ssh/id_ed25519 state/ssh/id_ed25519.pub
+	@python3 scripts/production.py key-path-check && rm -f state/ssh/id_ed25519 state/ssh/id_ed25519.pub
 	@rmdir state/ssh state 2>/dev/null || true
 
 # Build the active host archive oracle; guest controllers remain Python.

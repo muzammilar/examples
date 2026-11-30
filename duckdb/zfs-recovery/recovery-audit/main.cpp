@@ -7,7 +7,8 @@ int main(int argc, char **argv) {
         ducklab::availability_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
         ducklab::journal_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
         ducklab::resource_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
-        ducklab::retirement_source_sha256() != DUCKLAB_SOURCE_DIGEST)
+        ducklab::retirement_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
+        ducklab::runtime_source_sha256() != DUCKLAB_SOURCE_DIGEST)
       throw std::runtime_error(
           "compiled audit objects have different source identities");
     ducklab::json result;
@@ -19,7 +20,8 @@ int main(int argc, char **argv) {
     }
     const bool publication = action == "live-publication" && argc == 4;
     if (publication || (argc == 2 && (action == "resource-summary" ||
-                                      action == "availability"))) {
+                                      action == "availability" ||
+                                      action == "runtime-admission"))) {
       std::string body;
       std::array<char, 65536> block{};
       while (std::cin.read(block.data(), block.size()) || std::cin.gcount()) {
@@ -33,6 +35,8 @@ int main(int argc, char **argv) {
       const auto request = ducklab::json::parse(body);
       if (publication)
         result = ducklab::live_publication(argv[2], argv[3], request);
+      else if (action == "runtime-admission")
+        result = ducklab::runtime_admission(request);
       else
         result = action == "availability" ? ducklab::availability(request)
                                           : ducklab::resource_summary(request);
@@ -59,7 +63,8 @@ int main(int argc, char **argv) {
           "prepare-retirement OWNER SUITE | validate-retirement OWNER SUITE | "
           "verify-live-case OWNER CASE | "
           "live-publication OWNER CASE < OBJECT | "
-          "resource-summary < ARRAY | availability < OBJECT | source-sha256");
+          "resource-summary < ARRAY | availability < OBJECT | "
+          "runtime-admission < OBJECT | source-sha256");
     if (!(std::cout << result.dump(2) << '\n' << std::flush))
       throw std::runtime_error("audit output failed");
     return 0;

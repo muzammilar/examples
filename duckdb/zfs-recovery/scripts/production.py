@@ -9,6 +9,7 @@ from pathlib import Path
 import platform
 import resource
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -21,7 +22,10 @@ import history
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "duckdb-zfs-recovery"
-COMPOSE = ["docker", "compose", "--profile", "tools"]
+COMPOSE = [
+    "docker", "compose", "--project-name", PROJECT, "--project-directory", str(ROOT),
+    "--profile", "tools",
+]
 CONTROLLER_SERVICES = ("controller", "live-controller", "archive-controller")
 ARCHIVE_IMAGE = "duckdb-zfs-archive-controller:dev"
 AUDIT_SOURCES = (
@@ -34,6 +38,7 @@ AUDIT_SOURCES = (
     "main.cpp",
     "resource_summary.cpp",
     "retirement.cpp",
+    "runtime_admission.cpp",
 )
 
 
@@ -49,45 +54,70 @@ def run(command, timeout=60, *, env=None):
     ).stdout.strip()
 
 
+def runtime_admission(mode, **request):
+    return reduce_audit("runtime-admission", {"mode": mode, **request})
+
+
 def inspect(name):
     value = json.loads(run(["docker", "inspect", name]))[0]
-    labels = value["Config"].get("Labels", {})
-    if (
-        labels.get("com.docker.compose.project") != PROJECT
-        or Path(labels.get("com.docker.compose.project.working_dir", "")).resolve()
-        != ROOT
-    ):
-        raise RuntimeError("container does not belong to this example")
-    return value
+    return runtime_admission(
+        "owned-container",
+        container=value,
+        project=PROJECT,
+        root=str(ROOT),
+        cwd=str(Path.cwd()),
+    )
+
+
+def key_path_check():
+    """Keys stay beneath real example-owned directories; missing state is valid."""
+    directories = [*reversed((ROOT, *ROOT.parents)), ROOT / "state", ROOT / "state/ssh"]
+    for path in directories:
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISDIR(info.st_mode):
+            raise RuntimeError(
+                "refuse linked or non-directory key ancestry: " + str(path)
+            )
+    for name in ("id_ed25519", "id_ed25519.pub"):
+        path = ROOT / "state/ssh" / name
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            continue
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise RuntimeError("refuse linked or non-regular lab key: " + str(path))
+
+
+def compose_request():
+    key_path_check()
+    if os.environ.get("COMPOSE_PROJECT_NAME") not in (None, "", PROJECT):
+        raise RuntimeError("expected this example's Compose project")
+    compose = json.loads(run(COMPOSE + ["config", "--format", "json"]))
+    return {"project": PROJECT, "compose": compose}
+
+
+def guest_owners():
+    owners = run(COMPOSE + ["ps", "--all", "--quiet", "primary", "standby"]).split()
+    return [inspect(identity) for identity in owners]
 
 
 def boot_profile_check():
-    compose = json.loads(run(COMPOSE + ["config", "--format", "json"]))
-    if compose["name"] != PROJECT:
-        raise RuntimeError("expected this example's Compose project")
-    legacy = ["python3", "/opt/lab/boot.py"]
-    native = ["/opt/lab/ducklab-vm-boot", "--run"]
-    stages = {"default": legacy, "python-runtime": legacy, "native-runtime": native}
-    expected = {}
-    for role in ("primary", "standby"):
-        service = compose["services"][role]
-        entrypoint = service.get("entrypoint")
-        if entrypoint is None:
-            entrypoint = stages.get(service["build"].get("target") or "default")
-        if entrypoint not in (legacy, native):
-            raise RuntimeError("unrecognized VM boot entrypoint for " + role)
-        expected[role] = entrypoint
-    if expected["primary"] != expected["standby"]:
-        raise RuntimeError("both guests must use the same selected boot profile")
-    owners = run(COMPOSE + ["ps", "--all", "--quiet", "primary", "standby"]).split()
-    for identity in owners:
-        config = inspect(identity)["Config"]
-        role = config["Labels"]["com.docker.compose.service"]
-        if role not in expected or config.get("Entrypoint") != expected[role]:
-            raise RuntimeError(
-                "existing guest belongs to a different boot profile. "
-                "Preserve its disks and use an explicit handoff."
-            )
+    request = compose_request()
+    # Reject a conflicting selection before inspecting existing owners.
+    runtime_admission("boot-profile", **request, containers=[])
+    runtime_admission("boot-profile", **request, containers=guest_owners())
+
+
+def cleanup_compose_check():
+    runtime_admission("cleanup-compose", **compose_request())
+
+
+def down_preflight():
+    cleanup_compose_check()
+    guest_owners()
 
 
 def state(value):
@@ -293,6 +323,7 @@ def availability(root):
 
 
 def crash():
+    key_path_check()
     host_started = time.monotonic()
     host_cpu_before = resource.getrusage(resource.RUSAGE_SELF)
     child_cpu_before = resource.getrusage(resource.RUSAGE_CHILDREN)
@@ -525,21 +556,7 @@ def fixture_identity():
     values = json.loads(
         run(["docker", "volume", "inspect", PROJECT + "_primary", PROJECT + "_standby"])
     )
-    identity = {}
-    for value in values:
-        labels = value.get("Labels") or {}
-        role = labels.get("com.docker.compose.volume")
-        if labels.get("com.docker.compose.project") != PROJECT or role not in (
-            "primary",
-            "standby",
-        ):
-            raise RuntimeError("unowned native fixture volume")
-        identity[role] = {
-            key: value[key] for key in ("Name", "CreatedAt", "Mountpoint")
-        }
-    if set(identity) != {"primary", "standby"}:
-        raise RuntimeError("complete native fixture identity required")
-    return identity
+    return runtime_admission("volumes", project=PROJECT, volumes=values)
 
 
 def registered_bases(identity):
@@ -585,6 +602,7 @@ def file_sha256(path):
 
 
 def native_fences():
+    key_path_check()
     code = "import sys,json;sys.path.insert(0,'/opt/lab/app');import archive_verify;print(json.dumps(archive_verify.fences()))"
     return json.loads(
         run(
@@ -670,6 +688,7 @@ def retire_failed_suite(suite):
 
 
 def teardown_guard():
+    cleanup_compose_check()
     for identity in run(
         [
             "docker",
@@ -861,22 +880,23 @@ def archive_launch_identity(name, service, image):
     ids = run(
         ["docker", "ps", "-aq", "--no-trunc", "--filter", "name=^/" + name + "$"]
     ).split()
-    if not ids:
-        return None
+    # Lookup cardinality is checked before any ID is passed to Docker inspect.
     if len(ids) != 1:
-        raise RuntimeError("archive controller lookup is ambiguous")
-    container = inspect(ids[0])
-    if (
-        container["Id"] != ids[0]
-        or container["Name"] != "/" + name
-        or container["Config"]["Labels"].get("com.docker.compose.service") != service
-        or (image is not None and container["Image"] != image)
-    ):
-        raise RuntimeError("archive controller differs from the registered launch")
-    return container
+        return runtime_admission(
+            "launch", ids=ids, name=name, service=service, image=image
+        )
+    return runtime_admission(
+        "launch",
+        ids=ids,
+        name=name,
+        service=service,
+        image=image,
+        container=inspect(ids[0]),
+    )
 
 
 def verify_archives():
+    key_path_check()
     archive_mode = archive_runtime_mode()
     service = "controller"
     selected_image = None
@@ -991,6 +1011,7 @@ def verify_archives():
 
 
 def full_test():
+    key_path_check()
     archive_mode = archive_runtime_mode()
     include_guest_archive = archive_mode == "cpp"
     base = (ROOT / os.environ.get("RESULTS_DIR", "results/manual")).resolve()
@@ -1136,6 +1157,8 @@ if __name__ == "__main__":
         choices=(
             "crash",
             "boot-profile-check",
+            "key-path-check",
+            "down-preflight",
             "register-fixture",
             "retire-failed-suite",
             "full-test",
@@ -1150,8 +1173,12 @@ if __name__ == "__main__":
     )
     parser.add_argument("case", nargs="?", type=Path)
     args = parser.parse_args()
-    if args.action == "boot-profile-check":
+    if args.action == "key-path-check":
+        key_path_check()
+    elif args.action == "boot-profile-check":
         boot_profile_check()
+    elif args.action == "down-preflight":
+        down_preflight()
     elif args.action == "crash":
         crash()
     elif args.action == "register-fixture":

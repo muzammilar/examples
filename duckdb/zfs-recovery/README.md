@@ -19,7 +19,7 @@ Host archive replay and cgroup reporting require CMake, Boost headers and the
 repository’s pinned LLVM 22 dev shell (`EXAMPLES_LOAD_DOTENV=0 nix develop`).
 Keep Python 3.11+ on its PATH. Linux
 hosts also need OpenSSL 3 development files; that host build is unverified.
-`docker-down` builds this checker before deletion authorization, including from a
+`down` and `docker-down` build this checker before cleanup, including from a
 clean checkout without `.build/`. An unavailable toolchain fails closed. Allow 8 GiB
 Docker RAM and 12 GiB free Docker disk. Virtual disks are sparse; do not fill the host filesystem. This example boots two actual Linux
 kernels with QEMU software emulation inside containers without `--privileged`. The first
@@ -95,6 +95,27 @@ export COMPOSE_DISABLE_ENV_FILE=1
 Use a Compose release that supports `!reset` for the legacy override. A guest
 with a different boot entry point blocks setup and stateful test targets.
 Complete guarded cleanup of the old fixture before starting a fresh one.
+
+The source-bound host `recovery-audit` executable also checks VM boot-profile
+selection, existing container ownership, the two fixture-volume identities and
+archive launch identity. Docker collection and all lifecycle actions remain in
+Python. `boot-profile-check` builds the checker before setup; stale or missing
+source receipts block admission. Four genuine saved volume-registration
+projections replayed exactly. Their inspection labels, and the boot/container/
+launch controls, are synthetic: no retained complete Docker observations were
+available for those checks. This establishes offline admission parity, not a
+fresh guest lifecycle or fencing proof. Duplicate volume roles, mismatched named
+volumes and empty working-directory identities now fail closed.
+
+The lifecycle commands pin the `duckdb-zfs-recovery` Compose project and the
+example directory. Before `down` or `docker-down` can change state, the host
+checker validates the rendered project, volume role names and mounts, and
+the default network. Cleanup accepts both boot profiles and retains the archive
+and ownership checks for disk deletion. One local key-path guard also runs before
+key creation or guest/controller mount use, and immediately before removing the
+keys. Missing state is allowed; linked directory ancestry, symlinked/hard-linked
+keys and non-regular key files are refused. This prevents cleanup from following
+a redirected `state/ssh` into another directory.
 
 The packaged run preserved all 200,000 disk-test acknowledgements and all
 310,000 crash-test appends. Standby recovered 150,000 replicated rows and

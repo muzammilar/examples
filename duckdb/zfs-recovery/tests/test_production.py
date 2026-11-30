@@ -129,10 +129,16 @@ class BootProfileTests(unittest.TestCase):
                         "Entrypoint": actual,
                         "Labels": {"com.docker.compose.service": "primary"},
                     }
+                    native_run = production.run
+                    answers = iter([json.dumps(compose), "id"])
+
+                    def run(command, *args, **kwargs):
+                        if command[0] == "docker":
+                            return next(answers)
+                        return native_run(command, *args, **kwargs)
+
                     with (
-                        patch.object(
-                            production, "run", side_effect=[json.dumps(compose), "id"]
-                        ),
+                        patch.object(production, "run", side_effect=run),
                         patch.object(
                             production, "inspect", return_value={"Config": config}
                         ),
@@ -151,10 +157,19 @@ class BootProfileTests(unittest.TestCase):
                 "standby": {"build": {"target": "python-runtime"}},
             },
         }
-        with patch.object(production, "run", return_value=json.dumps(compose)) as run:
+        native_run = production.run
+
+        def command(argv, *args, **kwargs):
+            if argv[0] == "docker":
+                return json.dumps(compose)
+            return native_run(argv, *args, **kwargs)
+
+        with patch.object(production, "run", side_effect=command) as run:
             with self.assertRaisesRegex(RuntimeError, "same selected boot profile"):
                 production.boot_profile_check()
-            run.assert_called_once()
+            self.assertEqual(
+                sum(call.args[0][0] == "docker" for call in run.call_args_list), 1
+            )
 
 
 class AvailabilityTests(unittest.TestCase):
@@ -303,6 +318,7 @@ class FixtureTests(unittest.TestCase):
             with (
                 patch.object(production, "ROOT", base),
                 patch.object(production, "run", return_value=""),
+                patch.object(production, "cleanup_compose_check"),
                 patch.object(production, "fixture_identity", return_value=current),
                 patch.dict(production.os.environ, {"RESULTS_DIR": "results/manual"}),
             ):
