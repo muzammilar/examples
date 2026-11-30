@@ -11,6 +11,15 @@ import uuid
 
 import compound_archive as archive
 
+REGISTRIES = {
+    "processes": set(
+        "08049c398d1e40e9999d4f29e87fa8f1 114875c68ea94550ae471b9aa408e9e2 478cfc26cec4493d9f0286f4e45d25fe 665742ad50614943a2c2e98cc78687bb ad8179b97a2041c8bcd32c431ddfbe84 c4f71641ea3c473e8e77554c3eb3516b e79de86d147d4205a8d0161882b45072 c7128de2a20a4f869a3720e60ddeff9f 56a989f427474facb52695a7900f4fe8 d4553497d4b94d2f9f309aae251dbf9e fc746702b07d4cf48ac39767b0a03150 beae6b2db4cd4d659dbfec770a638842 7c7eaa7ac98e49d1b3f0e841261dd84f".split()
+    ),
+    "maintenance": set(
+        "15211c7f17b14154a736edcc5192de9a 3d03916f185448488f0a4963897cc52e 46c7a012f11c409eb6b4f8dd601a4320 e48ac9b3da614031b512124f19040890".split()
+    ),
+}
+
 
 class CompoundPreservation(unittest.TestCase):
     def setUp(self):
@@ -33,7 +42,7 @@ class CompoundPreservation(unittest.TestCase):
             "last_case": archive.RUN_ID,
         }
         self.clients = []
-        for parent, directories in archive.REGISTRIES.items():
+        for parent, directories in REGISTRIES.items():
             for name in sorted(directories):
                 number = len(self.clients) + 1
                 record = {
@@ -164,6 +173,19 @@ class CompoundPreservation(unittest.TestCase):
         ):
             return archive.preserved_case(self.case, stamp or self.stamp)
 
+    def test_missing_or_stale_native_checker_refuses_before_invocation(self):
+        with patch.object(archive, "BINARY", self.root / "absent"):
+            with self.assertRaisesRegex(RuntimeError, "build-original-evidence"):
+                archive.original_evidence(self.case)
+        with (
+            patch.object(archive, "_checker_identity", return_value=("expected", "binary")),
+            patch.object(archive.subprocess, "check_output", return_value="wrong"),
+            patch.object(archive.subprocess, "run") as execute,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "stale"):
+                archive.original_evidence(self.case)
+            execute.assert_not_called()
+
     def test_preservation_keeps_operational_failure_and_summary_shape(self):
         self.receipt()
         summary = self.replay()
@@ -235,37 +257,6 @@ class CompoundPreservation(unittest.TestCase):
                 for n in fingerprint["files"]
             )
         )
-        (self.case / "failure.json").write_text("failed")
-        self.write(
-            self.case / archive.DIRECTORY / str(uuid.uuid4()) / "invocation.json", {}
-        )
-        self.assertEqual(set(archive._files(self.case)), {"failure.json"})
-
-    def test_pinned_seal_body_count_and_paths_are_enforced(self):
-        file = self.case / "body.txt"
-        file.write_text("known failed state")
-        checksum = hashlib.sha256(file.read_bytes()).hexdigest()
-        seal = {
-            "run_id": archive.RUN_ID,
-            "files": {"body.txt": {"sha256": checksum, "bytes": file.stat().st_size}},
-        }
-        path = self.case / "seal.json"
-        self.write(path, seal)
-        files = archive._files(self.case)
-        archive._seal(self.case, "seal.json", files["seal.json"], 1, files)
-        for sha, count, changed in (
-            ("wrong", 1, files),
-            (files["seal.json"], 2, files),
-            (files["seal.json"], 1, files | {"body.txt": "wrong"}),
-        ):
-            with self.subTest(count=count, sha=sha), self.assertRaises(RuntimeError):
-                archive._seal(self.case, "seal.json", sha, count, changed)
-        seal["files"] = {"../outside": {"sha256": checksum, "bytes": 1}}
-        self.write(path, seal)
-        files = archive._files(self.case)
-        with self.assertRaisesRegex(RuntimeError, "escaped"):
-            archive._seal(self.case, "seal.json", files["seal.json"], 1, files)
-
     def test_wrong_checkpoint_volume_archive_or_source_audit_is_rejected(self):
         parent = self.root / "results/cold-storage" / archive.CHECKPOINT_ID
         checkpoint = {"source_volume": self.volume}
@@ -306,25 +297,6 @@ class CompoundPreservation(unittest.TestCase):
             self.assertRaisesRegex(RuntimeError, "source diagnostic"),
         ):
             archive._preservation(self.case, self.evidence["metadata"])
-
-    def test_exact_registry_and_positive_saved_fences_are_required(self):
-        originals = {c["directory"] for c in self.clients}
-        for client in self.clients:
-            directory = self.case / client["directory"]
-            self.write(directory / "launch.json", client["launch"])
-            self.write(directory / "started.json", client["record"])
-            self.write(directory / "ended.json", client["record"])
-        self.assertEqual(len(archive._clients(self.case, originals)), 17)
-        first = self.case / self.clients[0]["directory"]
-        ended = copy.deepcopy(self.clients[0]["record"])
-        ended["state"]["Pid"] = 1
-        self.write(first / "ended.json", ended)
-        with self.assertRaises(RuntimeError):
-            archive._clients(self.case, originals)
-        self.write(first / "ended.json", self.clients[0]["record"])
-        (self.case / "processes/unregistered").mkdir()
-        with self.assertRaisesRegex(RuntimeError, "13\\+4"):
-            archive._clients(self.case, originals)
 
     def test_fresh_native_fences_match_ids_images_start_and_run_labels(self):
         raws = {c["record"]["id"]: self.raw(c) for c in self.clients}

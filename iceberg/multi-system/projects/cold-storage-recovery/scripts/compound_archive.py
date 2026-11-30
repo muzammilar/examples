@@ -8,6 +8,7 @@ protocol authorizes guarded fixture teardown, never operational qualification.
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import time
 import uuid
 
@@ -18,9 +19,7 @@ import recovery_control as control
 
 RUN_ID = "2b463a19-1a8c-43bf-b84d-5a0fa03f5836"
 CASE_SHA = "607c3d6b3048cd5268c3d3b9ba743575d11d7927262eef354c36adc46d9167c1"
-SOURCE_FILE = "preservation/source-aeb9caa3f23e4d99b6fa14de5f47d112/manifest.json"
 SOURCE_SHA = "f2ab00f0e237364e73ae95db19df5ce435f8d83e9622a5844ac03c80e07343d8"
-ORIGINAL_FILE = "preservation/original-artifacts-aeb9caa3f23e4d99b6fa14de5f47d112.json"
 ORIGINAL_SHA = "938d76ae6c542a349e7d1b2baf184b23fe448620c1c516ffd4079d6f2d7fd22d"
 CHECKPOINT_ID = "c5f56820-970c-4eb3-82b1-a783ab526c06"
 ARCHIVE_SHA = "db3d7b51ca0fd33f4d05b80d35f472df3a0f35d94470d27d526bc07234a0cb0c"
@@ -35,14 +34,6 @@ STATUS = "failed-but-preserved"
 EXPECTED_TABLES = {
     RUN_ID: TABLE_UUID,
     "f1b2af24-f6c2-4bd2-8e44-a35392666f23": "1fc2ed32-ff57-4799-93c8-e8f64ae113a1",
-}
-REGISTRIES = {
-    "processes": set(
-        "08049c398d1e40e9999d4f29e87fa8f1 114875c68ea94550ae471b9aa408e9e2 478cfc26cec4493d9f0286f4e45d25fe 665742ad50614943a2c2e98cc78687bb ad8179b97a2041c8bcd32c431ddfbe84 c4f71641ea3c473e8e77554c3eb3516b e79de86d147d4205a8d0161882b45072 c7128de2a20a4f869a3720e60ddeff9f 56a989f427474facb52695a7900f4fe8 d4553497d4b94d2f9f309aae251dbf9e fc746702b07d4cf48ac39767b0a03150 beae6b2db4cd4d659dbfec770a638842 7c7eaa7ac98e49d1b3f0e841261dd84f".split()
-    ),
-    "maintenance": set(
-        "15211c7f17b14154a736edcc5192de9a 3d03916f185448488f0a4963897cc52e 46c7a012f11c409eb6b4f8dd601a4320 e48ac9b3da614031b512124f19040890".split()
-    ),
 }
 
 
@@ -59,169 +50,40 @@ def _case(value):
     return case
 
 
-def _files(case):
-    files = {}
-    for path in sorted(case.rglob("*")):
-        relative = path.relative_to(case)
-        if relative.parts[0] == DIRECTORY:
-            continue
-        cleanup.regular(path, case)
-        if path.is_file():
-            files[str(relative)] = cleanup.digest(path)
-    return files
+PROJECT = Path(__file__).resolve().parents[1]
+BINARY = PROJECT / ".build/original-evidence/compound-original-evidence"
+NATIVE_INPUTS = ("CMakeLists.txt", "main.cpp", "evidence.cpp", "evidence.hpp")
 
 
-def _seal(case, relative, expected_sha, count, files, *, source=False):
-    if files.get(relative) != expected_sha:
-        raise RuntimeError("pinned original preservation seal changed")
-    path = case / relative
-    seal = cleanup.load(path, case)
-    if seal["run_id"] != RUN_ID or len(seal["files"]) != count:
-        raise RuntimeError("original preservation seal identity/set differs")
-    for name, entry in seal["files"].items():
-        local = Path(name)
-        if local.is_absolute() or ".." in local.parts:
-            raise RuntimeError("sealed evidence path escaped case")
-        target = (path.parent if source else case) / local
-        if (
-            files.get(str(target.relative_to(case))) != entry["sha256"]
-            or target.stat().st_size != entry["bytes"]
-        ):
-            raise RuntimeError("original sealed evidence changed")
-    return seal
-
-
-def _clients(case, originals):
-    clients = []
-    for parent, expected in REGISTRIES.items():
-        if {p.name for p in (case / parent).iterdir()} != expected:
-            raise RuntimeError("exact 13+4 process registry set changed")
-        for name in sorted(expected):
-            directory = case / parent / name
-            launch, started, ended = [
-                cleanup.load(directory / file, case)
-                for file in ("launch.json", "started.json", "ended.json")
-            ]
-            relative = str(directory.relative_to(case))
-            cold_cleanup.fenced(ended)
-            if (
-                launch["run_id"] != RUN_ID
-                or launch["invocation"] != name
-                or cold_cleanup.identity(started) != cold_cleanup.identity(ended)
-            ):
-                raise RuntimeError("registered process identity/fence differs")
-            if relative not in originals and (
-                parent != "processes"
-                or launch["service"] != "recovery-tools"
-                or launch["command"] != "recovery-verify"
-            ):
-                raise RuntimeError("post-failure actor is not a read-only verifier")
-            clients.append(
-                {
-                    "directory": relative,
-                    "launch": launch,
-                    "record": {
-                        key: ended[key]
-                        for key in ("id", "image_id", "state", "restart_count")
-                    },
-                }
-            )
-    if len({c["record"]["id"] for c in clients}) != 17:
-        raise RuntimeError("duplicate process/native container identity")
-    return clients
+def _checker_identity():
+    inputs = [PROJECT / "original-evidence" / name for name in NATIVE_INPUTS]
+    for path in [BINARY, *inputs]:
+        if not path.is_file() or any(p.is_symlink() for p in [path, *path.parents]):
+            raise RuntimeError("Run make build-original-evidence; checker inputs must be regular")
+    return (
+        hashlib.sha256("".join(cleanup.digest(p) for p in inputs).encode()).hexdigest(),
+        cleanup.digest(BINARY),
+    )
 
 
 def original_evidence(value):
-    """Read-only: rehash both pinned seals and every later case artifact."""
+    """Read-only native proof of the original operational failure and its seals."""
     case = _case(value)
-    if (
-        cleanup.digest(case / "case.json") != CASE_SHA
-        or (case / "result.json").exists()
-        or (case / "compactor-evidence.json").exists()
-    ):
-        raise RuntimeError("original failed case identity/verdict changed")
-    metadata, failure = [
-        cleanup.load(case / name, case) for name in ("case.json", "failure.json")
-    ]
-    if (
-        metadata["run_id"] != RUN_ID
-        or metadata["kind"] != "iceberg-compactor-crash"
-        or metadata["project"] != control.PROJECT
-        or failure["passed"] is not False
-        or failure.get("native_storage_preserved") is not True
-        or "reader-000" not in failure["error"]
-    ):
-        raise RuntimeError("not the identified compound operational failure")
-    files = _files(case)
-    source = _seal(case, SOURCE_FILE, SOURCE_SHA, 47, files, source=True)
-    original = _seal(case, ORIGINAL_FILE, ORIGINAL_SHA, 151, files)
-    if (
-        source["case_sha256"] != CASE_SHA
-        or {n: e["sha256"] for n, e in source["files"].items()}
-        != metadata["source_sha256"]
-    ):
-        raise RuntimeError("preserved source does not match original case")
-    originals = {
-        str(Path(n).parent) for n in original["files"] if n.endswith("/launch.json")
-    }
-    clients = _clients(case, originals)
-    reader = next(c for c in clients if c["launch"]["role"] == "reader-000")
-    oom = cleanup.load(case / "preservation/storage-oom-before-restart.json", case)
-    restart = cleanup.load(
-        case / "preservation/storage-restarted-retained-volume.json", case
+    before = _checker_identity()
+    receipt = subprocess.check_output(
+        [str(BINARY), "--source-sha256"], text=True, timeout=30, env={}
+    ).strip()
+    if receipt != before[0] or _checker_identity() != before:
+        raise RuntimeError("Compound evidence checker is stale; rebuild it")
+    completed = subprocess.run(
+        [str(BINARY), str(case), control.PROJECT],
+        text=True, capture_output=True, timeout=120, env={},
     )
-    killed = cleanup.load(case / "compactor-after-kill.json", case)
-    if (
-        reader["record"]["state"]["ExitCode"] != 2
-        or oom["Id"] != metadata["storage"]["id"]
-        or oom["Image"] != metadata["storage"]["image_id"]
-        or not oom["State"]["OOMKilled"]
-        or oom["State"]["ExitCode"] != 137
-        or oom["State"]["Running"]
-        or oom["State"]["Pid"] != 0
-        or restart["Id"] != oom["Id"]
-        or restart["Image"] != oom["Image"]
-        or restart["State"]["StartedAt"] == oom["State"]["StartedAt"]
-        or killed["state"]["ExitCode"] != 137
-        or killed["state"]["OOMKilled"]
-    ):
-        raise RuntimeError(
-            "reader abort, separate storage OOM or retained restart evidence differs"
-        )
-    for observed in (oom, restart):
-        if [(m.get("Name"), m["Destination"], m["RW"]) for m in observed["Mounts"]] != [
-            (metadata["volume"]["Name"], "/data", True)
-        ]:
-            raise RuntimeError("storage failure/restart used different native storage")
-    latest = max(
-        [
-            metadata["created_ns"],
-            *[
-                cleanup.event_time(case / n)
-                for n in files
-                if Path(n).suffix in (".json", ".jsonl")
-            ],
-        ]
-    )
-    failure_files = {
-        n: files[n]
-        for n in (
-            "case.json",
-            "failure.json",
-            "cleanup-errors.json",
-            "compactor-after-kill.json",
-            "preservation/storage-oom-before-restart.json",
-            "preservation/storage-restarted-retained-volume.json",
-        )
-    }
-    return {
-        "metadata": metadata,
-        "artifacts": files,
-        "original_directories": sorted(originals),
-        "clients": clients,
-        "latest_operation_ns": latest,
-        "failure_fingerprint": _hash(failure_files),
-    }
+    if completed.returncode:
+        raise RuntimeError(completed.stderr.strip() or "Compound evidence check failed")
+    if _checker_identity() != before:
+        raise RuntimeError("Compound evidence checker changed during validation")
+    return json.loads(completed.stdout)
 
 
 def fingerprint(case):

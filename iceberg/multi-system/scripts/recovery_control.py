@@ -308,6 +308,9 @@ def sources():
         ROOT / "projects/duckdb-iceberg/tests/test_maintenance_control.py",
         ROOT / "projects/cold-storage-recovery/scripts/prefault_archive.py",
         ROOT / "projects/cold-storage-recovery/scripts/compound_archive.py",
+        *[ROOT / "projects/cold-storage-recovery/original-evidence" / name for name in (
+            "CMakeLists.txt", "main.cpp", "evidence.cpp", "evidence.hpp"
+        )],
         ROOT / "projects/cold-storage-recovery/tests/test_compound_archive.py",
         ROOT / "projects/cold-storage-recovery/scripts/cold_storage.py",
         ROOT / "projects/cold-storage-recovery/scripts/cold_readback.py",

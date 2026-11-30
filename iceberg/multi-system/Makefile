@@ -170,10 +170,10 @@ manifest-io: build-manifest-assessor config recovery-unit-test
 build-manifest-assessor:
 	$(MAKE) -C projects/manifest-interop build-probe-replay
 
-verify-history: build-compactor-evidence config recovery-unit-test
+verify-history: build-compactor-evidence build-original-evidence config recovery-unit-test
 	python3 scripts/recovery_cleanup.py verify-history
 
-retire-failed-case: config recovery-unit-test
+retire-failed-case: build-original-evidence config recovery-unit-test
 	python3 scripts/recovery_cleanup.py retire-failed-case --case "$(FAILED_CASE)" --source-manifest "$(SOURCE_MANIFEST)" --original-manifest "$(ORIGINAL_MANIFEST)" --completed-verification "$(COMPLETED_VERIFICATION)"
 
 test-production:
@@ -258,10 +258,10 @@ status:
 cli:
 	$(COMPOSE) exec clickhouse clickhouse-client --password local-reader
 
-down: build-compactor-evidence
+down: build-compactor-evidence build-original-evidence
 	python3 scripts/recovery_cleanup.py down
 
-docker-down: build-compactor-evidence
+docker-down: build-compactor-evidence build-original-evidence
 	python3 scripts/recovery_cleanup.py docker-down
 
 .PHONY: benchmark benchmark-case
@@ -303,7 +303,7 @@ cold-upgrade: config recovery-unit-test ## Reconcile a restored table with pinne
 	python3 projects/cold-storage-recovery/scripts/cold_upgrade.py --checkpoint "$(COLD_CHECKPOINT)" --case "$(COLD_CASE)" --verification "$(COLD_VERIFICATION)"
 
 .PHONY: archive-compound-case
-archive-compound-case: config recovery-unit-test ## Preserve the known failed compound case without passing its live test
+archive-compound-case: build-original-evidence config recovery-unit-test ## Preserve the known failed compound case without passing its live test
 	@test -n "$(FAILED_CASE)" || (echo 'Set FAILED_CASE to the registered compound-failure case'; exit 1)
 	python3 scripts/recovery_cleanup.py archive-compound-case --case "$(FAILED_CASE)"
 
@@ -374,3 +374,7 @@ duckdb-clickhouse-http-hot: check-http-verifier config recovery-unit-test build-
 .PHONY: build-compactor-evidence
 build-compactor-evidence:
 	$(MAKE) -C projects/compactor-recovery build-evidence-check
+
+.PHONY: build-original-evidence
+build-original-evidence:
+	$(MAKE) -C projects/cold-storage-recovery build-original-evidence
