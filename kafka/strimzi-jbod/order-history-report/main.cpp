@@ -87,6 +87,9 @@ int main(int argc, char **argv) {
             request.at("topic").get<std::string>());
       else if (mode == "mirror-recovery-receipt")
         result = orders::mirror_recovery_receipt(request);
+      else if (mode == "jbod-diagnostic-state")
+        result = orders::jbod_diagnostic_state(
+            request.at("proof"), request.at("run_id").get<std::string>());
       else if (mode.starts_with("jbod-disk-"))
         result = orders::jbod_disk(request);
       else

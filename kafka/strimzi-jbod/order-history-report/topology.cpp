@@ -460,4 +460,63 @@ bool native_healthy(const json &snapshot, const json &topics,
                  .value("status", json::object()),
              false);
 }
+
+json jbod_diagnostic_state(const json &proof, std::string_view run_id) {
+  const auto hexadecimal = [](std::string_view value, std::size_t width) {
+    return value.size() == width &&
+           value.find_first_not_of("0123456789abcdef") == value.npos;
+  };
+  if (proof.at("diagnostic_only") != true ||
+      proof.at("strict_verification") != false)
+    throw std::runtime_error(
+        "expected a diagnostic, never a strict passing result");
+  if (!hexadecimal(run_id, 32) || proof.at("run_id") != run_id ||
+      proof.at("topic") != "orders-" + std::string(run_id))
+    throw std::runtime_error("foreign failed-history diagnosis");
+  for (const auto key : {"acknowledged_loss", "corruption",
+                         "duplicate_acknowledged_records", "poll_errors"})
+    if (integer(proof.at(key)) != 0)
+      throw std::runtime_error(
+          "failed-state diagnosis lost, changed or duplicated ACKs");
+
+  const auto &start = proof.at("start_offsets"), &end = proof.at("end_offsets"),
+             &positions = proof.at("positions"),
+             &digests = proof.at("partition_sha256");
+  if (!start.is_object() || !end.is_object() || !positions.is_object() ||
+      !digests.is_array() || start.size() != 6 || end.size() != 6 ||
+      positions.size() != 6 || digests.size() != 6)
+    throw std::runtime_error("incomplete diagnosis partition inventory");
+  for (int partition = 0; partition < 6; ++partition) {
+    const auto key = std::to_string(partition);
+    const auto low = integer(start.at(key)), high = integer(end.at(key));
+    if (low < 0 || high < low || integer(positions.at(key)) != high ||
+        !hexadecimal(digests.at(partition).get_ref<const std::string &>(), 64))
+      throw std::runtime_error(
+          "diagnosis did not reconcile through native end offsets");
+  }
+  if (integer(proof.at("acknowledged")) !=
+      integer(proof.at("observed_acknowledged")))
+    throw std::runtime_error(
+        "diagnosis did not reconcile every acknowledged record");
+
+  json state{{"run_id", run_id},
+             {"topic", proof.at("topic")},
+             {"start_offsets", start},
+             {"end_offsets", end},
+             {"positions", positions},
+             {"partition_sha256", digests},
+             {"acknowledged_loss", 0},
+             {"corruption", 0},
+             {"duplicate_acknowledged_records", 0}};
+  for (const auto key :
+       {"acknowledged", "observed_acknowledged", "duplicate_logical_records",
+        "unique_messages", "observed_nonack", "ambiguous_intents",
+        "physical_records", "diagnostic_order_errors"}) {
+    const auto count = integer(proof.at(key));
+    if (count < 0)
+      throw std::runtime_error("negative failed-history counter");
+    state[key] = count;
+  }
+  return state;
+}
 } // namespace orders

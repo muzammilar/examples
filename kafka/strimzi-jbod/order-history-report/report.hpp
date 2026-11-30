@@ -9,6 +9,8 @@ std::string_view topology_source_sha256() noexcept;
 std::string_view physical_source_sha256() noexcept;
 std::string_view disk_source_sha256() noexcept;
 nlohmann::json jbod_disk(const nlohmann::json &request);
+nlohmann::json jbod_diagnostic_state(const nlohmann::json &proof,
+                                     std::string_view run_id);
 nlohmann::json capture_intents(const std::filesystem::path &path);
 nlohmann::json physical_capture(const nlohmann::json &request, bool diagnostic);
 nlohmann::json native_partitions(const std::string &text);

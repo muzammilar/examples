@@ -558,20 +558,33 @@ class ResourceTests(unittest.TestCase):
 
 class FailedStateTests(unittest.TestCase):
     def test_diagnostic_cannot_be_mistaken_for_a_strict_pass(self):
-        proof = {key: 0 for key in control.DIAGNOSTIC_STATE_FIELDS}
-        proof.update(
-            {
-                "diagnostic_only": True,
-                "strict_verification": False,
-                "acknowledged": 1,
-                "observed_acknowledged": 1,
-                "positions": {"0": 3},
-                "end_offsets": {"0": 3},
-                "poll_errors": 0,
-            }
-        )
-        state = control.diagnostic_state(proof)
+        run = "a" * 32
+        offsets = {str(partition): 3 for partition in range(6)}
+        proof = {
+            "diagnostic_only": True,
+            "strict_verification": False,
+            "run_id": run,
+            "topic": f"orders-{run}",
+            "acknowledged": 1,
+            "observed_acknowledged": 1,
+            "start_offsets": dict.fromkeys(offsets, 0),
+            "positions": offsets,
+            "end_offsets": offsets,
+            "partition_sha256": ["0" * 64] * 6,
+            "poll_errors": 0,
+            "acknowledged_loss": 0,
+            "corruption": 0,
+            "duplicate_acknowledged_records": 0,
+            "duplicate_logical_records": 1,
+            "unique_messages": 2,
+            "observed_nonack": 1,
+            "ambiguous_intents": 1,
+            "physical_records": 3,
+            "diagnostic_order_errors": 1,
+        }
+        state = control.diagnostic_state(proof, run)
         self.assertEqual(state["acknowledged"], 1)
+        self.assertEqual(state["duplicate_logical_records"], 1)
         for change in [
             {"strict_verification": True},
             {"diagnostic_only": False},
@@ -579,11 +592,18 @@ class FailedStateTests(unittest.TestCase):
             {"corruption": 1},
             {"duplicate_acknowledged_records": 1},
             {"poll_errors": 1},
-            {"positions": {"0": 2}},
+            {"positions": offsets | {"0": 2}},
+            {"positions": offsets | {"0": 3.0}},
+            {"start_offsets": dict.fromkeys(offsets, 4)},
+            {"partition_sha256": ["0" * 64] * 5 + ["torn"]},
             {"observed_acknowledged": 0},
+            {"observed_acknowledged": True},
+            {"duplicate_logical_records": -1},
+            {"run_id": "b" * 32},
+            {"topic": "foreign"},
         ]:
             with self.assertRaises(RuntimeError):
-                control.diagnostic_state(proof | change)
+                control.diagnostic_state(proof | change, run)
 
 
 if __name__ == "__main__":

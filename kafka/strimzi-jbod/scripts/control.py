@@ -135,53 +135,13 @@ def complete_job(actor, root, timeout=300):
     (root / (actor["job"] + ".log")).write_text(text)
 
 
-DIAGNOSTIC_STATE_FIELDS = [
-    "acknowledged",
-    "observed_acknowledged",
-    "acknowledged_loss",
-    "corruption",
-    "duplicate_acknowledged_records",
-    "duplicate_logical_records",
-    "unique_messages",
-    "observed_nonack",
-    "ambiguous_intents",
-    "physical_records",
-    "partition_sha256",
-    "start_offsets",
-    "end_offsets",
-    "positions",
-    "run_id",
-    "topic",
-    "diagnostic_order_errors",
-]
-
-
-def diagnostic_state(proof):
-    if (
-        proof.get("diagnostic_only") is not True
-        or proof.get("strict_verification") is not False
-    ):
-        raise RuntimeError("expected a diagnostic, never a strict passing result")
-    if any(
-        proof[key]
-        for key in [
-            "acknowledged_loss",
-            "corruption",
-            "duplicate_acknowledged_records",
-            "poll_errors",
-        ]
-    ):
-        raise RuntimeError(
-            "cannot baseline lost/corrupt/duplicated acknowledged data or an incomplete diagnostic"
+def diagnostic_state(proof, case, *, expected_sha=None):
+    try:
+        return report.native_topology(
+            "jbod-diagnostic-state", expected_sha=expected_sha, proof=proof, run_id=case
         )
-    if (
-        proof["acknowledged"] != proof["observed_acknowledged"]
-        or proof["positions"] != proof["end_offsets"]
-    ):
-        raise RuntimeError(
-            "diagnosis did not reconcile all ACKs through native end offsets"
-        )
-    return {key: proof[key] for key in DIAGNOSTIC_STATE_FIELDS}
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
 
 
 def diagnose_history(case):
@@ -193,6 +153,7 @@ def diagnose_history(case):
 
 
 def freeze_failed_history(case):
+    _, reporter_sha = report.require_reporter()
     root = lab.RESULTS / "cases" / case
     if not (root / "failure.json").exists() or (root / "result.json").exists():
         raise RuntimeError(
@@ -209,8 +170,8 @@ def freeze_failed_history(case):
         raise RuntimeError("native repair must finish before freezing a failed state")
     first_path, first = diagnose_history(case)
     second_path, second = diagnose_history(case)
-    state = diagnostic_state(first)
-    if diagnostic_state(second) != state:
+    state = diagnostic_state(first, case, expected_sha=reporter_sha)
+    if diagnostic_state(second, case, expected_sha=reporter_sha) != state:
         raise RuntimeError("independent full scans disagree on failed physical state")
     lab.save(
         root / "known-failure-baseline.json",
@@ -612,6 +573,7 @@ class Experiment:
         self.phase("repaired-broker-serving", broker=leader)
 
     def replay(self):
+        _, reporter_sha = report.require_reporter()
         proofs = []
         for source in sorted(lab.WITNESS.glob("*/case.json")):
             if not (source.parent / "producer.json").exists():
@@ -658,9 +620,13 @@ class Experiment:
                 ).read_text()
             )
             if baseline:
+                current = diagnostic_state(
+                    proof, source.parent.name, expected_sha=reporter_sha
+                )
                 if (
                     baseline.get("original_status") != "failed"
-                    or diagnostic_state(proof) != baseline["state"]
+                    or json.dumps(current, sort_keys=True)
+                    != json.dumps(baseline["state"], sort_keys=True)
                 ):
                     raise RuntimeError(
                         "known FAILED history changed; do not overwrite its baseline"

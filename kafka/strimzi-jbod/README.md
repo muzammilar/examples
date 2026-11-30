@@ -391,3 +391,10 @@ that missing contract and preserves the failed disposition; normal capture has
 no intent-validation bypass. Synthetic controls exercise the full intent contract,
 wrong bodies, gaps, truncated frames, changed intents and unsafe paths. No fresh
 capture or live recovery was run for this migration.
+
+The same C++ reporter now verifies the failed-history baseline before a
+diagnostic replay can release the teardown gate. It checks the case and topic,
+complete six-partition offsets and digests, and exact integer ACK counters.
+All 12 saved diagnostics matched the original state with 14 input hashes
+unchanged. The case still records 574,474 ACKs and 10,427 duplicate logical
+records and remains failed. A fresh kind replay and teardown remain unrun.
