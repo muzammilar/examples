@@ -42,6 +42,15 @@ class CheckpointTests(unittest.TestCase):
         )
         offsets = parse_checkpoints(body, "dr-test", "orders-123", diagnostics=idle)
         self.assertEqual(len(offsets), 6)
+        self.assertEqual(
+            parse_checkpoints(
+                body.replace("\n", "\r\n"),
+                "dr-test",
+                "orders-123",
+                diagnostics=idle.replace("\n", "\r\n"),
+            ),
+            offsets,
+        )
         with self.assertRaisesRegex(ValueError, "logged an unexpected error"):
             parse_checkpoints(
                 body, "dr-test", "orders-123", diagnostics=idle + "ERROR broker lost\n"

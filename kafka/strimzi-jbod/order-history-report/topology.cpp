@@ -206,6 +206,14 @@ std::string_view take_field(std::string_view &body,
 bool digits(std::string_view value) {
   return !value.empty() && value.find_first_not_of("0123456789") == value.npos;
 }
+
+bool checkpoint_line(std::istream &input, std::string &line) {
+  if (!std::getline(input, line))
+    return false;
+  if (line.ends_with('\r'))
+    line.pop_back();
+  return true;
+}
 } // namespace
 
 json native_checkpoints(const std::string &text, const std::string &diagnostics,
@@ -218,7 +226,7 @@ json native_checkpoints(const std::string &text, const std::string &diagnostics,
       "org.apache.kafka.common.errors.TimeoutException";
   std::istringstream errors(diagnostics);
   bool idle_timeout = false;
-  for (std::string line; std::getline(errors, line);) {
+  for (std::string line; checkpoint_line(errors, line);) {
     if (line.find("ERROR") == std::string::npos)
       continue;
     const auto timestamp_end = line.find("] ");
@@ -227,7 +235,7 @@ json native_checkpoints(const std::string &text, const std::string &diagnostics,
       message.remove_prefix(timestamp_end + 2);
     std::string cause;
     if (idle_timeout || message != timeout_message ||
-        !std::getline(errors, cause) || cause != timeout_error)
+        !checkpoint_line(errors, cause) || cause != timeout_error)
       throw std::runtime_error(
           "native checkpoint consumer logged an unexpected error");
     idle_timeout = true;
@@ -235,9 +243,7 @@ json native_checkpoints(const std::string &text, const std::string &diagnostics,
   std::istringstream input(text);
   json latest = json::object();
   constexpr std::string_view prefix = "Checkpoint{consumerGroupId=";
-  for (std::string line; std::getline(input, line);) {
-    if (!line.empty() && line.back() == '\r')
-      line.pop_back();
+  for (std::string line; checkpoint_line(input, line);) {
     std::string_view fields = line;
     if (!fields.starts_with(prefix) || !fields.ends_with('}'))
       invalid_checkpoint();
