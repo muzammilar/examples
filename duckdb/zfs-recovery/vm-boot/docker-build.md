@@ -6,9 +6,9 @@ entry point remain unchanged until separate review and live qualification.
 The build check runs in a separate, disposable Linux container.
 
 `linux-build.nix` pins the same nixpkgs revision and NAR hash as the repository's
-lock, selects `llvmPackages_22.stdenv`, and declares CMake, nlohmann JSON and
-OpenSSL 3. It builds the ARM64 Linux binary and the four CTest targets with one
-compiler job, runs the tests, then installs the boot binary.
+lock, selects `llvmPackages_22.stdenv`, and declares CMake, nlohmann JSON,
+OpenSSL 3 and OpenSSH. It builds the ARM64 Linux binary and the four CTest
+targets with one compiler job, runs the tests, then installs the boot binary.
 Its [Nix fileset](https://nixos.org/manual/nixpkgs/unstable/#sec-fileset-toSource)
 contains `vm-boot/`, `host-control/` and `recovery-audit/` from this example;
 no sibling lab, host `.build/`, VM disk, witness or user configuration is input.
@@ -44,9 +44,10 @@ default build behavior.
    The executable's interpreter and RUNPATH rely on those paths. Keep the
    existing QEMU, ZFS and DuckDB artifacts. Record the licenses and source
    availability for the exact runtime closure before distributing an image.
-3. Exercise legacy-owner fencing and the full two-guest recovery path on
-   isolated volumes. The one-guest smoke verifies only native contenders and
-   guest marker retention. Keep the original externally witnessed data.
+3. Exercise the full two-guest recovery path on isolated volumes. The separate
+   legacy-owner probe confirmed that QEMU refuses the native contender while
+   the Python owner is active and reopens all four disks after that owner stops.
+   Keep the original externally witnessed data.
 4. Change the entry point to `/opt/lab/ducklab-vm-boot --run` only after review,
    fresh and retained boot validation, effective resource/config readback and the
    full recovery/archive/teardown workflow. Keep the former Python source and
