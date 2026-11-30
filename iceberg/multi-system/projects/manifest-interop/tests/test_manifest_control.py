@@ -2,6 +2,7 @@
 
 import copy
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -34,6 +35,117 @@ ERROR = {
 }
 
 
+class AssessorBridge(unittest.TestCase):
+    identity = {"binary_sha256": "binary", "source_sha256": "source"}
+
+    def call(self, result, evidence=None):
+        with patch.object(
+            manifest, "require_assessor", return_value=self.identity
+        ), patch.object(
+            manifest, "assessor_identity", return_value=self.identity
+        ), patch.object(
+            manifest.subprocess, "run", return_value=result
+        ):
+            return manifest.outcome(
+                "drop-data-manifest",
+                STATE,
+                ERROR,
+                REQUESTS,
+                "",
+                10000,
+                PREFIX,
+                evidence=evidence,
+            )
+
+    def test_preflight_failure_precedes_docker_or_source_access(self):
+        with patch.object(
+            manifest, "require_assessor", side_effect=RuntimeError("stale")
+        ), patch.object(manifest.control, "local_docker") as docker, patch.object(
+            manifest, "source_fixture"
+        ) as source:
+            with self.assertRaisesRegex(RuntimeError, "stale"):
+                manifest.run("unused")
+            docker.assert_not_called()
+            source.assert_not_called()
+
+    def test_failed_backend_decision_and_streams_are_preserved(self):
+        decision = dict(
+            passed=False,
+            native_query_passed=False,
+            backend_contract_passed=False,
+            reproduced_native_abort=True,
+        )
+        result = Mock(
+            returncode=0, stdout=json.dumps(decision) + "\n", stderr="diagnostic\n"
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            evidence = Path(temporary).resolve() / "assessment"
+            self.assertEqual(self.call(result, evidence), decision)
+            self.assertEqual((evidence / "stdout").read_text(), result.stdout)
+            self.assertEqual((evidence / "stderr").read_text(), result.stderr)
+            self.assertEqual(
+                json.loads((evidence / "input.json").read_text())["requests"], REQUESTS
+            )
+
+    def test_native_rejection_preserves_evidence_and_raises(self):
+        result = Mock(returncode=2, stdout="", stderr="invalid witness\n")
+        with tempfile.TemporaryDirectory() as temporary:
+            evidence = Path(temporary).resolve() / "assessment"
+            with self.assertRaisesRegex(RuntimeError, "invalid witness"):
+                self.call(result, evidence)
+            self.assertEqual(
+                json.loads((evidence / "completed.json").read_text())["returncode"], 2
+            )
+            self.assertEqual((evidence / "stderr").read_text(), result.stderr)
+
+    def test_malformed_decision_and_changed_binary_are_rejected(self):
+        result = Mock(returncode=0, stdout='{"passed":true}', stderr="")
+        with self.assertRaisesRegex(RuntimeError, "invalid decision"):
+            self.call(result)
+        with patch.object(
+            manifest, "require_assessor", return_value=self.identity
+        ), patch.object(
+            manifest, "assessor_identity", side_effect=[self.identity, {}]
+        ), patch.object(
+            manifest.subprocess, "run", return_value=result
+        ):
+            with self.assertRaisesRegex(RuntimeError, "changed during assessment"):
+                manifest.outcome(
+                    "drop-data-manifest", STATE, ERROR, REQUESTS, "", 10000, PREFIX
+                )
+
+    def test_timeout_partial_streams_are_retained(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            evidence = Path(temporary).resolve() / "assessment"
+            error = manifest.subprocess.TimeoutExpired(
+                "assessor", 30, output=b"partial", stderr=b"stalled"
+            )
+            with patch.object(
+                manifest, "require_assessor", return_value=self.identity
+            ), patch.object(
+                manifest, "assessor_identity", return_value=self.identity
+            ), patch.object(
+                manifest.subprocess, "run", side_effect=error
+            ):
+                with self.assertRaises(manifest.subprocess.TimeoutExpired):
+                    manifest.outcome(
+                        "drop-data-manifest",
+                        STATE,
+                        ERROR,
+                        REQUESTS,
+                        "",
+                        10000,
+                        PREFIX,
+                        evidence=evidence,
+                    )
+            self.assertEqual((evidence / "stdout").read_text(), "partial")
+            self.assertTrue((evidence / "failure.json").is_file())
+
+
+@unittest.skipUnless(
+    os.environ.get("MANIFEST_NATIVE_TEST") == "1",
+    "Native outcome controls run through make check-probe-replay",
+)
 class Outcomes(unittest.TestCase):
     def assess(
         self,
@@ -264,6 +376,8 @@ class SourceFixture(unittest.TestCase):
         sampler.close.return_value = ([], {"available": True})
         with (
             patch.object(manifest.control, "local_docker"),
+            patch.object(manifest, "require_assessor", return_value={}),
+            patch.object(manifest, "assessor_identity", return_value={}),
             patch.object(manifest, "source_fixture", return_value=source),
             patch.object(
                 manifest,

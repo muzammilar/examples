@@ -163,8 +163,12 @@ replay-recovery-operations: guard-operation-build
 MANIFEST_CASE ?=
 MANIFEST_INSPECTION ?=
 MANIFEST_VERIFICATION ?=
-manifest-io: config recovery-unit-test
+manifest-io: build-manifest-assessor config recovery-unit-test
 	python3 projects/manifest-interop/scripts/manifest_control.py --case "$(MANIFEST_CASE)" $(if $(MANIFEST_INSPECTION),--inspection-id "$(MANIFEST_INSPECTION)") $(if $(MANIFEST_VERIFICATION),--verification-id "$(MANIFEST_VERIFICATION)")
+
+.PHONY: build-manifest-assessor
+build-manifest-assessor:
+	$(MAKE) -C projects/manifest-interop build-probe-replay
 
 verify-history: config recovery-unit-test
 	python3 scripts/recovery_cleanup.py verify-history

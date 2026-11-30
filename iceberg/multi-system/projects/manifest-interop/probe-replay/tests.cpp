@@ -57,6 +57,21 @@ void controls() {
   equal(manifest::assess_probe("healthy", clean, success, forwarded, "", 10'000,
                                prefix),
         Outcome::healthy);
+  json observation{
+      {"mode", "healthy"},         {"state", clean}, {"report", success},
+      {"requests", json::array()}, {"stderr", ""},   {"rows", 10'000},
+      {"metadata_prefix", prefix}};
+  if (!manifest::score_observation(observation).at("passed").get<bool>())
+    throw std::runtime_error("Empty healthy list API failed");
+  rejected(
+      [&] {
+        manifest::score_observation(with(observation, "journal", forwarded));
+      },
+      "ambiguous request representation");
+  observation.erase("requests");
+  observation["journal"] = "";
+  rejected([&] { manifest::score_observation(observation); },
+           "empty raw journal");
   const auto fault = [&](const json &state, const json &report,
                          std::string_view requests,
                          std::string_view stderr_log = "") {

@@ -12,6 +12,7 @@
 #include <vector>
 
 namespace manifest {
+std::string_view source_sha256() { return PROBE_SOURCE_SHA256; }
 namespace {
 
 namespace fs = std::filesystem;
@@ -87,23 +88,20 @@ fs::path real_directory(const fs::path &path) {
   return path;
 }
 
-std::vector<std::string> closed_paths(std::string_view journal,
-                                      std::string_view prefix) {
-  require(journal.ends_with('\n'), "Empty or torn request witness");
+struct CloseWitness {
+  std::string_view prefix;
   using Request = std::pair<std::string, std::string>;
   std::map<Request, std::int64_t> earliest_intents;
   std::vector<std::string> closed;
-  while (!journal.empty()) {
-    const auto end = journal.find('\n');
-    const auto event = json::parse(journal.substr(0, end));
-    journal.remove_prefix(end + 1);
+
+  void add(const json &event) {
     const auto &action = string(event, "action");
     if (action != "manifest-connection-close-intent" &&
         action != "manifest-connection-closed")
-      continue;
+      return;
     if (event.contains("error") && !event.at("error").is_null() &&
         !string(event, "error").empty())
-      continue;
+      return;
     const auto at = integer(event, "ns");
     const auto &uri = string(event, "request_uri");
     const auto &host = string(event, "signed_host");
@@ -128,7 +126,27 @@ std::vector<std::string> closed_paths(std::string_view journal,
       closed.emplace_back(path);
     }
   }
-  return closed;
+};
+
+std::vector<std::string> closed_paths(std::string_view journal,
+                                      std::string_view prefix) {
+  require(journal.ends_with('\n'), "Empty or torn request witness");
+  CloseWitness witness{prefix, {}, {}};
+  while (!journal.empty()) {
+    const auto end = journal.find('\n');
+    witness.add(json::parse(journal.substr(0, end)));
+    journal.remove_prefix(end + 1);
+  }
+  return witness.closed;
+}
+
+std::vector<std::string> closed_requests(const json &requests,
+                                         std::string_view prefix) {
+  require(requests.is_array(), "Requests must be an array");
+  CloseWitness witness{prefix, {}, {}};
+  for (const auto &request : requests)
+    witness.add(request);
+  return witness.closed;
 }
 
 json decision(Outcome outcome) {
@@ -189,10 +207,11 @@ std::string matching_stderr(const fs::path &processes, std::string_view mode,
 
 } // namespace
 
-Outcome assess_probe(std::string_view mode, const json &state,
-                     const json &report, std::string_view journal,
-                     std::string_view stderr_log, std::int64_t rows,
-                     std::string_view metadata_prefix) {
+namespace {
+Outcome assess_closed(std::string_view mode, const json &state,
+                      const json &report,
+                      const std::vector<std::string> &closed,
+                      std::string_view stderr_log, std::int64_t rows) {
   require(!flag(state, "Running") && integer(state, "Pid") == 0 &&
               !flag(state, "OOMKilled"),
           "Probe is unfenced or OOM-killed");
@@ -201,7 +220,6 @@ Outcome assess_probe(std::string_view mode, const json &state,
                   std::numeric_limits<std::int64_t>::max() / cents_per_cycle,
           "Row count is unaligned or would overflow the amount oracle");
   const auto exit = integer(state, "ExitCode");
-  const auto closed = closed_paths(journal, metadata_prefix);
   const bool abort = stderr_log.find("SIGABRT") != stderr_log.npos;
   if (mode == healthy) {
     require(exit == 0 && !report.is_null() && flag(report, "passed") &&
@@ -232,12 +250,28 @@ Outcome assess_probe(std::string_view mode, const json &state,
   return Outcome::handled_error;
 }
 
+} // namespace
+
+Outcome assess_probe(std::string_view mode, const json &state,
+                     const json &report, std::string_view journal,
+                     std::string_view stderr_log, std::int64_t rows,
+                     std::string_view metadata_prefix) {
+  return assess_closed(mode, state, report,
+                       closed_paths(journal, metadata_prefix), stderr_log,
+                       rows);
+}
+
 json score_observation(const json &observation) {
-  return decision(assess_probe(
-      string(observation, "mode"), observation.at("state"),
-      observation.at("report"), string(observation, "journal"),
-      string(observation, "stderr"), integer(observation, "rows"),
-      string(observation, "metadata_prefix")));
+  require(observation.contains("journal") != observation.contains("requests"),
+          "Select exactly one request representation");
+  const auto &mode = string(observation, "mode");
+  const auto &prefix = string(observation, "metadata_prefix");
+  const auto closed = observation.contains("journal")
+                          ? closed_paths(string(observation, "journal"), prefix)
+                          : closed_requests(observation.at("requests"), prefix);
+  return decision(assess_closed(
+      mode, observation.at("state"), observation.at("report"), closed,
+      string(observation, "stderr"), integer(observation, "rows")));
 }
 
 json replay_case(const fs::path &path) {

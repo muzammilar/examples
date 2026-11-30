@@ -18,6 +18,7 @@ docker-down:
 check-controls:
 	$(MAKE) -C "$(LAB_DIR)" recovery-unit-test
 
+PYTHON ?= python3
 CMAKE ?= cmake
 override PROBE_BUILD := .build/probe-replay
 CASE ?=
@@ -34,6 +35,7 @@ build-probe-replay: guard-probe-build
 	$(CMAKE) --build "$(PROBE_BUILD)" --parallel 1
 check-probe-replay: build-probe-replay
 	ctest --test-dir "$(PROBE_BUILD)" --output-on-failure
+	LAB_PROFILE=historical LAB_VARIANT= PYTHONDONTWRITEBYTECODE=1 MANIFEST_NATIVE_TEST=1 PYTHONPATH="$(LAB_DIR)/scripts:$(CURDIR)/scripts:$(CURDIR)/tests" $(PYTHON) -m unittest test_manifest_control -v
 replay-probe: guard-probe-build
 	@test -n "$$CASE" || { echo 'Set CASE to a saved manifest-I/O case directory'; exit 1; }
 	@test -x "$(PROBE_BUILD)/manifest-probe-replay" || { echo 'Run make build-probe-replay first'; exit 1; }

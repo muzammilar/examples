@@ -2,11 +2,13 @@
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import signal
+import subprocess
 import time
 from urllib.parse import urlsplit
 import uuid
@@ -171,85 +173,128 @@ def survivors(storage, query):
     return result
 
 
-def outcome(mode, state, report, requests, stderr, rows, metadata_prefix):
-    if state["Running"] or state["Pid"] != 0 or state["OOMKilled"]:
-        raise RuntimeError("probe is unfenced or OOM-killed")
-    code = state["ExitCode"]
-    closed = [
-        r
-        for r in requests
-        if r["action"] == "manifest-connection-closed" and not r.get("error")
-    ]
-    if mode == "healthy":
-        if (
-            code != 0
-            or not report
-            or report["passed"] is not True
-            or report["dropped_requests"] != 0
-            or closed
-            or "SIGABRT" in stderr
-            or report["rows"] != rows
-            or report["amount_sum"] != rows // 10000 * 50005000
-        ):
-            raise RuntimeError("healthy manifest read/checksum failed")
-        return {
-            "passed": True,
-            "native_query_passed": True,
-            "backend_contract_passed": True,
-        }
-    intents = [r for r in requests if r["action"] == "manifest-connection-close-intent"]
-    if not closed:
-        raise RuntimeError("fsynced manifest connection-close evidence missing")
-    for record in closed:
-        uri = urlsplit(record["request_uri"])
-        matched = any(
-            i["request_uri"] == record["request_uri"]
-            and i["signed_host"] == record["signed_host"]
-            and 0 < i["ns"] <= record["ns"]
-            for i in intents
-        )
-        if (
-            record["method"] != "GET"
-            or uri.scheme
-            or uri.netloc
-            or not uri.path.startswith(metadata_prefix)
-            or not uri.path.endswith(".avro")
-            or uri.path.removeprefix(metadata_prefix).startswith("snap-")
-            or not matched
-        ):
-            raise RuntimeError("fsynced manifest connection-close evidence missing")
-    if (
-        code == 2
-        and report is None
-        and "SIGABRT" in stderr
-        and "Server returned nothing" in stderr
-    ):
-        return {
-            "passed": False,
-            "native_query_passed": False,
-            "backend_contract_passed": False,
-            "reproduced_native_abort": True,
-        }
-    if (
-        code != 1
-        or not report
-        or report["passed"] is not False
-        or report["dropped_requests"] < 1
-        or "SIGABRT" in stderr
-        or "Server returned nothing" not in report.get("error", "")
-        or not any(urlsplit(r["request_uri"]).path in report["error"] for r in closed)
-    ):
-        raise RuntimeError("fault produced an unexpected success/error/exit")
+PROJECT = Path(__file__).resolve().parents[1]
+ASSESSOR = PROJECT / ".build/probe-replay/manifest-probe-replay"
+ASSESSOR_INPUTS = ("CMakeLists.txt", "main.cpp", "replay.cpp", "replay.hpp")
+
+
+def assessor_sources():
     return {
-        "passed": True,
-        "native_query_passed": False,
-        "backend_contract_passed": True,
-        "expected_sql_error": True,
+        name: cleanup.digest(PROJECT / "probe-replay" / name)
+        for name in ASSESSOR_INPUTS
     }
 
 
+def assessor_identity():
+    if ASSESSOR.resolve() != ASSESSOR or not ASSESSOR.is_file():
+        raise RuntimeError("Run make build-probe-replay before the manifest probe")
+    sources = assessor_sources()
+    return {
+        "binary_sha256": cleanup.digest(ASSESSOR),
+        "source_sha256": hashlib.sha256(
+            "".join(sources.values()).encode("ascii")
+        ).hexdigest(),
+    }
+
+
+def require_assessor():
+    identity = assessor_identity()
+    result = subprocess.run(
+        [str(ASSESSOR), "--source-sha256"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env={},
+    )
+    if (
+        result.returncode
+        or result.stdout.strip() != identity["source_sha256"]
+        or assessor_identity() != identity
+    ):
+        raise RuntimeError(
+            "Manifest assessor is stale or changed; rebuild it: " + result.stderr
+        )
+    return identity
+
+
+def outcome(
+    mode,
+    state,
+    report,
+    requests,
+    stderr,
+    rows,
+    metadata_prefix,
+    *,
+    assessor=None,
+    evidence=None,
+):
+    identity = require_assessor() if assessor is None else assessor
+    if assessor_identity() != identity:
+        raise RuntimeError("Manifest assessor changed during the probe")
+    observation = dict(
+        mode=mode,
+        state=state,
+        report=report,
+        requests=requests,
+        stderr=stderr,
+        rows=rows,
+        metadata_prefix=metadata_prefix,
+    )
+    body = json.dumps(observation) + "\n"
+    receipt = {
+        **identity,
+        "input_sha256": hashlib.sha256(body.encode("utf-8")).hexdigest(),
+    }
+    if evidence is not None:
+        evidence.mkdir()
+        control.save_text(evidence / "input.json", body)
+        control.save(evidence / "started.json", receipt)
+    try:
+        result = subprocess.run(
+            [str(ASSESSOR), "--assess"],
+            input=body,
+            text=True,
+            capture_output=True,
+            timeout=30,
+            env={},
+        )
+    except subprocess.TimeoutExpired as error:
+        if evidence is not None:
+            try:
+                for name, value in (("stdout", error.stdout), ("stderr", error.stderr)):
+                    if isinstance(value, bytes):
+                        value = value.decode("utf-8", errors="replace")
+                    control.save_text(evidence / name, value or "")
+                control.save(
+                    evidence / "failure.json", {"error": repr(error), **receipt}
+                )
+            except BaseException as recording:
+                error.add_note(
+                    "Could not preserve assessor timeout evidence: " + repr(recording)
+                )
+        raise
+    if evidence is not None:
+        control.save_text(evidence / "stdout", result.stdout)
+        control.save_text(evidence / "stderr", result.stderr)
+        control.save(
+            evidence / "completed.json", {"returncode": result.returncode, **receipt}
+        )
+    if result.returncode:
+        raise RuntimeError("Manifest assessment failed: " + result.stderr)
+    if assessor_identity() != identity:
+        raise RuntimeError("Manifest assessor changed during assessment")
+    decision = json.loads(result.stdout)
+    if not isinstance(decision, dict) or any(
+        type(decision.get(key)) is not bool
+        for key in ("passed", "native_query_passed", "backend_contract_passed")
+    ):
+        raise RuntimeError("Manifest assessor emitted an invalid decision")
+    return decision
+
+
 def run_probe(
-    case, mode, config, snapshot, rows, clients, sampler, plan, storage, query
+    case, mode, config, snapshot, rows, clients, sampler, plan, storage, query, assessor
 ):
     workload = case / ("recovery-" + case.name)
     previous = set(workload.glob("manifest-probe-*"))
@@ -328,6 +373,8 @@ def run_probe(
         stderr,
         rows,
         prefix,
+        assessor=assessor,
+        evidence=directory / "assessment",
     )
     return {
         "mode": mode,
@@ -340,6 +387,7 @@ def run_probe(
 
 
 def run(path, verification=None, inspection=None):
+    assessor = require_assessor()
     control.local_docker()
     source, metadata, config, snapshot, rows, artifacts = source_fixture(
         path, verification, inspection
@@ -369,6 +417,7 @@ def run(path, verification=None, inspection=None):
             "source_case": str(source.relative_to(control.ROOT)),
             "source_artifacts": artifacts,
             "source_sha256": frozen,
+            "assessor": assessor,
             "snapshot": snapshot,
             "known_rows": rows,
             "engine": control.DUCKDB_VERSION,
@@ -397,6 +446,7 @@ def run(path, verification=None, inspection=None):
                     plan,
                     storage,
                     query,
+                    assessor,
                 )
             )
     except BaseException as error:
@@ -418,9 +468,13 @@ def run(path, verification=None, inspection=None):
             errors.append({"resources": repr(error)})
             failure = failure or error
     try:
-        if control.sources() != frozen or any(
-            cleanup.digest(cleanup.regular(source / p, source)) != checksum
-            for p, checksum in artifacts.items()
+        if (
+            assessor_identity() != assessor
+            or control.sources() != frozen
+            or any(
+                cleanup.digest(cleanup.regular(source / p, source)) != checksum
+                for p, checksum in artifacts.items()
+            )
         ):
             raise RuntimeError("source/controller evidence changed during probe")
     except BaseException as error:

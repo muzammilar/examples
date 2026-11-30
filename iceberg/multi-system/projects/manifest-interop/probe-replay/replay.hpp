@@ -7,6 +7,8 @@
 
 namespace manifest {
 
+std::string_view source_sha256();
+
 enum class Outcome { healthy, handled_error, native_abort };
 
 Outcome assess_probe(std::string_view mode, const nlohmann::json &state,
