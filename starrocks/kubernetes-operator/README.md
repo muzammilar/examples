@@ -185,9 +185,11 @@ semantics and the separately measured eight-case comparison.
 
 ## Source and build
 
-`mutable-orders/` is a tracked symlink to the system's Go workload. `prepare.py`
-materializes hard links (copies when necessary) into ignored `.build/` before the
-local Docker build. Generated JSON and results are ignored. This example owns its
+`mutable-orders/` is a tracked symlink to the system's Go workload.
+`make prepare-rust` builds the tracked `context-preparer/` Rust source link into
+this example's `.build/context-preparer`, then materializes hard links (copies
+when necessary) into ignored `.build/` before the local Docker build. Rust 1.98+
+and Cargo are host build prerequisites. Generated JSON and results are ignored. This example owns its
 configuration, controller, images, kind cluster and state; no sibling must run first.
 
 Sources: [pinned operator API/source](https://github.com/StarRocks/starrocks-kubernetes-operator/tree/v1.11.8),
@@ -212,3 +214,15 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+
+## Offline preparation controls
+
+`make check-prepare-rust` runs formatting, five focused Rust controls and strict
+Clippy without kind or Docker. The helper accepts only this deployment’s declared
+workload link, refuses nested links and linked build paths, and retains/restores
+the previous context across interrupted publication. Archive lifecycle remains
+unchanged. Detached replay of the 11 actual workload files matched original
+Python bytes, permission modes and same-filesystem hard links. Copy fallback
+bytes/modes are preserved; timestamps/xattrs and fresh image/cluster behavior
+remain unqualified.

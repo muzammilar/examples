@@ -25,10 +25,12 @@ There is no failover or independent-disk durability claim.
 
 ## Source and build
 
-`mutable-orders/` and `docker/` are tracked source symlinks. `prepare.py` turns
-them into regular hard-linked files (copies on another filesystem) under the
-ignored `.build/` directory before Docker builds. Materialized files are never
-committed. The workload is a Compose service, with separate live writer/reader
+`mutable-orders/` and `docker/` are tracked source symlinks. `make prepare-rust`
+uses the tracked `context-preparer/` link to the StarRocks Rust source, builds it
+under this example’s `.build/context-preparer`, and materializes regular hard
+links (copies when hard links are unavailable) into `.build/` before Docker
+builds. Rust 1.98+ and Cargo are host build prerequisites; no sibling example
+needs to build first. Materialized files are never committed. The workload is a Compose service, with separate live writer/reader
 services for fault tests. No sibling example needs to be run first.
 
 ## Workload and correctness
@@ -124,3 +126,19 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+
+## Offline preparation controls
+
+`make check-prepare-rust` runs formatting, five focused Rust controls and strict
+Clippy without Docker. Preparation accepts only the declared local source links,
+refuses nested source links and linked build paths, serializes publication, and
+keeps the previous context until a complete replacement is ready. Interrupted
+publication can restore that context on retry. This is a build-context helper,
+not an archive or database recovery mechanism.
+
+Detached replay matched the original Python preparation for all three deployment
+shapes: the 11 real workload files and two Dockerfiles have identical bytes,
+permission modes and same-filesystem hard links. Cross-filesystem copies preserve
+bytes/modes; extended attributes and modification times are not qualified. No
+fresh image, cluster, fault or performance run was performed for this migration.

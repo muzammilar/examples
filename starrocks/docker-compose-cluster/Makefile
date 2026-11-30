@@ -12,7 +12,7 @@ RUN := $(COMPOSE) run --rm client
 .PHONY: docker-up up test benchmark down status docker-down failover disk-failure chaos-fe-leader comparison-failover comparison-disk-failure chaos-keeper-leader test-production
 docker-up:
 	python3 scripts/lifecycle.py $(COMPOSE_PROJECT_NAME)
-	python3 scripts/prepare.py mutable-orders docker
+	$(MAKE) prepare-rust
 	python3 scripts/config.py
 	$(COMPOSE) build sr-fe-0 sr-be-0 client
 	$(COMPOSE) up -d --no-deps sr-fe-0 sr-fe-1 sr-fe-2
@@ -85,3 +85,20 @@ check-observation-report: build-observation-report
 	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)" -- -D warnings
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
 	python3 -m unittest discover -s tests -p 'test_production_observations.py'
+
+# Materialize only this example's declared tracked source links.
+override CONTEXT_MANIFEST := context-preparer/Cargo.toml
+override CONTEXT_TARGET := .build/context-preparer
+.PHONY: guard-prepare-build prepare-rust check-prepare-rust
+guard-prepare-build:
+	@test -L context-preparer && test "$$(readlink context-preparer)" = ../context-preparer && test ! -L ../context-preparer || { echo 'Expected tracked StarRocks preparer source' >&2; exit 1; }
+	@test "$$(cd context-preparer && pwd -P)" = "$$(cd .. && pwd -P)/context-preparer" || { echo 'Preparer source escaped checkout' >&2; exit 1; }
+	@links=$$(find ../context-preparer -type l -print -quit) || exit 1; test -z "$$links" || { echo 'Refuse linked preparer inputs' >&2; exit 1; }
+	@test ! -L .build && test ! -L "$(CONTEXT_TARGET)" || { echo 'Refuse linked Cargo target ancestry' >&2; exit 1; }
+	@if test -d "$(CONTEXT_TARGET)"; then links=$$(find "$(CONTEXT_TARGET)" -type l -print -quit) || exit 1; test -z "$$links" || { echo 'Refuse linked Cargo target files' >&2; exit 1; }; fi
+prepare-rust: guard-prepare-build
+	$(CARGO) run --locked --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" -- mutable-orders docker
+check-prepare-rust: guard-prepare-build
+	$(CARGO) fmt --manifest-path "$(CONTEXT_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --all-targets -- -D warnings

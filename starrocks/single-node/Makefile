@@ -11,7 +11,7 @@ RUN := $(COMPOSE) run --rm workload
 .PHONY: docker-up up test benchmark status down docker-down
 docker-up:
 	python3 scripts/lifecycle.py $(COMPOSE_PROJECT_NAME)
-	python3 scripts/prepare.py mutable-orders docker
+	$(MAKE) prepare-rust
 	python3 scripts/config.py
 	$(COMPOSE) build sr-fe-0 sr-be-0 workload
 	$(COMPOSE) up -d --no-deps sr-fe-0
@@ -38,3 +38,21 @@ docker-down:
 	$(COMPOSE) --profile tools down --volumes --remove-orphans
 	docker image rm $(COMPOSE_PROJECT_NAME)-fe:dev $(COMPOSE_PROJECT_NAME)-be:dev $(COMPOSE_PROJECT_NAME)-client:dev
 	rm -rf .build config/generated docker-compose.json
+
+# Materialize only this example's declared tracked source links.
+CARGO ?= cargo
+override CONTEXT_MANIFEST := context-preparer/Cargo.toml
+override CONTEXT_TARGET := .build/context-preparer
+.PHONY: guard-prepare-build prepare-rust check-prepare-rust
+guard-prepare-build:
+	@test -L context-preparer && test "$$(readlink context-preparer)" = ../context-preparer && test ! -L ../context-preparer || { echo 'Expected tracked StarRocks preparer source' >&2; exit 1; }
+	@test "$$(cd context-preparer && pwd -P)" = "$$(cd .. && pwd -P)/context-preparer" || { echo 'Preparer source escaped checkout' >&2; exit 1; }
+	@links=$$(find ../context-preparer -type l -print -quit) || exit 1; test -z "$$links" || { echo 'Refuse linked preparer inputs' >&2; exit 1; }
+	@test ! -L .build && test ! -L "$(CONTEXT_TARGET)" || { echo 'Refuse linked Cargo target ancestry' >&2; exit 1; }
+	@if test -d "$(CONTEXT_TARGET)"; then links=$$(find "$(CONTEXT_TARGET)" -type l -print -quit) || exit 1; test -z "$$links" || { echo 'Refuse linked Cargo target files' >&2; exit 1; }; fi
+prepare-rust: guard-prepare-build
+	$(CARGO) run --locked --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" -- mutable-orders docker
+check-prepare-rust: guard-prepare-build
+	$(CARGO) fmt --manifest-path "$(CONTEXT_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --all-targets -- -D warnings
