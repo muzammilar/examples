@@ -12,7 +12,7 @@ import control
 class MultipartHistory(unittest.TestCase):
     def test_discarded_response_does_not_become_ack(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             case = root / "fault-multipart-example"
             case.mkdir()
             for name, key, result in (

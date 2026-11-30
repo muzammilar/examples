@@ -80,9 +80,7 @@ const SHARED: &[&str] = &[
 const LOCAL: &[(&str, &str)] = &[
     ("traffic.py", "scripts/traffic.py"),
     ("storage_usage.py", "scripts/storage_usage.py"),
-    ("test_traffic.py", "tests/test_traffic.py"),
     ("test_reader.py", "tests/test_reader.py"),
-    ("witness.py", "scripts/witness.py"),
     ("placement.py", "scripts/placement.py"),
     ("replica_audit.py", "scripts/replica_audit.py"),
     ("test_placement.py", "tests/test_placement.py"),

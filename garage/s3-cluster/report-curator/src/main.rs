@@ -2,6 +2,7 @@
 mod recovery;
 mod resources;
 mod runtime;
+mod traffic;
 
 use serde_json::{Value, json};
 use std::{
@@ -214,7 +215,7 @@ fn run() -> Result<()> {
             println!("{}", env!("GARAGE_EVIDENCE_SOURCE_SHA256"));
             return io::stdout().flush();
         }
-        [mode] if mode == "recovery" || mode == "runtime" => {
+        [mode] if matches!(mode.to_str(), Some("recovery" | "runtime" | "traffic")) => {
             let mut raw = Vec::new();
             io::stdin()
                 .take(32 * 1024 * 1024 + 1)
@@ -222,11 +223,15 @@ fn run() -> Result<()> {
             if raw.len() > 32 * 1024 * 1024 {
                 return Err(invalid("Oversized native recovery request"));
             }
-            let request = serde_json::from_slice(&raw).map_err(|e| invalid(e.to_string()))?;
-            if mode == "runtime" {
-                runtime::request(&request)?
+            if mode == "traffic" {
+                traffic::request(&raw)?
             } else {
-                recovery::request(&request)?
+                let request = serde_json::from_slice(&raw).map_err(|e| invalid(e.to_string()))?;
+                if mode == "runtime" {
+                    runtime::request(&request)?
+                } else {
+                    recovery::request(&request)?
+                }
             }
         }
         [mode, root] if mode == "placement" => recovery::placement(Path::new(root))?,
@@ -234,7 +239,7 @@ fn run() -> Result<()> {
         [mode, path] if mode == "resources" => resources::report(Path::new(path))?,
         _ => {
             return Err(invalid(
-                "Usage: garage-saved-report RESULTS_DIR | resources WINDOW | placement RESULTS_DIR | recovery < request.json | --source-sha256",
+                "Usage: garage-saved-report RESULTS_DIR | resources WINDOW | placement RESULTS_DIR | (recovery|runtime|traffic) < request.json | --source-sha256",
             ));
         }
     };

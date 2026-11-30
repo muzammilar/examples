@@ -121,8 +121,9 @@ gateway-failure: build-report-native
 	FAULT_TARGET=s3 python3 scripts/control.py process
 unit-test: build-report-native guard-report-build
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" resources::tests
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" traffic::tests
 	$(PYTHON_RUN) unit
-	$(COMPOSE) run --rm --entrypoint python tools -m unittest -v test_traffic test_placement test_reader test_multipart
+	$(COMPOSE) run --rm --entrypoint python tools -m unittest -v test_placement test_reader test_multipart
 	python3 -m unittest -v test_control test_teardown test_config test_multipart_history
 test-production:
 	$(MAKE) test
@@ -236,7 +237,7 @@ check-report-native: guard-report-build
 placement-report: build-report-native
 	@"$(REPORT_TARGET)/debug/garage-saved-report" placement "$$RESULTS_DIR"
 check-recovery-evidence: build-report-native check-report-native
-	python3 -m unittest -v test_control test_teardown test_recovery_evidence test_runtime_evidence test_rust_driver test_rust_preflight
+	python3 -m unittest -v test_control test_teardown test_recovery_evidence test_runtime_evidence test_rust_driver test_rust_preflight test_multipart_history
 
 .PHONY: check-runtime-evidence
 check-runtime-evidence: check-recovery-evidence

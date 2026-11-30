@@ -128,10 +128,10 @@ fn invalid_or_linked_input_does_not_remove_current_context() -> Result<()> {
     let fixture = Fixture::new()?;
     let context = prepare(&fixture.root)?;
     fs::write(context.join("keep"), b"existing generated evidence")?;
-    fs::remove_file(fixture.root.join("scripts/witness.py"))?;
+    fs::remove_file(fixture.root.join("scripts/storage_usage.py"))?;
     symlink(
         fixture.root.join("scripts/traffic.py"),
-        fixture.root.join("scripts/witness.py"),
+        fixture.root.join("scripts/storage_usage.py"),
     )?;
     assert!(prepare(&fixture.root).is_err());
     assert_eq!(
@@ -151,7 +151,7 @@ fn changed_declared_alias_and_nested_generated_link_are_refused() -> Result<()> 
     fs::remove_file(&alias)?;
     symlink("../../object-storage/client", &alias)?;
     symlink(
-        fixture.root.join("scripts/witness.py"),
+        fixture.root.join("scripts/storage_usage.py"),
         context.join("nested-link"),
     )?;
     assert!(prepare(&fixture.root).is_err());

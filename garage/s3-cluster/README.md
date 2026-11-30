@@ -498,14 +498,13 @@ Raw manifests, latency distributions, resource limits and fault journals are in
 garage/s3-cluster/
   Makefile
   docker-compose.yml
-  control.py                         # native controller / durable history
-  traffic.py                         # independent paced writer and reader
-  placement.py                       # read native replica assignment table
-  replica_audit.py                   # read-only exact-owner/block-byte audit
-  witness.py
-  cold_reopen.py
-  report-curator/                    # Rust reduction of saved witnesses/native proofs
-  test_{config,control,placement,teardown,traffic,reader}.py
+  scripts/control.py                 # fault orchestration and evidence capture
+  scripts/traffic.py                 # independent paced writer and reader
+  scripts/placement.py               # read native replica assignment table
+  scripts/replica_audit.py           # read-only exact-owner/block-byte audit
+  scripts/cold_reopen.py
+  report-curator/                    # Rust evidence reduction and runtime gates
+  tests/                             # host and application controls
   build-context/                     # Rust-owned Docker context preparation
   docker/Dockerfile.tools
   audit-requirements.txt
@@ -584,6 +583,19 @@ Rust disk fixture, multipart fixture and zero-fault Rust lifecycle fixture. The
 historical `saved-report.json` also matched. These checks qualify saved evidence
 reduction, with no fresh native audit, data-plane query or performance result.
 Original measured reports remain unchanged.
+
+The fault controller uses the same host executable to check durable attempt
+order, merge ACK and ambiguous outcomes, verify the live repair prefix and
+calculate phase timings. Progress polling counts complete newline-terminated
+observations and binds each ACK to one preceding attempt. The durable gate
+rejects a truncated journal. The producer and reader still run in their Docker
+workload images.
+
+Offline replay covered 14 retained traffic cases across five fixtures, including
+multipart publication, the Rust disk fault and an older failed process case. The
+new phase reports, ordered histories, prefix ACK counts and progress counts
+match the old controller on the same raw inputs. The original failed process and
+two cold-reopen verdicts remain failed. No new live fault or benchmark ran.
 
 `make resource-report REPORT_RESOURCE=results/<fixture>/resources-<run>.jsonl`
 prints saved Docker CPU, memory and block I/O measurements. Replay of nine
@@ -821,6 +833,8 @@ Each physical audit records its request and verdict beside the raw log.
 The host checks fixture and baseline file identities and requires fresh atomic
 publication of the ring and result files. A no-op auditor fails even when an
 earlier valid report is present. A fresh report may contain the same bytes.
+Completed fault cases require their retained journals. Missing journals or
+counts that disagree with the completed case's recorded totals fail replay.
 
 `make check-recovery-evidence` runs 14 Rust tests and 13 Python controls.
 `make placement-report RESULTS_DIR=results/...` verifies one saved placement.

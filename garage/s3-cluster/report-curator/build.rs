@@ -10,6 +10,7 @@ fn main() {
         "src/main.rs",
         "src/recovery.rs",
         "src/runtime.rs",
+        "src/traffic.rs",
         "src/resources/mod.rs",
     ] {
         println!("cargo:rerun-if-changed={name}");

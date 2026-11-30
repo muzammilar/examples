@@ -15,6 +15,7 @@ SOURCES = (
     "src/main.rs",
     "src/recovery.rs",
     "src/runtime.rs",
+    "src/traffic.rs",
     "src/resources/mod.rs",
 )
 
@@ -72,6 +73,10 @@ def check(mode, **request):
 
 def runtime(mode, **request):
     return invoke(["runtime"], {"mode": mode, **request})
+
+
+def traffic(mode, **request):
+    return invoke(["traffic"], {"mode": mode, **request})
 
 
 def placement(directory):

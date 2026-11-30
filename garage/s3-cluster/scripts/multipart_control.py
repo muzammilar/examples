@@ -10,7 +10,7 @@ import time
 import uuid
 
 import control as c
-from witness import attempted_objects, records
+from recovery_evidence import traffic
 
 
 def wait_file(path, actors, seconds=90):
@@ -147,7 +147,7 @@ def main():
             )
             c.save(
                 case / "fault-history.json",
-                old + attempted_objects(records(case / "multipart.jsonl")),
+                old + traffic("attempts", path=str(case / "multipart.jsonl")),
             )
             prefix = c.live_prefix(case, regular)
             c.repair(case, regular)

@@ -135,7 +135,7 @@ fn metadata(
     Ok(ready)
 }
 
-fn stamp(meta: &fs::Metadata) -> (u64, u64, u64, i64, i64, i64, i64) {
+pub(crate) fn stamp(meta: &fs::Metadata) -> (u64, u64, u64, i64, i64, i64, i64) {
     (
         meta.dev(),
         meta.ino(),
@@ -146,7 +146,7 @@ fn stamp(meta: &fs::Metadata) -> (u64, u64, u64, i64, i64, i64, i64) {
         meta.ctime_nsec(),
     )
 }
-fn unlinked(path: &Path) -> Result<()> {
+pub(crate) fn unlinked(path: &Path) -> Result<()> {
     for p in path.ancestors() {
         if fs::symlink_metadata(p)?.is_symlink() {
             return Err(invalid("Linked native evidence path"));
@@ -154,14 +154,14 @@ fn unlinked(path: &Path) -> Result<()> {
     }
     Ok(())
 }
-struct Capture {
+pub(crate) struct Capture {
     path: PathBuf,
     meta: fs::Metadata,
-    value: Value,
+    pub(crate) value: Value,
     sha: String,
 }
 impl Capture {
-    fn read(path: PathBuf) -> Result<Self> {
+    pub(crate) fn read(path: PathBuf) -> Result<Self> {
         unlinked(&path)?;
         let meta = fs::symlink_metadata(&path)?;
         if !meta.is_file() {
@@ -195,7 +195,7 @@ impl Capture {
         result.unchanged()?;
         Ok(result)
     }
-    fn unchanged(&self) -> Result<()> {
+    pub(crate) fn unchanged(&self) -> Result<()> {
         unlinked(&self.path)?;
         if stamp(&fs::symlink_metadata(&self.path)?) != stamp(&self.meta) {
             return Err(invalid("Native captures changed during validation"));

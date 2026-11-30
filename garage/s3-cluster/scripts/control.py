@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import math
 import os
 import re
 import shutil
@@ -12,11 +11,9 @@ import tempfile
 import time
 import uuid
 from contextlib import ExitStack
-from itertools import pairwise
 from pathlib import Path
 
 import recovery_evidence
-from witness import attempted_objects, records
 from witness_archive import archive_oracles
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -776,19 +773,7 @@ def fixture_check(*, allow_initializing=False):
 
 
 def history():
-    values = []
-    seen = set()
-    for case in sorted(BASE.glob("fault-*")):
-        if not case.is_dir():
-            continue
-        for value in attempted_objects(
-            records(case / "churn.jsonl")
-        ) + attempted_objects(records(case / "multipart.jsonl")):
-            key = value["object"]["key"]
-            if key in seen:
-                raise RuntimeError("repeated object across histories: " + key)
-            seen.add(key)
-            values.append(value)
+    values = recovery_evidence.traffic("history", root=str(BASE))
     save(BASE / "fault-history.json", values)
     return values
 
@@ -1112,16 +1097,15 @@ def live_prefix(directory, processes):
             shutil.copy2(path, prefix / path.name)
     data = (directory / "churn.jsonl").read_bytes()
     data = data[: data.rfind(b"\n") + 1]
-    values = attempted_objects([json.loads(line) for line in data.splitlines()])
-    if sum(v["acked"] for v in values) < 5:
-        raise RuntimeError("no live ACK prefix to repair")
-    with (prefix / "churn.jsonl").open("xb") as stream:
+    journal = prefix / "churn.jsonl"
+    with journal.open("xb") as stream:
         stream.write(data)
         stream.flush()
         os.fsync(stream.fileno())
+    acknowledgements = recovery_evidence.traffic("prefix", path=str(journal))
     save(
         prefix / "prefix.json",
-        {"ack_objects": sum(v["acked"] for v in values), "captured_at": time.time()},
+        {"ack_objects": acknowledgements, "captured_at": time.time()},
     )
     native(prefix, "snapshot", processes)
     live(processes)
@@ -1242,77 +1226,18 @@ def progress(directory, processes, since, seconds=60):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         live(processes)
-        counts = []
-        for file, stage in [("churn.jsonl", "ack"), ("reader.jsonl", "get")]:
-            path = directory / file
-            data = path.read_bytes() if path.exists() else b""
-            lines = data.split(b"\n")[:-1]
-            counts.append(
-                sum(
-                    e["stage"] == stage and e["time"] >= since
-                    for e in map(json.loads, lines)
-                )
-            )
+        counts = recovery_evidence.traffic("progress", case=str(directory), since=since)
         if min(counts) >= 5:
+            live(processes)
             return
         time.sleep(0.25)
     raise RuntimeError("no live read/write progress within bounded wait")
 
 
-def distributions(events):
-    result = {"count": len(events)}
-    if not events:
-        return result
-    values = sorted(e["seconds"] * 1000 for e in events)
-    result |= {
-        f"p{p}_ms": values[math.ceil(len(values) * p / 100) - 1] for p in [50, 99]
-    }
-    result["max_ms"] = values[-1]
-    return result
-
-
 def report(directory):
-    marks = records(directory / "phases.jsonl")
-    reads = records(directory / "reader.jsonl")
-    writes = [r for r in records(directory / "churn.jsonl") if r["stage"] != "attempt"]
-    sections = {}
-    for begin, end in pairwise(marks):
-        duration = end["time"] - begin["time"]
-        section = {"seconds": duration}
-        for stage, events in [
-            ("ack", writes),
-            ("ambiguous", writes),
-            ("get", reads),
-            ("get_error", reads),
-        ]:
-            subset = [
-                e
-                for e in events
-                if e["stage"] == stage and begin["time"] <= e["time"] < end["time"]
-            ]
-            section[stage] = distributions(subset) | {
-                "ops_per_second": len(subset) / duration
-            }
-        sections[begin["phase"]] = section
-    success_times = [marks[0]["time"]] + [
-        r["time"] for r in reads if r["stage"] == "get"
-    ]
-    history_values = history()
-    return {
-        "phases": sections,
-        "writer": {
-            s: sum(r["stage"] == s for r in writes) for s in ["ack", "ambiguous"]
-        },
-        "reader": {
-            s: sum(r["stage"] == s for r in reads)
-            for s in ["get", "get_error", "wrong"]
-        },
-        "longest_read_completion_gap_seconds": max(
-            b - a for a, b in pairwise(success_times)
-        ),
-        "cumulative_ack_objects": sum(v["acked"] for v in history_values),
-        "histories": len([p for p in BASE.glob("fault-*") if p.is_dir()]),
-    }
+    value = recovery_evidence.traffic("report", case=str(directory))
+    save(BASE / "fault-history.json", value["history"])
+    return value["report"]
 
 
 def data_target(copies, expected):
