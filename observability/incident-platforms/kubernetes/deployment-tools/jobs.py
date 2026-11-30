@@ -3,7 +3,8 @@
 import json
 import os
 import time
-from lab import CONFIG, CLUSTER, RESULTS, kubectl, save
+from lab import CONFIG, CLUSTER, ROOT, RESULTS, kubectl, save
+from evidence_check import check
 
 
 def workload_job(
@@ -100,17 +101,31 @@ def finish_job(job, destination, *, timeout=900):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         current = json.loads(kubectl("get", "job", name, "--output=json").stdout)
-        if current["metadata"]["uid"] != job["metadata"]["uid"]:
-            raise RuntimeError("Workload Job identity changed")
-        if current.get("status", {}).get("succeeded") or current.get("status", {}).get(
-            "failed"
-        ):
+        state = check(ROOT, "job-state", original=job, current=current)
+        if state != "running":
             save(destination.with_suffix(".job.json"), current)
             logs = kubectl("logs", "job/" + name, "--all-containers=true", check=False)
+            # Logs address the Job by name. Recheck its UID after capture before
+            # returning or publishing that stream as this Job's evidence.
+            captured_state = check(
+                ROOT,
+                "job-state",
+                original=job,
+                current=json.loads(kubectl("get", "job", name, "--output=json").stdout),
+            )
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(logs.stdout + logs.stderr)
-            if current.get("status", {}).get("succeeded") != 1:
+            if captured_state != state:
+                raise RuntimeError(
+                    "Workload Job state changed during log capture; preserve "
+                    + str(destination)
+                )
+            if state != "succeeded":
                 raise RuntimeError("Workload Job failed; preserve " + str(destination))
+            if logs.returncode:
+                raise RuntimeError(
+                    "Workload Job log capture failed; preserve " + str(destination)
+                )
             return
         time.sleep(1)
     raise TimeoutError("Workload Job did not finish; preserve live state: " + name)
@@ -120,8 +135,7 @@ def actor_running(job):
     current = json.loads(
         kubectl("get", "job", job["metadata"]["name"], "--output=json").stdout
     )
-    if current["metadata"]["uid"] != job["metadata"]["uid"] or current.get(
-        "status", {}
-    ).get("failed"):
+    state = check(ROOT, "job-state", original=job, current=current)
+    if state == "failed":
         raise RuntimeError("Workload failed/changed during recovery")
-    return current.get("status", {}).get("succeeded") != 1
+    return state == "running"

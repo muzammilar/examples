@@ -6,7 +6,8 @@ import time
 import traceback
 import uuid
 
-from lab import CONFIG, RESULTS, DOCKER, node, run, save
+from lab import CONFIG, CLUSTER, ROOT, RESULTS, DOCKER, node, run, save
+from evidence_check import check
 from jobs import workload_job, finish_job, actor_running
 from evidence import (
     cases,
@@ -18,6 +19,11 @@ from evidence import (
     storage_snapshot,
 )
 from health import backend_pod, live_ready
+
+
+def require_live_actors(publisher, reader, phase):
+    if not actor_running(publisher) or (reader and not actor_running(reader)):
+        raise RuntimeError("Live workload stopped " + phase)
 
 
 def publish_case(kind, requests):
@@ -100,20 +106,20 @@ def publish_case(kind, requests):
             )
         if kind == "failover":
             deadline = time.monotonic() + 90
-            while not live_ready(path):
-                if not actor_running(publisher) or (
-                    reader and not actor_running(reader)
-                ):
-                    raise RuntimeError("Live workload stopped before fault")
+            while True:
+                require_live_actors(publisher, reader, "before fault")
+                if live_ready(path):
+                    break
                 if time.monotonic() > deadline:
                     raise TimeoutError(
                         "No verified recent baseline; fault not injected"
                     )
                 time.sleep(1)
-            pod, old_status, cid = backend_pod()
+            pod, _, cid = backend_pod()
             save(path / "pod-before-fault.json", pod)
             claims = claim_identities()
             save(path / "claims-before-fault.json", claims)
+            require_live_actors(publisher, reader, "before fault")
             started = time.monotonic()
             run(
                 [
@@ -144,19 +150,16 @@ def publish_case(kind, requests):
                 raise RuntimeError("Native SIGKILL exit 137 not established")
             deadline = time.monotonic() + 120
             while time.monotonic() < deadline:
-                if not actor_running(publisher) or (
-                    reader and not actor_running(reader)
-                ):
-                    raise RuntimeError("Live workload stopped during native recovery")
+                require_live_actors(publisher, reader, "during native recovery")
                 try:
-                    current, state, new_cid = backend_pod()
-                    if current["metadata"]["uid"] != pod["metadata"]["uid"]:
-                        raise RuntimeError(
-                            "Unexpected Pod replacement; retained-container case changed"
-                        )
-                    if (
-                        new_cid != cid
-                        and state["restartCount"] > old_status["restartCount"]
+                    current, _, new_cid = backend_pod()
+                    if check(
+                        ROOT,
+                        "recovery-ready",
+                        before=pod,
+                        after=current,
+                        cluster=CLUSTER,
+                        container=CONFIG["fault_container"],
                     ):
                         save(path / "pod-after-fault.json", current)
                         after_claims = claim_identities()
@@ -192,19 +195,7 @@ def publish_case(kind, requests):
         if reader:
             (path / "data/stop").touch()
             finish_job(reader, path / "reader.log", timeout=60)
-        rows = [
-            json.loads(line)
-            for line in (path / "publisher.log").read_text().splitlines()
-            if line.startswith("{")
-        ]
-        summaries = [row for row in rows if "planned_items" in row]
-        if len(summaries) != 3 or any(
-            not r["completed"] or r["emitted_items"] != r["planned_items"]
-            for r in summaries
-        ):
-            raise RuntimeError("Publication incomplete; preserve original source")
-        if kind != "failover" and any(r["unacknowledged_requests"] for r in summaries):
-            raise RuntimeError("Healthy source admission failed")
+        check(ROOT, "publication", case=str(path.absolute()), kind=kind)
         fence(path)
         audit(path)
         if prior:
@@ -260,13 +251,7 @@ def verify_all():
     if not owned_cases:
         raise RuntimeError("No acknowledged control exists")
     for path in owned_cases:
-        if not (path / "status.json").exists() or not json.loads(
-            (path / "status.json").read_text()
-        ).get("common_projection_passed"):
-            raise RuntimeError(
-                "Failed/incomplete original case blocks qualification or deletion: "
-                + path.name
-            )
+        check(ROOT, "original-verdict", case=str(path.absolute()))
         audit(path)
 
 

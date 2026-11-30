@@ -19,6 +19,31 @@ const PARTS_SCOPE: &str = "Active native MergeTree parts in selected example tab
 #[derive(Deserialize)]
 #[serde(tag = "mode", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Request {
+    Backend {
+        pods: Vec<Value>,
+        cluster: String,
+        container: String,
+    },
+    JobState {
+        original: Value,
+        current: Value,
+    },
+    RecoveryReady {
+        before: Value,
+        after: Value,
+        cluster: String,
+        container: String,
+    },
+    Publication {
+        case: PathBuf,
+        kind: String,
+    },
+    LiveReady {
+        case: PathBuf,
+    },
+    OriginalVerdict {
+        case: PathBuf,
+    },
     Fence {
         case: PathBuf,
     },
@@ -53,6 +78,11 @@ pub struct Claim {
     uid: String,
     volume: Option<String>,
     phase: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct OriginalStatus {
+    common_projection_passed: bool,
 }
 
 fn text<'a>(value: &'a Value, key: &str) -> io::Result<&'a str> {
@@ -102,6 +132,15 @@ fn owned(root: &Path, path: &Path) -> io::Result<()> {
         return Err(invalid("Invalid case ID"));
     }
     unlinked(path)
+}
+fn case_id<'a>(root: &Path, path: &'a Path) -> io::Result<&'a str> {
+    owned(root, path)?;
+    if path.parent() != Some(root.join("results/cases").as_path()) {
+        return Err(invalid("Expected a direct case directory"));
+    }
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| invalid("Missing case ID"))
 }
 fn stamp(meta: &fs::Metadata) -> (u64, u64, u64, i64, i64, i64, i64) {
     (
@@ -224,6 +263,75 @@ fn claims(pvc: &Value) -> io::Result<Value> {
 }
 pub fn evaluate(root: &Path, request: Request) -> io::Result<Value> {
     match request {
+        Request::Backend {
+            pods,
+            cluster,
+            container,
+        } => crate::phases::backend(pods, &cluster, &container),
+        Request::JobState { original, current } => crate::phases::job(original, current),
+        Request::RecoveryReady {
+            before,
+            after,
+            cluster,
+            container,
+        } => crate::phases::recovery(before, after, &cluster, &container),
+        Request::Publication { case, kind } => {
+            let run = case_id(root, &case)?;
+            let fixture = serde_json::from_slice(&bytes(&case.join("fixture.json"))?)
+                .map_err(io::Error::other)?;
+            let raw = bytes(&case.join("publisher.log"))?;
+            crate::phases::publication(
+                std::str::from_utf8(&raw).map_err(io::Error::other)?,
+                &kind,
+                fixture,
+                run,
+            )
+        }
+        Request::OriginalVerdict { case } => {
+            case_id(root, &case)?;
+            let status: OriginalStatus = serde_json::from_slice(&bytes(&case.join("status.json"))?)
+                .map_err(|error| invalid(format!("Failed/incomplete original case: {error}")))?;
+            if !status.common_projection_passed {
+                return Err(invalid(
+                    "Failed/incomplete original case blocks qualification or deletion",
+                ));
+            }
+            Ok(Value::Null)
+        }
+        Request::LiveReady { case } => {
+            let run = case_id(root, &case)?;
+            let path = case.join("data/reader/reads.jsonl");
+            let before = match fs::symlink_metadata(&path) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(json!(false)),
+                result => result?,
+            };
+            unlinked(&path)?;
+            if !before.is_file() || before.len() > LIMIT {
+                return Err(invalid("Invalid/oversized live reader journal"));
+            }
+            let mut stream = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(&path)?;
+            let opened = stream.metadata()?;
+            if opened.dev() != before.dev() || opened.ino() != before.ino() {
+                return Err(invalid("Live journal replaced before read"));
+            }
+            // A live reader appends. Inspect only the captured prefix; a final partial
+            // row cannot establish readiness. Replacement/truncation never qualifies.
+            let mut raw = Vec::new();
+            (&mut stream).take(before.len()).read_to_end(&mut raw)?;
+            let after = fs::symlink_metadata(&path)?;
+            if raw.len() as u64 != before.len()
+                || after.dev() != before.dev()
+                || after.ino() != before.ino()
+                || after.len() < before.len()
+            {
+                return Err(invalid("Live journal replaced/truncated during read"));
+            }
+            crate::phases::live_ready(&raw, run)
+        }
+
         Request::Fence { case } => {
             owned(root, &case)?;
             let mut histories = Map::new();

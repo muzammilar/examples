@@ -89,3 +89,107 @@ class NativeEvidence(unittest.TestCase):
         ):
             with self.assertRaisesRegex(RuntimeError, "changed during"):
                 evidence_check.check(self.root, "claims", pvc={"items": []})
+
+    def case(self):
+        case = self.root / "results/cases" / ("b" * 32)
+        case.mkdir(parents=True)
+        return case
+
+    def test_original_failed_or_untyped_verdict_cannot_authorize_cleanup(self):
+        import json
+
+        case = self.case()
+        for value in (False, "true", 1, None):
+            (case / "status.json").write_text(
+                json.dumps({"common_projection_passed": value})
+            )
+            with self.subTest(value=value), self.assertRaisesRegex(
+                RuntimeError, "Failed/incomplete"
+            ):
+                evidence_check.check(self.root, "original-verdict", case=str(case))
+        (case / "status.json").write_text(
+            '{"common_projection_passed":false,"common_projection_passed":true}'
+        )
+        with self.assertRaisesRegex(RuntimeError, "duplicate field"):
+            evidence_check.check(self.root, "original-verdict", case=str(case))
+        (case / "status.json").write_text('{"common_projection_passed":true}')
+        self.assertIsNone(
+            evidence_check.check(self.root, "original-verdict", case=str(case))
+        )
+
+    def test_live_missing_and_partial_journal_and_linked_source(self):
+        import json
+
+        case = self.case()
+        self.assertFalse(evidence_check.check(self.root, "live-ready", case=str(case)))
+        path = case / "data/reader/reads.jsonl"
+        path.parent.mkdir(parents=True)
+        rows = "\n".join(
+            json.dumps(
+                {"signal": s, "kind": "recent", "result": "visible", "run": case.name}
+            )
+            for s in ("metrics", "logs", "traces")
+        )
+        path.write_text(rows)
+        self.assertFalse(evidence_check.check(self.root, "live-ready", case=str(case)))
+        path.write_text(rows.replace(case.name, "previous-run") + "\n")
+        with self.assertRaisesRegex(RuntimeError, "belongs to another case"):
+            evidence_check.check(self.root, "live-ready", case=str(case))
+        path.write_text(rows + '\n{"partial":')
+        self.assertTrue(evidence_check.check(self.root, "live-ready", case=str(case)))
+        path.rename(path.with_suffix(".real"))
+        path.symlink_to(path.with_suffix(".real"))
+        with self.assertRaisesRegex(RuntimeError, "Linked"):
+            evidence_check.check(self.root, "live-ready", case=str(case))
+
+    def test_publication_malformed_and_truncated_capture_cannot_pass(self):
+        import json
+
+        case = self.case()
+        fixture = case / "fixture.json"
+        fixture.write_text(
+            json.dumps(
+                {
+                    "run": case.name,
+                    "requests": 100,
+                    "logs_per_request": 2,
+                    "metric_points": 3,
+                }
+            )
+        )
+        rows = [
+            {
+                "signal": s,
+                "completed": True,
+                "emitted_items": count,
+                "planned_items": count,
+                "unacknowledged_requests": 0,
+            }
+            for s, count in (("metrics", 300), ("logs", 200), ("traces", 100))
+        ]
+        path = case / "publisher.log"
+        complete = "\n".join(map(json.dumps, rows))
+        path.write_text(complete)
+        self.assertIsNone(
+            evidence_check.check(
+                self.root, "publication", case=str(case), kind="control"
+            )
+        )
+        for raw in (
+            '{"truncated":',
+            json.dumps(rows[0]),
+            complete.replace('"completed": true', '"completed": false, "completed": true'),
+            complete.replace(": 300", ": 0"),
+            complete.replace(": 300", ": 299"),
+        ):
+            path.write_text(raw)
+            with self.assertRaises(RuntimeError):
+                evidence_check.check(
+                    self.root, "publication", case=str(case), kind="control"
+                )
+        fixture.write_text(fixture.read_text().replace(case.name, "previous-run"))
+        path.write_text(complete)
+        with self.assertRaisesRegex(RuntimeError, "Invalid publication fixture"):
+            evidence_check.check(
+                self.root, "publication", case=str(case), kind="control"
+            )

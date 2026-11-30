@@ -10,6 +10,7 @@ fn main() {
         "src/main.rs",
         "src/resources.rs",
         "src/evidence.rs",
+        "src/phases.rs",
     ] {
         println!("cargo:rerun-if-changed={name}");
         hashes.push_str(&format!(

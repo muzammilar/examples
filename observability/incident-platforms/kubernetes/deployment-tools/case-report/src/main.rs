@@ -1,5 +1,6 @@
 //! Render a saved incident case to stdout. Qualification artifacts remain immutable.
 mod evidence;
+mod phases;
 mod resources;
 
 use serde::{Deserialize, de::DeserializeOwned};
