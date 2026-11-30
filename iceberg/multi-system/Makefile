@@ -103,11 +103,14 @@ unit-test: config prepare
 	$(COMPOSE) build runner
 	docker run --rm --network none --cpus=2 --memory=1g --memory-swap=1g --user $(LOCAL_USER) -e GOMAXPROCS=2 -e GOCACHE=/tmp/go-cache -e GOMODCACHE=/tmp/go-mod-cache -v "$(CURDIR)/.build/clickhouse-archive-workload:/src:ro" -w /src golang:1.27.4-bookworm go test ./...
 
-.PHONY: build-duckdb-body-oracle recovery-unit-test
+.PHONY: build-duckdb-body-oracle build-scanner-witness recovery-unit-test
 build-duckdb-body-oracle:
 	$(MAKE) -C projects/duckdb-iceberg build-body-oracle
 
-recovery-unit-test: build-recovery-operation-report build-original-evidence build-duckdb-body-oracle
+build-scanner-witness:
+	$(MAKE) -C projects/duckdb-clickhouse/clickhouse-scanner build-witness-report
+
+recovery-unit-test: build-recovery-operation-report build-original-evidence build-duckdb-body-oracle build-scanner-witness
 	python3 -c 'import sys; sys.exit(None if sys.version_info >= (3, 11) else "Recovery controls require Python 3.11+; check the python3 selected by Make")'
 	LAB_PROFILE=historical LAB_VARIANT= python3 -m unittest $(basename $(notdir $(wildcard tests/test_*.py projects/*/tests/test_*.py)))
 

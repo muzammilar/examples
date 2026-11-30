@@ -9,6 +9,7 @@ import time
 
 import duckdb_clickhouse as connector
 import recovery_control as control
+import scanner_witness
 
 BATCH = 10000
 
@@ -36,39 +37,10 @@ def expected(first, count):
 
 
 def reconcile(groups, intents, batch_size=BATCH):
-    observed = {
-        int(row["batch"]): {k: int(v) for k, v in row.items()} for row in groups
-    }
-    if len(observed) != len(groups):
-        raise RuntimeError("duplicate native batch summaries")
-    allowed, acknowledged, ambiguous_applied = set(), 0, 0
-    for intent in intents:
-        for first in range(intent["first"], intent["end"], batch_size):
-            group = observed.get(first // batch_size)
-            allowed.add(first // batch_size)
-            if group is not None and (
-                group["invalid_bodies"]
-                or group["rows"] != group["unique_ids"]
-                or not first
-                <= group["first_id"]
-                <= group["last_id"]
-                < first + batch_size
-            ):
-                raise RuntimeError("corrupt, duplicate or misplaced native bodies")
-            if intent["status"] == "ok":
-                if group is None or group["rows"] != batch_size:
-                    raise RuntimeError("acknowledged batch missing after restart")
-                acknowledged += batch_size
-            elif group is not None:
-                ambiguous_applied += group["rows"]
-    if set(observed) - allowed:
-        raise RuntimeError("rows outside the external intent witness")
-    return {
-        "acknowledged_rows_verified": acknowledged,
-        "acknowledged_missing_rows": 0,
-        "wrong_or_duplicate_rows": 0,
-        "unacknowledged_applied_rows": ambiguous_applied,
-    }
+    field = "groups_jsonl" if isinstance(groups, str) else "groups"
+    return scanner_witness.run(
+        "reconcile", {field: groups, "intents": intents, "batch_size": batch_size}
+    )
 
 
 def drive(
@@ -386,7 +358,7 @@ def verify(root, table, rows, query):
     output = control.call(client + [sql], timeout=130)
     control.save_text(root / "native-reconcile.jsonl", output)
     checks = reconcile(
-        [json.loads(line) for line in output.splitlines()],
+        output,
         [r for r in history if r["role"] in {"seed", "writer"}],
     )
     parts = f"SELECT sum(rows) AS rows,sum(data_uncompressed_bytes) AS uncompressed_bytes,sum(data_compressed_bytes) AS compressed_bytes,sum(bytes_on_disk) AS allocated_bytes FROM system.parts WHERE active AND database='default' AND table='{table}' LIMIT 1 SETTINGS max_execution_time=30,max_rows_to_read=100000,timeout_before_checking_execution_speed=0 FORMAT JSONEachRow"

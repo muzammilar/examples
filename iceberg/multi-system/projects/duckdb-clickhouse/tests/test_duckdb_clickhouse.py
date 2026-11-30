@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -15,6 +16,7 @@ import connector_compactor_probe as compactor_probe
 import connector_concurrent as concurrent
 import connector_read_isolation as isolation
 import duckdb_http as http
+import scanner_witness
 
 
 class ConnectorRoundTrip(unittest.TestCase):
@@ -234,6 +236,59 @@ class LiveCrashReconciliation(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "outside the external intent"):
             crash.reconcile([self.group()], [])
 
+    def test_quoted_native_integers_preserve_exact_counts(self):
+        group = {key: str(value) for key, value in self.group().items()}
+        proof = crash.reconcile([group], [{"first": 0, "end": 10000, "status": "ok"}])
+        self.assertEqual(proof["acknowledged_rows_verified"], 10000)
+
+    def test_overlap_cannot_double_count_a_complete_batch(self):
+        intent = {"first": 0, "end": 10000, "status": "ok"}
+        with self.assertRaisesRegex(RuntimeError, "overlapping native batch intents"):
+            crash.reconcile([self.group()], [intent, intent])
+
+    def test_impossible_unique_id_span_and_unbounded_ranges_are_rejected(self):
+        with self.assertRaisesRegex(RuntimeError, "misplaced native bodies"):
+            crash.reconcile(
+                [self.group(last_id=9998)], [{"first": 0, "end": 10000, "status": "ok"}]
+            )
+        with self.assertRaisesRegex(RuntimeError, "exceeds 10000 groups"):
+            crash.reconcile(
+                [], [{"first": 0, "end": 2**62, "status": "ambiguous"}], batch_size=1
+            )
+
+    def test_native_json_refuses_ambiguous_keys_and_trailing_nul(self):
+        for raw in (
+            '[{"role":"writer","status":"fail","status":"ok"}]',
+            "[]\x00[]",
+        ):
+            with self.subTest(raw=raw):
+                result = subprocess.run(
+                    [scanner_witness.BINARY, "rates"],
+                    input=raw,
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+        with self.assertRaisesRegex(RuntimeError, "duplicate key"):
+            crash.reconcile('{"batch":0,"batch":1}\n', [])
+
+    def test_native_publication_fails_if_stdout_is_not_writable(self):
+        with tempfile.NamedTemporaryFile() as file, open(file.name, "rb") as stdout:
+            for mode in ("--source-sha256", "rates"):
+                with self.subTest(mode=mode):
+                    result = subprocess.run(
+                        [scanner_witness.BINARY, mode],
+                        input="[]",
+                        text=True,
+                        stdout=stdout,
+                        stderr=subprocess.PIPE,
+                        timeout=5,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("could not publish", result.stderr)
+
 
 class DependencyReadControls(unittest.TestCase):
     def test_correct_counts_do_not_hide_wrong_archive_bodies(self):
@@ -445,6 +500,19 @@ class ConcurrentControls(unittest.TestCase):
         self.assertEqual((start, end), (1010, 1990))
         self.assertEqual(matched, events[1:])
 
+    def test_impossible_clock_and_rpc_intervals_cannot_prove_overlap(self):
+        native = {"rewrite_started_ns": 1000, "rewrite_ended_ns": 2000}
+        with self.assertRaisesRegex(RuntimeError, "inverted clock bracket"):
+            concurrent.call_overlap(
+                native, [{"offset_low": 10, "offset_high": -10}], []
+            )
+        with self.assertRaisesRegex(RuntimeError, "inverted cold operation time"):
+            concurrent.call_overlap(
+                native,
+                [{"offset_low": 0, "offset_high": 0}],
+                [{"status": "ok", "started_ns": 1500, "ended_ns": 1400}],
+            )
+
     def test_cold_batches_reconcile_in_their_actual_one_thousand_row_units(self):
         group = {
             "batch": 0,
@@ -461,6 +529,25 @@ class ConcurrentControls(unittest.TestCase):
 
 
 class ConcurrentFinalization(unittest.TestCase):
+    def journals(self, root):
+        operations = {}
+        for role in ("archive", "cold-reader"):
+            intent = {
+                "role": role,
+                "sequence": 0,
+                "phase": "maintenance-after",
+                "first": 2000000,
+                "end": 2001000,
+                "started_ns": 10,
+                "sql_sha256": "a" * 64,
+            }
+            result = intent | {"status": "ok", "native_client_fenced": True}
+            (root / f"{role}-000000-intent.json").write_text(json.dumps(intent))
+            (root / f"{role}-000000-result.json").write_text(json.dumps(result))
+            operations[role] = result
+        (root / "cold-history.json").write_text(json.dumps([operations["archive"]]))
+        (root / "concurrent-input.json").write_text(json.dumps({"seed_rows": 2000000}))
+
     def test_late_worker_error_cannot_be_hidden_by_successful_final_counts(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -473,15 +560,66 @@ class ConcurrentFinalization(unittest.TestCase):
     def test_a_successful_rpc_without_its_body_proof_fails_replay(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            archive = {"sequence": 0, "status": "ok", "native_client_fenced": True}
-            (root / "cold-history.json").write_text(json.dumps([archive]))
-            (root / "concurrent-input.json").write_text(
-                json.dumps({"seed_rows": 2000000})
-            )
-            for role in ("archive", "cold-reader"):
-                (root / (role + "-000000-intent.json")).write_text("{}")
-                (root / (role + "-000000-result.json")).write_text(json.dumps(archive))
+            self.journals(root)
             with self.assertRaisesRegex(RuntimeError, "no body proof"):
+                concurrent.audit_journals(root)
+
+    def test_mixed_json_numeric_types_cannot_join_an_operation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            self.journals(root)
+            for suffix, value in (
+                ("intent", 9007199254740993),
+                ("result", 9007199254740992.0),
+            ):
+                path = root / f"archive-000000-{suffix}.json"
+                record = json.loads(path.read_text())
+                record["started_ns"] = value
+                path.write_text(json.dumps(record))
+            with self.assertRaisesRegex(RuntimeError, "exact witness integer"):
+                concurrent.audit_journals(root)
+
+    def test_unlisted_durable_archive_and_changed_intent_both_fail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            self.journals(root)
+            (root / "cold-read-000000-proof.json").write_text(
+                json.dumps(
+                    {
+                        "minimum_acked_rows_at_start": 2000000,
+                        "body": {
+                            "rows": 2000000,
+                            "unique_ids": 2000000,
+                            "invalid_bodies": 0,
+                            "partial_batches": 0,
+                            "acknowledged_rows": 2000000,
+                        },
+                    }
+                )
+            )
+            self.assertTrue(concurrent.audit_journals(root)["cold_operations_complete"])
+            (root / "cold-history.json").write_text("[]")
+            with self.assertRaisesRegex(RuntimeError, "cold witness history differs"):
+                concurrent.audit_journals(root)
+            intent = root / "archive-000000-intent.json"
+            intent.write_text(
+                json.dumps(json.loads(intent.read_text()) | {"started_ns": 1})
+            )
+            with self.assertRaisesRegex(RuntimeError, "differs from its intent"):
+                concurrent.audit_journals(root)
+
+    def test_linked_root_and_actor_error_file_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory).resolve()
+            root = parent / "real"
+            root.mkdir()
+            self.journals(root)
+            linked = parent / "link"
+            linked.symlink_to(root, target_is_directory=True)
+            with self.assertRaisesRegex(RuntimeError, "canonical directory"):
+                concurrent.audit_journals(linked)
+            (root / "cold-actor-errors.json").symlink_to(root / "missing")
+            with self.assertRaisesRegex(RuntimeError, "non-regular witness"):
                 concurrent.audit_journals(root)
 
 

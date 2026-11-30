@@ -13,6 +13,7 @@ import duckdb_crash as live
 import duckdb_dependencies as dependencies
 import recovery_cleanup as cleanup
 import recovery_control as control
+import scanner_witness
 
 artifacts = live.artifacts
 APPEND_LIMIT = 100000
@@ -76,78 +77,23 @@ def check_read(value, minimum, maximum):
 
 
 def call_overlap(native, clocks, events):
-    low = min(v["offset_low"] for v in clocks)
-    high = max(v["offset_high"] for v in clocks)
-    start = native["rewrite_started_ns"] - low
-    end = native["rewrite_ended_ns"] - high
-    return (
-        start,
-        end,
-        [
-            v
-            for v in events
-            if v["status"] == "ok" and v["started_ns"] >= start and v["ended_ns"] <= end
-        ],
+    return tuple(
+        scanner_witness.run(
+            "overlap", {"native": native, "clocks": clocks, "events": events}
+        )
     )
 
 
 def audit_journals(root):
-    errors = root / "cold-actor-errors.json"
-    if errors.exists() and cleanup.load(errors, root):
-        raise RuntimeError("late cold actor failure recorded")
-    config = cleanup.load(root / "concurrent-input.json", root)
-    histories = cleanup.load(root / "cold-history.json", root)
-    if len(histories) >= APPEND_LIMIT // COLD_BATCH:
-        raise RuntimeError("cold writer input exhausted before finalization")
-    for role in ("archive", "cold-reader"):
-        intents = {
-            p.name.removesuffix("-intent.json")
-            for p in root.glob(role + "-*-intent.json")
-        }
-        results = {
-            p.name.removesuffix("-result.json")
-            for p in root.glob(role + "-*-result.json")
-        }
-        if not intents or intents != results:
-            raise RuntimeError("incomplete cold operation journal")
-        for stem in results:
-            result = cleanup.load(root / (stem + "-result.json"), root)
-            if result.get("native_client_fenced") is not True:
-                raise RuntimeError("cold client fencing not proved")
-            if role == "cold-reader" and result["status"] == "ok":
-                path = root / f"cold-read-{result['sequence']:06d}-proof.json"
-                if not path.exists():
-                    raise RuntimeError("successful cold read has no body proof")
-                proof = cleanup.load(path, root)
-                check_read(
-                    proof["body"],
-                    proof["minimum_acked_rows_at_start"],
-                    config["seed_rows"] + APPEND_LIMIT,
-                )
-    if histories != [
-        cleanup.load(root / f"archive-{v['sequence']:06d}-result.json", root)
-        for v in histories
-    ]:
-        raise RuntimeError("cold witness history differs from durable results")
-    return {
-        "cold_operations_complete": True,
-        "successful_cold_reads_have_body_proofs": True,
-        "actor_error_report_available": errors.exists(),
-    }
+    return scanner_witness.run(
+        "journals",
+        {"append_limit": APPEND_LIMIT, "batch_size": COLD_BATCH},
+        root.absolute(),
+    )
 
 
 def first_attempt_rates(history):
-    rates = {}
-    for role in ("writer", "reader", "archive", "cold-reader"):
-        selected = [v for v in history if v["role"] == role]
-        ok = sum(v["status"] == "ok" for v in selected)
-        rates[role] = {
-            "attempted": len(selected),
-            "ok": ok,
-            "failed_or_ambiguous": len(selected) - ok,
-            "success_rate": ok / len(selected) if selected else 0.0,
-        }
-    return rates
+    return scanner_witness.run("rates", history)
 
 
 def drive(root, hot_table, rows, identifier, query, sampler):
@@ -363,9 +309,11 @@ def drive(root, hot_table, rows, identifier, query, sampler):
             cold_progress(finished)
             progress("maintenance-after", minimum=4)
             with lock:
-                start, end, overlapping = call_overlap(native, clocks, cold_history)
-                if failures:
-                    raise RuntimeError(repr(failures))
+                overlap_history = cold_history.copy()
+                actor_errors = failures.copy()
+            start, end, overlapping = call_overlap(native, clocks, overlap_history)
+            if actor_errors:
+                raise RuntimeError(repr(actor_errors))
             control.save(
                 root / "rewrite-overlap.json",
                 {
@@ -479,7 +427,7 @@ def verify(root, hot_table, rows, query):
     raw = control.call(client + [sql], timeout=130)
     control.save_text(root / "cold-reconcile.jsonl", raw)
     cold = live.reconcile(
-        [json.loads(line) for line in raw.splitlines()],
+        raw,
         [{"first": 0, "end": rows, "status": "ok"}] + history,
         batch_size=COLD_BATCH,
     )

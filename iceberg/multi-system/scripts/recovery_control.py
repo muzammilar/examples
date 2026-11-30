@@ -296,6 +296,11 @@ def sources():
         ROOT / "projects/duckdb-clickhouse/clickhouse-scanner/scripts/connector_compactor_job.py",
         ROOT / "projects/duckdb-clickhouse/clickhouse-scanner/scripts/connector_concurrent.py",
         ROOT / "projects/duckdb-clickhouse/clickhouse-scanner/scripts/connector_concurrent_job.py",
+        ROOT / "projects/duckdb-clickhouse/clickhouse-scanner/scripts/scanner_witness.py",
+        *[
+            ROOT / "projects/duckdb-clickhouse/clickhouse-scanner/scripts/witness-report" / name
+            for name in ("CMakeLists.txt", "main.cpp", "witness.cpp", "witness.hpp")
+        ],
         ROOT / "projects/cold-storage-recovery/scripts/cold_memory.py",
         ROOT / "projects/duckdb-clickhouse/clickhouse-scanner/scripts/connector_read_isolation.py",
         ROOT / "projects/duckdb-clickhouse/http/scripts/duckdb_http.py",
