@@ -9,7 +9,7 @@ from report import observations
 class PhaseEvidence(unittest.TestCase):
     def test_failures_do_not_improve_success_latency_and_wrong_reads_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+            root = Path(tmp).resolve()
             base = {"shard": 0, "started": "2026-11-16T00:00:00Z", "count": 100}
             writes = [
                 base

@@ -12,6 +12,7 @@ import time
 import uuid
 
 from report import observations, timestamp
+from shard_observations import require_reporter
 
 PROJECT = "mysql-vitess-cluster"
 ROOT = Path("results")
@@ -111,6 +112,7 @@ def progress(case, writer, reader, after, *, writes=True, shard=None, timeout=18
 
 
 def scenario(mode):
+    require_reporter()
     folder, config = fixture()
     # Do not allow a later fault to conceal already missing historical ACKs.
     verify(folder)
