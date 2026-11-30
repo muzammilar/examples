@@ -10,13 +10,13 @@ datasets/esci,7,1372,1262,Python,planned,0
 doris/docker-compose-cluster,4,340,307,Python,planned,0
 doris/kubernetes-operator,12,1185,1106,Python,planned,0
 doris/single-node,1,63,59,Python,planned,0
-duckdb/zfs-recovery,13,4260,4006,C++,partial,293
+duckdb/zfs-recovery,13,4260,4006,C++,partial,371
 flink/docker-compose-cluster,4,212,193,Python,planned,0
 flink/kubernetes-operator,5,368,332,Python,planned,0
 flink/single-node,2,96,87,Python,planned,0
 garage/s3-cluster,23,2710,2498,Rust,partial,366
 greptimedb/docker-compose-cluster,8,766,716,Rust,partial,199
-greptimedb/kubernetes-operator,17,2588,2444,Rust,partial,352
+greptimedb/kubernetes-operator,17,2588,2444,Rust,partial,491
 greptimedb/single-node,2,105,97,Rust,complete,105
 greptimedb/wal-bootstrap-reproducer,1,194,182,Rust,partial,0
 hadoop/metadata-ha,10,1212,1127,Python,planned,0
@@ -30,8 +30,8 @@ iceberg/multi-system/projects/duckdb-clickhouse/http,2,297,265,C++,partial,48
 iceberg/multi-system/projects/duckdb-iceberg,7,1966,1849,C++,partial,259
 iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,77
 iceberg/trino-minio,2,269,240,C++,planned,0
-juicefs/dependency-recovery,11,1716,1607,Rust,partial,526
-kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,305
+juicefs/dependency-recovery,11,1716,1607,Rust,partial,565
+kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,388
 kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,475
 kafka/strimzi-jbod,6,2684,2530,C++,partial,331
 lancedb/versioned-product-search,9,2380,2206,Python,planned,0
@@ -45,7 +45,7 @@ observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,345
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,planned,0
 observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,373
 observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,planned,0
-observability/three-signal-incident/docker-compose,12,2010,1870,Rust,partial,275
+observability/three-signal-incident/docker-compose,12,2010,1870,Rust,partial,393
 ozone/s3-recovery,12,1702,1579,Rust,complete,1702
 ozone/single-node,4,352,325,Rust,complete,352
 pinot/delivery-status,2,660,614,Rust,partial,189
@@ -76,7 +76,7 @@ rayforce/duckdb-comparison/projects/snapshots,3,516,493,C++,partial,136
 rust/embedded-databases,2,202,179,Python,planned,0
 rustfs/s3-cluster,16,2346,2155,Rust,partial,355
 seaweedfs/filesystem-cluster,14,1985,1847,Rust,partial,436
-seaweedfs/s3-cluster,16,2072,1908,Rust,partial,306
+seaweedfs/s3-cluster,16,2072,1908,Rust,partial,331
 slatedb/kubernetes-application,12,2456,2253,Rust,complete,2456
 slatedb/single-node,4,239,216,C++,complete,239
 slatedb/writer-fencing,2,303,278,Rust,complete,303
