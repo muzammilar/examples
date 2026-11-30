@@ -47,6 +47,12 @@ or establish native zero-loss behavior. A separate first replay-controller attem
 failed before mutation because its evidence directory was absent; that controller
 error/log also remains preserved. The corrected replay ran once with a new journal.
 
+`make recovery-report` verifies the retained reconciliation receipts against the
+original request journal hashes and writes the replay to ignored
+`results/reports/RECOVERY.json`. A completed recovery status needs a complete
+reconciliation for each signal and backend. The replay matched all four retained
+cases, including the failed metrics crash case and its later witness recovery.
+
 ## Why these persistence contracts differ
 
 Greptime's checked-in raft-engine configuration enables synchronous WAL writes.

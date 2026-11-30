@@ -9,7 +9,7 @@ use std::{io, path::Path};
 
 const WINDOW_SCOPE: &str = "Per-request samples from the fixed measurement window; 1000 records/request, not per-record visibility latency";
 
-fn latency(values: &mut [f64], measured: bool) -> Value {
+pub(super) fn latency(values: &mut [f64], measured: bool) -> Value {
     if values.is_empty() {
         return json!({"samples":0});
     }

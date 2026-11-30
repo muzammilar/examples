@@ -56,8 +56,8 @@ docker-down:
 	$(PYTHON) scripts/control.py docker-down
 
 .PHONY: report
-report:
-	$(PYTHON) scripts/curate.py
+report: guard-comparison-build
+	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- baseline "$(PYTHON)"
 
 .PHONY: live-control live-case crash-metrics metrics-fault-case crash-logs logs-fault-case
 live-control:
@@ -84,8 +84,8 @@ witness-case:
 test-production: live-control crash-metrics crash-logs verify-retained
 
 .PHONY: recovery-report
-recovery-report:
-	$(PYTHON) scripts/curate_recovery.py
+recovery-report: guard-comparison-build
+	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- recovery "$(PYTHON)"
 
 .PHONY: batch-screen batch-case query-screen query-case
 batch-screen:
@@ -108,6 +108,13 @@ override COMPARISON_TARGET := .build/comparison-report
 .PHONY: comparison-report guard-comparison-build check-comparison-report
 guard-comparison-build:
 	@test ! -L .build && test ! -L "$(COMPARISON_TARGET)" || { echo 'Comparison build paths must be real directories' >&2; exit 1; }
+	@test ! -L scripts || { echo 'Report scripts must use the local source directory' >&2; exit 1; }
+	@for directory in scripts/comparison-report "$(COMPARISON_TARGET)"; do \
+		if test -d "$$directory"; then \
+			links=$$(find "$$directory" -type l -print -quit) || exit 1; \
+			test -z "$$links" || { echo 'Report source and build files must be regular' >&2; exit 1; }; \
+		fi; \
+	done
 
 comparison-report: guard-comparison-build
 	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- "$(PYTHON)"

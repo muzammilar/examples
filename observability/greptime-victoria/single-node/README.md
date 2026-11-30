@@ -27,7 +27,10 @@ services on an internal network.
 `make correctness` and `make native-correctness` use one million per signal.
 `make verify-retained` reads saved input without replaying it. `make report`
 curates actual evidence and refuses a healthy-baseline report unless both latest
-million-record protocol cases passed. Lifecycle/fault controllers are exclusive.
+million-record protocol cases passed. `make recovery-report` retains the original
+crash verdicts and later witness replay. Both use Cargo and the shared Python
+resource reducer and write offline summaries to ignored `results/reports/`.
+Lifecycle/fault controllers are exclusive.
 
 ## Data and architecture
 
@@ -137,9 +140,12 @@ and is distinct from wire gzip or whole-volume allocation.
 `make comparison-report` expose this bounded work. `benchmark` verifies and
 recycles this example's own volumes between its three trials; original witnesses
 remain in ignored results. Twelve Go checks and three cleanup guards pass.
-`comparison-report` replays retained evidence offline with Rust and the shared
-Python resource reducer. Run `make check-comparison-report` for its parser and
-publication checks.
+The three report targets replay retained evidence offline with Rust and the shared
+Python resource reducer. Run `make check-comparison-report` for their parser and
+publication checks. Baseline replay matched the current Python summary for 11
+controls, including the original failure and five later controls. Recovery replay
+matched all four cases and preserved the first metrics crash failure. The checked-in
+reports retain their original case rosters and resource observations.
 
 ## Live crash and recovery results
 

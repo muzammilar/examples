@@ -12,7 +12,7 @@ use std::{
     process::Command,
 };
 
-fn stream_header(path: &Path) -> io::Result<Value> {
+pub(super) fn stream_header(path: &Path) -> io::Result<Value> {
     const MAX_HEADER: u64 = 1024 * 1024;
     let stream = open_evidence(path)?.ok_or_else(|| invalid("Resource journal disappeared"))?;
     let mut header = Vec::new();
@@ -28,7 +28,7 @@ fn stream_header(path: &Path) -> io::Result<Value> {
     parse(path, &header)
 }
 
-fn report(root: &Path, python: &str, path: &Path) -> io::Result<Value> {
+pub(super) fn report(root: &Path, python: &str, path: &Path) -> io::Result<Value> {
     let scripts = root.join("scripts");
     if !optional_dir(&scripts)? {
         return Err(invalid("Missing resource reducer directory"));

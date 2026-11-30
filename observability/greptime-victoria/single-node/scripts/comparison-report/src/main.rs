@@ -1,5 +1,7 @@
 //! Curate the retained query and ingestion comparison without contacting either backend.
+mod baseline;
 mod cells;
+mod recovery;
 mod resources;
 
 use chrono::{DateTime, FixedOffset, SecondsFormat, Timelike};
@@ -172,6 +174,35 @@ fn status(path: &Path) -> io::Result<Value> {
         .unwrap_or_else(|| json!({"passed":false,"state":"unfinished"})))
 }
 
+fn fixture(case: &Path, metadata: &Value) -> io::Result<Value> {
+    let fixture = required(&case.join("fixture.json"))?;
+    let run = name(case)?;
+    if text(metadata, "run")? != run || text(&fixture, "run")? != run {
+        return Err(invalid(format!(
+            "Evidence identities differ in {}",
+            case.display()
+        )));
+    }
+    Ok(fixture)
+}
+
+fn signal_directories(case: &Path) -> io::Result<Vec<(&'static str, &'static str, PathBuf)>> {
+    let mut signals = Vec::new();
+    for backend in BACKENDS {
+        let directory = case.join(backend);
+        if !optional_dir(&directory)? {
+            continue;
+        }
+        for signal in SIGNALS {
+            let path = directory.join(signal);
+            if optional_dir(&path)? {
+                signals.push((backend, signal, path));
+            }
+        }
+    }
+    Ok(signals)
+}
+
 fn summary(mut values: Vec<f64>) -> Value {
     if values.is_empty() {
         return json!({"samples":0});
@@ -292,27 +323,50 @@ fn comparison(root: &Path, python: &str) -> io::Result<Value> {
     }))
 }
 
-fn main() -> io::Result<()> {
-    let root = env::current_dir()?;
-    let python = env::args()
-        .nth(1)
-        .ok_or_else(|| invalid("Supply the Python interpreter for the shared resource reducer"))?;
-    let report = comparison(&root, &python)?;
-    let reports = root.join("reports");
-    if !optional_dir(&reports)? {
-        return Err(invalid("Missing reports directory"));
-    }
-    let target = reports.join("COMPARISON.json");
+fn publish(reports: &Path, name: &str, report: &Value) -> io::Result<()> {
+    let target = reports.join(name);
     // A replay that changes no measured field does not churn the published bytes.
-    if optional(&target)?.is_some_and(|prior| prior == report) {
+    if optional(&target)?.is_some_and(|prior| &prior == report) {
         return Ok(());
     }
-    let mut output = tempfile::NamedTempFile::new_in(&reports)?;
-    serde_json::to_writer_pretty(&mut output, &report).map_err(io::Error::other)?;
+    let mut output = tempfile::NamedTempFile::new_in(reports)?;
+    serde_json::to_writer_pretty(&mut output, report).map_err(io::Error::other)?;
     writeln!(output)?;
     output.as_file().sync_all()?;
     output.persist(target).map_err(io::Error::other)?;
     File::open(reports)?.sync_all()
+}
+
+fn main() -> io::Result<()> {
+    let root = env::current_dir()?;
+    let args: Vec<_> = env::args().skip(1).collect();
+    if let [python] = args.as_slice() {
+        let report = comparison(&root, python)?;
+        let reports = root.join("reports");
+        if !optional_dir(&reports)? {
+            return Err(invalid("Missing reports directory"));
+        }
+        return publish(&reports, "COMPARISON.json", &report);
+    }
+    let [mode, python] = args.as_slice() else {
+        return Err(invalid("Supply a report mode and the Python interpreter"));
+    };
+    let results = root.join("results");
+    if !optional_dir(&results)? {
+        return Err(invalid("Missing result tree"));
+    }
+    let (name, report) = match mode.as_str() {
+        "baseline" => ("BASELINE.json", baseline::report(&root, &results, python)?),
+        "recovery" => ("RECOVERY.json", recovery::report(&root, &results, python)?),
+        _ => return Err(invalid("Unknown saved report mode")),
+    };
+    let reports = results.join("reports");
+    if !optional_dir(&reports)? {
+        fs::create_dir(&reports)?;
+    }
+    publish(&reports, name, &report)?;
+    println!("{}", relative(&reports.join(name), &root)?);
+    Ok(())
 }
 
 #[cfg(test)]

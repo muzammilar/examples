@@ -62,3 +62,13 @@ fn unrelated_resource_stream_is_selected_by_its_header_only() {
             .is_empty()
     );
 }
+
+#[test]
+fn fixture_and_case_directory_bind_the_run() {
+    let temporary = tempfile::tempdir().unwrap();
+    let case = temporary.path().join("run-a");
+    fs::create_dir(&case).unwrap();
+    fs::write(case.join("fixture.json"), b"{\"run\":\"run-a\"}").unwrap();
+    assert!(super::fixture(&case, &json!({"run":"run-a"})).is_ok());
+    assert!(super::fixture(&case, &json!({"run":"run-b"})).is_err());
+}
