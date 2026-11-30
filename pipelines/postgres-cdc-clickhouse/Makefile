@@ -35,5 +35,23 @@ remove:
 	$(PYTHON) scripts/control.py down
 docker-down:
 	$(PYTHON) scripts/control.py docker-down
-report:
+report: build-resource-evidence
 	$(PYTHON) scripts/curate.py
+
+override RESOURCE_SOURCE := resource-evidence
+override RESOURCE_BUILD := .build/resource-evidence
+override RESOURCE_SOURCE_LINK := ../mysql-flink-clickhouse-airflow/resource-evidence
+override RESOURCE_BRIDGE_LINK := ../../mysql-flink-clickhouse-airflow/scripts/resource_report.py
+.PHONY: guard-resource-evidence build-resource-evidence check-resource-evidence
+guard-resource-evidence:
+	@test "$$(readlink "$(RESOURCE_SOURCE)")" = "$(RESOURCE_SOURCE_LINK)" && test "$$(readlink scripts/resource_report.py)" = "$(RESOURCE_BRIDGE_LINK)" || { echo 'Expected the tracked resource reducer links' >&2; exit 1; }
+	@test ! -L .build && test ! -L "$(RESOURCE_BUILD)" || { echo 'Resource reducer build paths must be real directories' >&2; exit 1; }
+	@source=$$(cd "$(RESOURCE_SOURCE)" && pwd -P) && test "$$source" = "$$(cd .. && pwd -P)/mysql-flink-clickhouse-airflow/resource-evidence" || { echo 'Resource reducer source escaped the checkout' >&2; exit 1; }
+	@for directory in "$(RESOURCE_SOURCE)/" "$(RESOURCE_BUILD)"; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo "Refuse linked reducer contents in $$directory" >&2; exit 1; }; \
+	done
+build-resource-evidence: guard-resource-evidence
+	cmake -S "$(RESOURCE_SOURCE)" -B "$(RESOURCE_BUILD)" -DCMAKE_BUILD_TYPE=Release
+	cmake --build "$(RESOURCE_BUILD)" --parallel 1
+check-resource-evidence: build-resource-evidence
+	CDC_CHECK_RESOURCE_EVIDENCE=1 $(PYTHON) -m unittest discover -s tests -p test_resource_report.py

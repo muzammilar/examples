@@ -73,24 +73,29 @@ def main():
     observed = observations[-1]
     streams = []
     for path in sorted((ROOT / "results").glob("resources-*.jsonl")):
+        if not path.is_file() or path.resolve() != path:
+            raise RuntimeError("Expected a regular resource stream: " + str(path))
         with path.open() as source:
             header = json.loads(next(source))
         if header.get("fixture") == status[
             "fixture"
         ] and "snapshot-recovery" in header.get("command", []):
-            streams.append(path)
+            streams.append((path, header))
     if not streams:
         raise RuntimeError("No resource samples for this fixture")
+    stream, header = streams[-1]
     resource_summary = json.loads(
         subprocess.check_output(
             [
                 sys.executable,
                 str(ROOT / "scripts/resource_report.py"),
-                str(streams[-1]),
+                str(stream),
             ],
             text=True,
         )
     )
+    if resource_summary["environment"] != header:
+        raise RuntimeError("Resource stream environment changed: " + str(stream))
     source_settings = load(observed / "source-settings.json")
     if any(
         source_settings[key] != "on"
@@ -119,6 +124,8 @@ def main():
         "orders-workload/go.*",
         "orders-workload/Dockerfile",
         "scripts/*.py",
+        "resource-evidence/CMakeLists.txt",
+        "resource-evidence/*.cpp",
         "config/*",
         "sql/*",
         "compose.yaml",

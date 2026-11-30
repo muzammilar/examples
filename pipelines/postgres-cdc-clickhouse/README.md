@@ -144,3 +144,12 @@ with invented zeroes or a throughput-winner claim.
 
 `make report` refreshes the compact report after verified teardown; raw logs,
 resource samples and witnesses remain ignored under `results/`.
+It builds the shared C++20 resource reducer with CMake 3.25+ and nlohmann-json
+3.12+. The tracked source links point to the MySQL/Flink CDC example's source,
+while this example builds and checks its own binary under `.build/resource-evidence`.
+`make check-resource-evidence` runs an offline integration check.
+
+The reducer matched all three retained streams, covering 410 snapshots and
+6,137 actor observations. Replay preserved the earlier failed recovery case and
+the tracked qualification file. The comparison reused saved evidence without
+rerunning the pipeline.

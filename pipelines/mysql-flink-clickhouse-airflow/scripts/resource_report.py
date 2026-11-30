@@ -7,11 +7,10 @@ import subprocess
 import sys
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).parent.resolve().parent
+SOURCE = Path(__file__).resolve().parents[1] / "resource-evidence"
 BINARY = ROOT / ".build/resource-evidence/cdc-resource-evidence"
-SOURCES = tuple(
-    ROOT / "resource-evidence" / name for name in ("CMakeLists.txt", "main.cpp")
-)
+SOURCES = tuple(SOURCE / name for name in ("CMakeLists.txt", "main.cpp"))
 
 
 def regular_file(path):
@@ -25,11 +24,16 @@ def regular_file(path):
 
 def digest(path):
     regular_file(path)
-    with path.open("rb") as result:
-        return hashlib.file_digest(result, "sha256").hexdigest()
+    checksum = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(2**20), b""):
+            checksum.update(block)
+    return checksum.hexdigest()
 
 
 def native_identity():
+    if (ROOT / "resource-evidence").resolve() != SOURCE:
+        raise RuntimeError("The local reducer source does not match its tracked bridge")
     sources = "".join(digest(path) for path in SOURCES)
     return hashlib.sha256(sources.encode("ascii")).hexdigest(), digest(BINARY)
 
