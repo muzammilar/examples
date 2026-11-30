@@ -307,6 +307,71 @@ static void native_guards(const fs::path &fixture, const fs::path &executable) {
   rejects([&] { aliased.read_history("cedar"); });
   require(read(external / "sentinel") == "must remain unchanged",
           "Symlink-root refusal preserved unrelated source");
+  // A completed failed actor must not disappear from later reconciliation or
+  // cleanup merely because the database has recovered its current bodies.
+  for (const auto &role : Args{"writer", "reader"}) {
+    replace(history / "writer.jsonl", "");
+    replace(history / "reader.jsonl", "");
+    replace(history / (role + ".jsonl"), "{\"kind\":\"mismatch\",\"id\":3}\n");
+    const auto witness = read(history / (role + ".jsonl"));
+    if (role == "writer")
+      rejects([&] { lab.histories("cedar"); });
+    rejects([&] { lab.read_history("cedar"); });
+    const auto before = journal(home / "calls.jsonl").size();
+    rejects([&] { lab.reconcile("cedar"); });
+    require(journal(home / "calls.jsonl").size() == before,
+            "Historical mismatch rejected before launching an export");
+    rejects([&] { lab.action("down"); });
+    auto calls = journal(home / "calls.jsonl");
+    for (std::size_t i = before; i < calls.size(); ++i)
+      for (const auto &word : calls[i])
+        require(word != "run" && word != "stop" && word != "rm",
+                "Historical mismatch blocks teardown before native mutation");
+    require(!fs::exists(lab.results / "pre-down-proof.json") &&
+                read(history / (role + ".jsonl")) == witness,
+            "Failed history remains preserved without a shutdown proof");
+  }
+  // A legacy controller could have accepted these exact mismatch-bearing
+  // witnesses. Their hashes still match its successful proof and pending
+  // cleanup intent; the new offline audit must reject without deleting state.
+  for (const auto &role : Args{"writer", "reader"}) {
+    replace(history / "writer.jsonl", "");
+    replace(history / "reader.jsonl", "");
+    replace(history / (role + ".jsonl"), "{\"kind\":\"mismatch\",\"id\":3}\n");
+    Json files = Json::object();
+    for (const auto &name : Args{"writer.jsonl", "reader.jsonl"})
+      files[(history / name).lexically_relative(lab.results).generic_string()] =
+          file_hash(history / name);
+    save(lab.results / "pre-down-proof.json", {{"generation", "gen"},
+                                               {"verified", {{"passed", true}}},
+                                               {"files", files}});
+    files["pre-down-proof.json"] =
+        file_hash(lab.results / "pre-down-proof.json");
+    const auto reserved =
+        lab.results / "archives" / owner.at("identity").get<std::string>();
+    Json old_intent = {{"identity", unique()},
+                       {"root", lab.root.string()},
+                       {"project", lab.project},
+                       {"endpoint", lab.endpoint},
+                       {"archive", reserved.string()},
+                       {"owner", owner},
+                       {"lab", load(lab.results / "lab.json")},
+                       {"resources", resources},
+                       {"files", files}};
+    save(lab.results / "teardown-intent.json", old_intent);
+    const auto before = journal(home / "calls.jsonl").size();
+    const auto witness = read(history / (role + ".jsonl"));
+    rejects([&] { lab.action("docker-down"); });
+    require(journal(home / "calls.jsonl").size() == before &&
+                !fs::exists(reserved) &&
+                read(history / (role + ".jsonl")) == witness &&
+                load(lab.results / "teardown-intent.json") == old_intent,
+            "Legacy mismatch proof blocks cleanup before any native operation");
+    fs::remove(lab.results / "teardown-intent.json");
+    fs::remove(lab.results / "pre-down-proof.json");
+  }
+  replace(history / "writer.jsonl", "");
+  replace(history / "reader.jsonl", "");
   // Retry must validate every reserved witness before any remaining native
   // deletion.
   fs::path archive;

@@ -88,6 +88,17 @@ void Lab::destructive_cleanup() {
               intent.at("project") == project &&
               intent.at("endpoint") == endpoint,
           "Teardown intent belongs elsewhere");
+  // Older controllers could seal a successful shutdown proof despite an
+  // actor mismatch. Unchanged witness hashes do not make that proof correct.
+  // Recheck the offline history on every cleanup attempt, including retries.
+  const auto current_lab = load(results / "lab.json");
+  require(current_lab.at("generation") == intent.at("lab").at("generation") &&
+              current_lab.at("rows") == intent.at("lab").at("rows"),
+          "Cleanup history contract differs from reserved generation");
+  for (const auto &backend : backends) {
+    histories(backend);
+    read_history(backend);
+  }
   auto archive = fs::path(intent.at("archive").get<std::string>());
   require(archive.parent_path() == results / "archives" &&
               archive.filename() ==

@@ -161,6 +161,10 @@ resources require manual inspection; the controller deliberately refuses adoptio
 Interrupted storage teardown uses a durable intent and archive reservation;
 retry `make docker-down` against the same owned resources and evidence. Missing
 witnesses or replacement resource identities block deletion.
+Recorded reader or writer mismatches block later reconciliation and teardown.
+The offline checks cover both `make down` and `make docker-down` with a cached
+shutdown proof. A mismatch leaves the journals intact and blocks workload export,
+database stop and storage deletion.
 
 `make check-controls` builds and runs offline oracles, report gates and native-tool
 fakes, without starting Docker. The explicit read-only replay commands are:

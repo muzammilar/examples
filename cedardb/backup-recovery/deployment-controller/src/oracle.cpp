@@ -184,9 +184,12 @@ Json verify_export(const fs::path &path, int64_t rows, const Ids &attempted,
 Json check_read_history(const Json &writes, const Json &reads,
                         int64_t seed_rows) {
   std::vector<std::pair<int64_t, int64_t>> acks;
-  for (const auto &event : writes)
+  for (const auto &event : writes) {
+    require(event.at("kind") != "mismatch",
+            "Historical writer observed incorrect data");
     if (event.at("kind") == "ok")
       acks.emplace_back(event.at("ended_ns"), event.at("id"));
+  }
   std::sort(acks.begin(), acks.end());
   int64_t highest = seed_rows - 1;
   for (auto &ack : acks) {
@@ -194,7 +197,9 @@ Json check_read_history(const Json &writes, const Json &reads,
     ack.second = highest;
   }
   unsigned checked = 0;
-  for (const auto &event : reads)
+  for (const auto &event : reads) {
+    require(event.at("kind") != "mismatch",
+            "Historical reader observed incorrect data");
     if (event.at("kind") == "ok") {
       auto time = event.at("started_ns").get<int64_t>();
       auto end = std::upper_bound(acks.begin(), acks.end(),
@@ -205,6 +210,7 @@ Json check_read_history(const Json &writes, const Json &reads,
               "Successful read preceded an acknowledged key");
       ++checked;
     }
+  }
   return {{"successful_reads_checked", checked},
           {"stale_successes", 0},
           {"scope",

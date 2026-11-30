@@ -22,6 +22,9 @@ std::pair<Ids, Ids> Lab::histories(const std::string &backend, bool active) {
     require(active || fs::exists(entry.path() / "writer.jsonl"),
             "Missing final writer witness: " + entry.path().string());
     for (const auto &e : journal(entry.path() / "writer.jsonl", active)) {
+      require(e.at("kind") != "mismatch",
+              "Historical writer observed incorrect data: " +
+                  entry.path().string());
       if (e.at("kind") == "intent")
         require(attempted.insert(e.at("id").get<int64_t>()).second,
                 "Historical operation ID reused");
@@ -65,6 +68,9 @@ Json Lab::reconcile(const std::string &backend, const std::string &target,
                     const Ids *required, bool active) {
   auto config = load(results / "lab.json");
   auto [attempted, ack] = histories(backend, active);
+  // Historical correctness failures remain failures even after current data
+  // recovers. Check before launching another export or authorizing teardown.
+  Json reads = active ? Json() : read_history(backend);
   auto id = unique();
   auto path = results / "exports" / (id + ".csv");
   directory(path.parent_path());
@@ -73,7 +79,7 @@ Json Lab::reconcile(const std::string &backend, const std::string &target,
                      {}, !target.empty());
   auto proof = verify_export(path, config.at("rows"), attempted, ack, required);
   if (!active)
-    proof["read_history"] = read_history(backend);
+    proof["read_history"] = reads;
   proof["export_process"] = metrics;
   save(path.parent_path() / (id + ".json"), proof);
   require(fs::is_regular_file(fs::symlink_status(path)),
