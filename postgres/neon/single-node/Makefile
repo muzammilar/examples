@@ -9,7 +9,7 @@ RUN := $(COMPOSE) run --rm runner
 .PHONY: docker-up up test benchmark status cli down docker-down
 docker-up:
 	python3 scripts/lifecycle.py $(COMPOSE_PROJECT_NAME)
-	python3 scripts/prepare.py orders-workload
+	$(MAKE) prepare-rust
 	python3 scripts/config.py
 	$(COMPOSE) build runner
 	$(COMPOSE) up -d --wait broker pageserver sk0 pg0
@@ -39,3 +39,5 @@ docker-down:
 # Local build context is generated from the tracked source link.
 clean-build:
 	rm -rf .build
+
+include ../prepare-workload.mk

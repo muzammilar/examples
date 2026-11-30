@@ -14,7 +14,7 @@ RUN := $(COMPOSE) run --rm runner
 .PHONY: dependencies docker-up up test benchmark branch failover disk-failure chaos-compute compute-replacement test-production status cli down docker-down
 dependencies:
 	python3 scripts/lifecycle.py $(COMPOSE_PROJECT_NAME)
-	python3 scripts/prepare.py orders-workload
+	$(MAKE) prepare-rust
 	python3 scripts/garage_config.py
 	mkdir -p results/generated
 	$(COMPOSE) build runner
@@ -120,3 +120,5 @@ check-storage-evidence: build-storage-evidence build-observation-report
 	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)" -- -D warnings
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)"
 	python3 -m unittest discover -s tests -p 'test_storage_evidence.py'
+
+include ../prepare-workload.mk

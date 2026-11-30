@@ -195,12 +195,12 @@ not a security qualification.
 
 ## Source and build
 
-`orders-workload/` is a tracked symlink to this system’s workload source.
-The first lifecycle command runs `prepare.py` to materialize regular files in
-`.build/orders-workload/`, which is the local Docker build context. `.build/` is
-gitignored and is never committed. The application runs as this example’s
-Compose service or Kubernetes workload Pod; its lifecycle needs no sibling
-example’s running services or generated state.
+`orders-workload/` links to this system’s tracked workload source. The first
+lifecycle command builds the Rust helper through the tracked
+`context-preparer/` link and materializes the local Docker context at
+`.build/orders-workload/`. `make check-prepare-rust` runs offline controls.
+Replay matched all **9** workload files, including modes and hard-link identity.
+The application runs as this example’s Compose service and owns its state.
 
 ## Future work / TODO
 

@@ -5,7 +5,6 @@ use std::{
 };
 
 const WORKLOAD: &str = "telemetry-workload";
-const PREVIOUS_CONTEXT: &str = "telemetry-workload.previous";
 
 fn context_exists(path: &Path) -> io::Result<bool> {
     match fs::symlink_metadata(path) {
@@ -19,13 +18,13 @@ fn context_exists(path: &Path) -> io::Result<bool> {
     }
 }
 
-fn prepare(root: &Path) -> io::Result<()> {
+fn prepare(root: &Path, workload: &str) -> io::Result<()> {
     let root = root.canonicalize()?;
     let system = root
         .parent()
         .ok_or_else(|| io::Error::other("Missing system directory"))?;
-    let source = system.join(WORKLOAD);
-    let link = root.join(WORKLOAD);
+    let source = system.join(workload);
+    let link = root.join(workload);
     if !fs::symlink_metadata(&source)?.is_dir()
         || !fs::symlink_metadata(&link)?.is_symlink()
         || link.canonicalize()? != source
@@ -45,8 +44,8 @@ fn prepare(root: &Path) -> io::Result<()> {
         return Err(io::Error::other("Build parent must be a real directory"));
     }
 
-    let target = build.join(WORKLOAD);
-    let previous = build.join(PREVIOUS_CONTEXT);
+    let target = build.join(workload);
+    let previous = build.join(format!("{workload}.previous"));
     let mut present = context_exists(&target)?;
     if context_exists(&previous)? {
         if present {
@@ -58,9 +57,9 @@ fn prepare(root: &Path) -> io::Result<()> {
         }
     }
     let staging = tempfile::Builder::new()
-        .prefix("telemetry-context-")
+        .prefix("workload-context-")
         .tempdir_in(build)?;
-    let prepared = staging.path().join(WORKLOAD);
+    let prepared = staging.path().join(workload);
     copy_source(&source, &prepared)?;
 
     if present {
@@ -122,10 +121,13 @@ fn copy_source(source: &Path, destination: &Path) -> io::Result<()> {
 }
 
 fn main() -> io::Result<()> {
-    if env::args_os().len() != 1 {
-        return Err(io::Error::other("Run make prepare-rust from the example"));
-    }
-    prepare(&env::current_dir()?)
+    let args: Vec<String> = env::args().skip(1).collect();
+    let workload = match args.as_slice() {
+        [] => WORKLOAD,
+        [name] if name == "orders-workload" => name,
+        _ => return Err(io::Error::other("Run make prepare-rust from the example")),
+    };
+    prepare(&env::current_dir()?, workload)
 }
 
 #[cfg(test)]
@@ -156,7 +158,7 @@ mod tests {
             fs::create_dir(source.join(name))?;
             fs::write(source.join(name).join("cache"), b"exclude")?;
         }
-        prepare(&root)?;
+        prepare(&root, WORKLOAD)?;
         let context = root.join(".build").join(WORKLOAD);
         let file = context.join("schema/input");
         assert_eq!(fs::read(&file)?, b"tracked");
@@ -168,7 +170,7 @@ mod tests {
             assert!(!context.join(name).exists());
         }
         fs::write(context.join("stale"), b"generated")?;
-        prepare(&root)?;
+        prepare(&root, WORKLOAD)?;
         assert_eq!(fs::read(file)?, b"tracked");
         assert!(!context.join("stale").exists());
         Ok(())
@@ -183,14 +185,14 @@ mod tests {
         fs::create_dir(&foreign)?;
         fs::write(foreign.join("sentinel"), b"preserve")?;
         symlink(&foreign, &build)?;
-        assert!(prepare(&root).is_err());
+        assert!(prepare(&root, WORKLOAD).is_err());
         assert_eq!(fs::read(foreign.join("sentinel"))?, b"preserve");
         assert!(!foreign.join(WORKLOAD).exists());
 
         fs::remove_file(&build)?;
         fs::create_dir(&build)?;
         symlink(source, build.join(WORKLOAD))?;
-        assert!(prepare(&root).is_err());
+        assert!(prepare(&root, WORKLOAD).is_err());
         assert_eq!(
             fs::read(root.join(WORKLOAD).join("schema/input"))?,
             b"tracked"
@@ -202,10 +204,10 @@ mod tests {
     fn rejected_new_source_leaves_previous_context_available() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
         let (root, source) = fixture(temp.path())?;
-        prepare(&root)?;
+        prepare(&root, WORKLOAD)?;
         let file = root.join(".build").join(WORKLOAD).join("schema/input");
         symlink("input", source.join("schema/link"))?;
-        assert!(prepare(&root).is_err());
+        assert!(prepare(&root, WORKLOAD).is_err());
         assert_eq!(fs::read(file)?, b"tracked");
         Ok(())
     }
@@ -214,21 +216,21 @@ mod tests {
     fn retries_restore_the_old_context_at_the_publication_cutpoint() -> io::Result<()> {
         let temp = tempfile::tempdir()?;
         let (root, source) = fixture(temp.path())?;
-        prepare(&root)?;
+        prepare(&root, WORKLOAD)?;
         let build = root.join(".build");
         let target = build.join(WORKLOAD);
-        let previous = build.join(PREVIOUS_CONTEXT);
+        let previous = build.join(format!("{WORKLOAD}.previous"));
         fs::write(target.join("stale"), b"old context")?;
         fs::rename(&target, &previous)?;
 
         let broken = source.join("broken");
         symlink("missing", &broken)?;
-        assert!(prepare(&root).is_err());
+        assert!(prepare(&root, WORKLOAD).is_err());
         assert_eq!(fs::read(target.join("stale"))?, b"old context");
         assert!(!previous.exists());
 
         fs::remove_file(broken)?;
-        prepare(&root)?;
+        prepare(&root, WORKLOAD)?;
         assert_eq!(fs::read(target.join("schema/input"))?, b"tracked");
         assert!(!target.join("stale").exists());
         assert!(!previous.exists());
@@ -242,7 +244,7 @@ mod tests {
         fs::create_dir(temp.path().join("other"))?;
         fs::remove_file(root.join(WORKLOAD))?;
         symlink("../other", root.join(WORKLOAD))?;
-        assert!(prepare(&root).is_err());
+        assert!(prepare(&root, WORKLOAD).is_err());
         assert!(!root.join(".build").exists());
         Ok(())
     }

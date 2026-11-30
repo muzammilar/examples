@@ -278,11 +278,12 @@ and owned cleanup; no failed dataset was reset to obtain a pass.
 
 ## Source and build
 
-`orders-workload/` links to tracked repository source. `prepare.py` creates ignored
-`.build/orders-workload/` using hard links/copies for the local Docker build.
-Dependency definitions/controllers are local; no sibling Makefile or generated
-state is required. Generated Kubernetes JSON, private kubeconfig and results are
-ignored and never committed.
+`orders-workload/` links to tracked repository source. The first lifecycle
+command builds the Rust helper through the tracked `context-preparer/` link
+and materializes the local Docker context at `.build/orders-workload/`.
+`make check-prepare-rust` runs offline controls. Replay matched all **9**
+workload files, including modes and hard-link identity. Generated Kubernetes
+JSON, the private kubeconfig and results remain ignored.
 
 Sources: [Neon architecture](https://neon.com/docs/introduction/architecture-overview),
 [pinned upstream source](https://github.com/neondatabase/neon/tree/77e22e4bf09d88b70b4a83a38c2f6de6301816b4),

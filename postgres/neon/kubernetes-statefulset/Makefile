@@ -12,7 +12,7 @@ RUN := $(KUBECTL) exec client -- sh /app/entrypoint.sh
 .PHONY: kind-up up test benchmark branch status down kind-down failover disk-failure chaos-compute compute-replacement chaos-node test-production
 kind-up:
 	python3 scripts/lifecycle.py neon-kind-support neon-storage
-	python3 scripts/prepare.py orders-workload
+	$(MAKE) prepare-rust
 	python3 scripts/config.py
 	$(SUPPORT) dependencies
 	docker build -f Dockerfile.safekeeper -t neon-kind-safekeeper:dev .
@@ -146,3 +146,5 @@ check-storage-evidence: build-storage-evidence
 	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)" -- -D warnings
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)"
 	python3 -m unittest discover -s tests -p 'test_storage_evidence.py'
+
+include ../prepare-workload.mk
