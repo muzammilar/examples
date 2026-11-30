@@ -11,6 +11,7 @@ import time
 
 from production_observations import require_reporter, summarize, timestamp
 from fencing import prove_stopped
+from storage_evidence import StorageEvidence
 
 root = Path("results")
 os.environ["KUBECONFIG"] = str((root / "kubeconfig").resolve())
@@ -19,6 +20,7 @@ mode = sys.argv[1]
 if mode not in ("pageserver-outage", "pageserver-cache", "s3", "wal-quorum", "backup"):
     raise ValueError(mode)
 reporter_sha = require_reporter()
+storage_evidence = StorageEvidence()
 case = mode + "-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
 ids = json.loads((root / "ids.json").read_text())
 markers = [("before", datetime.now(timezone.utc))]
@@ -90,14 +92,10 @@ def progress(after):
     raise RuntimeError("no independent writer/reader progress")
 
 
-def lsn(value):
-    high, low = value.split("/")
-    return int(high, 16) << 32 | int(low, 16)
-
-
 def wal_barrier():
-    frozen = max(
-        (row["flush_lsn"] for row in events("fault-") if row["stage"] == "ack"), key=lsn
+    frozen = storage_evidence.check(
+        "freeze",
+        ack_lsns=[row["flush_lsn"] for row in events("fault-") if row["stage"] == "ack"],
     )
     end = time.monotonic() + 180
     last = None
@@ -106,14 +104,11 @@ def wal_barrier():
             raise RuntimeError("workload exited while WAL repaired")
         try:
             status = json.loads(tool("wal-status"))
-            if len(status) == 3 and all(
-                lsn(row["flush_lsn"]) >= lsn(frozen)
-                and lsn(row["commit_lsn"]) >= lsn(frozen)
-                for row in status.values()
-            ):
-                return {"frozen_ack_lsn": frozen, "status": status}
         except RuntimeError as error:
             last = str(error)
+        else:
+            if storage_evidence.check("wal-ready", cutoff=frozen, status=status):
+                return {"frozen_ack_lsn": frozen, "status": status}
         time.sleep(2)
     raise RuntimeError("native WAL barrier did not converge: " + str(last))
 
@@ -130,7 +125,9 @@ def page_checkpoint(frozen):
     deadline = time.monotonic() + 180
     while time.monotonic() < deadline:
         parent = api(f"tenant/{ids['tenant']}/timeline/{ids['timeline']}")
-        if lsn(parent["last_record_lsn"]) >= lsn(frozen):
+        if storage_evidence.check(
+            "lsn-at-least", observed=parent["last_record_lsn"], cutoff=frozen
+        ):
             break
         time.sleep(1)
     else:
@@ -154,34 +151,21 @@ def page_checkpoint(frozen):
                 name: api(f"tenant/{ids['tenant']}/timeline/{ids[name]}")
                 for name in targets
             }
-            # A restarted idle timeline can report projected=0 while retaining
-            # its already generation-validated visible upload LSN. Both fields
-            # describe remote uploads; disk_consistent_lsn alone is insufficient.
-            upload_lsns = {
-                name: max(
-                    (
-                        state["remote_consistent_lsn"],
-                        state["remote_consistent_lsn_visible"],
-                    ),
-                    key=lsn,
-                )
-                for name, state in uploaded.items()
-            }
+            evidence = storage_evidence.check(
+                "checkpoint", targets=targets, native_timelines=uploaded
+            )
             (root / (case + "-checkpoint-pending.json")).write_text(
                 json.dumps(
                     {
                         "targets": targets,
                         "native_timelines": uploaded,
-                        "accepted_upload_lsns": upload_lsns,
+                        "accepted_upload_lsns": evidence["accepted_upload_lsns"],
                     },
                     indent=2,
                 )
                 + "\n"
             )
-            if all(
-                lsn(upload_lsns[name]) >= lsn(target)
-                for name, target in targets.items()
-            ):
+            if evidence["ready"]:
                 uploaded["checkpoint_control"] = {
                     "native_target_lsns": targets,
                     "temporary_checkpoint_timeout": "5s",

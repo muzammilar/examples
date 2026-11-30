@@ -115,7 +115,7 @@ override OBSERVATION_BUILD := .build/observation-report
 override OBSERVATION_LINK := ../../../../greptimedb/docker-compose-cluster/scripts/observation-report
 
 .PHONY: guard-observation-build build-observation-report check-observation-report
-failover disk-failure chaos-compute compute-replacement chaos-node pageserver-outage pageserver-cache chaos-s3 chaos-wal-quorum backup-restore: build-observation-report
+failover disk-failure chaos-compute compute-replacement chaos-node pageserver-outage pageserver-cache chaos-s3 chaos-wal-quorum backup-restore: build-observation-report build-storage-evidence
 guard-observation-build:
 	@test -L "$(OBSERVATION_SOURCE)" && test "$$(readlink "$(OBSERVATION_SOURCE)")" = "$(OBSERVATION_LINK)" || { echo 'Expected the tracked observation reporter source link' >&2; exit 1; }
 	@test ! -L .build && test ! -L "$(OBSERVATION_BUILD)" || { echo 'Observation reporter build paths must be real directories' >&2; exit 1; }
@@ -130,3 +130,19 @@ check-observation-report: build-observation-report
 	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)" -- -D warnings
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
 	python3 -m unittest discover -s tests -p 'test_production_observations.py'
+
+override STORAGE_SOURCE := scripts/storage-evidence
+override STORAGE_BUILD := .build/storage-evidence
+.PHONY: guard-storage-build build-storage-evidence check-storage-evidence
+guard-storage-build:
+	@test ! -L scripts && test ! -L .build || { echo 'Expected owned native storage build paths' >&2; exit 1; }
+	@for directory in "$(STORAGE_SOURCE)" "$(STORAGE_BUILD)"; do \
+	  test ! -L "$$directory" && { test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; }; } || { echo "Refuse linked storage checker contents in $$directory" >&2; exit 1; }; \
+	done
+build-storage-evidence: guard-storage-build
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)"
+check-storage-evidence: build-storage-evidence
+	$(CARGO) fmt --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" -- --check
+	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)" -- -D warnings
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)"
+	python3 -m unittest discover -s tests -p 'test_storage_evidence.py'

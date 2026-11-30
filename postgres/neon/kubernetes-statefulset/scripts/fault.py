@@ -10,6 +10,7 @@ import time
 
 from production_observations import require_reporter, summarize, timestamp
 from fencing import prove_stopped
+from storage_evidence import StorageEvidence
 
 ROOT = Path("results")
 os.environ["KUBECONFIG"] = str(ROOT.resolve() / "kubeconfig")
@@ -18,6 +19,7 @@ mode = sys.argv[1]
 if mode not in ("wal-process", "wal-disk", "compute-process", "compute-cache", "node"):
     raise ValueError(mode)
 reporter_sha = require_reporter()
+storage_evidence = StorageEvidence()
 target = "compute" if mode.startswith("compute") else "sk0"
 if mode == "node":
     target = "sk1"
@@ -82,16 +84,11 @@ def progress(after):
     raise RuntimeError("no fresh writer and reader progress")
 
 
-def lsn(value):
-    high, low = value.split("/")
-    return (int(high, 16) << 32) + int(low, 16)
-
-
 def wal_barrier():
-    frozen_lsn = max(
-        (e["flush_lsn"] for e in events("fault-") if e["stage"] == "ack"), key=lsn
+    frozen_lsn = storage_evidence.check(
+        "freeze",
+        ack_lsns=[e["flush_lsn"] for e in events("fault-") if e["stage"] == "ack"],
     )
-    expected = lsn(frozen_lsn)
     deadline = time.monotonic() + 180
     last_error = None
     while time.monotonic() < deadline:
@@ -103,10 +100,7 @@ def wal_barrier():
             last_error = str(error)
             time.sleep(2)
             continue
-        if len(statuses) == 3 and all(
-            lsn(s["flush_lsn"]) >= expected and lsn(s["commit_lsn"]) >= expected
-            for s in statuses.values()
-        ):
+        if storage_evidence.check("wal-ready", cutoff=frozen_lsn, status=statuses):
             break
         time.sleep(2)
     else:

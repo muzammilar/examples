@@ -34,6 +34,14 @@ reports covering 9,876 read observations and 574,000 acknowledged rows. All 82
 checked hashes, including ten failed records, stayed unchanged. No new kind
 fault ran for this migration.
 
+`make check-storage-evidence` also checks the Rust WAL and checkpoint gates.
+They compare unsigned 64-bit LSNs, require all three named safekeepers to flush
+and commit through the acknowledged cut, and verify remote upload positions for
+the parent timeline and its branch. Offline replay matched 47 WAL snapshots,
+four upload snapshots and 34 acknowledged journal cuts covering 9,590 batches.
+All 72 input hashes stayed unchanged, including ten failed records. The
+controllers still collect native responses and restore temporary settings.
+
 ## Components and comparison
 
 | Component | Version / configuration |
