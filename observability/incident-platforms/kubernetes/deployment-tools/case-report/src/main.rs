@@ -1,8 +1,10 @@
 //! Render a saved incident case to stdout. Qualification artifacts remain immutable.
 mod bootstrap;
+mod bootstrap_command;
 mod evidence;
 mod phases;
 mod resources;
+mod signoz_bootstrap;
 
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
@@ -354,6 +356,8 @@ fn main() -> io::Result<()> {
     if args.as_slice() == ["--evidence"]
         || args.as_slice() == ["--clickstack-bootstrap"]
         || args.as_slice() == ["--clickstack-bootstrap-replay"]
+        || args.as_slice() == ["--signoz-bootstrap"]
+        || args.as_slice() == ["--signoz-bootstrap-replay"]
     {
         let mut raw = Vec::new();
         io::stdin().take(LIMIT + 1).read_to_end(&mut raw)?;
@@ -367,6 +371,13 @@ fn main() -> io::Result<()> {
             )?
         } else if args[0] == "--clickstack-bootstrap-replay" {
             bootstrap::replay(&serde_json::from_slice(&raw).map_err(io::Error::other)?)?
+        } else if args[0] == "--signoz-bootstrap" {
+            signoz_bootstrap::run(
+                &env::current_dir()?,
+                &serde_json::from_slice(&raw).map_err(io::Error::other)?,
+            )?
+        } else if args[0] == "--signoz-bootstrap-replay" {
+            signoz_bootstrap::replay(&serde_json::from_slice(&raw).map_err(io::Error::other)?)?
         } else {
             evidence::evaluate(
                 &env::current_dir()?,

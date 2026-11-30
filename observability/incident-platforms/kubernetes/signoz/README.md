@@ -188,3 +188,44 @@ passed **10,000 / 10,000 / 300** acknowledged values, zero missing ACKs or retur
 duplicates. It used the same retained state after the failed control, with a new
 run identity. The node was then stopped with all failed state retained. This
 validates the readiness path on retained state, not a new cold-cluster cycle.
+
+## Native bootstrap admission
+
+`make up` and `make readiness-control` build the same source-bound Rust tool.
+`case-report/src/signoz_bootstrap.rs` waits for telemetry migration, reads the
+app's replica count, and upgrades the pinned release only when that count is zero.
+It then waits for both rollouts and requires all three empty OTLP Service probes
+to succeed in one round. The Python wrapper retains the optional
+`--admission-control` sequence: audit every retained case first, then publish a
+separate small control. A bootstrap pass cannot repair or relabel the original
+failed source-admission/ACK histories documented above.
+
+The normal installation prepares `.build/charts/signoz.tgz` with the existing
+pinned download/checksum gate. A zero-replica bootstrap requires that cache;
+missing or changed bytes fail before Helm mutation. Rust copies the verified
+archive and current regular `deploy/values.yaml` into the private attempt and
+records both hashes before invoking Helm with those exact copies. Retained
+nonzero app replicas require no Helm command or chart download. Re-run normal
+`make up` to prepare an absent cache; the bootstrap does not discover credentials
+or fetch an alternative chart.
+
+ClickStack and SigNoz share only bounded command/attempt handling and the
+certificate/ownership launch gate. Every native kubectl/Helm command uses the
+explicit private config, `kind-signoz-incident` context and `incident-lab` namespace;
+Kubernetes and Helm caches/config/plugin paths stay under the owned attempt.
+Temporary client-key configuration is removed before publishing passing status.
+Responses, migration/startup logs, failure receipts and old attempts are retained.
+SigNoz has a **640 second internal total command budget**, preserving each phase's
+allowance up to the remaining budget; the host launch allows 650 seconds under
+the existing 660 second outer installation fence. Empty probes retain their
+60 second polling budget and per-call bound. Timeout-edge behavior is not proven
+by the historical receipts.
+
+Offline replay preserves three genuine migration logs and two completed
+three-signal probe arrays. Four original-versus-native branch controls reuse those
+two arrays with explicitly synthetic zero/nonzero replica and Helm/rollout/exit
+observations. The first partial attempt remains partial; missing API/exit records
+cannot establish why it stopped. All ten frozen raw/report hashes remain unchanged.
+Fake commands cover missing/changed chart cache before Helm, changed private config,
+exact contexts and copied inputs, cleanup/status order, malformed setup and failed
+or incomplete probes. No new live bootstrap or migration-crash recovery was run.

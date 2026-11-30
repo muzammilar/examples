@@ -106,6 +106,10 @@ class NativeBootstrap(unittest.TestCase):
                 (ROOT / "deploy/lab.json").read_bytes()
             )
             (root / "results/kubeconfig").write_text("owned fake private configuration")
+            (root.parent / "deployment-tools").mkdir()
+            (root.parent / "deployment-tools/evidence_check.py").write_bytes(
+                (ROOT / "scripts/evidence_check.py").read_bytes()
+            )
             (root / "scripts").mkdir()
             (root / "scripts/bootstrap.py").write_bytes(
                 (ROOT / "scripts/bootstrap.py").read_bytes()
@@ -319,39 +323,63 @@ process.on('exit',()=>{
                     )
 
 
+def private_configuration():
+    context = "kind-clickstack-incident"
+    return {
+        "contexts": [
+            {"name": context, "context": {"cluster": context, "user": context}}
+        ],
+        "clusters": [
+            {
+                "name": context,
+                "cluster": {
+                    "server": "https://127.0.0.1:40001",
+                    "certificate-authority-data": "local-ca",
+                },
+            }
+        ],
+        "users": [
+            {
+                "name": context,
+                "user": {
+                    "client-certificate-data": "local",
+                    "client-key-data": "local",
+                },
+            }
+        ],
+    }
+
+
 class HostLaunch(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        import os
+
+        self.enterContext(patch.dict(os.environ, {"INCIDENT_LAB_DIR": str(ROOT)}))
+
     def test_missing_checker_and_foreign_owner_block_before_native_bootstrap(self):
         import types
         from unittest.mock import Mock, patch
         import bootstrap
+        import evidence_check as gate
 
         before = (Path("/fake/reporter"), "source", "binary")
-        configuration = {
-            "users": [
-                {
-                    "user": {
-                        "client-certificate-data": "local",
-                        "client-key-data": "local",
-                    }
-                }
-            ]
-        }
+        configuration = private_configuration()
         lab = types.ModuleType("lab")
+        lab.ROOT = ROOT
         lab.KUBECTL = ["kubectl", "--context", "kind-clickstack-incident"]
         lab.run = Mock(
             return_value=types.SimpleNamespace(stdout=json.dumps(configuration))
         )
         lab.node = Mock(side_effect=RuntimeError("Foreign kind node"))
         with patch.dict(sys.modules, {"lab": lab}), patch.object(
-            bootstrap, "digest", return_value="config"
-        ), patch.object(bootstrap.subprocess, "run") as native:
-            with patch.object(
-                bootstrap, "preflight", side_effect=RuntimeError("stale")
-            ):
+            gate, "digest", return_value="config"
+        ), patch.object(gate.subprocess, "run") as native:
+            with patch.object(gate, "preflight", side_effect=RuntimeError("stale")):
                 with self.assertRaisesRegex(RuntimeError, "stale"):
                     bootstrap.bootstrap()
                 lab.node.assert_not_called()
-            with patch.object(bootstrap, "preflight", return_value=before):
+            with patch.object(gate, "preflight", return_value=before):
                 with self.assertRaisesRegex(RuntimeError, "Foreign"):
                     bootstrap.bootstrap()
             native.assert_not_called()
@@ -360,25 +388,79 @@ class HostLaunch(unittest.TestCase):
         import types
         from unittest.mock import Mock, patch
         import bootstrap
+        import evidence_check as gate
 
         lab = types.ModuleType("lab")
+        lab.ROOT = ROOT
         lab.KUBECTL = ["kubectl"]
+        configuration = private_configuration()
+        configuration["users"][0]["user"] = {"exec": {"command": "foreign"}}
         lab.run = Mock(
-            return_value=types.SimpleNamespace(
-                stdout=json.dumps(
-                    {"users": [{"user": {"exec": {"command": "foreign"}}}]}
-                )
-            )
+            return_value=types.SimpleNamespace(stdout=json.dumps(configuration))
         )
         lab.node = Mock()
         with patch.dict(sys.modules, {"lab": lab}), patch.object(
-            bootstrap, "digest", return_value="config"
+            gate, "digest", return_value="config"
         ), patch.object(
-            bootstrap, "preflight", return_value=(Path("/fake"), "source", "binary")
+            gate, "preflight", return_value=(Path("/fake"), "source", "binary")
         ), patch.object(
-            bootstrap.subprocess, "run"
+            gate.subprocess, "run"
         ) as native:
             with self.assertRaisesRegex(RuntimeError, "client-certificate"):
                 bootstrap.bootstrap()
             native.assert_not_called()
+            lab.node.assert_not_called()
+
+    def test_proxy_or_external_ca_refused_before_owner_or_native_api(self):
+        import types
+        from unittest.mock import Mock, patch
+        import evidence_check as gate
+
+        for key, value in [
+            ("proxy-url", "http://127.0.0.1:1"),
+            ("certificate-authority", "/external/ca.pem"),
+            ("insecure-skip-tls-verify", True),
+        ]:
+            configuration = private_configuration()
+            configuration["clusters"][0]["cluster"][key] = value
+            lab = types.ModuleType("lab")
+            lab.ROOT = ROOT
+            lab.KUBECTL = ["kubectl"]
+            lab.node = Mock()
+            lab.run = Mock(
+                return_value=types.SimpleNamespace(stdout=json.dumps(configuration))
+            )
+            with patch.dict(sys.modules, {"lab": lab}), patch.object(
+                gate, "preflight", return_value=(Path("/fake"), "source", "binary")
+            ), patch.object(gate, "digest", return_value="config"), patch.object(
+                gate.subprocess, "run"
+            ) as native:
+                with self.assertRaisesRegex(RuntimeError, "embedded CA"):
+                    gate.launch_bootstrap(ROOT, "clickstack")
+                lab.node.assert_not_called()
+                native.assert_not_called()
+
+    def test_environment_or_imported_lab_mismatch_refused_before_config(self):
+        import types
+        import os
+        from unittest.mock import Mock, patch
+        import evidence_check as gate
+
+        with patch.dict(
+            os.environ, {"INCIDENT_LAB_DIR": str(ROOT.parent / "signoz")}
+        ), patch.object(gate, "preflight") as preflight:
+            with self.assertRaisesRegex(RuntimeError, "INCIDENT_LAB_DIR"):
+                gate.launch_bootstrap(ROOT, "clickstack")
+            preflight.assert_not_called()
+        lab = types.ModuleType("lab")
+        lab.ROOT = ROOT.parent / "signoz"
+        lab.KUBECTL = ["kubectl"]
+        lab.run = Mock()
+        lab.node = Mock()
+        with patch.dict(sys.modules, {"lab": lab}), patch.object(
+            gate, "preflight", return_value=(Path("/fake"), "source", "binary")
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Imported lab"):
+                gate.launch_bootstrap(ROOT, "clickstack")
+            lab.run.assert_not_called()
             lab.node.assert_not_called()

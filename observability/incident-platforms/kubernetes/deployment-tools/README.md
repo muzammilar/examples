@@ -17,7 +17,8 @@ leaves diagnostic output and fails the case.
 Normal platform `up`, `down`, `test`, `full`, `failover` and `reconcile` already run
 `build-evidence`; `check` runs the native and Python controls without a cluster.
 The source digest includes every compiled module, including
-`src/phases.rs` and the ClickStack-only `src/bootstrap.rs`.
+`src/phases.rs`, the two native bootstrap modules and their common
+`src/bootstrap_command.rs` transport.
 Publication requires one typed summary per signal and emitted and planned counts
 equal to the case fixture. Healthy cases reject ambiguous requests while failover
 cases preserve them for the independent ACK audit. The original verdict requires
@@ -37,3 +38,20 @@ admission reads a bounded captured prefix and considers only newline-terminated
 records. Recent records must belong to the current case. Replacement or truncation
 fails closed. The controller checks that workload Jobs are still running before
 injecting a fault. The final frozen ACK audit runs after this visibility check.
+
+The ClickStack and SigNoz bootstraps reuse this example-local command transport;
+platform workflows and endpoints remain separate. Deadline/error cleanup fences
+an active command group. A disposable fake wrapper that exits its leader while
+leaving a background descendant can outlive a successful command; that broader
+wrapper supervision is not qualified. A narrow WNOWAIT-before-reap experiment
+returned macOS EPERM for a sole exited leader both inside and outside the coding
+sandbox, so it was not substituted for the existing trusted-tool path. Native
+kubectl uses a certificate-only private config with credential plugins rejected;
+custom wrapper/plugin processes are outside the tested bootstrap contract.
+
+Private context admission now permits only the selected single kind context with
+an embedded CA and embedded client certificate/key. Proxy URLs, external CA/key
+files, TLS overrides and credential plugins are rejected before installation or
+bootstrap API requests. Bootstrap also requires its script checkout, exported
+`INCIDENT_LAB_DIR` and imported lab root to agree before reading configuration.
+The retained SigNoz config matches this shape; that offline check made no API call.

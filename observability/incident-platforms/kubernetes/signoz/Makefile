@@ -32,7 +32,7 @@ kind-down:
 	$(PYTHON) scripts/kind_lifecycle.py kind-down
 
 .PHONY: readiness-control
-readiness-control:
+readiness-control: build-evidence
 	$(PYTHON) scripts/bootstrap.py --admission-control
 
 include ../deployment-tools/case-report.mk

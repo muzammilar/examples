@@ -1,91 +1,12 @@
-"""Finish native telemetry migrations before starting the native app SQL migration."""
+"""Native migration ordering; optional ACK admission remains separately fenced."""
 
 import argparse
-import json
-import time
-
-from lab import CONFIG, HELM, ROOT, RESULTS, chart, kubectl, run
+from pathlib import Path
+from evidence_check import launch_bootstrap
 
 
 def main():
-    directory = RESULTS / "bootstrap-attempts" / str(time.time_ns())
-    directory.mkdir(parents=True)
-    result = kubectl(
-        "wait",
-        "--for=condition=complete",
-        "job/signoz-telemetrystore-migrator",
-        "--timeout=300s",
-        check=False,
-    )
-    (directory / "telemetry-migration.log").write_text(result.stdout + result.stderr)
-    if result.returncode:
-        raise RuntimeError(
-            "Native telemetry migration did not complete; app remains fenced on fresh setup"
-        )
-    current = json.loads(kubectl("get", "statefulset/signoz", "--output=json").stdout)
-    if current["spec"]["replicas"] == 0:
-        release = CONFIG["releases"][0]
-        result = run(
-            [
-                *HELM,
-                "upgrade",
-                release["name"],
-                str(chart(release)),
-                "--values",
-                str(ROOT / release["values"]),
-                "--wait",
-                "--timeout",
-                "5m",
-            ],
-            check=False,
-        )
-        (directory / "app-start.log").write_text(result.stdout + result.stderr)
-        if result.returncode:
-            raise RuntimeError("Native app startup failed; preserved bootstrap log")
-    kubectl("rollout", "status", "statefulset/signoz", "--timeout=300s")
-    kubectl("rollout", "status", "deployment/signoz-collector", "--timeout=300s")
-    # Native health can precede Service/OTLP listener reachability. Check the
-    # actual application network path with empty requests before source input.
-    until = time.monotonic() + 60
-    attempts = []
-    while time.monotonic() < until:
-        probes = []
-        for signal in ["metrics", "logs", "traces"]:
-            result = kubectl(
-                "exec",
-                "signoz-0",
-                "--container",
-                "signoz",
-                "--",
-                "wget",
-                "-T",
-                "5",
-                "-q",
-                "-O",
-                "-",
-                "--header=Content-Type: application/json",
-                "--post-data={}",
-                "http://signoz-collector:4318/v1/" + signal,
-                check=False,
-            )
-            probes.append(
-                {
-                    "signal": signal,
-                    "exit": result.returncode,
-                    "stdout": result.stdout,
-                    "stderr": result.stderr,
-                }
-            )
-        attempts.append(probes)
-        (directory / "empty-otlp-probes.json").write_text(
-            json.dumps(attempts, indent=2) + "\n"
-        )
-        if all(probe["exit"] == 0 for probe in probes):
-            return
-        time.sleep(1)
-    raise TimeoutError(
-        "Native ingress was not reachable through its Service before source input"
-    )
+    return launch_bootstrap(Path(__file__).resolve().parents[1], "signoz")
 
 
 if __name__ == "__main__":

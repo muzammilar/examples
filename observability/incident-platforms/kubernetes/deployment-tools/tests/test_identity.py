@@ -13,9 +13,29 @@ class PrivateContext(unittest.TestCase):
     def setUp(self):
         self.context = "kind-openobserve-incident"
         self.configuration = {
-            "contexts": [{"name": self.context, "context": {"cluster": self.context}}],
+            "contexts": [
+                {
+                    "name": self.context,
+                    "context": {"cluster": self.context, "user": self.context},
+                }
+            ],
             "clusters": [
-                {"name": self.context, "cluster": {"server": "https://127.0.0.1:40001"}}
+                {
+                    "name": self.context,
+                    "cluster": {
+                        "server": "https://127.0.0.1:40001",
+                        "certificate-authority-data": "embedded-local-ca",
+                    },
+                }
+            ],
+            "users": [
+                {
+                    "name": self.context,
+                    "user": {
+                        "client-certificate-data": "local-client",
+                        "client-key-data": "local-key",
+                    },
+                }
             ],
         }
         self.ports = [{"HostIp": "127.0.0.1", "HostPort": "40001"}]
@@ -38,7 +58,10 @@ class PrivateContext(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             assert_private_context(self.configuration, self.ports, self.context)
         original["contexts"].append(
-            {"name": "another-context", "context": {"cluster": self.context}}
+            {
+                "name": "another-context",
+                "context": {"cluster": self.context, "user": self.context},
+            }
         )
         with self.assertRaisesRegex(RuntimeError, "unexpected contexts"):
             assert_private_context(original, self.ports, self.context)
@@ -47,6 +70,41 @@ class PrivateContext(unittest.TestCase):
         self.configuration["clusters"] = []
         with self.assertRaisesRegex(RuntimeError, "cluster binding"):
             assert_private_context(self.configuration, self.ports, self.context)
+
+    def test_proxy_file_ca_and_tls_overrides_are_refused(self):
+        for key, value in [
+            ("proxy-url", "http://127.0.0.1:1"),
+            ("certificate-authority", "/external/ca.pem"),
+            ("insecure-skip-tls-verify", True),
+            ("insecure-skip-tls-verify", False),
+            ("tls-server-name", "foreign.invalid"),
+        ]:
+            changed = copy.deepcopy(self.configuration)
+            changed["clusters"][0]["cluster"][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(RuntimeError):
+                assert_private_context(changed, self.ports, self.context)
+        changed = copy.deepcopy(self.configuration)
+        del changed["clusters"][0]["cluster"]["certificate-authority-data"]
+        with self.assertRaises(RuntimeError):
+            assert_private_context(changed, self.ports, self.context)
+
+    def test_foreign_or_plugin_user_binding_is_refused(self):
+        for user in [
+            {"exec": {"command": "foreign"}},
+            {"auth-provider": {"name": "cloud"}},
+            {
+                "client-certificate": "/external/client.pem",
+                "client-key": "/external/key.pem",
+            },
+        ]:
+            changed = copy.deepcopy(self.configuration)
+            changed["users"][0]["user"] = user
+            with self.assertRaises(RuntimeError):
+                assert_private_context(changed, self.ports, self.context)
+        changed = copy.deepcopy(self.configuration)
+        changed["contexts"][0]["context"]["user"] = "foreign"
+        with self.assertRaises(RuntimeError):
+            assert_private_context(changed, self.ports, self.context)
 
 
 class TeardownEvidence(unittest.TestCase):

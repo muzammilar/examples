@@ -2,8 +2,11 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
+import shutil
+import uuid
 
 SOURCES = (
     "Cargo.toml",
@@ -14,6 +17,8 @@ SOURCES = (
     "src/evidence.rs",
     "src/phases.rs",
     "src/bootstrap.rs",
+    "src/bootstrap_command.rs",
+    "src/signoz_bootstrap.rs",
 )
 
 
@@ -66,3 +71,55 @@ def check(root, mode, **request):
     if identity(root) != before:
         raise RuntimeError("Evidence checker changed during validation")
     return json.loads(response.stdout)
+
+
+def launch_bootstrap(root, system):
+    """Run one fixed platform bootstrap after private certificate/owner admission."""
+    if system not in {"clickstack", "signoz"} or root.name != system:
+        raise RuntimeError("Unexpected native bootstrap platform")
+    selected = os.environ.get("INCIDENT_LAB_DIR")
+    if selected is None or Path(selected).resolve(strict=True) != root:
+        raise RuntimeError("INCIDENT_LAB_DIR differs from the bootstrap checkout")
+    before = preflight(root)
+    # Importing lab resolves the owned local Docker endpoint. Do that only after
+    # the native build gate, then retain the established node/context guard.
+    from lab import ROOT as lab_root, KUBECTL, node, run
+    from identity import assert_private_configuration
+
+    if lab_root != root:
+        raise RuntimeError("Imported lab differs from the bootstrap checkout")
+
+    config_sha = digest(root / "results/kubeconfig")
+    # kind's private client-certificate identity needs no credential plugin,
+    # auth-provider or ambient user/cloud configuration.
+    configuration = json.loads(
+        run([*KUBECTL, "config", "view", "--raw", "--output=json"]).stdout
+    )
+    assert_private_configuration(configuration, "kind-" + system + "-incident")
+    node()
+    if digest(root / "results/kubeconfig") != config_sha:
+        raise RuntimeError("Private kubeconfig changed during ownership validation")
+    kubectl = shutil.which("kubectl")
+    if kubectl is None:
+        raise RuntimeError("kubectl is required for native bootstrap")
+    result = subprocess.run(
+        [str(before[0]), "--" + system + "-bootstrap"],
+        cwd=root,
+        input=json.dumps(
+            {
+                "kubectl": kubectl,
+                "attempt": uuid.uuid4().hex,
+                "kubeconfig_sha256": config_sha,
+                **({"helm": shutil.which("helm")} if system == "signoz" else {}),
+            }
+        ),
+        text=True,
+        capture_output=True,
+        timeout=650 if system == "signoz" else 600,
+        env={},
+    )
+    if identity(root) != before:
+        raise RuntimeError("Native bootstrap tooling changed during execution")
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Native bootstrap failed")
+    return json.loads(result.stdout)
