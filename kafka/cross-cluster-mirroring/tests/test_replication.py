@@ -4,6 +4,9 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import order_history
 
 import replication_control as control
 import replication_lab as lab
@@ -46,6 +49,7 @@ def healthy_fixture():
                     "logDirs": [
                         {
                             "error": None,
+                            "logDir": "/var/lib/kafka/data/kafka-log0",
                             "partitions": [
                                 {
                                     "partition": f"orders-1-{p}",
@@ -110,6 +114,87 @@ class NativeTests(unittest.TestCase):
             sample = copy.deepcopy(original)
             mutate(sample)
             self.assertFalse(control.healthy(sample, {"orders-1"}))
+
+    def test_topology_requires_current_local_reporter(self):
+        with patch.object(
+            order_history, "source_hashes", return_value={"topology.cpp": "0" * 64}
+        ):
+            with self.assertRaisesRegex(RuntimeError, "stale"):
+                control.healthy(healthy_fixture(), {"orders-1"})
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(order_history, "EXAMPLE", Path(directory)):
+                with self.assertRaisesRegex(RuntimeError, "check-order-history-report"):
+                    control.embedded_json('{"brokers": []}')
+
+    def test_reconcile_refuses_missing_reporter_before_owner_or_case_work(self):
+        with patch.object(control.report, "require_reporter", side_effect=RuntimeError("missing")):
+            with patch.object(lab, "owner") as owner:
+                with self.assertRaisesRegex(RuntimeError, "missing"):
+                    control.reconcile_history()
+                owner.assert_not_called()
+
+    def test_duplicate_native_topology_cannot_qualify(self):
+        mutations = [
+            lambda s: s["sides"]["west"]["partitions"].append(
+                copy.deepcopy(s["sides"]["west"]["partitions"][0])
+            ),
+            lambda s: s["sides"]["west"]["logs"]["brokers"].append(
+                copy.deepcopy(s["sides"]["west"]["logs"]["brokers"][0])
+            ),
+            lambda s: s["sides"]["west"]["partitions"][0].update(
+                replicas=[3, 4, 5, 5]
+            ),
+            lambda s: s["sides"]["west"]["logs"]["brokers"][0]["logDirs"][0][
+                "partitions"
+            ].append({"partition": "orders-1-0", "offsetLag": 0}),
+            lambda s: s["connect"]["east->west.MirrorSourceConnector"]["status"][
+                "tasks"
+            ][1].update(id=0),
+            lambda s: s["sides"].pop("west"),
+        ]
+        for mutate in mutations:
+            sample = healthy_fixture()
+            mutate(sample)
+            self.assertFalse(control.healthy(sample, {"orders-1"}))
+
+    def test_contradictory_quorum_directory_and_worker_receipts_fail(self):
+        for duplicate in ("LeaderId: -1\n", "LeaderId:\n"):
+            sample = healthy_fixture()
+            sample["sides"]["east"]["quorum"] += duplicate
+            self.assertFalse(control.healthy(sample, {"orders-1"}))
+
+        sample = healthy_fixture()
+        directories = sample["sides"]["east"]["logs"]["brokers"][0]["logDirs"]
+        other = copy.deepcopy(directories[0])
+        other["partitions"] = directories[0]["partitions"][3:]
+        directories[0]["partitions"] = directories[0]["partitions"][:3]
+        directories.append(other)
+        self.assertFalse(control.healthy(sample, {"orders-1"}))
+
+        sample = healthy_fixture()
+        sample["identities"]["replication-mirrormaker2-1/connect"]["pod"] = (
+            "replication-mirrormaker2-0"
+        )
+        self.assertFalse(control.healthy(sample, {"orders-1"}))
+
+    def test_native_cli_parsers_preserve_values_and_reject_duplicate_rows(self):
+        row = "Topic: orders-1 Partition: 0 Leader: 3 Replicas: 3,4,5 Isr: 3,4,5"
+        self.assertEqual(
+            control.partitions(row),
+            [{"topic": "orders-1", "partition": 0, "leader": 3,
+              "replicas": [3, 4, 5], "isr": [3, 4, 5]}],
+        )
+        for invalid in (row + "\n" + row, row + " Leader: 4",
+                        row.replace("Leader: 3", "Leader: +-1")):
+            with self.assertRaises(ValueError):
+                control.partitions(invalid)
+        empty_isr = row.replace("Isr: 3,4,5", "Isr:  Elr: N/A LastKnownElr: N/A")
+        self.assertEqual(control.partitions(empty_isr)[0]["isr"], [])
+        self.assertEqual(
+            control.embedded_json('warning\n{"brokers": []}\n'), {"brokers": []}
+        )
+        with self.assertRaises(ValueError):
+            control.embedded_json("warning only")
 
     def test_rejects_missing_native_partition_metadata(self):
         with self.assertRaises(ValueError):

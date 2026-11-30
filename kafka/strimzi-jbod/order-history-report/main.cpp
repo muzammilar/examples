@@ -5,7 +5,8 @@
 #include <string_view>
 int main(int argc, char **argv) {
   try {
-    if (orders::source_sha256() != ORDER_REPORT_SOURCE_SHA256)
+    if (orders::source_sha256() != ORDER_REPORT_SOURCE_SHA256 ||
+        orders::topology_source_sha256() != ORDER_REPORT_SOURCE_SHA256)
       throw std::runtime_error("reporter library source identity differs");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
       if (!(std::cout << ORDER_REPORT_SOURCE_SHA256 << '\n' << std::flush))
@@ -24,18 +25,41 @@ int main(int argc, char **argv) {
         throw std::runtime_error("resource report write failed");
       return 0;
     }
-    if (argc != 1)
+    const bool topology =
+        argc == 2 && std::string_view(argv[1]) == "--native-topology";
+    if (argc != 1 && !topology)
       throw std::runtime_error("unexpected arguments");
     std::string body;
     char c;
     while (std::cin.get(c)) {
-      if (body.size() >= 1024 * 1024)
-        throw std::runtime_error("request exceeds 1 MiB");
+      if (body.size() >= (topology ? 16 : 1) * 1024 * 1024)
+        throw std::runtime_error(topology
+                                     ? "native topology request exceeds 16 MiB"
+                                     : "request exceeds 1 MiB");
       body += c;
     }
     if (std::cin.bad())
       throw std::runtime_error("request read failed");
     const auto request = nlohmann::json::parse(body);
+    if (topology) {
+      const auto mode = request.at("mode").get<std::string>();
+      nlohmann::json result;
+      if (mode == "healthy")
+        result =
+            orders::native_healthy(request.at("snapshot"), request.at("topics"),
+                                   request.at("cluster").get<std::string>());
+      else if (mode == "partitions")
+        result =
+            orders::native_partitions(request.at("text").get<std::string>());
+      else if (mode == "embedded-json")
+        result =
+            orders::native_embedded_json(request.at("text").get<std::string>());
+      else
+        throw std::runtime_error("unknown native topology mode");
+      if (!(std::cout << result.dump() << '\n' << std::flush))
+        throw std::runtime_error("native topology result write failed");
+      return 0;
+    }
     const auto mode = request.at("mode").get<std::string>();
     if (mode != "same-log" && mode != "replication")
       throw std::runtime_error("unknown reconciliation mode");

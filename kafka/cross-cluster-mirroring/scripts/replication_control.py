@@ -14,6 +14,7 @@ import uuid
 import replication_lab as lab
 import replication_report as report
 import replication_resources as resources
+from order_history import native_topology
 
 
 def identities():
@@ -40,35 +41,11 @@ def identities():
 
 
 def partitions(text):
-    rows = []
-    for line in text.splitlines():
-        fields = dict(
-            re.findall(r"(Topic|Partition|Leader|Replicas|Isr):\s*(\S+)", line)
-        )
-        if "Partition" in fields:
-            rows.append(
-                {
-                    "topic": fields["Topic"],
-                    "partition": int(fields["Partition"]),
-                    "leader": int(fields["Leader"]),
-                    "replicas": list(map(int, fields["Replicas"].split(","))),
-                    "isr": [
-                        int(value)
-                        for value in fields.get("Isr", "").split(",")
-                        if value
-                    ],
-                }
-            )
-    if not rows or len({(r["topic"], r["partition"]) for r in rows}) != len(rows):
-        raise ValueError("missing or duplicated native partition metadata")
-    return rows
+    return native_topology("partitions", text=text)
 
 
 def embedded_json(text):
-    for line in text.splitlines():
-        if line.startswith("{"):
-            return json.loads(line)
-    raise ValueError("native command did not return JSON")
+    return native_topology("embedded-json", text=text)
 
 
 def cli(side, tool, *arguments, pod=None):
@@ -161,89 +138,8 @@ def native(topics):
 
 
 def healthy(snapshot, topics):
-    if snapshot.get("transitional"):
-        return False
-    ids = snapshot["identities"]
-    workers = {lab.CLUSTER + suffix for suffix in ("-worker", "-worker2", "-worker3")}
-    for alias in ("east", "west"):
-        for role, members in (("controllers", range(3)), ("brokers", range(3, 6))):
-            keys = [f"{alias}-{alias}-{role}-{member}/kafka" for member in members]
-            if any(key not in ids or not ids[key]["ready"] for key in keys):
-                return False
-            if {ids[key]["node"] for key in keys} != workers:
-                return False
-    mm2 = [
-        state
-        for state in ids.values()
-        if state["pod"].startswith("replication-mirrormaker2-")
-    ]
-    if len(mm2) != 2 or not all(state["ready"] for state in ids.values()):
-        return False
-    cluster_ids = [
-        re.search(r"^ClusterId:\s*(\S+)$", side["quorum"], re.MULTILINE)
-        for side in snapshot["sides"].values()
-    ]
-    if (
-        any(identifier is None for identifier in cluster_ids)
-        or len({identifier[1] for identifier in cluster_ids}) != 2
-    ):
-        return False
-    for side in snapshot["sides"].values():
-        rows = [r for r in side["partitions"] if r["topic"] in topics]
-        if {(r["topic"], r["partition"]) for r in rows} != {
-            (t, p) for t in topics for p in range(6)
-        }:
-            return False
-        if any(
-            set(r["replicas"]) != {3, 4, 5}
-            or set(r["isr"]) != {3, 4, 5}
-            or r["leader"] not in {3, 4, 5}
-            for r in side["partitions"]
-        ):
-            return False
-        logs = side["logs"]["brokers"]
-        if {b["broker"] for b in logs} != {3, 4, 5}:
-            return False
-        expected_native = {
-            row["topic"] + "-" + str(row["partition"]) for row in side["partitions"]
-        }
-        for broker in logs:
-            found = set()
-            for directory in broker["logDirs"]:
-                if directory["error"] is not None:
-                    return False
-                for part in directory["partitions"]:
-                    if part["offsetLag"] != 0 or part.get("isFuture", False):
-                        return False
-                    found.add(part["partition"])
-            if found != expected_native:
-                return False
-        voters = re.search(r"^CurrentVoters:\s*(.+)$", side["quorum"], re.MULTILINE)
-        lag = re.search(r"^MaxFollowerLag:\s*(\d+)$", side["quorum"], re.MULTILINE)
-        if (
-            not voters
-            or not lag
-            or int(lag[1]) != 0
-            or {v["id"] for v in json.loads(voters[1])} != {0, 1, 2}
-            or not re.search(r"^LeaderId:\s*[012]\b", side["quorum"], re.MULTILINE)
-        ):
-            return False
-    source = (
-        snapshot["connect"]
-        .get("east->west.MirrorSourceConnector", {})
-        .get("status", {})
-    )
-    checkpoints = (
-        snapshot["connect"]
-        .get("east->west.MirrorCheckpointConnector", {})
-        .get("status", {})
-    )
-    return (
-        source.get("connector", {}).get("state") == "RUNNING"
-        and len(source.get("tasks", [])) == 3
-        and all(t["state"] == "RUNNING" for t in source["tasks"])
-        and checkpoints.get("connector", {}).get("state") == "RUNNING"
-        and all(t["state"] == "RUNNING" for t in checkpoints.get("tasks", []))
+    return native_topology(
+        "healthy", snapshot=snapshot, topics=sorted(topics), cluster=lab.CLUSTER
     )
 
 
@@ -1211,6 +1107,7 @@ def teardown():
 
 
 def reconcile_history():
+    report.require_reporter()
     receipt = lab.owner()
     root = lab.DATA / "recoveries" / uuid.uuid4().hex
     root.mkdir(parents=True)

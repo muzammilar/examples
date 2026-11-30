@@ -54,3 +54,13 @@ schema. It preserves container start epochs, initial CPU baselines and unavailab
 counters. The header-only Boost.Multiprecision dependency keeps memory sums exact.
 Both resource modes use the existing strict streaming gzip reader. Connect checks
 the locally built executable's source and binary identities before and after replay.
+
+
+`--native-topology` accepts one bounded JSON request (16 MiB) for MirrorMaker's
+`healthy`, `partitions` or `embedded-json` mode. Health requests carry a saved
+`snapshot`, explicit `topics` array and example-owned `cluster` name; parser
+requests carry the CLI `text`. No cluster commands run in this reducer.
+`topology.cpp` embeds its own source receipt, checked alongside the history
+library before any request. The five production inputs are `CMakeLists.txt`,
+`main.cpp`, `report.cpp`, `report.hpp` and `topology.cpp`; all linked Kafka
+examples build and verify that same source inventory in their own build space.

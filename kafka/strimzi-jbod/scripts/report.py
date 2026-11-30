@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import subprocess
 
-REPORT_SOURCES = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp")
+REPORT_SOURCES = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp", "topology.cpp")
 EXAMPLE = Path(__file__).absolute().parents[1]
 
 
@@ -122,3 +122,10 @@ def summarize_cri(path, *, expected_sha=None):
 
 def reconcile(root, plan, phases, *, expected_sha=None):
     return run_report(root, plan, phases, mode="same-log", expected_sha=expected_sha)
+
+
+def native_topology(mode, **fields):
+    return _run_reporter(
+        ["--native-topology"],
+        body=json.dumps({"mode": mode, **fields}, allow_nan=False),
+    )

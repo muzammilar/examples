@@ -12,7 +12,7 @@ Two independent Strimzi-managed KRaft Kafka clusters run in one local kind clust
 
 Use Docker, Make, kind, kubectl, Helm, Python 3.9+, `envsubst` and `grep`.
 Producer and consumer images build in Docker. The host history reporter uses
-CMake, a C++20 compiler, nlohmann JSON and zlib from `nix develop`.
+CMake, a C++20 compiler, nlohmann JSON, Boost headers and zlib from `nix develop`.
 
 Every run uses a unique topic such as `orders-20261114070120` and run ID, so it does not need to erase existing topic data. Override `COUNT`, `TOPIC`, or `RUN_ID` with Make variables. `TOPIC` must match `^orders-[0-9]+$`, the configured MM2 filter; setup rejects excluded names before creating a topic or producing records. The C++ producer accepts counts up to 2,000,000. The default test validates 4,000,000 unique orders across the initial source batch and producer cutover batch, and also validates the mirrored copy of the initial batch.
 
@@ -66,7 +66,8 @@ control plane; broker/worker process failures cannot delete them. They are not a
 independent backup against host/disk loss. Every successful case replays earlier
 histories on both clusters instead of resetting their data. Cleanup refuses an
 unqualified history. Preserve the witness and diagnose failed cases before retrying.
-After native repair, `python3 scripts/replication_control.py reconcile-history` performs
+After native repair, build the reporter with `make check-order-history-report`.
+`python3 scripts/replication_control.py reconcile-history` performs
 read-only full-history verification and seals a separate recovery receipt; it does
 not turn failed experiments into passes. `make kind-down` moves the retired lab's
 histories into `results/production/archives/<owner>/`, with a SHA-256 manifest,
@@ -229,6 +230,19 @@ only for the mirrored plan. Existing cluster checks still independently read
 the native topics. The reporter reproduced the two retained source and enriched
 journals from the Connect example field for field, each with **1,001,024 ACKs**.
 Fresh MirrorMaker cluster and fault validation remains pending for this port.
+
+The same source-bound C++ executable now evaluates saved native broker placement,
+partition/ISR metadata, log-directory repair, KRaft quorum and MirrorMaker task
+health. Thin Python functions retain the controller's call interface. Offline
+replay matched all **30 retained topology snapshots** (28 healthy, 2 unhealthy)
+and **138 saved CLI parser results**. The health gate additionally rejects
+repeated partition/broker/log entries, repeated replica/voter IDs, duplicate
+source task IDs, duplicate quorum fields/log-directory paths or worker pod
+identities, and incomplete east/west placement; these could previously be
+hidden by set comparisons. Empty ISR fields followed by Kafka Elr fields parse
+as an empty ISR and fail health without accepting the next field as a replica.
+Fresh MirrorMaker recovery with this topology evaluator is pending.
+
 
 Two earlier cutover attempts remain invalidated: an excluded custom topic
 (`orders-lifecycle-20261120`) produced no matching MM2 tasks, and its manual
