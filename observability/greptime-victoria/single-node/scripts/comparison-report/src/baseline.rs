@@ -20,7 +20,7 @@ fn modified_ns(path: &Path) -> io::Result<u128> {
         .map_err(io::Error::other)
 }
 
-fn readback(directory: &Path) -> io::Result<Value> {
+pub(super) fn readback(directory: &Path) -> io::Result<Value> {
     let mut checks = Vec::new();
     for path in files(directory)? {
         let filename = name(&path)?;

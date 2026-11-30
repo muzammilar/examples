@@ -133,6 +133,7 @@ fn uint(value: &Value, name: &str) -> io::Result<u64> {
 fn float(value: &Value, name: &str) -> io::Result<f64> {
     field(value, name)?
         .as_f64()
+        .filter(|number| number.is_finite() && *number >= 0.0)
         .ok_or_else(|| invalid(format!("Invalid {name}")))
 }
 
@@ -229,6 +230,16 @@ fn summary(mut values: Vec<f64>) -> Value {
 }
 
 fn query_suite(root: &Path, directory: &Path, status: Value) -> io::Result<Value> {
+    let passed = field(&status, "passed")?
+        .as_bool()
+        .ok_or_else(|| invalid("Invalid query suite status"))?;
+    let mut inventory = std::collections::BTreeSet::new();
+    if passed && (uint(&status, "trials")? != 3 || uint(&status, "first_plus_warm_queries")? != 31)
+    {
+        return Err(invalid(
+            "Passed query suite has an unsupported trial contract",
+        ));
+    }
     let mut trials = Vec::new();
     for index in directories(directory)? {
         for backend in directories(&index)? {
@@ -238,6 +249,8 @@ fn query_suite(root: &Path, directory: &Path, status: Value) -> io::Result<Value
                     continue;
                 };
                 let trial: usize = name(&index)?.parse().map_err(io::Error::other)?;
+                let backend_name = name(&backend)?;
+                let query_name = name(&query)?;
                 let samples = field(&value, "samples")?
                     .as_array()
                     .filter(|v| !v.is_empty())
@@ -252,6 +265,24 @@ fn query_suite(root: &Path, directory: &Path, status: Value) -> io::Result<Value
                         .ok_or_else(|| invalid("Invalid query correctness receipt"))?;
                     Ok::<_, io::Error>(all && correct)
                 })?;
+                if passed
+                    && (trial >= 3
+                        || !BACKENDS.contains(&backend_name)
+                        || !QUERIES.contains(&query_name)
+                        || value["backend"] != backend_name
+                        || value["query"] != query_name
+                        || samples.len() != 31
+                        || !all_correct
+                        || !inventory.insert((
+                            trial,
+                            backend_name.to_owned(),
+                            query_name.to_owned(),
+                        )))
+                {
+                    return Err(invalid(
+                        "Passed query suite lacks exact complete trial evidence",
+                    ));
+                }
                 trials.push(json!({
                     "trial": trial,
                     "backend": field(&value,"backend")?,
@@ -264,6 +295,11 @@ fn query_suite(root: &Path, directory: &Path, status: Value) -> io::Result<Value
                 }));
             }
         }
+    }
+    if passed && inventory.len() != 3 * BACKENDS.len() * QUERIES.len() {
+        return Err(invalid(
+            "Passed query suite lacks the declared trial inventory",
+        ));
     }
     let mut aggregates = Map::new();
     for backend in BACKENDS {
@@ -305,7 +341,31 @@ fn comparison(root: &Path) -> io::Result<Value> {
     let mut matrices = Vec::new();
     for directory in directories(&results.join("benchmarks"))? {
         if let Some(configuration) = optional(&directory.join("matrix.json"))? {
-            matrices.push(json!({"configuration":configuration,"status":status(&directory)?}));
+            let verdict = status(&directory)?;
+            let passed = field(&verdict, "passed")?
+                .as_bool()
+                .ok_or_else(|| invalid("Invalid matrix status"))?;
+            if passed {
+                let expected = uint(&configuration, "trials")?;
+                let matrix = relative(&directory, root)?;
+                let mut trials = std::collections::BTreeSet::new();
+                for cell in measured
+                    .iter()
+                    .filter(|cell| cell["case"]["matrix"] == matrix)
+                {
+                    let trial = uint(&cell["case"], "trial")?;
+                    if cell["status"]["passed"] != true
+                        || trial >= expected
+                        || !trials.insert(trial)
+                    {
+                        return Err(invalid("Passed matrix has a failed or duplicate trial"));
+                    }
+                }
+                if expected == 0 || trials.len() as u64 != expected {
+                    return Err(invalid("Passed matrix lacks the declared trial inventory"));
+                }
+            }
+            matrices.push(json!({"configuration":configuration,"status":verdict}));
         }
     }
     let teardowns = cells::teardowns(root, &results, &measured)?;

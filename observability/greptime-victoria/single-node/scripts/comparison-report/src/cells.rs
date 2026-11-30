@@ -1,7 +1,8 @@
 //! Reconcile measured ingestion windows with their raw admission journals.
 use super::{
-    BACKENDS, SIGNALS, Timestamp, digest, directories, field, files, float, invalid, iso, name,
-    optional, optional_dir, records, relative, required, required_bytes, stamp, status, text, uint,
+    BACKENDS, SIGNALS, Timestamp, baseline, digest, directories, field, files, float, invalid, iso,
+    name, optional, optional_dir, records, relative, required, required_bytes, stamp, status, text,
+    uint, witness,
 };
 use chrono::Duration;
 use serde_json::{Map, Value, json};
@@ -187,6 +188,90 @@ fn selected_files(path: &Path, prefix: &str, suffix: &str) -> io::Result<Map<Str
     Ok(selected)
 }
 
+fn verify_signal(
+    root: &Path,
+    directory: &Path,
+    fixture: &Value,
+    kind: &str,
+    report: &Value,
+    full: &Value,
+) -> io::Result<()> {
+    let signal = name(directory)?;
+    let backend = name(
+        directory
+            .parent()
+            .ok_or_else(|| invalid("Missing actor backend"))?,
+    )?;
+    let config = &report["configuration"];
+    if config["fixture"] != *fixture || config["backend"] != backend || config["signal"] != signal {
+        return Err(invalid(
+            "Passed cell configuration differs from its fixture/actor",
+        ));
+    }
+    if kind == "batch-screen" {
+        let expected = if signal == "logs" {
+            uint(fixture, "logs")?
+        } else {
+            uint(fixture, "series")?
+                .checked_mul(uint(fixture, "points")?)
+                .ok_or_else(|| invalid("Metric fixture overflow"))?
+        };
+        let proof = baseline::readback(directory)?;
+        if full["accepted_records"] != expected
+            || proof["backend"] != backend
+            || proof["signal"] != signal
+            || proof["event"] != "exact-readback"
+            || proof["expected_records"] != expected
+            || ["missing", "wrong", "duplicates"]
+                .iter()
+                .any(|key| proof[*key] != 0)
+        {
+            return Err(invalid("Passed batch cell lacks complete exact readback"));
+        }
+        return Ok(());
+    }
+    let completion = report["completion"]
+        .as_array()
+        .filter(|rows| rows.len() == 1)
+        .ok_or_else(|| invalid("Passed measured cell lacks one completed actor"))?;
+    let responses = uint(full, "response_count")?;
+    let unacknowledged = uint(full, "unacknowledged_responses")?;
+    if uint(&completion[0], "requests")? != responses
+        || uint(&completion[0], "unacknowledged_requests")? != unacknowledged
+        || uint(&completion[0], "accepted_requests")? != responses - unacknowledged
+        || uint(full, "accepted_records")? == 0
+    {
+        return Err(invalid(
+            "Passed measured actor completion disagrees with its journal",
+        ));
+    }
+    let receipts = report["reconciliation"]
+        .as_object()
+        .filter(|rows| !rows.is_empty())
+        .ok_or_else(|| invalid("Passed measured cell lacks frozen readback"))?;
+    for filename in receipts.keys() {
+        let proof = witness::readback(
+            root,
+            relative(directory, root)?,
+            relative(&directory.join(filename), root)?,
+        )?;
+        let result = &proof["result"];
+        if proof["fixture"] != *fixture
+            || proof["history_sha256"] != full["history_sha256"]
+            || result["acknowledged_records"] != full["accepted_records"]
+            || result["acknowledged_present"] != full["accepted_records"]
+            || !result["missing_acknowledged_ids"]
+                .as_array()
+                .is_some_and(Vec::is_empty)
+        {
+            return Err(invalid(
+                "Passed measured cell has unreconciled acknowledgements",
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn measurements(root: &Path, results: &Path) -> io::Result<(Vec<Value>, Vec<Value>)> {
     let (mut batches, mut measured) = (Vec::new(), Vec::new());
     for path in directories(&results.join("cases"))? {
@@ -196,6 +281,19 @@ pub(super) fn measurements(root: &Path, results: &Path) -> io::Result<(Vec<Value
         let kind = text(&metadata, "kind")?;
         if !matches!(kind, "batch-screen" | "measured-baseline") {
             continue;
+        }
+        let fixture = super::fixture(&path, &metadata)?;
+        let verdict = status(&path)?;
+        let passed = field(&verdict, "passed")?
+            .as_bool()
+            .ok_or_else(|| invalid("Invalid measured cell status"))?;
+        let source = required(&path.join("source-manifest.json"))?;
+        if passed
+            && !source
+                .as_object()
+                .is_some_and(|manifest| !manifest.is_empty())
+        {
+            return Err(invalid("Passed cell lacks its workload source manifest"));
         }
         let mut signals = Map::new();
         for backend in BACKENDS {
@@ -248,8 +346,15 @@ pub(super) fn measurements(root: &Path, results: &Path) -> io::Result<(Vec<Value
                             .collect::<Vec<_>>()
                     );
                 }
+                if passed {
+                    let full = journal(&history, &data, None)?;
+                    verify_signal(root, &directory, &fixture, kind, &report, &full)?;
+                }
                 signals.insert(format!("{backend}:{signal}"), report);
             }
+        }
+        if passed && signals.len() != BACKENDS.len() * SIGNALS.len() {
+            return Err(invalid("Passed cell lacks the complete signal inventory"));
         }
         let native = |needle: &str| -> io::Result<Map<String, Value>> {
             let mut selected = Map::new();
@@ -266,9 +371,11 @@ pub(super) fn measurements(root: &Path, results: &Path) -> io::Result<(Vec<Value
         } else {
             &mut measured
         };
-        target.push(json!({"case":metadata,"fixture":required(&path.join("fixture.json"))?,"status":status(&path)?,"signals":signals,
-            "workload_source_manifest":required(&path.join("source-manifest.json"))?,"native_backend_cgroups":native("-native-cgroup-")?,
-            "native_storage":native_storage(root,&path)?,"disk_snapshots":native("-disk-")?}));
+        target.push(
+            json!({"case":metadata,"fixture":fixture,"status":verdict,"signals":signals,
+            "workload_source_manifest":source,"native_backend_cgroups":native("-native-cgroup-")?,
+            "native_storage":native_storage(root,&path)?,"disk_snapshots":native("-disk-")?}),
+        );
     }
     Ok((batches, measured))
 }

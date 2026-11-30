@@ -119,6 +119,15 @@ Three saved readbacks still report missing ACKs. A current stop receipt was
 tested by projecting an archived pair into an isolated temporary directory.
 No live operations or performance trials ran for this change.
 
+The comparison publisher also checks every passed batch/measured cell for all
+four actors and matching independent readback. Measured actor completion counts
+must agree with the full intent/outcome journal, and a passed benchmark matrix
+must contain each declared trial. A passed query suite needs all 18 declared
+trial cells, 31 correct answers per cell, and finite nonnegative timings. Missing
+or contradictory evidence refuses publication before replacing an existing
+report. Failed/incomplete cells and query verdicts remain visible; these offline
+controls do not add a live recovery or performance claim.
+
 ## Repeated ingestion and query results
 
 [COMPARISON.json](reports/COMPARISON.json) and [the detailed method/tables](docs/COMPARISON.md)
