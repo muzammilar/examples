@@ -96,23 +96,32 @@ json resources(const std::filesystem::path &root,
   std::vector<Actor> actors;
   json environment;
   std::uint64_t peak = 0;
+  std::uint64_t discarded = 0;
   for (std::string line; detail::read_line(input, line);) {
     const auto row = json::parse(line);
     if (row.at("type") == "environment") {
+      detail::require(environment.is_null(), "duplicate resource environment");
       environment = row;
       continue;
     }
+    detail::require(!environment.is_null() && row.at("type") == "resources",
+                    "expected resource samples after the environment");
     std::uint64_t aggregate = 0;
-    for (const auto &actor : row.at("actors"))
-      detail::add(aggregate,
-                  detail::count(actor.value("counters", json::object())
-                                    .value("memory_stats", json::object())
-                                    .value("usage", json(0))));
-    peak = std::max(peak, aggregate);
     for (const auto &actor : row.at("actors")) {
       if (!actor.contains("counters"))
         continue;
       const auto id = actor.at("id").get<std::string>();
+      const auto &c = actor.at("counters");
+      if (c.at("read") == "0001-01-01T00:00:00Z") {
+        ++discarded;
+        continue;
+      }
+      const auto stamp = timestamp(c.at("read"));
+      if (const auto previous = ids.find(id);
+          previous != ids.end() && stamp <= actors.at(previous->second).stamp) {
+        ++discarded;
+        continue;
+      }
       if (!ids.contains(id)) {
         ids[id] = actors.size();
         actors.push_back({json{{"name", actor.at("names").at(0)},
@@ -121,16 +130,15 @@ json resources(const std::filesystem::path &root,
                           json(), 0, 0, 0, 0});
       }
       auto &record = actors.at(ids.at(id));
-      const auto &c = actor.at("counters");
       const auto memory = detail::count(
           c.value("memory_stats", json::object()).value("usage", json(0)));
+      detail::add(aggregate, memory);
       detail::add(record.memory, memory);
       ++record.samples;
       record.value["samples"] = record.samples;
       record.value["peak_memory_bytes"] =
           std::max(detail::count(record.value["peak_memory_bytes"]), memory);
       const auto values = counters(c);
-      const auto stamp = timestamp(c.at("read"));
       if (record.last.is_null())
         record.first = stamp;
       else {
@@ -160,9 +168,8 @@ json resources(const std::filesystem::path &root,
             totals[key] = total;
           }
         }
-        if (stamp > record.stamp &&
-            values.at("cpu_core_s").get<double>() >=
-                record.last.at("cpu_core_s").get<double>()) {
+        if (values.at("cpu_core_s").get<double>() >=
+            record.last.at("cpu_core_s").get<double>()) {
           const auto utilization =
               100 *
               (values.at("cpu_core_s").get<double>() -
@@ -183,6 +190,7 @@ json resources(const std::filesystem::path &root,
       if (actor.contains("configuration"))
         record.value["configuration"] = actor["configuration"];
     }
+    peak = std::max(peak, aggregate);
   }
   detail::require(input.eof() && !input.bad(), "resource window read failed");
   detail::require(!environment.is_null(), "missing resource environment");
@@ -202,7 +210,7 @@ json resources(const std::filesystem::path &root,
   }
   detail::require(detail::digest(file, root) == initial_sha,
                   "resource window changed during reduction");
-  return {
+  json report = {
       {"evidence", path.generic_string()},
       {"environment", environment},
       {"sampled_aggregate_memory_peak_bytes", peak},
@@ -210,5 +218,8 @@ json resources(const std::filesystem::path &root,
       {"limits",
        json::parse(
            R"LIMITS(["Sample-window deltas exclude startup and exit outside observation. Decreasing counters are treated as restarts and the new counter is accumulated; reset intervals have no CPU utilization estimate.", "Short-lived actors may be missed; use native pre-exit cgroup counters as well.", "CPU utilization is interval-average percent of one core; short spikes may be missed.", "Docker disk bytes are not device I/O latency; absent counters are unavailable, not zero."])LIMITS")}};
+  if (discarded)
+    report["rejected_stale_samples"] = discarded;
+  return report;
 }
 } // namespace recovery_report

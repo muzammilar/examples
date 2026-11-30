@@ -29,6 +29,10 @@ identity and malformed disk major/minor integers are rejected. This does not add
 an independent physical replica, latency or compression qualification.
 
 All 42 retained resource windows matched the original reducer's decoded JSON.
+The timestamp correction then excluded eight Docker zero-time samples across
+six windows. Replay matched the original reducer applied to those same windows
+with the unavailable samples removed. The six windows retained their aggregate
+counter totals and their archived reports.
 The current process-failure and disk-replacement reports matched the original
 publisher. The two older MDS failover snapshots lack guest boot IDs: the pre-migration
 Python publisher already raised `KeyError('boot_id')`; native replay deliberately

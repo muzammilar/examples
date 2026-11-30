@@ -48,3 +48,7 @@ reducer matched all 39 SeaweedFS and 42 CephFS resource windows field for field.
 The FUSE qualification matched its published measurements and retained three
 failed trials. The HTTP and FUSE stall curators matched their old reducers.
 The FUSE stall archive also retains its separately recorded cleanup receipt.
+The timestamp correction excludes three Docker zero-time samples across three
+SeaweedFS windows. In the native HTTP filer-failure window, the corrected disk
+read delta is 544,768 bytes. The original calculation reported 192,512 bytes.
+Saved journals and published reports retain their original bytes.

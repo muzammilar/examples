@@ -37,7 +37,7 @@ class ResourceCounters(unittest.TestCase):
         value = {"id": "original", "names": ["/guests-1"], "counters": counters}
         if configuration is not None:
             value["configuration"] = configuration
-        return {"type": "sample", "actors": [value, {"id": "unobserved"}]}
+        return {"type": "resources", "actors": [value, {"id": "unobserved"}]}
 
     def summarize(self, rows, check=True):
         self.window.write_text("".join(json.dumps(row) + "\n" for row in rows))
@@ -119,6 +119,19 @@ class ResourceCounters(unittest.TestCase):
         self.assertEqual(
             self.summarize([header, actor])["actors"][0]["counter_deltas"], {}
         )
+
+    def test_invalid_clock_samples_cannot_replace_the_resource_baseline(self):
+        header = {"type": "environment"}
+        first = self.actor("2026-11-01T00:00:00Z", 100, disks=10)
+        middle = self.actor("2026-11-01T00:00:01Z", 200, disks=20)
+        last = self.actor("2026-11-01T00:00:02Z", 220, disks=24)
+        stale = self.actor("2026-11-01T00:00:00Z", 150, memory=300, disks=15)
+        sentinel = self.actor("0001-01-01T00:00:00Z", 0, memory=400)
+        expected = self.summarize([header, first, middle, last])
+        actual = self.summarize([header, sentinel, first, middle, stale, last])
+        self.assertEqual(actual.pop("rejected_stale_samples"), 2)
+        self.assertEqual(actual, expected)
+        self.assertNotEqual(self.summarize([header, first, header], False).returncode, 0)
 
     def test_crlf_and_cr_resource_records(self):
         rows = [
