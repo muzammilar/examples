@@ -302,10 +302,15 @@ cold-upgrade: config recovery-unit-test ## Reconcile a restored table with pinne
 	@test -n "$(COLD_CHECKPOINT)" -a -n "$(COLD_CASE)" -a -n "$(COLD_VERIFICATION)" || (echo 'Set COLD_CHECKPOINT, COLD_CASE and COLD_VERIFICATION'; exit 1)
 	python3 projects/cold-storage-recovery/scripts/cold_upgrade.py --checkpoint "$(COLD_CHECKPOINT)" --case "$(COLD_CASE)" --verification "$(COLD_VERIFICATION)"
 
-.PHONY: archive-compound-case
+.PHONY: archive-compound-case archive-prefault-case
 archive-compound-case: build-original-evidence config recovery-unit-test ## Preserve the known failed compound case without passing its live test
 	@test -n "$(FAILED_CASE)" || (echo 'Set FAILED_CASE to the registered compound-failure case'; exit 1)
 	python3 scripts/recovery_cleanup.py archive-compound-case --case "$(FAILED_CASE)"
+
+export FAILED_CASE COMPLETED_VERIFICATION
+archive-prefault-case: build-original-evidence config recovery-unit-test ## Preserve the failed baseline and its completed independent audit
+	@test -n "$$FAILED_CASE" && test -n "$$COMPLETED_VERIFICATION" || { echo 'Set FAILED_CASE and COMPLETED_VERIFICATION'; exit 1; }
+	python3 scripts/recovery_cleanup.py archive-prefault-case --case "$$FAILED_CASE" --completed-verification "$$COMPLETED_VERIFICATION"
 
 .PHONY: build-current-compactor
 build-current-compactor: config prepare ## Build the compatible Spark 4.1.4 / Iceberg 1.12.0 lane without starting services

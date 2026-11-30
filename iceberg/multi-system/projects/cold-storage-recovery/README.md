@@ -33,7 +33,7 @@ are currently paused; these commands document the existing workflows.
 - [Failed Preservation](docs/FAILED_PRESERVATION.md)
 - [Memory Diagnostics](docs/MEMORY_DIAGNOSTICS.md)
 
-## Replay the original compound failure
+## Replay preserved failure evidence
 
 `make build-original-evidence` builds the C++20 proof checker with CMake 3.25+,
 nlohmann JSON 3.12, OpenSSL 3 and Python 3.11+. `make check-original-evidence` runs its native
@@ -54,7 +54,7 @@ proofs. The returned metadata, 333 artifact hashes, client records, latest opera
 bound and failure fingerprint match the saved Python reduction exactly. Source seals
 remain tied to the originally executed source, not the current checker source.
 
-The native source boundary is the four production files in `original-evidence/`.
+The native source boundary is the seven explicitly inventoried production/build files in `original-evidence/`.
 Content-named build inputs and matching library/executable receipts reject stale or
 mixed objects. Parsed metadata, client/fault records and event-time bytes must match the same
 inventory before decoding. Native identity counters require integral types; special
@@ -62,9 +62,27 @@ files are rejected before opening. JSON proof inputs are bounded at 32 MiB; larg
 in 64 KiB blocks. Its own `compound-archives/` receipts remain excluded from the
 original fingerprint. The checked-in reports and raw history are never rewritten.
 
-Python continues to validate independent restored readback, native versions and
-storage proofs, enforce fresh native fencing and publish preservation receipts.
-`prefault_archive.py` is unchanged. Original operational failures remain failed;
+The separate prefault mode replaces the original prefault seal, actor-registry and
+audit-artifact reduction while retaining the Python `archived_base`, `evidence`,
+`clients` and `audit_artifacts` interfaces. Replay the already archived baseline with:
+
+```sh
+make replay-prefault-evidence PYTHON=python3.13 \
+  CASE=../../results/compactor-20261122/witnessed/production/f1b2af24-f6c2-4bd2-8e44-a35392666f23
+```
+
+This read-only replay preserves the original receipt and exactly reproduces its
+181 current evidence hashes and eight stopped-client records. The original archive
+receipt contains 168 artifacts; later read-only history evidence remains outside
+that frozen receipt. Prefault and compound actor rosters and failure claims remain
+separate. The prefault checker inventories regular paths first, hashes only requested
+source, actor and audit evidence, and rechecks every used hash before returning.
+Unrelated future archives are not read. The dedicated controls retain all eleven
+original prefault negative cases and test native bridge failures and unrelated files.
+
+Python continues to validate independent restored readback and full exported bodies,
+native versions and storage proofs, enforce fresh native fencing and publish
+preservation receipts. Original operational failures remain failed;
 passing this offline checker establishes neither recovery availability nor a new
 performance or durability result. The parent Make targets build the checker
 before history verification, compound archival or fixture teardown.

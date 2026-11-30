@@ -7,6 +7,7 @@ facts are fixed by those bytes; every owner is inspected again at publication.
 
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 import time
 import uuid
@@ -27,175 +28,84 @@ AUDIT_SHA = "3a0c169543da109cea9109f7af3d877223574d36f67e4fbe8012db5daaf95d5f"
 STATUS = "failed-but-archived"
 
 
-def add_files(case, directories, manifest):
-    for directory in directories:
-        for path in directory.rglob("*"):
-            if path.is_file() and str(path.relative_to(case)) not in manifest:
-                cleanup.add_artifact(manifest, path, case)
+def _native(case, mode, **options):
+    # One local build identity, with separate compound/prefault proof models.
+    from compound_archive import BINARY, _checker_identity
+
+    before = _checker_identity()
+    compiled = subprocess.check_output(
+        [str(BINARY), "--source-sha256"], text=True, timeout=30, env={}
+    ).strip()
+    if compiled != before[0] or _checker_identity() != before:
+        raise RuntimeError("Prefault proof checker is stale; rebuild original-evidence")
+    pins = dict(
+        run_id=RUN_ID,
+        audit_id=AUDIT_ID,
+        source_file=SOURCE_FILE,
+        source_sha=SOURCE_SHA,
+        original_file=ORIGINAL_FILE,
+        original_sha=ORIGINAL_SHA,
+        audit_sha=AUDIT_SHA,
+    )
+    completed = subprocess.run(
+        [str(BINARY), "--prefault-" + mode, str(case)],
+        input=json.dumps({"pins": pins, **options}),
+        text=True,
+        capture_output=True,
+        timeout=120,
+        env={},
+    )
+    if completed.returncode:
+        raise RuntimeError(completed.stderr.strip() or "Prefault proof check failed")
+    if _checker_identity() != before:
+        raise RuntimeError("Prefault proof checker changed during validation")
+    return json.loads(completed.stdout)
 
 
-def seal(case, relative, checksum, manifest, *, source=False):
-    path = cleanup.regular(case / relative, case)
-    if cleanup.digest(path) != checksum:
-        raise RuntimeError("known pre-fault seal changed")
-    value = cleanup.load(path, case)
-    if value["run_id"] != RUN_ID:
-        raise RuntimeError("pre-fault seal identity differs")
-    for name, expected in value["files"].items():
-        relative_file = Path(name)
-        if relative_file.is_absolute() or ".." in relative_file.parts:
-            raise RuntimeError("sealed path escaped case")
-        target = cleanup.regular((path.parent if source else case) / name, case)
+def _native_fences(case, fences):
+    for fence in fences:
+        recorded = {
+            key: fence[key] for key in ("id", "image_id", "state", "restart_count")
+        }
+        value = control.owned(fence["id"], fence["service"])
+        labels = value["Config"]["Labels"]
         if (
-            cleanup.digest(target) != expected["sha256"]
-            or target.stat().st_size != expected["bytes"]
+            control.state(value) != recorded
+            or labels.get("org.examples.recovery.run") != case.name
+            or labels.get("org.examples.recovery.invocation")
+            != Path(fence["directory"]).name
         ):
-            raise RuntimeError("sealed original evidence changed: " + name)
-        cleanup.add_artifact(manifest, target, case)
-    cleanup.add_artifact(manifest, path, case)
-    return value
-
-
-def originals(case, manifest):
-    if (
-        case.name != RUN_ID
-        or any(
-            (case / name).exists()
-            for name in ("result.json", "compactor-evidence.json")
-        )
-        or list(case.glob("*kill*.json"))
-    ):
-        raise RuntimeError("only the sealed, unrun pre-fault case is eligible")
-    metadata = cleanup.load(case / "case.json", case)
-    source = seal(case, SOURCE_FILE, SOURCE_SHA, manifest, source=True)
-    original = seal(case, ORIGINAL_FILE, ORIGINAL_SHA, manifest)
-    if (
-        source["case_sha256"] != cleanup.digest(case / "case.json")
-        or {name: entry["sha256"] for name, entry in source["files"].items()}
-        != metadata["source_sha256"]
-    ):
-        raise RuntimeError("sealed source set differs from original case")
-    phases = control.history(case / "phases.jsonl")
-    if [row["phase"] for row in phases] != ["baseline", "finished"] or list(
-        (case / ("recovery-" + case.name) / "observations").glob("*")
-    ):
-        raise RuntimeError("pre-fault case unexpectedly reached fault/inspection")
-    directories = {
-        str(Path(name).parent)
-        for name in original["files"]
-        if name.endswith("/launch.json")
-    }
-    # These exact seals bind five clean Go actors/seed, the signature-failed
-    # Spark process, and the normally-exited gate aborted by controller cleanup.
-    return metadata, directories, phases[-1]["host_ns"]
+            raise RuntimeError("native pre-fault client fence differs")
 
 
 def clients(case, original_dirs, manifest, *, cutoff=None, native=False):
-    found, fences = set(), []
-    for parent in ("processes", "maintenance"):
-        for directory in sorted((case / parent).iterdir()):
-            relative = str(directory.relative_to(case))
-            launch, started, ended = [
-                cleanup.load(directory / name, case)
-                for name in ("launch.json", "started.json", "ended.json")
-            ]
-            if relative in original_dirs:
-                found.add(relative)
-            elif (
-                parent != "processes"
-                or launch["service"] != "recovery-tools"
-                or launch["command"] != "recovery-verify"
-            ):
-                raise RuntimeError("post-failure client is not a read-only verifier")
-            if (
-                launch["run_id"] != case.name
-                or launch["invocation"] != directory.name
-                or ended["id"] != started["id"]
-                or ended["image_id"] != started["image_id"]
-                or ended["restart_count"] != started["restart_count"]
-                or ended["state"]["StartedAt"] != started["state"]["StartedAt"]
-                or ended["state"]["Running"]
-                or ended["state"]["Pid"] != 0
-            ):
-                raise RuntimeError("pre-fault client identity/fencing differs")
-            if (
-                relative in original_dirs
-                or cutoff is None
-                or launch["created_host_ns"] <= cutoff
-            ):
-                recorded = {
-                    key: ended[key]
-                    for key in ("id", "image_id", "state", "restart_count")
-                }
-                if native:
-                    value = control.owned(ended["id"], launch["service"])
-                    labels = value["Config"]["Labels"]
-                    if (
-                        control.state(value) != recorded
-                        or labels.get("org.examples.recovery.run") != case.name
-                        or labels.get("org.examples.recovery.invocation")
-                        != directory.name
-                    ):
-                        raise RuntimeError("native pre-fault client fence differs")
-                fences.append(
-                    {"directory": relative, "service": launch["service"], **recorded}
-                )
-                add_files(case, [directory], manifest)
-    if found != original_dirs or len({value["id"] for value in fences}) != len(fences):
-        raise RuntimeError("original registry/fence identity set differs")
-    return fences
+    checked = _native(case, "clients", originals=sorted(original_dirs), cutoff=cutoff)
+    if native:
+        _native_fences(case, checked["fences"])
+    manifest.update(checked["artifacts"])
+    return checked["fences"]
 
 
 def audit_artifacts(case):
-    selected = []
-    for path in (case / "processes").iterdir():
-        launch = cleanup.load(path / "launch.json", case)
-        if launch.get("extra", {}).get("RECOVERY_VERIFICATION_ID") == AUDIT_ID:
-            selected.append(path)
-    if len(selected) != 1:
-        raise RuntimeError("one exact data audit client required")
-    directories = [
-        case / "preservation" / ("data-verification-" + AUDIT_ID),
-        case / ("recovery-" + case.name) / "verifications" / AUDIT_ID,
-        selected[0],
-    ]
-    manifest = {}
-    add_files(case, directories, manifest)
-    checksum = hashlib.sha256(
-        json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
-    return checksum, manifest, directories[0]
+    checked = _native(case, "audit")
+    return checked["checksum"], checked["artifacts"], case / checked["directory"]
 
 
 def evidence(case, *, cutoff=None, native=False):
     case = cleanup.regular(Path(case).resolve(), cleanup.results_root())
-    manifest = {}
-    metadata, original_dirs, finished = originals(case, manifest)
-    fences = clients(case, original_dirs, manifest, cutoff=cutoff, native=native)
-    checksum, audited_files, directory = audit_artifacts(case)
-    if checksum != AUDIT_SHA:
-        raise RuntimeError("known completed audit artifacts changed")
-    result, invocation = [
-        cleanup.load(directory / name, case)
-        for name in ("result.json", "invocation.json")
-    ]
-    if (
-        result["data_verification_passed"] is not True
-        or result["original_case_passed"] is not False
-        or result["error"] is not None
-        or invocation["run_id"] != case.name
-        or invocation["verification_id"] != AUDIT_ID
-        or invocation["started_ns"] <= finished
-    ):
-        raise RuntimeError("completed data audit did not qualify")
-    reference = result["reference"]
-    proof = cleanup.check_verification(
-        case, reference, metadata, manifest, invocation["started_ns"]
+    checked = _native(case, "evidence", cutoff=cutoff)
+    metadata, reference, manifest = (
+        checked["metadata"],
+        checked["reference"],
+        checked["artifacts"],
     )
-    if reference["verification_id"] != AUDIT_ID:
-        raise RuntimeError("data audit reference differs")
-    manifest.update(audited_files)
-    return metadata, reference, proof, fences, manifest
+    # The independent full-body/export/native-version verifier stays unchanged.
+    proof = cleanup.check_verification(
+        case, reference, metadata, manifest, checked["audit_started_ns"]
+    )
+    if native:
+        _native_fences(case, checked["fences"])
+    return metadata, reference, proof, checked["fences"], manifest
 
 
 def receipt_fields(case, metadata, reference, proof, fences, invocation):

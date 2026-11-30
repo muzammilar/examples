@@ -22,7 +22,7 @@ CMAKE ?= cmake
 PYTHON ?= python3
 override ORIGINAL_BUILD := .build/original-evidence
 export CASE
-.PHONY: guard-original-build build-original-evidence check-original-evidence replay-original-evidence
+.PHONY: guard-original-build build-original-evidence check-original-evidence replay-original-evidence replay-prefault-evidence
 guard-original-build:
 	@test ! -L .build && test ! -L "$(ORIGINAL_BUILD)" || { echo 'Refuse linked original-evidence build ancestry'; exit 1; }
 	@if test -d "$(ORIGINAL_BUILD)"; then \
@@ -34,7 +34,10 @@ build-original-evidence: guard-original-build
 	@$(CMAKE) --build "$(ORIGINAL_BUILD)" --parallel 1 >&2
 check-original-evidence: build-original-evidence
 	ctest --test-dir "$(ORIGINAL_BUILD)" --output-on-failure
-	LAB_PROFILE=historical LAB_VARIANT= PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(LAB_DIR)/scripts:$(LAB_DIR)/tests:$(CURDIR)/scripts:$(CURDIR)/tests" $(PYTHON) -m unittest test_prefault_archive test_compound_archive -v
+	LAB_PROFILE=historical LAB_VARIANT= PREFAULT_NATIVE_TEST=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(LAB_DIR)/scripts:$(LAB_DIR)/tests:$(CURDIR)/scripts:$(CURDIR)/tests" $(PYTHON) -m unittest test_prefault_archive test_compound_archive -v
 replay-original-evidence: build-original-evidence
 	@test -n "$$CASE" || { echo 'Set CASE to the retained compound failure'; exit 1; }
 	@LAB_PROFILE=historical LAB_VARIANT= PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(LAB_DIR)/scripts:$(CURDIR)/scripts" $(PYTHON) -c 'import json, os; import compound_archive; print(json.dumps(compound_archive.original_evidence(os.environ["CASE"]), indent=2))'
+replay-prefault-evidence: build-original-evidence
+	@test -n "$$CASE" || { echo 'Set CASE to the retained pre-fault failure'; exit 1; }
+	@LAB_PROFILE=historical LAB_VARIANT= PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$(LAB_DIR)/scripts:$(CURDIR)/scripts" $(PYTHON) -c 'import json, os; from pathlib import Path; import prefault_archive; receipt, path, artifacts = prefault_archive.archived_base(Path(os.environ["CASE"]).resolve()); print(json.dumps({"receipt": receipt, "receipt_path": str(path), "artifacts": artifacts}, indent=2))'

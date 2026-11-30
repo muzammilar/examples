@@ -2,10 +2,11 @@
 
 from contextlib import ExitStack
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 import uuid
 
 import prefault_archive as archive
@@ -132,6 +133,92 @@ def prefault_fixture(root):
     return case, metadata, audit
 
 
+class PrefaultBridge(unittest.TestCase):
+    def test_checker_rejection_does_not_merge_artifacts(self):
+        import compound_archive
+
+        manifest = {"prior": "unchanged"}
+        with patch.object(
+            compound_archive, "_checker_identity", return_value=("expected", "binary")
+        ), patch.object(
+            archive.subprocess, "check_output", return_value="expected"
+        ), patch.object(
+            archive.subprocess,
+            "run",
+            return_value=Mock(returncode=2, stderr="bad original seal", stdout=""),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "bad original seal"):
+                archive.clients(Path("unused"), set(), manifest)
+        self.assertEqual(manifest, {"prior": "unchanged"})
+
+    def test_unknown_native_owner_remains_an_error_before_merge(self):
+        fence = {
+            "directory": "processes/invocation",
+            "service": "recovery-tools",
+            "id": "owned",
+            "image_id": "image",
+            "state": {},
+            "restart_count": 0,
+        }
+        manifest = {"prior": "unchanged"}
+        with patch.object(
+            archive,
+            "_native",
+            return_value={"fences": [fence], "artifacts": {"new": "sha"}},
+        ), patch.object(
+            control, "owned", side_effect=RuntimeError("unknown native state")
+        ):
+            with self.assertRaisesRegex(RuntimeError, "unknown native state"):
+                archive.clients(Path("unused"), set(), manifest, native=True)
+        self.assertEqual(manifest, {"prior": "unchanged"})
+
+    def test_full_body_verifier_still_blocks_native_publication(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            case = Path(temporary).resolve()
+            checked = {
+                "metadata": {},
+                "reference": {},
+                "artifacts": {},
+                "audit_started_ns": 100,
+                "fences": [],
+            }
+            with patch.object(cleanup, "results_root", return_value=case), patch.object(
+                archive, "_native", return_value=checked
+            ), patch.object(
+                cleanup, "check_verification", side_effect=RuntimeError("wrong body")
+            ), patch.object(
+                archive, "_native_fences"
+            ) as fences:
+                with self.assertRaisesRegex(RuntimeError, "wrong body"):
+                    archive.evidence(case, native=True)
+                fences.assert_not_called()
+
+    def test_changed_checker_is_rejected_before_merge(self):
+        import compound_archive
+
+        manifest = {"prior": "unchanged"}
+        with patch.object(
+            compound_archive,
+            "_checker_identity",
+            side_effect=[("expected", "a"), ("expected", "a"), ("expected", "b")],
+        ), patch.object(
+            archive.subprocess, "check_output", return_value="expected"
+        ), patch.object(
+            archive.subprocess,
+            "run",
+            return_value=Mock(
+                returncode=0, stderr="", stdout='{"fences":[],"artifacts":{}}'
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "changed during validation"):
+                archive.clients(Path("unused"), set(), manifest)
+        self.assertEqual(manifest, {"prior": "unchanged"})
+
+
+@unittest.skipUnless(
+    os.environ.get("PREFAULT_NATIVE_TEST") == "1",
+    "Native prefault controls run through make check-original-evidence",
+)
 class PrefaultArchive(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
@@ -208,6 +295,20 @@ class PrefaultArchive(unittest.TestCase):
         self.assertEqual(
             cleanup.check_case(self.case, self.stamp)["original_status"], "failed"
         )
+
+    @unittest.skipIf(
+        os.geteuid() == 0, "Unreadable-file control needs an unprivileged user"
+    )
+    def test_unrelated_future_archive_is_not_opened(self):
+        path = self.case / "future-archives" / "unrelated.bin"
+        path.parent.mkdir()
+        path.write_bytes(b"not a proof input")
+        path.chmod(0)
+        try:
+            receipt = json.loads(self.publish().read_text())
+            self.assertNotIn(str(path.relative_to(self.case)), receipt["artifacts"])
+        finally:
+            path.chmod(0o600)
 
     def test_source_witness_csv_and_catalog_tampering_all_block(self):
         self.publish()

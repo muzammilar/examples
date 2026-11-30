@@ -52,14 +52,24 @@ def _case(value):
 
 PROJECT = Path(__file__).resolve().parents[1]
 BINARY = PROJECT / ".build/original-evidence/compound-original-evidence"
-NATIVE_INPUTS = ("CMakeLists.txt", "main.cpp", "evidence.cpp", "evidence.hpp")
+NATIVE_INPUTS = (
+    "CMakeLists.txt",
+    "main.cpp",
+    "evidence.cpp",
+    "evidence.hpp",
+    "files.hpp",
+    "prefault.cpp",
+    "prefault.hpp",
+)
 
 
 def _checker_identity():
     inputs = [PROJECT / "original-evidence" / name for name in NATIVE_INPUTS]
     for path in [BINARY, *inputs]:
         if not path.is_file() or any(p.is_symlink() for p in [path, *path.parents]):
-            raise RuntimeError("Run make build-original-evidence; checker inputs must be regular")
+            raise RuntimeError(
+                "Run make build-original-evidence; checker inputs must be regular"
+            )
     return (
         hashlib.sha256("".join(cleanup.digest(p) for p in inputs).encode()).hexdigest(),
         cleanup.digest(BINARY),
@@ -77,7 +87,10 @@ def original_evidence(value):
         raise RuntimeError("Compound evidence checker is stale; rebuild it")
     completed = subprocess.run(
         [str(BINARY), str(case), control.PROJECT],
-        text=True, capture_output=True, timeout=120, env={},
+        text=True,
+        capture_output=True,
+        timeout=120,
+        env={},
     )
     if completed.returncode:
         raise RuntimeError(completed.stderr.strip() or "Compound evidence check failed")
