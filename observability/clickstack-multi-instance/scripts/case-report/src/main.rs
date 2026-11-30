@@ -1,4 +1,5 @@
 //! Render one retained ClickStack case without starting a backend or editing its evidence.
+mod gate;
 mod journal;
 
 use chrono::{DateTime, FixedOffset};
@@ -373,6 +374,35 @@ fn report(root: &Path, identifier: &str, resource: &str) -> Result<PathBuf> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.as_slice() == ["--source-sha256"] {
+        println!("{}", env!("CASE_GATE_SOURCE_SHA256"));
+        return io::stdout().flush();
+    }
+    if let [flag, mode, root] = args.as_slice()
+        && flag == "--gate"
+    {
+        let root = Path::new(root);
+        let root = if root.is_absolute() {
+            root.to_path_buf()
+        } else {
+            env::current_dir()?.join(root)
+        };
+        let mut raw = Vec::new();
+        io::stdin().take(FILE_LIMIT + 1).read_to_end(&mut raw)?;
+        if raw.len() as u64 > FILE_LIMIT {
+            return Err(invalid("Oversized case gate request"));
+        }
+        let request = serde_json::from_slice(&raw).map_err(io::Error::other)?;
+        let result = gate::evaluate(
+            &root,
+            mode.to_str().ok_or_else(|| invalid("Expected gate mode"))?,
+            &request,
+        )?;
+        let mut output = io::stdout().lock();
+        serde_json::to_writer(&mut output, &result).map_err(io::Error::other)?;
+        writeln!(output)?;
+        return output.flush();
+    }
     let [case, resource] = args.as_slice() else {
         return Err(invalid("Expected CASE RESOURCE"));
     };

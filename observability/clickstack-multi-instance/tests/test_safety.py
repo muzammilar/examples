@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/lab.py"
+sys.path.insert(0, str(SCRIPT.parent))
 
 
 def load():
@@ -31,7 +32,7 @@ class Safety(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             control = SimpleNamespace(
-                ROOT=Path(directory),
+                ROOT=Path(directory).resolve(),
                 ROLES=[],
                 ACTORS=[],
                 PROJECT="owned",
@@ -63,10 +64,12 @@ class Safety(unittest.TestCase):
         from unittest.mock import Mock
 
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            fixture = root / "fixture.json"
+            root = Path(directory).resolve()
+            case = root / "results/cases" / ("a" * 32)
+            case.mkdir(parents=True)
+            fixture = case / "fixture.json"
             fixture.write_text("{}")
-            (root / "status.json").write_text(json.dumps({"passed": False}))
+            (case / "status.json").write_text(json.dumps({"passed": False}))
             command = Mock(return_value=SimpleNamespace(stdout=""))
             control = SimpleNamespace(
                 ROOT=root,
@@ -130,7 +133,10 @@ class Safety(unittest.TestCase):
         ):
             spec.loader.exec_module(telemetry)
         with tempfile.TemporaryDirectory() as directory:
-            case = Path(directory)
+            root = Path(directory).resolve()
+            case = root / "results/cases" / ("a" * 32)
+            case.mkdir(parents=True)
+            telemetry.ROOT = root
             (case / "fixture.json").write_text(
                 json.dumps(
                     {"requests": 10000, "metric_points": 100, "logs_per_request": 100}

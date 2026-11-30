@@ -1,6 +1,7 @@
 """Bounded OTLP publication, live readback, role faults and frozen reconciliation."""
 
 import hashlib
+from pathlib import Path
 import json
 import subprocess
 import time
@@ -18,10 +19,11 @@ from lab import (
 )
 
 from application import request, login, wait_ready
+from case_gate import check as case_check, preflight as case_preflight, case_id
 
 
 def case_paths():
-    return sorted((ROOT / "results/cases").glob("*/fixture.json"))
+    return [Path(path) for path in case_check(ROOT, "cases")]
 
 
 def phase(value):
@@ -36,14 +38,11 @@ def read_events(path):
 
 
 def fence(path):
-    hashes = {
-        s: hashlib.sha256((path / s / "requests.jsonl").read_bytes()).hexdigest()
-        for s in ["metrics", "logs", "traces"]
-    }
-    proof = path / "fenced.json"
-    if proof.exists() and json.loads(proof.read_text())["histories"] != hashes:
-        raise RuntimeError("Frozen histories changed")
-    save(proof, {"actors_stopped": True, "histories": hashes})
+    if path.name != "telemetry":
+        raise RuntimeError("Expected the case telemetry directory")
+    receipt = case_check(ROOT, "fence", case=case_id(ROOT, path.parent))
+    if not (path / "fenced.json").exists():
+        save(path / "fenced.json", receipt)
 
 
 def verify(fixture):
@@ -154,31 +153,7 @@ def storage(path):
 
 
 def publication_complete(case):
-    fixture = json.loads((case / "fixture.json").read_text())
-    expected = {
-        "metrics": fixture["requests"] * fixture["metric_points"],
-        "logs": fixture["requests"] * fixture["logs_per_request"],
-        "traces": fixture["requests"],
-    }
-    rows = [
-        r
-        for r in read_events(case / "incident-publisher.log")
-        if r.get("signal") in expected
-    ]
-    if (
-        len(rows) != 3
-        or {r["signal"] for r in rows} != set(expected)
-        or any(
-            not r["completed"]
-            or r["emitted_items"] != expected[r["signal"]]
-            or r["planned_items"] != expected[r["signal"]]
-            for r in rows
-        )
-    ):
-        raise RuntimeError(
-            "Incomplete publication must not qualify as the full workload"
-        )
-    return rows
+    return case_check(ROOT, "publication", case=case_id(ROOT, case))
 
 
 def require_live_actors(actors):
@@ -197,27 +172,11 @@ def require_live_actors(actors):
 
 
 def run(kind, requests=10000):
+    _, gate_source, gate_binary = case_preflight()
     if command("ps", "--quiet", *ACTORS).stdout.strip():
         raise RuntimeError("A live actor prevents overlapping cases")
-    prior = next(
-        (
-            p
-            for p in case_paths()
-            if (p.parent / "status.json").exists()
-            and json.loads((p.parent / "status.json").read_text()).get("passed")
-            and json.loads(p.read_text())["requests"] == 100
-        ),
-        None,
-    )
-    if requests > 100 and prior is None:
-        raise RuntimeError("Run the verified small control first")
-    if kind.startswith("failover-") and not any(
-        (p.parent / "status.json").exists()
-        and json.loads((p.parent / "status.json").read_text()).get("passed")
-        and json.loads((p.parent / "case.json").read_text())["kind"] == "full"
-        for p in case_paths()
-    ):
-        raise RuntimeError("A passing million-record healthy baseline is required")
+    prior = case_check(ROOT, "plan", kind=kind, requests=requests)
+    prior = Path(prior) if prior is not None else None
     identifier = uuid.uuid4().hex
     case = ROOT / "results/cases" / identifier
     path = case / "telemetry"
@@ -238,6 +197,7 @@ def run(kind, requests=10000):
         case / "case.json",
         {
             "kind": kind,
+            "case_gate": {"source_sha256": gate_source, "binary_sha256": gate_binary},
             "single_clickhouse_copy": True,
             "whole_platform_cpu": 8,
             "whole_platform_memory_budget_gib": 12,

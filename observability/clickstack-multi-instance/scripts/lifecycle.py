@@ -1,71 +1,47 @@
 """Preserve failed cases and require current readback before owned teardown."""
 
-import hashlib
 import json
 import subprocess
 
 from lab import ROOT, ROLES, ACTORS, PROJECT, DOCKER, command, owned, save
 from telemetry import case_paths, verify
-
-
-def witnesses():
-    return {
-        str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
-        for pattern in [
-            "fixture.json",
-            "case.json",
-            "requests.jsonl",
-            "fenced.json",
-            "status.json",
-        ]
-        for p in sorted((ROOT / "results/cases").rglob(pattern))
-    }
+from case_gate import check as case_check, preflight as case_preflight
 
 
 def stop(preserve=False):
+    case_preflight()
     if command("ps", "--quiet", *ACTORS).stdout.strip():
         raise RuntimeError("Live actors prevent stopping storage")
     if not preserve:
-        for fixture in case_paths():
-            status = fixture.parent / "status.json"
-            if not status.exists() or not json.loads(status.read_text()).get("passed"):
-                raise RuntimeError(
-                    "Failed/incomplete case blocks teardown; preserve original data"
-                )
+        case_check(ROOT, "stop")
         for fixture in case_paths():
             verify(fixture)
     before = {role: owned(role) for role in ROLES}
+    if not preserve:
+        case_check(ROOT, "stop")
     command("stop", *ROLES)
     after = {role: owned(role) for role in ROLES}
-    if any(row["State"]["Running"] for row in after.values()):
-        raise RuntimeError("Native services did not stop")
+    receipt = case_check(
+        ROOT, "stop-result", before=before, after=after, preserve=preserve
+    )
     save(
         ROOT
         / "results"
         / ("preserved-stop.json" if preserve else "verified-down.json"),
-        {
-            "verified_for_destruction": not preserve,
-            "containers": {role: row["Id"] for role, row in before.items()},
-            "witnesses": witnesses(),
-        },
+        receipt,
     )
 
 
 def destroy():
     receipt = ROOT / "results/verified-down.json"
+    case_preflight()
     if not receipt.exists():
-        raise RuntimeError(
-            "Destruction requires verified telemetry reconciliation; preserve data"
-        )
-    proof = json.loads(receipt.read_text())
-    if not proof["verified_for_destruction"] or proof["witnesses"] != witnesses():
-        raise RuntimeError("Stale teardown receipt")
+        case_check(ROOT, "destroy", current={})
     if command("ps", "--quiet", *ACTORS).stdout.strip():
         raise RuntimeError("Live actors prevent destruction")
-    for role in ROLES:
-        row = owned(role)
-        if row["Id"] != proof["containers"][role] or row["State"]["Running"]:
-            raise RuntimeError("Changed/running backend prevents destruction")
+    current = {role: owned(role) for role in ROLES}
+    case_check(ROOT, "destroy", current=current)
+    for role, row in current.items():
         for mount in row["Mounts"]:
             if mount["Type"] != "volume":
                 continue
@@ -76,4 +52,5 @@ def destroy():
             )[0]
             if volume.get("Labels", {}).get("com.docker.compose.project") != PROJECT:
                 raise RuntimeError("Foreign volume prevents destruction")
+    case_check(ROOT, "destroy", current={role: owned(role) for role in ROLES})
     command("down", "--volumes")

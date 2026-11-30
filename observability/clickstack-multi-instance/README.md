@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Run here with local Docker Compose and Python 3.13. Go/protobuf compilation and
+Run here with local Docker Compose, Python 3.13 and Rust 1.98+ with Cargo. Go/protobuf compilation and
 tests run inside Docker; no host Go, cloud credentials or external account is used.
 
 1. `make docker-up` — build the workload and start the example-owned services.
@@ -293,3 +293,20 @@ collector trials. That collector loss remains a failure. MongoDB's
 [official election documentation](https://www.mongodb.com/docs/manual/core/replica-set-elections/)
 and [9.0.8 election eligibility source](https://github.com/mongodb/mongo/blob/r9.0.8/src/mongo/db/repl/topology_coordinator.cpp)
 explain the native mechanism; this local test does not prove independent-host HA.
+
+## Native case qualification and teardown
+
+The Rust gate verifies the retained source fence and the publication of all
+three signals. A full baseline must cover 10,000 requests and at least one
+million metrics and logs before it can qualify a failover run. The independent
+workload verifier checks acknowledged bodies and readback correctness.
+
+A new teardown receipt binds the publisher logs, retained witness hashes and
+owned stopped containers. Failed cases block deletion. A legacy receipt can
+be inspected with `--gate receipt ROOT` and an empty JSON object on stdin.
+Run `make down` to verify and bind the publisher logs before deletion.
+
+`make check-case-gate` passed 11 Rust and 11 Python controls. Replay matched all
+six publication, fence and report results, 42 witness hashes and five baseline
+selections. Both failed collector cases and all 204 retained input hashes
+stayed unchanged. A fresh Compose run remains unrun.

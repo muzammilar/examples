@@ -6,17 +6,18 @@ export LAB_UID := $(shell id -u)
 export COMPOSE_PROJECT_NAME := obs-clickstack-multi-instance
 .NOTPARALLEL:
 .PHONY: check docker-up up test failover-app failover-collector down docker-down preserve-stop status
-check:
+check: build-case-gate
 	$(PYTHON) scripts/prepare.py
 	$(PYTHON) -m unittest discover -s tests -v
 	$(PYTHON) scripts/lab.py check
 docker-up: check
 	$(PYTHON) scripts/lab.py docker-up
-up test full failover-app failover-collector failover-metadata query-failover:
+up test full failover-app failover-collector failover-metadata query-failover: build-case-gate
 	$(PYTHON) scripts/observe.py $@-case PYTHON=$(PYTHON)
 .PHONY: up-case test-case full-case failover-app-case failover-collector-case query-failover-case
-up-case test-case full-case failover-app-case failover-collector-case failover-metadata-case query-failover-case:
+up-case test-case full-case failover-app-case failover-collector-case failover-metadata-case query-failover-case: build-case-gate
 	$(PYTHON) scripts/lab.py $(patsubst %-case,%,$@)
+down docker-down preserve-stop: build-case-gate
 down docker-down preserve-stop status:
 	$(PYTHON) scripts/lab.py $@
 
@@ -56,3 +57,10 @@ check-report: guard-report-build
 	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)"
 	$(CARGO) clippy --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)" --all-targets -- -D warnings
+
+.PHONY: build-case-gate check-case-gate
+build-case-gate: guard-report-build
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)"
+	$(PYTHON) -c 'import sys; sys.path.insert(0, "scripts"); from case_gate import preflight; preflight()'
+check-case-gate: build-case-gate check-report
+	$(PYTHON) -m unittest discover -s tests -v
