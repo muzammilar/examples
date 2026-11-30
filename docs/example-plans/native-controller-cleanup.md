@@ -64,10 +64,11 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **14,784 original Python lines**, with **8,367 to
-Rust** and **6,417 to C++**. The ledger records partial owners separately from
-their original line counts. Pinot's migration retired its two shared-source
-aliases and the final 113 SlateDB helper lines they referenced.
+Validated removed source totals **15,062 original Python lines**, with **8,498 to
+Rust** and **6,564 to C++**. The ledger keeps the provisional owner allocation.
+Actual destination totals include the 147 CephFS lines migrated to C++. Pinot's
+migration retired its two shared-source aliases and the final 113 SlateDB helper
+lines they referenced.
 
 After the CedarDB family, the completed controller ports covered SlateDB
 Kubernetes, Ozone S3 recovery and Pinot Kubernetes. The next partial ports use C++
@@ -98,6 +99,8 @@ only after the relevant original Python files can be removed.
 | SeaweedFS S3 cluster | Rust | 2,072 | The default saved report retired 126 Python lines and reproduced five retained fixtures. It preserves the failed production fault and the multipart publication without a client ACK. New guards reject stale journals, invalid crash evidence and incomplete reader proof. |
 | Kafka Strimzi, MirrorMaker and Connect | C++ | 2,684 + 3,005 + 2,867 | The shared C++ reducer retired 409 original Python lines across the two canonical reporters. Each example builds locally. The active adapters matched stored source and enriched reports with 1,001,024 ACKs and zero loss apiece, including Connect wire-byte totals. The same-log policy rejected shifted destination offsets. Fresh live migration qualification remains unrun. |
 | JuiceFS dependency recovery | Rust | 1,716 | The normal publisher retired 278 Python lines. Its output matched all 20 preserved phases, including three failures, and the original report remained unchanged. Malformed resources reject publication and preserve the previous report. |
+| CephFS backup and restore | C++ | 4,619 | The restore publisher retired 147 Python lines from proof validation, device-epoch accounting and report construction. The normal replay matched all 119,214,080 archived bytes and the legacy reducer's current metrics. A fresh output preserved the historical allocation measurement. The shared Python resource reducer remains in use. |
+| Three-signal incident lab | Rust | 2,010 | The report reader retired 131 Python lines. It matched five saved cases with 16,811 responses, six retained readbacks and nine verified fences. Missing or altered fenced histories and linked readback directories now reject publication. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
