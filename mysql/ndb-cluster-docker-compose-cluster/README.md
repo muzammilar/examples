@@ -394,3 +394,15 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+## Phase reports
+
+The test, benchmark and fault targets that collect operation phases build a
+local Rust reporter using Cargo. Its tracked source and host bridge link to the
+PostgreSQL customer-sharding example. This example owns its binary and evidence.
+Reports cover the three declared shard IDs. Run
+`make check-shard-observation-report` for host-only checks.
+
+The native reporter reproduced 13 retained phase reductions. The earlier failed
+run matched its original 38-read prefix. The 255 later reads remain in the raw journal. No Compose
+fault or benchmark was rerun.
