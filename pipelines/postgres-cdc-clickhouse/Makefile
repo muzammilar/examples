@@ -44,6 +44,7 @@ override RESOURCE_SOURCE_LINK := ../mysql-flink-clickhouse-airflow/resource-evid
 override RESOURCE_BRIDGE_LINK := ../../mysql-flink-clickhouse-airflow/scripts/resource_report.py
 .PHONY: guard-resource-evidence build-resource-evidence check-resource-evidence
 guard-resource-evidence:
+	@test ! -L scripts && test -f scripts/curate.py && test ! -L scripts/curate.py || { echo 'Expected the local qualification controller' >&2; exit 1; }
 	@test "$$(readlink "$(RESOURCE_SOURCE)")" = "$(RESOURCE_SOURCE_LINK)" && test "$$(readlink scripts/resource_report.py)" = "$(RESOURCE_BRIDGE_LINK)" || { echo 'Expected the tracked resource reducer links' >&2; exit 1; }
 	@test ! -L .build && test ! -L "$(RESOURCE_BUILD)" || { echo 'Resource reducer build paths must be real directories' >&2; exit 1; }
 	@source=$$(cd "$(RESOURCE_SOURCE)" && pwd -P) && test "$$source" = "$$(cd .. && pwd -P)/mysql-flink-clickhouse-airflow/resource-evidence" || { echo 'Resource reducer source escaped the checkout' >&2; exit 1; }
