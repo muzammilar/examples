@@ -69,6 +69,14 @@ and the pinned engine and extension records. It keeps snapshot IDs and counters
 integral and rejects duplicate extensions, incomplete no-op counters and empty
 table identities.
 
+The same oracle now checks the conflict and rejection runs. It binds the stale
+rewrite error to the exact competing snapshot IDs and checks both native rewrite
+counters and all acknowledged seed and append intervals. Rejection checks verify
+the native exit/error, unchanged v2 and v3 metadata, restored schema and exact
+row bodies. Python still queries and saves the live REST catalog response. The
+oracle checks that the published v2 table has the exact committed snapshot and
+expected replacement file count.
+
 Offline replay preserved the three successful maintenance verifier outputs and
 two failed verifier outcomes across all five retained directories. Replay of 15
 retained HTTP and scanner checks also matched 12 passing results and three wrong
@@ -76,3 +84,8 @@ answers. All original reports kept their recorded verdicts and bytes. A decoded
 SQL row that violates the deterministic body contract raises `BodyMismatchError`.
 Reporter, request, framing and transport errors stop the check with their own
 diagnostics. Fresh Docker and performance runs remain pending for this port.
+
+The conflict and rejection replay matched **2 conflict passes**, **4 rejection
+passes** and **2 failed seed exits**. The baseline replay matched **3 authoritative
+catalog receipts**, with **9 independent ClickHouse body captures** verified across
+the three scenarios. All **295 original evidence files** kept their hashes.

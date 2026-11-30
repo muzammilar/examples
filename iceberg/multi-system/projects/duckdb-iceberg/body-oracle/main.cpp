@@ -24,6 +24,8 @@ int main(int argc, char **argv) {
     }
     if (!std::cin.eof() || std::cin.bad())
       throw std::runtime_error("request read failed");
+    if (body.find('\0') != std::string::npos)
+      throw std::runtime_error("body oracle request contains a raw NUL byte");
     const auto result = maintenance::evaluate(nlohmann::json::parse(body));
     if (!(std::cout << result.dump(2) << '\n' << std::flush))
       throw std::runtime_error("body oracle output failed");

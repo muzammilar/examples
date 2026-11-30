@@ -2,7 +2,9 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -11,15 +13,16 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace maintenance {
 using nlohmann::json;
 namespace fs = std::filesystem;
 std::string_view source_sha256() noexcept { return BODY_ORACLE_SOURCE_SHA256; }
 namespace {
-void require(bool valid, const char *message) {
+void require(bool valid, std::string_view message) {
   if (!valid)
-    throw std::runtime_error(message);
+    throw std::runtime_error(std::string(message));
 }
 std::uint64_t count(const json &value) {
   require(value.is_number_integer() &&
@@ -79,6 +82,8 @@ public:
   }
   std::string read(const std::string &name) {
     const auto body = bytes(name);
+    require(body.find('\0') == std::string::npos,
+            "maintenance evidence contains a raw NUL byte");
     const auto [it, inserted] = hashes.emplace(name, hash(body));
     require(inserted || it->second == hash(body),
             "maintenance evidence changed during reduction");
@@ -146,8 +151,33 @@ json live_files(const json &entries) {
   require(!live.empty(), "invalid or duplicated live-file metadata");
   return live;
 }
-json verify(const fs::path &root, std::uint64_t rows) {
-  Files files(root);
+
+json rewrite_results(Files &files, const std::string &name) {
+  std::istringstream stream(files.read(name));
+  json rewrites = json::array();
+  while (stream >> std::ws && stream.peek() != std::char_traits<char>::eof()) {
+    json values;
+    stream >> values;
+    require(values.is_array(), "expected native CLI result array");
+    for (const auto &value : values) {
+      require(value.is_object(), "expected native CLI result row object");
+      if (value.contains("rewritten_data_files_count"))
+        rewrites.push_back(value);
+    }
+  }
+  return rewrites;
+}
+
+bool replaced_files(const json &value, std::uint64_t removed,
+                    std::uint64_t added) {
+  return count(value.at("rewritten_data_files_count")) == removed &&
+         count(value.at("added_data_files_count")) == added &&
+         count(value.at("failed_data_files_count")) == 0 &&
+         count(value.at("removed_delete_files_count")) == 0 &&
+         count(value.at("rewritten_bytes_count")) > 0;
+}
+
+json verify(Files &files, std::uint64_t rows) {
   json states = json::object(), snapshots = json::object();
   std::set<std::string> tables;
   for (const std::string stage :
@@ -201,29 +231,13 @@ json verify(const fs::path &root, std::uint64_t rows) {
           "wrong-body negative control did not exercise the oracle");
   negative["invalid_bodies"] = 0;
   check_rows(negative, rows);
-  std::istringstream stream(files.read("cli-stdout.jsonstream"));
-  json rewrites = json::array();
-  while (stream >> std::ws && stream.peek() != std::char_traits<char>::eof()) {
-    json values;
-    stream >> values;
-    require(values.is_array(), "expected native CLI result array");
-    for (const auto &value : values) {
-      require(value.is_object(), "expected native CLI result row object");
-      if (value.contains("rewritten_data_files_count"))
-        rewrites.push_back(value);
-    }
-  }
+  const auto rewrites = rewrite_results(files, "cli-stdout.jsonstream");
   require(rewrites.size() == 3,
           "missing native rollback/commit/no-op rewrite results");
   for (unsigned i = 0; i < 2; ++i) {
     const auto &value = rewrites[i];
-    require(count(value.at("rewritten_data_files_count")) ==
-                    count(storage["before"]["files"]) &&
-                count(value.at("added_data_files_count")) ==
-                    count(storage["committed"]["files"]) &&
-                count(value.at("failed_data_files_count")) == 0 &&
-                count(value.at("removed_delete_files_count")) == 0 &&
-                count(value.at("rewritten_bytes_count")) > 0,
+    require(replaced_files(value, count(storage["before"]["files"]),
+                           count(storage["committed"]["files"])),
             "native rewrite counters differ from committed files");
   }
   for (const auto key : {"rewritten_data_files_count", "added_data_files_count",
@@ -259,11 +273,205 @@ json verify(const fs::path &root, std::uint64_t rows) {
             "invalid native query profile latency");
     latency[stage] = duration;
   }
-  files.finish();
   return {{"snapshots", snapshots},
           {"storage", storage},
           {"rewrites", rewrites},
           {"query_latency_seconds", latency}};
+}
+
+void require_exit(Files &files, const std::string &name,
+                  std::string_view expected) {
+  const auto body = files.read(name + "-exit.txt");
+  constexpr std::string_view whitespace = " \n\r\t\f\v";
+  const auto start = body.find_first_not_of(whitespace);
+  require(start != std::string::npos &&
+              std::string_view(body).substr(
+                  start, body.find_last_not_of(whitespace) - start + 1) ==
+                  expected,
+          "unexpected native CLI outcome: " + name);
+}
+
+void require_ack(const json &value, std::uint64_t first, std::uint64_t end,
+                 std::string_view message) {
+  require(value.size() == 2 && value.contains("first_id") &&
+              value.contains("end_id") &&
+              count(value.at("first_id")) == first &&
+              count(value.at("end_id")) == end,
+          message);
+}
+
+json verify_conflicts(Files &files, std::uint64_t rows, std::uint64_t seed,
+                      std::uint64_t append) {
+  require(rows <= 10000000 && append > 0 && append < rows &&
+              seed == rows - append && seed % append == 0,
+          "unexpected conflict fixture size");
+  for (const std::string name :
+       {"seed", "append", "observer", "after", "replan", "rewrite"})
+    require_exit(files, name, name == "rewrite" ? "1" : "0");
+  const auto error = files.read("rewrite-stderr.log");
+  auto lower_error = error;
+  std::transform(error.begin(), error.end(), lower_error.begin(),
+                 [](unsigned char c) { return std::tolower(c); });
+  require(error.find("409") != error.npos &&
+              lower_error.find("conflict") != lower_error.npos,
+          "stale rewrite did not report the expected catalog conflict");
+  json counts = json::object();
+  for (const std::string name : {"rewrite", "replan"}) {
+    const auto values = rewrite_results(files, name + "-stdout.log");
+    const auto expected_files = seed / append + (name == "replan");
+    require(values.size() == 1 && replaced_files(values[0], expected_files, 1),
+            "native rewrite did not stage the expected file replacement");
+    counts[name] = values[0];
+  }
+  json states = json::object(), ids = json::object();
+  std::set<std::string> tables;
+  for (const std::string phase : {"before", "staged", "appended", "observer",
+                                  "after-conflict", "replanned"}) {
+    check_rows(files.single(phase + "-rows"),
+               phase == "before" || phase == "staged" ? seed : rows);
+    auto state = files.single(phase + "-catalog");
+    const auto &metadata = state.at("metadata");
+    ids[phase] = snapshot(metadata.at("current-snapshot-id"));
+    const auto table = metadata.at("table-uuid").get<std::string>();
+    require(!table.empty() && count(metadata.at("format-version")) == 2,
+            "conflict fixture lacks a native v2 table identity");
+    tables.insert(table);
+    states[phase] = std::move(state);
+  }
+  const auto appended = states.at("appended").dump();
+  require(appended == states.at("observer").dump() &&
+              appended == states.at("after-conflict").dump(),
+          "stale rewrite changed the append's published state");
+  const auto expected = "branch \"main\" has changed: expected id " +
+                        std::to_string(snapshot(ids.at("before"))) +
+                        ", found " +
+                        std::to_string(snapshot(ids.at("appended")));
+  const auto match = error.find(expected);
+  require(match != error.npos && (match + expected.size() == error.size() ||
+                                  std::isspace(static_cast<unsigned char>(
+                                      error[match + expected.size()]))),
+          "conflict did not identify the actual competing snapshots");
+  for (std::uint64_t first = 0; first < seed; first += append)
+    require_ack(files.single("ack-" + std::to_string(first)), first,
+                first + append,
+                "missing or changed acknowledged seed interval");
+  require_ack(files.single("ack-append"), seed, rows,
+              "missing or changed acknowledged append interval");
+  require(
+      ids.at("staged") == ids.at("before") &&
+          ids.at("before") != ids.at("appended") &&
+          ids.at("before") != ids.at("replanned") &&
+          ids.at("appended") != ids.at("replanned"),
+      "append and replanned rewrite must publish new snapshots after staging");
+  require(tables.size() == 1, "conflict test changed table identity");
+  return {{"seed_rows", seed},
+          {"acknowledged_append_rows", append},
+          {"rows_verified", rows},
+          {"snapshots", ids},
+          {"native_rewrite_counts", counts},
+          {"stale_rewrite_rejected", true},
+          {"append_preserved", true},
+          {"replanned_rewrite_passed", true},
+          {"production_qualified", false}};
+}
+
+json verify_rejections(Files &files, std::uint64_t rows) {
+  require(rows == 10, "rejection fixture must remain explicitly ten rows");
+  constexpr std::string_view pending =
+      "has uncommitted changes in this transaction; commit them first";
+  const std::array<std::pair<std::string, std::string_view>, 5> probes{{
+      {"seed", ""},
+      {"pending-write", pending},
+      {"pending-schema", pending},
+      {"v3", "iceberg_rewrite_data_files does not yet support V3 tables"},
+      {"verify", ""},
+  }};
+  constexpr std::string_view not_implemented = "Not implemented Error:";
+  json rejected = json::array();
+  for (const auto &[name, message] : probes) {
+    require_exit(files, name, message.empty() ? "0" : "1");
+    const auto stderr = files.read(name + "-stderr.log");
+    if (message.empty())
+      continue;
+    const auto prefix = stderr.find(not_implemented);
+    require(prefix != stderr.npos &&
+                stderr.find(not_implemented, prefix + not_implemented.size()) ==
+                    stderr.npos,
+            "wrong native rejection: " + name);
+    const auto diagnostic = std::string_view(stderr).substr(prefix);
+    const auto line = diagnostic.substr(0, diagnostic.find('\n'));
+    require(line.find(message) != line.npos, "wrong native rejection: " + name);
+    rejected.push_back(name);
+  }
+  for (const std::string phase : {"before", "after"})
+    check_rows(files.single(phase + "-rows"), rows);
+  for (const std::string prefix : {"", "v3-"}) {
+    const auto before = files.single(prefix + "before-catalog");
+    require(before.dump() == files.single(prefix + "after-catalog").dump(),
+            "rejected maintenance changed committed metadata");
+    require(count(before.at("metadata").at("format-version")) ==
+                (prefix.empty() ? 2 : 3),
+            "rejection fixture did not use the declared native table format");
+  }
+  const auto schema = files.get("after-schema");
+  const json expected = {
+      {{"column_name", "event_id"}, {"data_type", "BIGINT"}},
+      {{"column_name", "customer_id"}, {"data_type", "INTEGER"}},
+      {{"column_name", "amount_cents"}, {"data_type", "BIGINT"}},
+      {{"column_name", "payload_sha256"}, {"data_type", "VARCHAR"}}};
+  require(schema == expected,
+          "pending schema change escaped its failed transaction");
+  const auto v3 = files.single("v3-after-rows");
+  require(v3.size() == 1 && count(v3.at("rows")) == 0,
+          "v3 rejection changed the empty table");
+  return {{"expected_rejections", rejected},
+          {"rows_verified", rows},
+          {"metadata_unchanged", true},
+          {"pending_data_and_schema_rolled_back", true},
+          {"production_qualified", false}};
+}
+
+std::uint64_t summary_count(const json &value) {
+  if (!value.is_string())
+    return count(value);
+  const auto &text = value.get_ref<const std::string &>();
+  std::uint64_t result = 0;
+  const auto end = text.data() + text.size();
+  const auto parsed = std::from_chars(text.data(), end, result);
+  require(parsed.ec == std::errc{} && parsed.ptr == end,
+          "invalid native catalog file count");
+  return result;
+}
+
+json verify_authority(Files &files, std::int64_t committed,
+                      std::uint64_t added) {
+  const auto response = files.get("authoritative-catalog");
+  const auto &metadata = response.at("metadata");
+  const auto before = files.single("before-catalog");
+  const auto table = metadata.at("table-uuid").get<std::string>();
+  require(count(metadata.at("format-version")) == 2 && !table.empty() &&
+              metadata.at("table-uuid") ==
+                  before.at("metadata").at("table-uuid") &&
+              snapshot(metadata.at("current-snapshot-id")) == committed,
+          "published catalog differs from the native rewrite proof");
+  const auto &snapshots = metadata.at("snapshots");
+  require(snapshots.is_array(), "expected native catalog snapshot array");
+  const json *summary = nullptr;
+  for (const auto &entry : snapshots) {
+    if (snapshot(entry.at("snapshot-id")) != committed)
+      continue;
+    require(!summary, "authoritative catalog has duplicate current snapshots");
+    summary = &entry.at("summary");
+  }
+  require(summary && summary->at("operation") == "replace" &&
+              summary_count(summary->at("total-data-files")) == added,
+          "native catalog did not publish the expected file replacement");
+  const auto location = response.at("metadata-location").get<std::string>();
+  require(!location.empty(),
+          "authoritative catalog metadata location is empty");
+  return {{"table_uuid", table},
+          {"snapshot_id", committed},
+          {"metadata_location", location}};
 }
 } // namespace
 json evaluate(const json &request) {
@@ -274,9 +482,23 @@ json evaluate(const json &request) {
   }
   if (mode == "live-files")
     return live_files(request.at("entries"));
+  require(mode == "verify" || mode == "verify-conflicts" ||
+              mode == "verify-rejections" || mode == "verify-authority",
+          "unknown body oracle mode");
+  Files files(request.at("root").get<std::string>());
+  json result;
   if (mode == "verify")
-    return verify(request.at("root").get<std::string>(),
-                  count(request.at("rows")));
-  throw std::runtime_error("unknown body oracle mode");
+    result = verify(files, count(request.at("rows")));
+  else if (mode == "verify-conflicts")
+    result = verify_conflicts(files, count(request.at("rows")),
+                              count(request.at("seed_rows")),
+                              count(request.at("append_rows")));
+  else if (mode == "verify-rejections")
+    result = verify_rejections(files, count(request.at("rows")));
+  else
+    result = verify_authority(files, snapshot(request.at("snapshot")),
+                              count(request.at("files")));
+  files.finish();
+  return result;
 }
 } // namespace maintenance

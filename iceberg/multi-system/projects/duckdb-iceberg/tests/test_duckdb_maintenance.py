@@ -111,7 +111,7 @@ class NativeMaintenance(unittest.TestCase):
 
     def test_stale_rewrite_success_cannot_pass_a_conflict_rejection_test(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             for name in ("seed", "append", "observer", "after", "replan", "rewrite"):
                 (root / (name + "-exit.txt")).write_text("0\n")
             with self.assertRaisesRegex(
@@ -121,7 +121,7 @@ class NativeMaintenance(unittest.TestCase):
 
     def test_rejection_requires_the_specific_native_error_not_just_exit_one(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             (root / "seed-exit.txt").write_text("0\n")
             (root / "seed-stderr.log").write_text("")
             (root / "pending-write-exit.txt").write_text("1\n")
@@ -139,28 +139,32 @@ class NativeMaintenance(unittest.TestCase):
             "invalid_bodies": 0,
         }
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            for name in ("seed", *rejections.ERRORS, "verify"):
-                (root / (name + "-exit.txt")).write_text(
-                    "1" if name in rejections.ERRORS else "0"
-                )
+            root = Path(directory).resolve()
+            pending = "has uncommitted changes in this transaction; commit them first"
+            errors = {
+                "pending-write": pending,
+                "pending-schema": pending,
+                "v3": "iceberg_rewrite_data_files does not yet support V3 tables",
+            }
+            for name in ("seed", *rejections.REJECTIONS, "verify"):
+                (root / (name + "-exit.txt")).write_text("1" if name in errors else "0")
                 (root / (name + "-stderr.log")).write_text(
-                    "Not implemented Error: " + rejections.ERRORS[name]
-                    if name in rejections.ERRORS
-                    else ""
+                    "Not implemented Error: " + errors[name] if name in errors else ""
                 )
-            with patch.object(
-                maintenance,
-                "single",
-                side_effect=[
-                    row,
-                    row,
-                    {"metadata_location": "before"},
-                    {"metadata_location": "after"},
-                ],
-            ):
-                with self.assertRaisesRegex(RuntimeError, "changed committed metadata"):
-                    rejections.verify(root, 10)
+            for phase in ("before", "after"):
+                (root / (phase + "-rows.json")).write_text(json.dumps([row]))
+                (root / (phase + "-catalog.json")).write_text(
+                    json.dumps(
+                        [
+                            {
+                                "metadata_location": phase,
+                                "metadata": {"format-version": 2},
+                            }
+                        ]
+                    )
+                )
+            with self.assertRaisesRegex(RuntimeError, "changed committed metadata"):
+                rejections.verify(root, 10)
 
     def test_fencing_failure_does_not_skip_resource_shutdown(self):
         planned = Mock(side_effect=OSError("runtime unavailable"))

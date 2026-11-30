@@ -150,7 +150,11 @@ def live_files(entries):
 
 
 def verify(root, rows):
-    return native_oracle("verify", root=str(Path(root).absolute()), rows=rows)
+    return verify_native(root, "verify", rows=rows)
+
+
+def verify_native(root, mode, **fields):
+    return native_oracle(mode, root=str(Path(root).absolute()), **fields)
 
 
 def independent_readback(root, table, rows, customers, query):
@@ -235,32 +239,12 @@ def authoritative_catalog(root, table, storage, checks):
         "namespaces/lab/tables/" + table, ["--header", "Authorization: Bearer " + token]
     )
     control.save(root / "authoritative-catalog.json", response)
-    metadata = response["metadata"]
-    expected = single(root, "before-catalog")["metadata"]
-    if (
-        metadata["format-version"] != 2
-        or metadata["table-uuid"] != expected["table-uuid"]
-        or metadata["current-snapshot-id"] != checks["snapshots"]["committed"]
-    ):
-        raise RuntimeError("published catalog differs from the native rewrite proof")
-    (current,) = [
-        s
-        for s in metadata["snapshots"]
-        if s["snapshot-id"] == metadata["current-snapshot-id"]
-    ]
-    if (
-        current["summary"]["operation"] != "replace"
-        or int(current["summary"]["total-data-files"])
-        != checks["storage"]["committed"]["files"]
-    ):
-        raise RuntimeError(
-            "native catalog did not publish the expected file replacement"
-        )
-    return {
-        "table_uuid": metadata["table-uuid"],
-        "snapshot_id": metadata["current-snapshot-id"],
-        "metadata_location": response["metadata-location"],
-    }
+    return verify_native(
+        root,
+        "verify-authority",
+        snapshot=checks["snapshots"]["committed"],
+        files=checks["storage"]["committed"]["files"],
+    )
 
 
 def planned_cli_ids(name):

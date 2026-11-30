@@ -5,11 +5,7 @@ import re
 import duckdb_maintenance as maintenance
 
 
-ERRORS = {
-    "pending-write": "has uncommitted changes in this transaction; commit them first",
-    "pending-schema": "has uncommitted changes in this transaction; commit them first",
-    "v3": "iceberg_rewrite_data_files does not yet support V3 tables",
-}
+REJECTIONS = ("pending-write", "pending-schema", "v3")
 
 
 def connection_sql():
@@ -82,8 +78,8 @@ def artifacts(table):
     verify += copy(f"SELECT count(*) AS rows FROM {v3}", "v3-after-rows")
     result["verify.sql"] = verify
     shell = ["#!/bin/sh", "set -u"]
-    for name in ("seed", *ERRORS, "verify"):
-        expected = 1 if name in ERRORS else 0
+    for name in ("seed", *REJECTIONS, "verify"):
+        expected = 1 if name in REJECTIONS else 0
         shell += [
             f"duckdb -batch -bail -json :memory: < /results/{name}.sql > /results/{name}-stdout.log 2> /results/{name}-stderr.log",
             "native_code=$?",
@@ -101,40 +97,4 @@ def artifacts(table):
 
 
 def verify(root, rows):
-    if rows != 10:
-        raise RuntimeError("rejection fixture must remain explicitly ten rows")
-    for name in ("seed", *ERRORS, "verify"):
-        expected = 1 if name in ERRORS else 0
-        if (root / (name + "-exit.txt")).read_text().strip() != str(expected):
-            raise RuntimeError("unexpected native CLI outcome: " + name)
-        stderr = (root / (name + "-stderr.log")).read_text()
-        if name in ERRORS and (
-            stderr.count("Not implemented Error:") != 1 or ERRORS[name] not in stderr
-        ):
-            raise RuntimeError("wrong native rejection: " + name)
-    for phase in ("before", "after"):
-        maintenance.check_rows(maintenance.single(root, phase + "-rows"), 10)
-    for prefix in ("", "v3-"):
-        before = maintenance.single(root, prefix + "before-catalog")
-        after = maintenance.single(root, prefix + "after-catalog")
-        if before != after:
-            raise RuntimeError("rejected maintenance changed committed metadata")
-        if prefix and before["metadata"]["format-version"] != 3:
-            raise RuntimeError("v3 rejection did not use a native v3 table")
-    schema = maintenance.cleanup.load(root / "after-schema.json", root)
-    if [(v["column_name"], v["data_type"]) for v in schema] != [
-        ("event_id", "BIGINT"),
-        ("customer_id", "INTEGER"),
-        ("amount_cents", "BIGINT"),
-        ("payload_sha256", "VARCHAR"),
-    ]:
-        raise RuntimeError("pending schema change escaped its failed transaction")
-    if maintenance.single(root, "v3-after-rows") != {"rows": 0}:
-        raise RuntimeError("v3 rejection changed the empty table")
-    return {
-        "expected_rejections": list(ERRORS),
-        "rows_verified": 10,
-        "metadata_unchanged": True,
-        "pending_data_and_schema_rolled_back": True,
-        "production_qualified": False,
-    }
+    return maintenance.verify_native(root, "verify-rejections", rows=rows)

@@ -175,3 +175,201 @@ class BodyOracle(unittest.TestCase):
                 }
                 with self.assertRaisesRegex(RuntimeError, expected[name]):
                     oracle.evaluate("verify", root=str(root), rows=10)
+
+    def test_conflict_binds_native_error_to_wide_snapshot_ids_and_acks(self):
+        before, appended, replanned = (
+            9007199254740993,
+            9007199254740995,
+            9007199254740997,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            for name in ("seed", "append", "observer", "after", "replan", "rewrite"):
+                (root / (name + "-exit.txt")).write_text(
+                    "1\n" if name == "rewrite" else "0\n"
+                )
+            for name, size in (("rewrite", 2), ("replan", 3)):
+                counters = {
+                    "rewritten_data_files_count": size,
+                    "added_data_files_count": 1,
+                    "failed_data_files_count": 0,
+                    "removed_delete_files_count": 0,
+                    "rewritten_bytes_count": 1000,
+                }
+                (root / (name + "-stdout.log")).write_text(
+                    "[]\n" + json.dumps([counters])
+                )
+            for name, snap, rows in (
+                ("before", before, 4),
+                ("staged", before, 4),
+                ("appended", appended, 6),
+                ("observer", appended, 6),
+                ("after-conflict", appended, 6),
+                ("replanned", replanned, 6),
+            ):
+                metadata = {
+                    "table-uuid": "owned-table",
+                    "format-version": 2,
+                    "current-snapshot-id": snap,
+                    "snapshots": [{"snapshot-id": snap}],
+                }
+                (root / (name + "-catalog.json")).write_text(
+                    json.dumps([{"metadata": metadata}])
+                )
+                (root / (name + "-rows.json")).write_text(json.dumps([body(rows)]))
+            for name, low, high in (("0", 0, 2), ("2", 2, 4), ("append", 4, 6)):
+                (root / f"ack-{name}.json").write_text(
+                    json.dumps([{"first_id": low, "end_id": high}])
+                )
+            error = root / "rewrite-stderr.log"
+            conflict = f'Conflict_409 branch "main" has changed: expected id {before}, found {appended}'
+            error.write_text(conflict + "\n")
+            args = {"root": str(root), "rows": 6, "seed_rows": 4, "append_rows": 2}
+            result = oracle.evaluate("verify-conflicts", **args)
+            self.assertEqual(result["snapshots"]["appended"], appended)
+            self.assertEqual(result["acknowledged_append_rows"], 2)
+            error.write_text(conflict + "1\n")
+            with self.assertRaisesRegex(RuntimeError, "actual competing snapshots"):
+                oracle.evaluate("verify-conflicts", **args)
+            error.write_text(conflict)
+            observer = root / "observer-catalog.json"
+            original = observer.read_text()
+            rounded = json.loads(original)
+            rounded[0]["metadata"]["snapshots"][0]["snapshot-id"] = float(appended)
+            observer.write_text(json.dumps(rounded))
+            with self.assertRaisesRegex(
+                RuntimeError, "changed the append's published state"
+            ):
+                oracle.evaluate("verify-conflicts", **args)
+            observer.write_text(original)
+            (root / "ack-append.json").write_text('[{"first_id":4,"end_id":5}]')
+            with self.assertRaisesRegex(RuntimeError, "acknowledged append interval"):
+                oracle.evaluate("verify-conflicts", **args)
+
+    def test_rejections_require_native_errors_and_complete_rollback_evidence(self):
+        pending = "has uncommitted changes in this transaction; commit them first"
+        rejection = {
+            "pending-write": pending,
+            "pending-schema": pending,
+            "v3": "iceberg_rewrite_data_files does not yet support V3 tables",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            for name in ("seed", *rejection, "verify"):
+                (root / f"{name}-exit.txt").write_text(
+                    "1" if name in rejection else "0"
+                )
+                (root / f"{name}-stderr.log").write_text(
+                    "Not implemented Error: " + rejection[name]
+                    if name in rejection
+                    else ""
+                )
+            for phase in ("before", "after"):
+                (root / f"{phase}-rows.json").write_text(json.dumps([body()]))
+                for prefix, version in (("", 2), ("v3-", 3)):
+                    (root / f"{prefix}{phase}-catalog.json").write_text(
+                        json.dumps([{"metadata": {"format-version": version}}])
+                    )
+            (root / "v3-after-rows.json").write_text('[{"rows":0}]')
+            schema = root / "after-schema.json"
+            schema.write_text(
+                json.dumps(
+                    [
+                        {"column_name": name, "data_type": kind}
+                        for name, kind in (
+                            ("event_id", "BIGINT"),
+                            ("customer_id", "INTEGER"),
+                            ("amount_cents", "BIGINT"),
+                            ("payload_sha256", "VARCHAR"),
+                        )
+                    ]
+                )
+            )
+            args = {"root": str(root), "rows": 10}
+            result = oracle.evaluate("verify-rejections", **args)
+            self.assertEqual(result["expected_rejections"], list(rejection))
+            self.assertTrue(result["pending_data_and_schema_rolled_back"])
+            status = root / "pending-schema-exit.txt"
+            status.write_text("0")
+            with self.assertRaisesRegex(
+                RuntimeError, "native CLI outcome: pending-schema"
+            ):
+                oracle.evaluate("verify-rejections", **args)
+            status.write_text("1")
+            stderr = root / "pending-schema-stderr.log"
+            original = stderr.read_text()
+            stderr.write_text("Not implemented Error: unrelated\n" + pending)
+            with self.assertRaisesRegex(
+                RuntimeError, "wrong native rejection: pending-schema"
+            ):
+                oracle.evaluate("verify-rejections", **args)
+            stderr.write_text(original)
+            schema.write_bytes(schema.read_bytes() + b"\x00ignored")
+            with self.assertRaisesRegex(RuntimeError, "raw NUL byte"):
+                oracle.evaluate("verify-rejections", **args)
+
+    def test_authority_requires_exact_unique_committed_snapshot_and_file_count(self):
+        committed = 9007199254740995
+        snap = {
+            "snapshot-id": committed,
+            "summary": {"operation": "replace", "total-data-files": "2"},
+        }
+        metadata = {
+            "table-uuid": "owned-table",
+            "format-version": 2,
+            "current-snapshot-id": committed,
+            "snapshots": [snap],
+        }
+        location = "s3://warehouse/table/metadata/v2.metadata.json"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "before-catalog.json").write_text(
+                '[{"metadata":{"table-uuid":"owned-table"}}]'
+            )
+            receipt = root / "authoritative-catalog.json"
+            args = {"root": str(root), "snapshot": committed, "files": 2}
+            receipt.write_text(
+                json.dumps({"metadata-location": location, "metadata": metadata})
+            )
+            self.assertEqual(
+                oracle.evaluate("verify-authority", **args),
+                {
+                    "table_uuid": "owned-table",
+                    "snapshot_id": committed,
+                    "metadata_location": location,
+                },
+            )
+            for delta, message in (
+                ({"snapshots": [snap, snap]}, "duplicate current snapshots"),
+                ({"current-snapshot-id": float(committed)}, "nonnegative integral"),
+                (
+                    {"table-uuid": "other-table"},
+                    "differs from the native rewrite proof",
+                ),
+            ):
+                with self.subTest(delta=delta):
+                    receipt.write_text(
+                        json.dumps(
+                            {
+                                "metadata-location": location,
+                                "metadata": metadata | delta,
+                            }
+                        )
+                    )
+                    with self.assertRaisesRegex(RuntimeError, message):
+                        oracle.evaluate("verify-authority", **args)
+            bad = snap | {
+                "summary": {"operation": "replace", "total-data-files": "2extra"}
+            }
+            receipt.write_text(
+                json.dumps(
+                    {
+                        "metadata-location": location,
+                        "metadata": metadata | {"snapshots": [bad]},
+                    }
+                )
+            )
+            with self.assertRaisesRegex(
+                RuntimeError, "invalid native catalog file count"
+            ):
+                oracle.evaluate("verify-authority", **args)

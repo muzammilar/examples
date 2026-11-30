@@ -1,6 +1,5 @@
 """Controlled append between native rewrite staging and COMMIT."""
 
-import json
 import re
 
 import duckdb_maintenance as maintenance
@@ -121,84 +120,6 @@ while ! test -f /results/native-finish; do sleep .1; done
 
 
 def verify(root, rows):
-    if rows != ROWS:
-        raise RuntimeError("unexpected conflict fixture size")
-    for name in ("seed", "append", "observer", "after", "replan", "rewrite"):
-        expected = 1 if name == "rewrite" else 0
-        if (root / (name + "-exit.txt")).read_text().strip() != str(expected):
-            raise RuntimeError("unexpected native CLI outcome: " + name)
-    error = (root / "rewrite-stderr.log").read_text()
-    if not ("409" in error and "conflict" in error.lower()):
-        raise RuntimeError("stale rewrite did not report the expected catalog conflict")
-    counts = {}
-    for name, expected_files in (
-        ("rewrite", SEED_ROWS // APPEND_ROWS),
-        ("replan", SEED_ROWS // APPEND_ROWS + 1),
-    ):
-        remaining = (root / (name + "-stdout.log")).read_text().strip()
-        values = []
-        while remaining:
-            records, end = json.JSONDecoder().raw_decode(remaining)
-            values += [v for v in records if "rewritten_data_files_count" in v]
-            remaining = remaining[end:].lstrip()
-        if (
-            len(values) != 1
-            or values[0]["rewritten_data_files_count"] != expected_files
-            or values[0]["added_data_files_count"] != 1
-            or values[0]["failed_data_files_count"]
-        ):
-            raise RuntimeError(
-                "native rewrite did not stage the expected file replacement"
-            )
-        counts[name] = values[0]
-    states = {}
-    for phase in (
-        "before",
-        "staged",
-        "appended",
-        "observer",
-        "after-conflict",
-        "replanned",
-    ):
-        maintenance.check_rows(
-            maintenance.single(root, phase + "-rows"),
-            SEED_ROWS if phase in {"before", "staged"} else ROWS,
-        )
-        states[phase] = maintenance.single(root, phase + "-catalog")
-    if (
-        states["appended"] != states["observer"]
-        or states["appended"] != states["after-conflict"]
-    ):
-        raise RuntimeError("stale rewrite changed the append's published state")
-    ids = {k: v["metadata"]["current-snapshot-id"] for k, v in states.items()}
-    if (
-        'branch "main" has changed' not in error
-        or f"expected id {ids['before']}, found {ids['appended']}" not in error
-    ):
-        raise RuntimeError("conflict did not identify the actual competing snapshots")
-    for lo in range(0, SEED_ROWS, APPEND_ROWS):
-        if maintenance.single(root, f"ack-{lo}") != {
-            "first_id": lo,
-            "end_id": lo + APPEND_ROWS,
-        }:
-            raise RuntimeError("missing or changed acknowledged seed interval")
-    if maintenance.single(root, "ack-append") != {
-        "first_id": SEED_ROWS,
-        "end_id": ROWS,
-    }:
-        raise RuntimeError("missing or changed acknowledged append interval")
-    if ids["before"] == ids["appended"] or ids["appended"] == ids["replanned"]:
-        raise RuntimeError("append and replanned rewrite must publish new snapshots")
-    if len({v["metadata"]["table-uuid"] for v in states.values()}) != 1:
-        raise RuntimeError("conflict test changed table identity")
-    return {
-        "seed_rows": SEED_ROWS,
-        "acknowledged_append_rows": APPEND_ROWS,
-        "rows_verified": ROWS,
-        "snapshots": ids,
-        "native_rewrite_counts": counts,
-        "stale_rewrite_rejected": True,
-        "append_preserved": True,
-        "replanned_rewrite_passed": True,
-        "production_qualified": False,
-    }
+    return maintenance.verify_native(
+        root, "verify-conflicts", rows=rows, seed_rows=SEED_ROWS, append_rows=APPEND_ROWS
+    )
