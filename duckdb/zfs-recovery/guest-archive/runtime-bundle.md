@@ -24,7 +24,8 @@ The manifest records `activation: none`. Its expected source map must match a
 real helper observation. Verify the archive digest against a trusted expected
 manifest before extracting it.
 
-The optional VM image target puts these four files in `/opt/lab/guest-archive/`.
+The optional VM image target puts these four files and `install-runtime.sh` in
+`/opt/lab/guest-archive/`.
 
 ```bash
 docker build --platform linux/arm64 -f vm/Dockerfile --target native-archive-runtime .
@@ -32,6 +33,23 @@ docker build --platform linux/arm64 -f vm/Dockerfile --target native-archive-run
 
 All four file hashes in the built image matched the independently qualified
 bundle. The image also passed the native VM boot plan check offline.
+
+## Initial runtime installation
+
+Run `install-runtime.sh` as root inside an owned Linux guest with no existing
+`/nix`. Pass the absolute guest bundle directory followed by the trusted manifest,
+archive and closure-list SHA-256 digests, the helper store root, and the helper
+and library SHA-256 digests. Take these pins from the trusted build before copying
+the package. The staged package requires root-owned, non-writable ancestry.
+
+The installer verifies all seven roots and the helper and library in private OS
+staging. It publishes the staged runtime with a same-filesystem rename and
+checks the published inode. The pinned Ubuntu coreutils supports `mv --no-copy`,
+so a failed rename preserves the private stage. In a disposable Ubuntu
+container, a fresh install ran the helper. Wrong binary pins, writable ancestry,
+and repeat installation were rejected. Two bind mounts on the same device
+returned a cross-device error and preserved the source. The packaged installer
+also refused the existing boot runtime in the VM image itself.
 
 ## Isolated Linux proof
 
@@ -66,5 +84,6 @@ The first CLI check expected a stderr prefix the helper did not emit. The
 corrected check verified the installed bundle before creating either clone.
 The final mirror reported zero read, write or checksum errors. The trial's
 container, volume, image tag and generated SSH key were removed.
-The normal archive controller still needs a no-replace installation and retained
-runtime verification policy before enabling the helper.
+The QEMU trial used a manual installation. The normal controller still needs to
+verify guest ownership, deploy the package, and qualify retained runtime reuse
+before enabling the helper.

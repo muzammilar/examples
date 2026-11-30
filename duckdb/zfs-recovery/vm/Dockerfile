@@ -61,6 +61,9 @@ ENTRYPOINT ["/opt/lab/ducklab-vm-boot", "--run"]
 
 FROM native-runtime AS native-archive-runtime
 COPY --from=archive-builder /guest-archive-package/ /opt/lab/guest-archive/
-RUN --network=none cd /opt/lab/guest-archive && sha256sum --check runtime.sha256
+COPY guest-archive/install-runtime.sh /opt/lab/guest-archive/install-runtime.sh
+RUN --network=none cd /opt/lab/guest-archive \
+ && sha256sum --check runtime.sha256 \
+ && bash -n install-runtime.sh
 
 FROM python-runtime AS default
