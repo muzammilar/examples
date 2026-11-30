@@ -1,1 +1,0 @@
-../../../slatedb/kubernetes-application/scripts/tools.py

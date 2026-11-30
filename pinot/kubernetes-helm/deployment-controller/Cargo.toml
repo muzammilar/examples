@@ -1,0 +1,20 @@
+[package]
+name = "pinot-kubernetes-controller"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+nix = { version = "0.30", features = ["signal", "process"] }
+signal-hook = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+flate2 = { version = "1", default-features = false, features = ["zlib"] }
+tar = "0.4"
+oci-spec = { version = "0.10", default-features = false, features = ["image"] }
+
+[build-dependencies]
+serde_json = "1"
+sha2 = "0.10"

@@ -1,26 +1,28 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
-PYTHON ?= python3.13
-CLUSTER_NAME := pinot-helm
-KUBECONFIG := $(CURDIR)/results/kubeconfig
-KUBECTL := $(CURDIR)/.build/bin/kubectl --kubeconfig $(KUBECONFIG) --context kind-$(CLUSTER_NAME) -n pinot-lab
-HELM := helm --kubeconfig $(KUBECONFIG) --kube-context kind-$(CLUSTER_NAME) --namespace pinot-lab
-export HELM_CACHE_HOME := $(CURDIR)/.build/helm/cache
-export HELM_CONFIG_HOME := $(CURDIR)/.build/helm/config
-export HELM_DATA_HOME := $(CURDIR)/.build/helm/data
-export LAB_NAMESPACE := pinot-lab
-export MEASURE_NODES := $(CLUSTER_NAME)-worker,$(CLUSTER_NAME)-worker2,$(CLUSTER_NAME)-worker3
-export CLUSTER_NAME KUBECONFIG KUBECTL HELM
+CARGO ?= cargo
+MANIFEST := deployment-controller/Cargo.toml
+export CARGO_TARGET_DIR := $(CURDIR)/.build/controller-target
+export CARGO_HOME := $(abspath ../..)/.build/cargo-home
+export CARGO_BUILD_JOBS := 2
+CONTROLLER := $(CARGO_TARGET_DIR)/debug/pinot-kubernetes-controller
+export LAB_UID := $(shell id -u)
 export ROWS ?= 100000
 export SMALL_ROWS ?= 1000
 export REPEATS ?= 3
 .NOTPARALLEL:
-.PHONY: build kind-up up test benchmark failover down kind-down status test-production report
-build kind-up up test benchmark failover down kind-down status:
-	$(PYTHON) scripts/lab.py $@
+.PHONY: controller check build kind-up up test benchmark failover down kind-down status test-production report historical-replay finish-tasks finish-bootstrap
+controller:
+	sh deployment-controller/scripts/build-guard.sh
+	$(CARGO) build --locked --manifest-path $(MANIFEST)
+check:
+	sh deployment-controller/scripts/build-guard.sh
+	$(CARGO) fmt --manifest-path $(MANIFEST) --check
+	$(CARGO) test --locked --manifest-path $(MANIFEST)
+	$(CARGO) clippy --locked --all-targets --manifest-path $(MANIFEST) -- -D warnings
+build kind-up up test benchmark failover down kind-down status report historical-replay finish-tasks finish-bootstrap: controller
+	$(CONTROLLER) $@
 test-production:
 	$(MAKE) test
 	$(MAKE) failover
 	$(MAKE) test
-report:
-	$(PYTHON) scripts/curate.py

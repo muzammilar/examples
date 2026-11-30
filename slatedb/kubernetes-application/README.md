@@ -100,11 +100,10 @@ ambiguous mutation to hide a failure. `make report` writes the full replay snaps
 under ignored `results/native-report.json`; the tracked migration report references
 historical results instead of duplicating their environment dumps.
 
-Ten original Python files (**2,343 lines**) were removed after hash verification.
-Their sources remain at Git baseline `36a9e1c`. The unchanged `measure.py` and
-`tools.py` (**113 lines**) remain active targets of Pinot's existing aliases until
-that port passes; they are not credited as migrated. No Python shim is used by
-this example. Keep the remaining tests below scoped to their recorded versions.
+The migration retired **2,456 original Python lines** after hash verification.
+The final 113 lines in `measure.py` and `tools.py` were removed after the Pinot
+Kubernetes controller stopped using its symlinks to them. The original source
+remains in Git at `36a9e1c`. The results below apply to their recorded versions.
 
 ## Historical Python-controller revalidation (2026-11-29)
 

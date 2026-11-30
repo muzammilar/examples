@@ -49,7 +49,7 @@ observability/three-signal-incident/docker-compose,12,2010,1870,Rust,planned,0
 ozone/s3-recovery,12,1702,1579,Rust,complete,1702
 ozone/single-node,4,352,325,Rust,complete,352
 pinot/delivery-status,2,660,614,Rust,planned,0
-pinot/kubernetes-helm,9,2112,1974,Rust,in progress,0
+pinot/kubernetes-helm,9,2112,1974,Rust,complete,2112
 pinot/single-node,1,270,252,Rust,complete,270
 pipelines/hdfs-spark-doris,16,1828,1692,Python,planned,0
 pipelines/mysql-flink-clickhouse-airflow,13,2430,2233,Python,planned,0
@@ -77,7 +77,7 @@ rust/embedded-databases,2,202,179,Python,planned,0
 rustfs/s3-cluster,16,2346,2155,Rust,planned,0
 seaweedfs/filesystem-cluster,14,1985,1847,Rust,planned,0
 seaweedfs/s3-cluster,16,2072,1908,Rust,planned,0
-slatedb/kubernetes-application,12,2456,2253,Rust,partial,2343
+slatedb/kubernetes-application,12,2456,2253,Rust,complete,2456
 slatedb/single-node,4,239,216,C++,complete,239
 slatedb/writer-fencing,2,303,278,Rust,planned,0
 spark/docker-compose-cluster,5,339,314,Python,planned,0
