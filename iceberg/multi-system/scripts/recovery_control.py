@@ -26,7 +26,7 @@ from recovery_resources import ResourceSampler, summarize
 ROOT = Path(__file__).resolve().parents[1]
 REPORT_SOURCES = tuple(
     Path("scripts/recovery-operation-report") / name
-    for name in ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp")
+    for name in ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp", "resource_summary.cpp")
 )
 REPORT_BINARY = Path(".build/recovery-operation-report/recovery-operation-report")
 PROJECT, OWNER = lab.PROJECT, lab.OWNER

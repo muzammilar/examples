@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 from decimal import Decimal
-import statistics
 import subprocess
 import threading
 import time
@@ -116,111 +115,26 @@ def parse_probe(output):
     return result
 
 
-def min_mean_max(values):
-    return [min(values), statistics.mean(values), max(values)] if values else None
-
-
 def summarize(records):
-    result = {}
-    for role in sorted({record["role"] for record in records}):
-        all_rows = [record for record in records if record["role"] == role]
-        rows = [record for record in all_rows if record["available"]]
-        cpu = {key: 0.0 for key in ("usage_usec", "user_usec", "system_usec")}
-        elapsed, gaps, io = 0.0, 0, {}
-        for before, after in zip(rows, rows[1:]):
-            left, right = before["counters"], after["counters"]
-            seconds = (
-                right["native_uptime_start_ns"] - left["native_uptime_start_ns"]
-            ) / 1e9
-            if (
-                before["container_id"] != after["container_id"]
-                or left["pid1_start_ticks"] != right["pid1_start_ticks"]
-                or seconds <= 0
-            ):
-                gaps += 1
-                continue
-            deltas = {key: right["cpu"][key] - left["cpu"][key] for key in cpu}
-            if any(value < 0 for value in deltas.values()):
-                gaps += 1
-                continue
-            elapsed += seconds
-            for key, value in deltas.items():
-                cpu[key] += value / 1e6
-            for device in left["io"].keys() & right["io"].keys():
-                difference = {
-                    key: right["io"][device][key] - value
-                    for key, value in left["io"][device].items()
-                }
-                if any(value < 0 for value in difference.values()):
-                    gaps += 1
-                    continue
-                total = io.setdefault(
-                    device,
-                    {
-                        "observed_seconds": 0.0,
-                        "rbytes": 0,
-                        "wbytes": 0,
-                        "rios": 0,
-                        "wios": 0,
-                    },
-                )
-                total["observed_seconds"] += seconds
-                for key, value in difference.items():
-                    total[key] += value
-        for values in io.values():
-            for key in ("rbytes", "wbytes", "rios", "wios"):
-                values[key + "_per_second"] = values[key] / values["observed_seconds"]
-        disks = [
-            row["counters"]["allocated_disk_bytes"]
-            for row in rows
-            if row["counters"]["allocated_disk_bytes"] is not None
-        ]
-        result[role] = {
-            "samples": len(rows),
-            "unavailable_samples": len(all_rows) - len(rows),
-            "observed_seconds": elapsed,
-            "cpu_core_seconds": {
-                "total": cpu["usage_usec"],
-                "user": cpu["user_usec"],
-                "system": cpu["system_usec"],
-            }
-            if elapsed
-            else None,
-            "cpu_percent_one_core_100": cpu["usage_usec"] / elapsed * 100
-            if elapsed
-            else None,
-            "charged_memory_bytes_min_mean_max": min_mean_max(
-                [row["counters"]["charged_memory_bytes"] for row in rows]
-            ),
-            "lifetime_peak_memory_bytes": max(
-                (row["counters"]["lifetime_peak_memory_bytes"] for row in rows),
-                default=None,
-            ),
-            "allocated_disk_bytes_first_peak_last": [disks[0], max(disks), disks[-1]]
-            if disks
-            else None,
-            "native_block_io": io or None,
-            "identity_or_counter_gaps": gaps,
-            "scope": "Native cgroup CPU across all threads including probes; sampled charged memory and per-generation lifetime peak. Intervals use native /proc/uptime with centisecond resolution; full probe brackets retain uncertainty. Approximate du allocated bytes, not open-deleted or unique physical storage. Workload /results binds share one witness directory: do not sum them. Device I/O is Docker-VM accounting, not physical SSD latency/queue depth; do not sum stacked devices. Missing devices/counters are unavailable, not zero. CPU and byte/IOPS deltas exclude restart bridges and unobserved initial/final edges. Raw samples retain network counters and timing uncertainty.",
-        }
-        memory = [
-            row["counters"]["memory_stat"]
-            for row in rows
-            if "memory_stat" in row["counters"]
-        ]
-        if memory:
-            # Preserve exact legacy summaries: old samples lack these counters.
-            result[role]["memory_stat_bytes_min_mean_max"] = {
-                key: min_mean_max([sample[key] for sample in memory if key in sample])
-                for key in ("anon", "file", "kernel")
-            }
-            result[role]["memory_stat_samples"] = len(memory)
-            result[role]["memory_stat_scope"] = (
-                "Sampled native cgroup byte gauges, not Go heap or process RSS. "
-                "File includes charged file cache; kernel includes its subcategories. "
-                "Counters are read nonatomically; do not infer an exact partition of memory.current."
-            )
-    return result
+    if not records:
+        return {}
+    # Imported here because the recovery controller also owns the sampler entry point.
+    import recovery_control as control
+
+    identity = control.require_operation_report()
+    output = subprocess.run(
+        [str(control.ROOT / control.REPORT_BINARY), "--summarize-resources"],
+        input=json.dumps(records, allow_nan=False, separators=(",", ":")),
+        text=True,
+        capture_output=True,
+        env={},
+        timeout=60,
+    )
+    if output.returncode:
+        raise RuntimeError(output.stderr.strip() or "native resource report failed")
+    if control.require_operation_report() != identity:
+        raise RuntimeError("native resource reporter changed during reduction")
+    return json.loads(output.stdout)
 
 
 def require_coverage(records, roles, since_ns):
