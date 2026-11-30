@@ -1,13 +1,21 @@
 """Owned kind lifecycle and local workload Jobs for the mirroring recovery tests."""
 
+import contextlib
 import hashlib
 import json
 import os
+import re
+import selectors
+import shutil
+import stat
 from pathlib import Path
 import subprocess
 import sys
 import time
+import tempfile
 import uuid
+
+from order_history import native_topology, require_reporter
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / "results"
@@ -147,162 +155,500 @@ def kind_up():
     owner()
 
 
-def job(case, side, role, output=None):
-    receipt = owner()
-    root = DATA / "cases" / case / side
-    plan = json.loads((root / "case.json").read_text())
-    if (
-        plan["run_id"] != case
-        or side not in {"east", "west"}
-        or role not in {"producer", "reader", "verify"}
+def _job_path(path):
+    path = Path(path).absolute()
+    if not path.is_relative_to(STATE) or path.resolve() != path:
+        raise RuntimeError("linked or foreign Job evidence refused")
+    return path
+
+
+def _job_file(path):
+    path = _job_path(path)
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as stream:
+        before = os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode) or before.st_size > 4 * 2**20:
+            raise RuntimeError("expected bounded regular Job evidence")
+        value = stream.read(4 * 2**20 + 1)
+        after = path.lstat()
+        fields = lambda s: (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        if (
+            len(value) > 4 * 2**20
+            or fields(before) != fields(after)
+            or fields(before) != fields(os.fstat(stream.fileno()))
+        ):
+            raise RuntimeError("Job evidence changed while reading")
+        return value
+
+
+def _job_json(path):
+    return json.loads(_job_file(path))
+
+
+def _run_job_command(argv, *, stdin, timeout):
+    limit = 4 * 2**20
+    pending = memoryview(stdin.encode("utf-8") if stdin is not None else b"")
+    if len(pending) > limit:
+        raise RuntimeError("Job API request exceeds 4 MiB")
+    deadline = time.monotonic() + timeout
+    with (
+        subprocess.Popen(
+            argv,
+            stdin=subprocess.PIPE if pending else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env={},
+        ) as child,
+        selectors.DefaultSelector() as ready,
     ):
-        raise RuntimeError("invalid workload identity")
-    if os.getuid() == 0:
-        raise RuntimeError("use a non-root host UID for external witnesses")
-    name = f"{role}-{side}-{case[:12]}-" + uuid.uuid4().hex[:8]
-    path = "/var/lab/mirroring/cases/" + case + "/" + side
-    verifier = role == "verify"
-    image = PRODUCER if role == "producer" else OBSERVER
-    binary = (
-        "/usr/local/bin/order-producer"
-        if role == "producer"
-        else "/usr/local/bin/order-consumer"
+        outputs = {child.stdout: bytearray(), child.stderr: bytearray()}
+        try:
+            for stream in outputs:
+                ready.register(stream, selectors.EVENT_READ)
+            if pending:
+                os.set_blocking(child.stdin.fileno(), False)
+                ready.register(child.stdin, selectors.EVENT_WRITE)
+            while ready.get_map():
+                remaining = deadline - time.monotonic()
+                events = ready.select(remaining) if remaining > 0 else []
+                if not events:
+                    raise subprocess.TimeoutExpired(argv, timeout)
+                for key, direction in events:
+                    stream = key.fileobj
+                    if direction == selectors.EVENT_WRITE:
+                        try:
+                            pending = pending[
+                                os.write(stream.fileno(), pending[:16384]) :
+                            ]
+                        except BrokenPipeError:
+                            pending = pending[:0]
+                        if not pending:
+                            ready.unregister(stream)
+                            stream.close()
+                        continue
+                    chunk = os.read(stream.fileno(), 65536)
+                    if not chunk:
+                        ready.unregister(stream)
+                        continue
+                    output = outputs[stream]
+                    if len(output) + len(chunk) > limit:
+                        raise RuntimeError("Job API/log output exceeds 4 MiB")
+                    output.extend(chunk)
+            code = child.wait(timeout=max(deadline - time.monotonic(), 0))
+        finally:
+            if child.poll() is None:
+                child.kill()
+    return subprocess.CompletedProcess(
+        argv,
+        code,
+        outputs[child.stdout].decode("utf-8"),
+        outputs[child.stderr].decode("utf-8"),
     )
-    volumes = [{"name": "witness", "hostPath": {"path": path, "type": "Directory"}}]
-    mounts = [{"name": "witness", "mountPath": "/witness", "readOnly": verifier}]
-    environment = [{"name": "WITNESS_DIR", "value": "/witness"}]
-    if verifier:
-        if output is None or not output.resolve().is_relative_to(root.resolve()):
-            raise RuntimeError("verification output must belong to this actor")
-        output.mkdir(parents=True)
-        volumes.append(
-            {
-                "name": "output",
-                "hostPath": {
-                    "path": "/var/lab/mirroring/" + str(output.relative_to(DATA)),
-                    "type": "Directory",
-                },
-            }
-        )
-        mounts.append({"name": "output", "mountPath": "/output"})
-        environment += [
-            {"name": "MODE", "value": "verify"},
-            {"name": "OUTPUT_DIR", "value": "/output"},
+
+
+@contextlib.contextmanager
+def _job_client(expected_sha=None):
+    _, pin = require_reporter()
+    if expected_sha is not None and pin != expected_sha:
+        raise RuntimeError("Job reporter changed during this case")
+    raw = _job_file(CONFIG)
+    config_sha = hashlib.sha256(raw).hexdigest()
+    receipt = owner()
+    receipt = receipt | {"nodes": dict(receipt["nodes"])}
+    kubectl = shutil.which("kubectl")
+    if not kubectl:
+        raise RuntimeError("kubectl is required for workload Jobs")
+    control = node(CLUSTER + "-control-plane")
+    if control["Id"] != receipt["nodes"].get(CLUSTER + "-control-plane"):
+        raise RuntimeError("Job control plane differs from owner receipt")
+    # client-go may reopen its config. /dev/fd shares offsets on macOS, so use
+    # a regular private copy and remove it with the discovery cache on exit.
+    with tempfile.TemporaryDirectory(prefix="job-client-", dir=STATE) as cache:
+        config = str(Path(cache) / "kubeconfig")
+        descriptor = os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as sealed:
+            sealed.write(raw)
+            sealed.flush()
+            os.fsync(sealed.fileno())
+        prefix = [
+            kubectl,
+            "--kubeconfig",
+            config,
+            "--context",
+            CONTEXT,
+            "-n",
+            "kafka",
+            "--cache-dir",
+            cache,
         ]
-        gate = "/output/start"
-    else:
-        gate = "/witness/start-" + role
-    labels = {
-        "lab.example/owner": receipt["owner"],
-        "lab.example/case": case,
-        "lab.example/role": role,
-    }
-    specification = {
-        "apiVersion": "batch/v1",
-        "kind": "Job",
-        "metadata": {"name": name, "labels": labels},
-        "spec": {
-            "backoffLimit": 0,
-            "activeDeadlineSeconds": plan["duration_seconds"] + 300,
-            "template": {
-                "metadata": {"labels": labels},
-                "spec": {
-                    "nodeName": CLUSTER + "-control-plane",
-                    "restartPolicy": "Never",
-                    "automountServiceAccountToken": False,
-                    "tolerations": [
-                        {
-                            "key": "node-role.kubernetes.io/control-plane",
-                            "operator": "Exists",
-                            "effect": "NoSchedule",
-                        }
-                    ],
-                    "securityContext": {
-                        "runAsNonRoot": True,
-                        "runAsUser": os.getuid(),
-                        "runAsGroup": os.getgid(),
-                        "seccompProfile": {"type": "RuntimeDefault"},
-                    },
-                    "volumes": volumes,
-                    "containers": [
-                        {
-                            "name": role,
-                            "image": image,
-                            "imagePullPolicy": "IfNotPresent",
-                            "command": [
-                                "sh",
-                                "-ec",
-                                'for i in $(seq 1 300); do if [ -f "$1" ]; then exec "$2"; fi; sleep 1; done; exit 1',
-                                "gate",
-                                gate,
-                                binary,
-                            ],
-                            "env": environment,
-                            "volumeMounts": mounts,
-                            "resources": {
-                                "requests": {"cpu": "100m", "memory": "128Mi"},
-                                "limits": {
-                                    "cpu": "2" if verifier else "1",
-                                    "memory": "2Gi"
-                                    if verifier
-                                    else ("512Mi" if role == "producer" else "1Gi"),
-                                },
-                            },
-                            "securityContext": {
-                                "allowPrivilegeEscalation": False,
-                                "readOnlyRootFilesystem": True,
-                                "capabilities": {"drop": ["ALL"]},
-                            },
-                        }
-                    ],
-                },
+
+        def invoke(arguments, *, stdin=None, timeout=30, check=True, guard=True):
+            if guard:
+                current = owner()
+                if (
+                    current["owner"] != receipt["owner"]
+                    or current["nodes"] != receipt["nodes"]
+                    or hashlib.sha256(_job_file(CONFIG)).hexdigest() != config_sha
+                ):
+                    raise RuntimeError("Job cluster/configuration ownership changed")
+            if _job_file(Path(config)) != raw:
+                raise RuntimeError("private Job configuration changed")
+            result = _run_job_command(
+                prefix + ["--request-timeout=" + str(timeout) + "s", *arguments],
+                stdin=stdin,
+                timeout=timeout + 5,
+            )
+            if check and result.returncode:
+                raise RuntimeError("Job kubectl failed: " + result.stderr[-5000:])
+            return result
+
+        view = json.loads(
+            invoke(
+                ["config", "view", "--minify", "--raw", "-o", "json"], guard=False
+            ).stdout
+        )
+        contexts, clusters, users = (
+            view.get("contexts", []),
+            view.get("clusters", []),
+            view.get("users", []),
+        )
+        if len(contexts) != 1 or len(clusters) != 1 or len(users) != 1:
+            raise RuntimeError("expected one private kind context/identity")
+        context, cluster, user = contexts[0], clusters[0], users[0]
+        if (
+            context.get("name") != CONTEXT
+            or context.get("context", {}).get("cluster") != cluster.get("name")
+            or context.get("context", {}).get("user") != user.get("name")
+            or context["context"].get("namespace", "kafka") != "kafka"
+        ):
+            raise RuntimeError("Job context is not the owned namespace")
+        tls, identity = cluster.get("cluster", {}), user.get("user", {})
+        if (
+            set(tls) != {"server", "certificate-authority-data"}
+            or set(identity) != {"client-certificate-data", "client-key-data"}
+            or any(
+                not isinstance(v, str) or not v
+                for v in [tls.get("certificate-authority-data"), *identity.values()]
+            )
+        ):
+            raise RuntimeError(
+                "Job kubeconfig must use inline kind certificates without plugins/proxies"
+            )
+        ports = control["NetworkSettings"]["Ports"].get("6443/tcp") or []
+        servers = {
+            "https://" + host + ":" + p["HostPort"]
+            for p in ports
+            for host in ("127.0.0.1", "localhost")
+        }
+        if (
+            tls.get("server") not in servers
+            or hashlib.sha256(_job_file(CONFIG)).hexdigest() != config_sha
+        ):
+            raise RuntimeError("Job API endpoint is not the owned kind control plane")
+        yield invoke, pin, receipt
+
+
+def _job_evidence(mode, request, pin, **values):
+    return native_topology("mirror-job-" + mode, expected_sha=pin, **request, **values)
+
+
+def _write_job_log(path, text):
+    path = _job_path(path)
+    with path.open("x") as stream:
+        stream.write(text)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _launch_job(
+    request,
+    evidence,
+    *,
+    gate=None,
+    intent_root=None,
+    fresh_output=None,
+    expected_sha=None,
+):
+    evidence = _job_path(evidence)
+    evidence_key = str(evidence.relative_to(DATA))
+    if intent_root is not None:
+        intent_root = _job_path(intent_root)
+    with _job_client(expected_sha) as (api, pin, owner_receipt):
+        request = request | {
+            "owner": owner_receipt["owner"],
+            "nodes": owner_receipt["nodes"],
+        }
+        specification = _job_evidence("manifest", request, pin)
+        name = request["job_name"]
+        if request["profile"] == "retained":
+            save(evidence / (name + "-expected.json"), specification)
+        if fresh_output is not None:
+            fresh_output.mkdir(parents=True, exist_ok=False)
+        intent = (intent_root or evidence) / (
+            name + "-intent.json"
+            if gate is None
+            else "intent-" + request["role"] + ".json"
+        )
+        if gate is not None and os.path.lexists(gate):
+            raise RuntimeError("workload start gate already exists")
+        _write_job_log(
+            intent, json.dumps({"request": request, "reporter_sha256": pin}) + "\n"
+        )
+        descriptor = os.open(intent.parent, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        created = api(
+            ["create", "-f", "-", "-o", "json"],
+            stdin=json.dumps(specification),
+            check=False,
+        )
+        save(
+            evidence / (name + "-create.json"),
+            {
+                "returncode": created.returncode,
+                "stdout": created.stdout,
+                "stderr": created.stderr,
             },
-        },
-    }
-    call(KUBE + ["create", "-f", "-"], stdin=json.dumps(specification))
-    pods = wait(
-        lambda: kube("get", "pods", "-l", "job-name=" + name, "-o", "json")["items"],
-        "workload Pod creation",
-        60,
-    )
-    if len(pods) != 1:
-        raise RuntimeError("ambiguous workload Pod")
-    pod = pods[0]["metadata"]["name"]
-    call(
-        KUBE + ["wait", "pod/" + pod, "--for=condition=Ready", "--timeout=180s"],
-        timeout=200,
-    )
-    expected = call(
-        ["docker", "run", "--rm", "--entrypoint", "sha256sum", image, binary]
-    ).split()[0]
-    actual = call(KUBE + ["exec", pod, "-c", role, "--", "sha256sum", binary]).split()[
-        0
-    ]
-    if expected != actual:
-        raise RuntimeError("stale workload executable; start gate remains closed")
-    save(
-        (output if verifier else root)
-        / ("verify-job.json" if verifier else role + "-job.json"),
-        {"name": name, "pod": pod, "binary_sha256": actual, "manifest": specification},
-    )
-    (output / "start" if verifier else root / ("start-" + role)).touch(exist_ok=False)
+        )
+        if created.returncode:
+            raise RuntimeError("Job create failed or is ambiguous; intent retained")
+        job = json.loads(created.stdout)
+        pods = wait(
+            lambda: json.loads(
+                api(["get", "pods", "-l", "job-name=" + name, "-o", "json"]).stdout
+            )["items"],
+            "owned workload Pod creation",
+            60,
+        )
+        if len(pods) != 1:
+            raise RuntimeError("ambiguous owned workload Pod")
+        identity = _job_evidence(
+            "identity", request, pin, job=job, pod=pods[0], require_ready=False
+        )
+        pod_name = identity["pod"]
+
+        def observed(ready=False, expected=identity):
+            j = json.loads(api(["get", "job", name, "-o", "json"]).stdout)
+            p = json.loads(api(["get", "pod", pod_name, "-o", "json"]).stdout)
+            return _job_evidence(
+                "identity",
+                request,
+                pin,
+                job=j,
+                pod=p,
+                expected_identity=expected,
+                require_ready=ready,
+            )
+
+        binary_sha = None
+        if gate is not None:
+            api(
+                ["wait", "pod/" + pod_name, "--for=condition=Ready", "--timeout=180s"],
+                timeout=200,
+            )
+            identity = observed(True)
+            container = specification["spec"]["template"]["spec"]["containers"][0]
+            binary, image = container["command"][-1], container["image"]
+            expected = call(
+                [
+                    "docker",
+                    "run",
+                    "--rm",
+                    "--pull=never",
+                    "--network",
+                    "none",
+                    "--entrypoint",
+                    "sha256sum",
+                    image,
+                    binary,
+                ]
+            ).split()[0]
+            binary_sha = api(
+                ["exec", pod_name, "-c", request["role"], "--", "sha256sum", binary]
+            ).stdout.split()[0]
+            if (
+                len(expected) != 64
+                or any(c not in "0123456789abcdef" for c in expected)
+                or expected != binary_sha
+            ):
+                raise RuntimeError("stale workload executable; gate remains closed")
+            identity = observed(True, identity)
+        record = {
+            "name": name,
+            "evidence": evidence_key,
+            "pod": pod_name,
+            "manifest": specification,
+            "request": request,
+            "identity": identity,
+            "reporter_sha256": pin,
+            "binary_sha256": binary_sha,
+        }
+    # Private client descriptors/cache close before publishing a gate or receipt.
+    if require_reporter()[1] != pin:
+        raise RuntimeError("Job reporter changed before publication")
+    save(evidence / (name + "-job.json"), record)
+    if gate is not None:
+        gate.touch(exist_ok=False)
     return name
 
 
-def completed(name, evidence):
-    observed = kube("get", "job", name, "-o", "json")
-    if observed.get("status", {}).get("failed"):
-        save(evidence / ("failed-job-" + name + ".json"), observed, replace=True)
-        (evidence / ("failed-job-" + name + ".log")).write_text(
-            call(KUBE + ["logs", "job/" + name])
-        )
-        raise RuntimeError("workload failed: " + name)
-    if observed.get("status", {}).get("succeeded") != 1:
-        return False
-    save(evidence / ("completed-job-" + name + ".json"), observed)
-    (evidence / ("completed-job-" + name + ".log")).write_text(
-        call(KUBE + ["logs", "job/" + name])
+def job(case, side, role, output=None, *, expected_sha=None):
+    root = DATA / "cases" / case / side
+    plan = _job_json(root / "case.json")
+    experiment = _job_json(DATA / "cases" / case / "experiment.json")
+    name = f"{role}-{side}-{case[:12]}-" + uuid.uuid4().hex[:8]
+    relative = ""
+    if role == "verify":
+        if (
+            output is None
+            or output.absolute().resolve() != output.absolute()
+            or not output.absolute().is_relative_to(root)
+        ):
+            raise RuntimeError("verification output must belong to this actor")
+        output = output.absolute()
+        relative = str(output.relative_to(DATA))
+    evidence = output if role == "verify" else DATA / "cases" / case
+    # One actor intent per side/role prevents a lost-create retry from releasing
+    # a previous unknown Job through the same witness gate.
+    intent_root = output if role == "verify" else root
+    if os.path.lexists(intent_root / ("intent-" + role + ".json")):
+        raise RuntimeError("earlier workload Job intent requires diagnosis")
+    request = {
+        "profile": "actor",
+        "role": role,
+        "side": side,
+        "run_id": case,
+        "job_name": name,
+        "verification_mode": "verify",
+        "plan": plan,
+        "experiment": experiment,
+        "uid": os.getuid(),
+        "gid": os.getgid(),
+        "output_relative": relative,
+    }
+    gate = output / "start" if role == "verify" else root / ("start-" + role)
+    return _launch_job(
+        request,
+        evidence,
+        gate=gate,
+        intent_root=intent_root,
+        fresh_output=output if role == "verify" else None,
+        expected_sha=expected_sha,
     )
+
+
+def retained_job(
+    side, topic, run, count, evidence, *, second_run=None, expected_sha=None
+):
+    name = "retained-" + side + "-" + uuid.uuid4().hex[:16]
+    request = {
+        "profile": "retained",
+        "side": side,
+        "topic": topic,
+        "run_id": run,
+        "count": count,
+        "job_name": name,
+        "second_run": second_run,
+    }
+    return _launch_job(request, evidence, expected_sha=expected_sha)
+
+
+def job_pods(name, *, expected_sha=None):
+    with _job_client(expected_sha) as (api, _, _):
+        return json.loads(
+            api(["get", "pods", "-l", "job-name=" + name, "-o", "json"]).stdout
+        )
+
+
+def completed(name, evidence, *, expected_sha=None):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", name):
+        raise RuntimeError("invalid workload Job name")
+    evidence = _job_path(evidence)
+    record = _job_json(evidence / (name + "-job.json"))
+    if record["evidence"] != str(evidence.relative_to(DATA)):
+        raise RuntimeError("Job receipt belongs to another evidence directory")
+    pin = record["reporter_sha256"]
+    if expected_sha is not None and pin != expected_sha:
+        raise RuntimeError("completion reporter pin differs from this case")
+    request, identity = record["request"], record["identity"]
+    if request["job_name"] != name:
+        raise RuntimeError("Job receipt name changed")
+    captured = evidence / (name + "-capture-" + uuid.uuid4().hex)
+    with _job_client(pin) as (api, _, owner_receipt):
+        if (
+            request["owner"] != owner_receipt["owner"]
+            or request["nodes"] != owner_receipt["nodes"]
+        ):
+            raise RuntimeError("Job receipt belongs to another cluster generation")
+
+        def observed(original):
+            job = pod = None
+            try:
+                job = json.loads(api(["get", "job", name, "-o", "json"]).stdout)
+                pod = json.loads(
+                    api(["get", "pod", identity["pod"], "-o", "json"]).stdout
+                )
+                verdict = _job_evidence(
+                    "completion",
+                    request,
+                    pin,
+                    job=job,
+                    pod=pod,
+                    expected_identity=original,
+                )
+            except Exception:
+                save(
+                    captured.with_suffix(".json"),
+                    {"job": job, "pod": pod, "qualified": False},
+                )
+                raise
+            return job, pod, verdict
+
+        job, pod, verdict = observed(identity)
+        if verdict["state"] == "pending":
+            return False
+        save(
+            captured.with_suffix(".before.json"),
+            {"job": job, "pod": pod, "verdict": verdict},
+        )
+        logs = api(
+            [
+                "logs",
+                identity["pod"],
+                "-c",
+                job["spec"]["template"]["spec"]["containers"][0]["name"],
+            ],
+            timeout=90,
+            check=False,
+        )
+        _write_job_log(captured.with_suffix(".stdout"), logs.stdout)
+        _write_job_log(captured.with_suffix(".stderr"), logs.stderr)
+        after_job, after_pod, after = observed(verdict["identity"])
+        save(
+            captured.with_suffix(".json"),
+            {
+                "before": {"job": job, "pod": pod, "verdict": verdict},
+                "after": {"job": after_job, "pod": after_pod, "verdict": after},
+                "log_returncode": logs.returncode,
+                "identity_verified": after["state"] == verdict["state"]
+                and logs.returncode == 0,
+            },
+        )
+        if after["state"] != verdict["state"] or (
+            logs.returncode and verdict["state"] != "failed"
+        ):
+            raise RuntimeError("Job changed or native log capture failed")
+    prefix = "failed-job-" if verdict["state"] == "failed" else "completed-job-"
+    save(evidence / (prefix + name + ".json"), job)
+    _write_job_log(evidence / (prefix + name + ".log"), logs.stdout)
+    if verdict["state"] == "failed":
+        raise RuntimeError(
+            "workload failed: "
+            + name
+            + ("; native log capture failed" if logs.returncode else "")
+        )
     return True
 
 

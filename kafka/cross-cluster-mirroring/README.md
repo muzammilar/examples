@@ -106,6 +106,34 @@ and checks exact Docker node identities and the mount. It refuses to adopt an
 existing cluster without that receipt. Retire a pre-witness cluster through its
 previous lifecycle before upgrading; do not delete receipts to bypass ownership.
 
+### Workload Job admission
+
+Normal live-case and retained-readback Jobs use the local C++ history reporter
+for their requested manifests, executable defaults, Job/Pod ownership and terminal
+verdicts. Python retains kubectl transport and witness publication. Creation is
+create-only; actor intents prevent an ambiguous retry from releasing another Job
+through the same start gate. Before releasing that gate, the controller checks
+Job UID, Pod UID, container ID and executable hash again. Completion captures logs
+from that Pod, then repeats identity/spec and terminal checks before publishing.
+A failed native Job remains failed even if its log capture also fails.
+
+These Job calls validate the owned kind control-plane endpoint and inline TLS
+identity with explicit context and a private temporary kubeconfig. The copy is
+removed on normal completion, rejection and timeout; an uncatchable controller
+termination can retain its private `results/job-client-*` directory. Existing
+cluster/fault transport is unchanged. Job API and log commands enforce a deadline
+and cap each output stream at 4 MiB while reading. The Job template and admitted
+Pod must preserve the requested non-root identity and security settings.
+
+`make check-controls` includes mocked startup/completion races, foreign endpoints,
+ambiguous creation, failed log capture and effective Kubernetes defaults. Offline
+replay matched 55 original actor manifests, six retained-readback manifests and
+all 61 terminal Job verdicts, including the failed retained readback. Five terminal
+Pod envelopes are original; the other 56 and startup transitions are explicitly
+projected from recorded Job/owner facts. All 206 archived input hashes remained
+unchanged. This qualifies the host policy and mocked transport, with no new live
+kind, image or workload run.
+
 ### Executed recovery results — 2026-11-19
 
 All three completed cases used **2,001,024 distinct orders / 138,960,570 serialized

@@ -382,7 +382,7 @@ class Experiment:
         for name in self.jobs:
             state = lab.kube("get", "job", name, "-o", "json").get("status", {})
             if state.get("failed"):
-                lab.completed(name, self.root)
+                lab.completed(name, self.root, expected_sha=self.reporter_sha)
         return result
 
     def alive(self):
@@ -730,9 +730,19 @@ class Experiment:
     def verify(self, case, side):
         root = lab.DATA / "cases" / case / side
         output = root / "verifications" / uuid.uuid4().hex
-        name = lab.job(case, side, "verify", output)
+        name = lab.job(
+            case,
+            side,
+            "verify",
+            output,
+            expected_sha=getattr(self, "reporter_sha", None),
+        )
         lab.wait(
-            lambda: lab.completed(name, output), "full durable-witness replay", 900
+            lambda: lab.completed(
+                name, output, expected_sha=getattr(self, "reporter_sha", None)
+            ),
+            "full durable-witness replay",
+            900,
         )
         result = json.loads((output / "verification.json").read_text())
         if (
@@ -779,8 +789,12 @@ class Experiment:
             lab.kube("get", "kafkanodepools", "-o", "json"),
         )
         for side in ("east", "west"):
-            self.jobs.append(lab.job(self.id, side, "reader"))
-        self.jobs.append(lab.job(self.id, "east", "producer"))
+            self.jobs.append(
+                lab.job(self.id, side, "reader", expected_sha=self.reporter_sha)
+            )
+        self.jobs.append(
+            lab.job(self.id, "east", "producer", expected_sha=self.reporter_sha)
+        )
 
         def warmed():
             sample = self.observations()
@@ -848,7 +862,11 @@ class Experiment:
         self.phase("finish-load")
         (self.root / "east" / "finish-producer").touch(exist_ok=False)
         producer = self.jobs[-1]
-        lab.wait(lambda: lab.completed(producer, self.root), "producer completion", 600)
+        lab.wait(
+            lambda: lab.completed(producer, self.root, expected_sha=self.reporter_sha),
+            "producer completion",
+            600,
+        )
         result = json.loads((self.root / "east" / "producer.json").read_text())
         if (
             not result["stopped_by_controller"]
@@ -876,7 +894,9 @@ class Experiment:
             (self.root / side / "stop-reader").touch(exist_ok=False)
         for job in self.jobs[:-1]:
             lab.wait(
-                lambda name=job: lab.completed(name, self.root),
+                lambda name=job: lab.completed(
+                    name, self.root, expected_sha=self.reporter_sha
+                ),
                 "reader completion",
                 180,
             )
@@ -973,7 +993,9 @@ class Experiment:
         for name in self.jobs:
             try:
                 lab.wait(
-                    lambda: lab.completed(name, self.root),
+                    lambda: lab.completed(
+                        name, self.root, expected_sha=self.reporter_sha
+                    ),
                     "aborted workload completion",
                     90,
                 )
@@ -985,60 +1007,40 @@ class Experiment:
 
 def readback(plans, *, second_run=None):
     """Replay deterministic cutover fixtures with fresh, example-owned groups."""
+    _, reporter_sha = report.require_reporter()
     receipt = lab.owner()
     root = lab.DATA / "lifecycle" / ("readback-" + uuid.uuid4().hex)
+    if root.resolve() != root.absolute():
+        raise RuntimeError("linked retained-readback evidence refused")
     lab.save(
         root / "plan.json",
         {"owner": receipt, "fixtures": plans, "second_west_run": second_run},
     )
-    template = json.loads(
-        lab.call(
-            lab.KUBE
-            + [
-                "create",
-                "--dry-run=client",
-                "--validate=false",
-                "-f",
-                str(lab.ROOT / "jobs/consumer.yaml"),
-                "-o",
-                "json",
-            ]
-        )
-    )
     for side, topic, run, count in plans:
-        if side not in {"east", "west"} or not run or not 1 <= count <= 2_000_000:
-            raise ValueError("invalid retained fixture")
-        name = "retained-" + side + "-" + uuid.uuid4().hex[:16]
-        job = copy.deepcopy(template)
-        job["metadata"]["name"] = name
-        job["metadata"]["labels"]["app"] = "kafka-retained-consumer"
-        pod = job["spec"]["template"]
-        pod["metadata"]["labels"]["app"] = "kafka-retained-consumer"
-        values = {
-            "BOOTSTRAP_SERVERS": side + "-kafka-bootstrap:9092",
-            "TOPIC": topic,
-            "GROUP_ID": name,
-            "RUN_ID": run,
-            "EXPECTED_COUNT": str(count),
-            "TIMEOUT_SECONDS": "1800",
-        }
-        if side == "west" and second_run is not None:
-            values["SECOND_RUN_ID"] = second_run
-        pod["spec"]["containers"][0]["env"] = [
-            {"name": key, "value": value} for key, value in values.items()
-        ]
-        lab.save(root / (name + "-expected.json"), job)
-        lab.call(lab.KUBE + ["create", "-f", "-"], stdin=json.dumps(job))
+        name = lab.retained_job(
+            side,
+            topic,
+            run,
+            count,
+            root,
+            second_run=second_run,
+            expected_sha=reporter_sha,
+        )
         try:
-            lab.wait(lambda: lab.completed(name, root), "retained data readback", 1850)
-        except Exception:
-            lab.save(
-                root / (name + "-pods.json"), lab.kube("get", "pods", "-o", "json")
+            lab.wait(
+                lambda: lab.completed(name, root, expected_sha=reporter_sha),
+                "retained data readback",
+                1850,
             )
+        except Exception:
+            try:
+                pods = lab.job_pods(name, expected_sha=reporter_sha)
+            except Exception as error:
+                pods = {"capture_error": str(error)}
+            lab.save(root / (name + "-pods.json"), pods)
             raise
         lab.save(
-            root / (name + "-pods.json"),
-            lab.kube("get", "pods", "-l", "job-name=" + name, "-o", "json"),
+            root / (name + "-pods.json"), lab.job_pods(name, expected_sha=reporter_sha)
         )
     lab.save(
         root / "result.json",
