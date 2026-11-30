@@ -107,6 +107,19 @@ across repeated audits. Eleven fixture rosters were reconstructed from saved
 metadata and ordered retirement records. The readback handoff used simulated
 volume responses. A fresh Compose recovery run remains unrun.
 
+The Rust readiness check binds a dependency restart to the original SIGKILL,
+requires distinct FUSE devices and verifies a cold reader's complete body
+witness and exit status. Only a recognized I/O failure may trigger a retry.
+Replay matched **five cold-reader logs**, **15 PostgreSQL settings captures**,
+**21 mount captures**, **four crashes** and **three restarts**. The cold logs
+contain three successful 128-body readbacks and two transient failures. Replay
+inferred the older cold exit codes from terminal events. A fresh dependency
+failure with these checks remains unrun.
+
+`make docker-down` rechecks the stopped service roster and the journal hashes
+from `make down`. Starting or operating the lab again revokes that cleanup
+receipt. Repeating `make down` on the same verified stopped fixture reuses it.
+
 ## Executed results — 2026-11-27, level 3
 
 Two distinct fixtures were retained, verified, then fully destroyed. No active lab

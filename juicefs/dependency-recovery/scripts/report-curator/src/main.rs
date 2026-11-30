@@ -1,5 +1,6 @@
 //! Publish saved JuiceFS evidence and plan native object readback.
 mod audit;
+mod readiness;
 mod resources;
 
 use chrono::DateTime;
@@ -473,8 +474,19 @@ fn main() -> io::Result<()> {
             serde_json::to_writer(io::stdout().lock(), &plan)?;
             Ok(())
         }
+        [mode] if mode == "--readiness" => {
+            const LIMIT: u64 = 8 * 1024 * 1024;
+            let mut input = Vec::new();
+            io::stdin().lock().take(LIMIT + 1).read_to_end(&mut input)?;
+            if input.len() as u64 > LIMIT {
+                return Err(invalid("Oversized recovery evidence request"));
+            }
+            let request = serde_json::from_slice(&input)?;
+            serde_json::to_writer(io::stdout().lock(), &readiness::check(&request)?)?;
+            Ok(())
+        }
         _ => Err(invalid(
-            "Usage: juicefs-qualification-report [--audit-plan ROOT FIXTURE DUMP]",
+            "Usage: juicefs-qualification-report [--audit-plan ROOT FIXTURE DUMP | --readiness]",
         )),
     }
 }

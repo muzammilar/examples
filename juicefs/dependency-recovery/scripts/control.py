@@ -12,6 +12,21 @@ import uuid
 import lab
 
 STATE = lab.ROOT / "results/fixture.json"
+REPORTER = lab.ROOT / ".build/report-curator/release/juicefs-qualification-report"
+
+
+def readiness(mode, **request):
+    result = subprocess.run(
+        [REPORTER, "--readiness"],
+        input=json.dumps({"mode": mode, **request}, allow_nan=False),
+        text=True,
+        capture_output=True,
+        timeout=30,
+        env={},
+    )
+    if result.returncode:
+        raise ValueError(result.stderr.strip())
+    return json.loads(result.stdout)
 
 
 def settings(path):
@@ -28,8 +43,7 @@ def settings(path):
         "SELECT version(),current_setting('fsync'),current_setting('synchronous_commit'),current_setting('full_page_writes');",
     )
     (path / "postgres-settings.log").write_text(native)
-    if not native.strip().endswith("|on|on|on"):
-        raise ValueError("Metadata durability changed")
+    readiness("settings", native=native)
     return native
 
 
@@ -81,7 +95,7 @@ def storage(path):
 
 
 def mount_ready(role):
-    return "fuse.juicefs" in lab.compose(
+    native = lab.compose(
         "exec",
         "-T",
         role,
@@ -93,6 +107,7 @@ def mount_ready(role):
         "/mnt/lab",
         timeout=10,
     )
+    return native.strip() == "fuse.juicefs"
 
 
 def mounts(path, roles=("files-writer", "files-reader")):
@@ -109,8 +124,9 @@ def mounts(path, roles=("files-writer", "files-reader")):
                 "import os,json;print(json.dumps({'device':os.stat('/mnt/lab').st_dev,'config':open('/mnt/lab/.config').read()}))",
             )
         )
-    if len({r["device"] for r in observed.values()}) != len(roles):
-        raise ValueError("Expected distinct FUSE superblocks")
+    readiness(
+        "mounts", devices={role: state["device"] for role, state in observed.items()}
+    )
     lab.save(path / ("mounts-" + str(time.time_ns()) + ".json"), observed)
 
 
@@ -128,7 +144,7 @@ def verify(path, fixture):
     results = lab.ROOT / "results"
     evidence = subprocess.check_output(
         [
-            lab.ROOT / ".build/report-curator/release/juicefs-qualification-report",
+            REPORTER,
             "--audit-plan",
             results,
             STATE.relative_to(results),
@@ -208,24 +224,30 @@ def discover_survivors(excluded_id):
     return survivors
 
 
-def recovered_cold_read(path, baseline):
+def check_cold_reader(actor, fixture, *, restored_at=None):
+    rows = actor.finish(allowed_error=True)
+    passed = readiness(
+        "cold",
+        rows=rows,
+        exit_code=actor.process.returncode,
+        run=fixture["runs"][0],
+        expected_acks=fixture["files"],
+        expected_bytes=fixture["payload_bytes"],
+        restored_at=restored_at,
+    )
+    return rows, passed
+
+
+def recovered_cold_read(path, fixture):
     def probe():
-        rows = lab.Workload(path, "cold-reader", "verify", baseline).finish(
-            allowed_error=True
-        )
-        if any(r.get("event") == "verified" for r in rows):
-            return rows
-        failures = [r for r in rows if r.get("event") == "fatal"]
-        allowed = (
-            "Input/output error",
-            "Connection timed out",
-            "Connection reset",
-            "Connection refused",
-            "Resource temporarily unavailable",
-        )
-        if not failures or not any(text in failures[0]["error"] for text in allowed):
-            raise AssertionError("Wrong/unexplained cold result during recovery")
-        return None
+        try:
+            rows, passed = check_cold_reader(
+                lab.Workload(path, "cold-reader", "verify", fixture["runs"][0]), fixture
+            )
+        except (subprocess.SubprocessError, RuntimeError, ValueError) as error:
+            # Only a completed, classified I/O failure may trigger a new probe.
+            raise AssertionError(str(error)) from error
+        return rows if passed else None
 
     return lab.wait(probe, 90)
 
@@ -257,12 +279,7 @@ def outage(path, fixture, role):
         faulted = True
         dead = lab.owned(identifier, role)
         lab.save(path / "fault-killed.json", dead)
-        if (
-            dead["State"]["Running"]
-            or dead["State"]["ExitCode"] != 137
-            or dead["State"]["OOMKilled"]
-        ):
-            raise ValueError("Dependency crash not proven")
+        readiness("crash", before=before, after=dead)
         if role == "s3":
             cold = lab.Workload(path, "cold-reader", "verify", fixture["runs"][0])
         time.sleep(20 if role == "s3" else 15)
@@ -283,31 +300,21 @@ def outage(path, fixture, role):
         )
         restored = lab.owned(identifier, role)
         lab.save(path / "fault-restored.json", restored)
-        if restored["State"]["StartedAt"] == before["State"]["StartedAt"]:
-            raise ValueError("Dependency restart not proven")
+        readiness("restart", before=before, after=restored, killed=dead)
         if cold:
-            rows = cold.finish(allowed_error=True)
-            if not any(r.get("event") == "mount_verified" for r in rows) or not any(
-                r.get("event") in ("fatal", "verified") for r in rows
-            ):
-                raise ValueError("Cold read did not execute a qualified workload")
-            failures = [r for r in rows if r.get("event") == "fatal"]
-            if failures and not any(
-                text in failures[0]["error"]
-                for text in (
-                    "Input/output error",
-                    "Connection timed out",
-                    "Connection reset",
-                    "Connection refused",
-                    "Resource temporarily unavailable",
-                )
-            ):
-                raise ValueError("Cold reader had an unexpected/wrong-body failure")
+            rows, _ = check_cold_reader(
+                cold, fixture, restored_at=restored["State"]["StartedAt"]
+            )
             lab.save(
-                path / "cold-probe.json", dict(rows=rows, joined_after_restore=True)
+                path / "cold-probe.json",
+                dict(
+                    rows=rows,
+                    exit_code=cold.process.returncode,
+                    joined_after_restore=True,
+                ),
             )
             cold = None
-            recovered_cold_read(path, fixture["runs"][0])
+            recovered_cold_read(path, fixture)
             writer.alive()
         writer_rows = writer.finish()
         writer = None
@@ -345,6 +352,121 @@ def outage(path, fixture, role):
             reader.finish()
         if cold:
             cold.finish(allowed_error=True)
+
+
+def journal_digests():
+    results = lab.ROOT / "results"
+    journals = results / "journals"
+    if journals.is_symlink() or (journals.exists() and not journals.is_dir()):
+        raise ValueError("Invalid example-owned journal directory")
+    digests = {}
+    for file in journals.glob("*.jsonl"):
+        if file.is_symlink() or not file.is_file():
+            raise ValueError("Nonregular journal prevents verified teardown")
+        digests[str(file.relative_to(results))] = hashlib.sha256(
+            file.read_bytes()
+        ).hexdigest()
+    return digests
+
+
+def stopped_state():
+    rows = []
+    for identifier in lab.compose("ps", "--all", "--quiet").split():
+        row = lab.owned(identifier)
+        state = row["State"]
+        rows.append(
+            dict(
+                role=row["Config"]["Labels"]["com.docker.compose.service"],
+                running=state["Running"],
+                exit_code=state["ExitCode"],
+                oom=state["OOMKilled"],
+                finished_at=state["FinishedAt"],
+            )
+        )
+    return sorted(rows, key=lambda row: row["role"])
+
+
+def require_clean_stop(rows):
+    if (
+        not isinstance(rows, list)
+        or not rows
+        or any(
+            not isinstance(row, dict)
+            or not isinstance(row.get("role"), str)
+            or not isinstance(row.get("finished_at"), str)
+            or row.get("running") is not False
+            or type(row.get("exit_code")) is not int
+            or row["exit_code"] != 0
+            or row.get("oom") is not False
+            for row in rows
+        )
+    ):
+        raise ValueError(
+            "Owned shutdown was not clean; retain state and inspect exit receipts"
+        )
+
+
+def read_fence(fixture):
+    receipt = fixture.get("fenced_and_verified")
+    if not isinstance(receipt, str) or not receipt:
+        raise ValueError("Run down to reconcile and fence first")
+    root = Path(receipt)
+    if root.resolve() != root or not root.is_relative_to(lab.ROOT / "results"):
+        raise ValueError("Invalid owned teardown receipt")
+    witness_file = root / "witness-sha256.json"
+    stopped_file = root / "stopped-state.json"
+    status_file = root / "status.json"
+    fixture_file = root / "fixture.json"
+    if any(
+        file.is_symlink() or not file.is_file()
+        for file in (witness_file, stopped_file, status_file, fixture_file)
+    ):
+        raise ValueError("Invalid owned teardown receipt")
+    status = json.loads(status_file.read_text())
+    captured = json.loads(fixture_file.read_text())
+    identity = fixture.get("id")
+    if (
+        not isinstance(status, dict)
+        or not isinstance(captured, dict)
+        or not isinstance(identity, str)
+        or not identity
+        or status.get("name") != "down"
+        or status.get("passed") is not True
+        or captured.get("id") != identity
+    ):
+        raise ValueError("Invalid owned teardown receipt")
+    expected = json.loads(witness_file.read_text())
+    stopped = json.loads(stopped_file.read_text())
+    require_clean_stop(stopped)
+    if journal_digests() != expected:
+        raise ValueError("Teardown proof is stale; run down while preserving data")
+    return sorted(stopped, key=lambda row: row["role"])
+
+
+def require_stopped_roster(stopped):
+    current = stopped_state()
+    require_clean_stop(current)
+    if current != stopped:
+        raise ValueError("Teardown proof is stale; run down while preserving data")
+
+
+def require_fence(fixture):
+    require_stopped_roster(read_fence(fixture))
+
+
+def owned_remnants():
+    return {
+        kind: lab.output(
+            "docker",
+            kind,
+            "ls",
+            "--filter",
+            "label=com.docker.compose.project=" + lab.PROJECT,
+            "--quiet",
+            *(("--all",) if kind == "container" else ()),
+        ).split()
+        for kind in ("container", "network", "volume")
+    }
 
 
 def main(mode, path):
@@ -396,6 +518,7 @@ def main(mode, path):
             ):
                 raise ValueError("Refusing changed corpus/budget for retained state")
             values = old
+            values.pop("fenced_and_verified", None)
         elif lab.compose("ps", "--all", "--quiet").strip():
             raise ValueError("Containers without owned fixture")
         lab.save(STATE, values)
@@ -459,6 +582,16 @@ def main(mode, path):
         )
         return
     fixture = json.loads(STATE.read_text())
+    if mode == "down" and fixture.get("fenced_and_verified"):
+        try:
+            require_fence(fixture)
+        except ValueError:
+            pass  # A stale receipt cannot replace fresh reconciliation.
+        else:
+            return  # The fixture is already reconciled and stopped.
+    if mode != "docker-down" and "fenced_and_verified" in fixture:
+        fixture.pop("fenced_and_verified")
+        lab.save(STATE, fixture)
     if mode == "up":
         if fixture["uuid"] is None:
             lab.admin(
@@ -530,60 +663,30 @@ def main(mode, path):
             timeout=120,
         )
         # All witnesses are already on an example-owned bind mount outside dependency storage.
-        snapshots = {
-            str(f.relative_to(lab.ROOT / "results")): hashlib.sha256(
-                f.read_bytes()
-            ).hexdigest()
-            for f in (lab.ROOT / "results/journals").glob("*.jsonl")
-        }
-        lab.save(path / "witness-sha256.json", snapshots)
+        lab.save(path / "witness-sha256.json", journal_digests())
         lab.compose("stop", "--timeout", "30", *lab.STORAGE, timeout=180)
-        stopped = []
-        for identifier in lab.compose("ps", "--all", "--quiet").split():
-            row = lab.owned(identifier)
-            stopped.append(
-                dict(
-                    role=row["Config"]["Labels"]["com.docker.compose.service"],
-                    running=row["State"]["Running"],
-                    exit_code=row["State"]["ExitCode"],
-                    oom=row["State"]["OOMKilled"],
-                    finished_at=row["State"]["FinishedAt"],
-                )
-            )
+        stopped = stopped_state()
         lab.save(path / "stopped-state.json", stopped)
-        if any(
-            row["running"] or row["exit_code"] != 0 or row["oom"] for row in stopped
-        ):
-            raise ValueError(
-                "Owned shutdown was not clean; retain state and inspect exit receipts"
-            )
+        require_clean_stop(stopped)
         fixture["fenced_and_verified"] = str(path)
         lab.save(STATE, fixture)
         return
     if mode == "docker-down":
-        if not fixture.get("fenced_and_verified"):
-            raise ValueError("Run down to reconcile and fence first")
-        lab.compose(
-            "--profile",
-            "tools",
-            "down",
-            "--volumes",
-            "--remove-orphans",
-            "--timeout",
-            "30",
-            timeout=180,
-        )
-        remnants = {
-            kind: lab.output(
-                "docker",
-                kind,
-                "ls",
-                "--filter",
-                "label=com.docker.compose.project=" + lab.PROJECT,
-                "--quiet",
-            ).split()
-            for kind in ("container", "network", "volume")
-        }
+        stopped = read_fence(fixture)
+        remnants = owned_remnants()
+        if any(remnants.values()):
+            require_stopped_roster(stopped)
+            lab.compose(
+                "--profile",
+                "tools",
+                "down",
+                "--volumes",
+                "--remove-orphans",
+                "--timeout",
+                "30",
+                timeout=180,
+            )
+            remnants = owned_remnants()
         lab.save(path / "remnants.json", remnants)
         if any(remnants.values()):
             raise ValueError("Owned resources remain")

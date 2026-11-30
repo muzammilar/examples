@@ -1,4 +1,89 @@
 use super::*;
+
+#[test]
+fn cold_read_requires_the_entire_fenced_body_witness_and_matching_exit() -> io::Result<()> {
+    let mount = json!({"event":"mount_verified","f_type":0x65735546_u64});
+    let body = json!({"event":"body_read","run":"baseline","sequence":0,"bytes":1024});
+    let verified = json!({"event":"verified","run":"baseline","acks":1,"wrong":0,"missing_ack":0});
+    let check = |rows, code| {
+        readiness::check(&json!({
+            "mode":"cold","rows":rows,"exit_code":code,"run":"baseline",
+            "expected_acks":1,"expected_bytes":1024
+        }))
+    };
+    assert_eq!(
+        check(vec![mount.clone(), body.clone(), verified.clone()], 0)?,
+        true
+    );
+    assert!(check(vec![mount.clone(), verified.clone()], 0).is_err());
+    let mut truncated = body.clone();
+    truncated["bytes"] = json!(0);
+    assert!(check(vec![mount.clone(), truncated, verified.clone()], 0).is_err());
+    assert!(
+        check(
+            vec![mount.clone(), body.clone(), body.clone(), verified.clone()],
+            0
+        )
+        .is_err()
+    );
+    assert!(check(vec![mount.clone(), body.clone(), verified.clone()], 1).is_err());
+    let transient = json!({"event":"fatal","error":"open: Input/output error"});
+    assert_eq!(check(vec![mount.clone(), transient.clone()], 1)?, false);
+    assert!(check(vec![mount.clone(), transient.clone()], 137).is_err());
+    let clock = "2026-11-27T00:00:00Z";
+    let deadline = DateTime::parse_from_rfc3339(clock)
+        .unwrap()
+        .timestamp_millis();
+    let first_readcut = |completed| {
+        let mut row = verified.clone();
+        row["utc_ms"] = json!(completed);
+        readiness::check(&json!({
+            "mode":"cold","rows":[mount,body,row],"exit_code":0,"run":"baseline",
+            "expected_acks":1,"expected_bytes":1024,"restored_at":clock
+        }))
+    };
+    assert!(first_readcut(deadline - 1).is_err());
+    assert_eq!(first_readcut(deadline + 1)?, true);
+    assert!(check(vec![mount, transient, body, verified], 0).is_err());
+    Ok(())
+}
+
+#[test]
+fn mount_and_database_admission_use_exact_roles_and_one_settings_row() -> io::Result<()> {
+    let mounts = |devices| readiness::check(&json!({"mode":"mounts","devices":devices}));
+    mounts(json!({"files-writer":25,"files-reader":26}))?;
+    assert!(mounts(json!({"files-writer":25,"files-reader":25})).is_err());
+    assert!(mounts(json!({"files-writer":25,"another":26})).is_err());
+    let settings = |native| readiness::check(&json!({"mode":"settings","native":native}));
+    settings("PostgreSQL 18.0 additional text|on|on|on\n")?;
+    assert!(settings("warning\nPostgreSQL 18.0|on|on|on").is_err());
+    assert!(settings("PostgreSQL 18.0|on|off|on").is_err());
+    Ok(())
+}
+
+#[test]
+fn dependency_restart_requires_the_same_container_and_prior_sigkill() -> io::Result<()> {
+    let before = json!({"Id":"target","State":{"Running":true,"StartedAt":"2026-11-27T01:00:00Z"}});
+    let mut stopped = json!({"Id":"target","State":{
+        "Running":false,"ExitCode":137,"OOMKilled":false,"StartedAt":"2026-11-27T01:00:00Z",
+        "FinishedAt":"2026-11-27T01:01:00Z"
+    }});
+    let mut restarted = json!({"Id":"target","State":{
+        "Running":true,"StartedAt":"2026-11-27T01:02:00Z","Health":{"Status":"healthy"}
+    }});
+    let restart = |stopped: &Value, restarted: &Value| {
+        readiness::check(
+            &json!({"mode":"restart","before":before,"killed":stopped,"after":restarted}),
+        )
+    };
+    restart(&stopped, &restarted)?;
+    stopped["State"]["OOMKilled"] = json!(true);
+    assert!(restart(&stopped, &restarted).is_err());
+    stopped["State"]["OOMKilled"] = json!(false);
+    restarted["Id"] = json!("another");
+    assert!(restart(&stopped, &restarted).is_err());
+    Ok(())
+}
 use std::os::unix::fs::symlink;
 
 fn save(path: &Path, value: Value) -> io::Result<()> {

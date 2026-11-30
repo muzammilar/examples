@@ -13,7 +13,7 @@ check: prepare build-report build-resource-observer
 	$(PYTHON) -m unittest discover -s tests
 	bash -n file-publication/mount.sh
 	docker compose --profile tools config --quiet
-docker-up: build-resource-observer prepare
+docker-up: build-resource-observer prepare build-report
 	"$(OBSERVER_TARGET)/debug/juicefs-resource-observer" "$(PYTHON)" $@
 up test verify backup locks metadata-outage object-store-outage down docker-down: build-resource-observer
 	"$(OBSERVER_TARGET)/debug/juicefs-resource-observer" "$(PYTHON)" $@
@@ -65,3 +65,4 @@ check-report: build-report
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
 	$(PYTHON) -m unittest discover -s tests -p test_audit.py
+	$(PYTHON) -m unittest discover -s tests -p test_readiness.py
