@@ -24,7 +24,7 @@ int main(int argc, char **argv) {
           "--check-verification CASE | --check-native-versions CASE | "
           "--check-clients CASE | --check-retirement-original CASE | "
           "--check-retirement-readonly CASE | "
-          "--check-cold-cleanup CASE");
+          "--check-cold-cleanup CASE | --check-cold-cleanup-plan CASE");
     nlohmann::json result;
     const std::string_view mode(argv[1]);
     if (mode == "--failed-preservation" || mode.starts_with("--prefault-") ||
@@ -53,6 +53,8 @@ int main(int argc, char **argv) {
         result = compound::check_retirement_original(argv[2], request);
       else if (mode == "--check-retirement-readonly")
         result = compound::check_retirement_readonly(argv[2], request);
+      else if (mode == "--check-cold-cleanup-plan")
+        result = compound::plan_cold_cleanup(argv[2], request);
       else if (mode == "--check-cold-cleanup") {
         compound::require_cold_cleanup(request);
         result = true;

@@ -145,3 +145,15 @@ Offline replay matched 17 stopped native processes across nine saved cleanup
 before/after pairs, including the exit-123 backup utility from the failed
 checkpoint. All 117 checked input hashes stayed unchanged. No fresh teardown
 ran with this checker.
+
+The same checker now derives the cleanup plan from the saved invocation,
+verification and process records. It hashes the exact JSON bytes it parses,
+verifies both full-body CSV exports, and requires disjoint temporary and retained
+volume names. Python validates the parent archive and registered storage upgrade,
+then uses the existing Docker inspection and removal sequence. The cleanup
+controls reject linked artifacts, raw NUL in JSON and rounded snapshot IDs.
+Replay matched all **11** eligible plans in the historical and current profiles,
+including the cleanup plan for the failed checkpoint. All **3** previously
+refused readbacks still failed admission. The **221** pinned files retained
+their hashes, and the failed checkpoint still records exit 123 and `passed: false`.
+Planning uses the saved records and requires no current Docker inspection.

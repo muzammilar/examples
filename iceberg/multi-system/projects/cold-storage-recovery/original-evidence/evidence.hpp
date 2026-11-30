@@ -15,6 +15,8 @@ std::string_view cold_cleanup_source_sha256();
 nlohmann::json check_retirement_readonly(const std::filesystem::path &case_path,
                                          const nlohmann::json &request);
 void require_cold_cleanup(const nlohmann::json &request);
+nlohmann::json plan_cold_cleanup(const std::filesystem::path &case_path,
+                                 const nlohmann::json &request);
 void require_stopped_process(const nlohmann::json &record);
 nlohmann::json inventory(const std::filesystem::path &case_path,
                          std::string_view excluded = "compound-archives");

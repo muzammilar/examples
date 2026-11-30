@@ -2,10 +2,8 @@
 
 import argparse
 import fcntl
-import hashlib
 import json
 from pathlib import Path
-import re
 import time
 import uuid
 
@@ -15,8 +13,6 @@ import recovery_cleanup as cleanup
 import recovery_control as control
 
 PROJECT_LABEL = "com.docker.compose.project"
-LEGACY_PERMISSION_CASE = "710e92e7-1532-4081-b1fa-d1024e8d0a90"
-LEGACY_SOURCE = "7c88893da5b48558e32ef23f0d9997bbf7cbf1f357cb91228fc1ee41dd1f83b7"
 
 
 def require_cleanup_evidence(path, kind, final, **fields):
@@ -59,224 +55,30 @@ def storage_image(path, parent, checkpoint, restored, invocation):
     return selected
 
 
-def pinned_digest(reference):
-    if not isinstance(reference, str) or not re.fullmatch(
-        r"(?:[^@\s]+@)?sha256:[0-9a-f]{64}", reference
-    ):
-        raise RuntimeError("rendered restore image is not digest-pinned")
-    return reference.rsplit("@", 1)[-1]
-
-
 def plan(path, mode):
+    from compound_archive import run_evidence_checker
+
     path = owned(path)
-    run_id = cleanup.valid_uuid(path.name)
-    artifacts = {}
-
-    def evidence(name):
-        entry = cleanup.regular(path / name, path)
-        if entry.suffix != ".json":
-            artifacts[name] = cleanup.digest(entry)
-            return None
-        if not entry.is_file():
-            raise RuntimeError("missing/non-regular evidence file: " + str(entry))
-        body = entry.read_bytes()
-        artifacts[name] = hashlib.sha256(body).hexdigest()
-        return json.loads(body)
-
-    invocation = evidence("invocation.json")
-    result = evidence("result.json")
-    specs = []
-    query = network = None
+    request = {
+        "mode": mode,
+        "checkout": str(control.ROOT),
+        "results": str(cleanup.results_root()),
+    }
     if mode == "readback":
         if path.parent.name != "native-readback":
             raise RuntimeError("expected a checkpoint native-readback directory")
         parent, checkpoint, restored = readback.checkpoint(path.parent.parent)
-        project = "iceberg-cold-readback-" + uuid.UUID(run_id).hex
-        if (
-            invocation["project"] != project
-            or owned(invocation["checkpoint"]) != parent
-            or cleanup.volume_key(invocation["restore_volume"])
-            != cleanup.volume_key(restored)
-            or result["passed"] is not True
-            or result["native_restore_verified"] is not True
-            or result.get("error")
-            or result.get("cleanup_errors")
-        ):
-            raise RuntimeError("passed, owned native restore proof is required")
-        proof = result["verification"]
-        if proof["integrity_passed"] is not True:
-            raise RuntimeError("restore integrity did not pass")
-        case_id = cleanup.valid_uuid(proof["run_id"])
-        verification_id = cleanup.valid_uuid(proof["verification_id"])
-        directory = path / ("recovery-" + case_id) / "verifications" / verification_id
-        verified = (directory / "verified.json").relative_to(path)
-        if evidence(str(verified)) != proof:
-            raise RuntimeError("saved native verification differs from result")
-        readback.verify_exports(directory, proof, path)
-        for file in directory.glob("*-rows.csv"):
-            artifacts[str(file.relative_to(path))] = cleanup.digest(file)
-        for name in (
-            "resource-summary.json",
-            "resources.jsonl",
-            "built-source.json",
-            "verifier-console.log",
-        ):
-            evidence(name)
-        compose = evidence("compose.json")
-        planned = evidence("planned-verifier.json")
-        if (
-            compose["name"] != project
-            or planned
-            != {
-                "name": project + "-verifier",
-                "project": project,
-                "role": "verifier",
-                "image": planned.get("image"),
-            }
-            or not re.fullmatch(r"sha256:[0-9a-f]{64}", planned.get("image", ""))
-        ):
-            raise RuntimeError("verifier ownership/image is not recorded exactly")
-        images = {
-            r: checkpoint["services"][r]["image_id"] for r in ("storage", "clickhouse")
-        }
-        images["storage"] = storage_image(
-            path, parent, checkpoint, restored, invocation
-        )
-        if invocation.get("storage_image_intent") is not None:
-            evidence("storage-image-transition.json")
-        # Accept the immutable name@digest form too. Runtime preflight still
-        # requires every exact container Image ID to match the recorded ID.
-        if any(pinned_digest(compose["services"][r]["image"]) != images[r] for r in images):
-            raise RuntimeError("rendered service images differ from checkpoint")
-        images["verifier"] = planned["image"]
-        query, network = project + "_query", project + "_default"
-        mounts = {
-            "storage": [("volume", restored["Name"], "/data", True)],
-            "clickhouse": [
-                ("volume", query, "/var/lib/clickhouse", True),
-                (
-                    "bind",
-                    str(control.ROOT / "config/clickhouse.xml"),
-                    "/etc/clickhouse-server/config.d/lab.xml",
-                    False,
-                ),
-            ],
-            "verifier": [("bind", str(path), "/results", True)],
-        }
-        for role in ("verifier", "clickhouse", "storage"):
-            final = evidence(
-                role + ("-final.json" if role == "verifier" else "-stopped.json")
-            )
-            earlier = evidence(
-                role + ("-ended.json" if role == "verifier" else "-started.json")
-            )
-            expected_exit = (
-                (1 if proof["diagnostic"] else 0) if role == "verifier" else 0
-            )
-            require_cleanup_evidence(
-                path,
-                "readback",
-                final,
-                earlier=earlier,
-                image=images[role],
-                exit=expected_exit,
-            )
-            specs.append(
-                {
-                    "role": role,
-                    "final": final,
-                    "name": project
-                    + ("-verifier" if role == "verifier" else "-" + role + "-1"),
-                    "mounts": mounts[role],
-                }
-            )
-        label, value = PROJECT_LABEL, project
-        retained = [checkpoint["source_volume"]["Name"], restored["Name"]]
-        retained_expected = {
-            retained[0]: checkpoint["source_volume"],
-            retained[1]: restored,
-        }
-    else:
-        if (
-            path.parent != cleanup.results_root() / "cold-storage"
-            or invocation["run_id"] != run_id
-            or result["run_id"] != run_id
-            or invocation["restore_volume"] != "iceberg-cold-" + uuid.UUID(run_id).hex
-        ):
-            raise RuntimeError("checkpoint identity differs")
-        for role in ("backup", "restore"):
-            if not (path / (role + "-created.json")).exists():
-                if (path / (role + "-final.json")).exists():
-                    raise RuntimeError("final utility has no creation record")
-                continue
-            created, final = (
-                evidence(role + "-created.json"),
-                evidence(role + "-final.json"),
-            )
-            evidence(role + "-console.log")
-            evidence(role + "-resources.json")
-            require_cleanup_evidence(
-                path,
-                "utility",
-                final,
-                earlier=created,
-                image=invocation["utility_image"],
-            )
-            source = (
-                invocation["source_volume"]["Name"]
-                if role == "backup"
-                else invocation["restore_volume"]
-            )
-            legacy = (
-                run_id == LEGACY_PERMISSION_CASE
-                and role == "backup"
-                and result["passed"] is False
-                and final["state"]["ExitCode"] == 123
-                and invocation["source_sha256"]["cold_storage.py"] == LEGACY_SOURCE
-            )
-            specs.append(
-                {
-                    "role": role,
-                    "final": final,
-                    "name": "iceberg-cold-" + uuid.UUID(run_id).hex + "-" + role,
-                    "mounts": [
-                        ("bind", str(path), "/backup", True),
-                        (
-                            "volume",
-                            source,
-                            "/source" if role == "backup" else "/restore",
-                            role == "restore",
-                        ),
-                    ],
-                    "legacy": legacy,
-                }
-            )
-        if not specs:
-            raise RuntimeError("no recorded utilities to clean")
-        label, value = cold.LABEL, run_id
-        retained = [invocation["source_volume"]["Name"], invocation["restore_volume"]]
-        retained_expected = {retained[0]: invocation["source_volume"]}
-        if (path / "restore-volume.json").exists():
-            restored = evidence("restore-volume.json")
-            if restored["Name"] != retained[1]:
-                raise RuntimeError("checkpoint restore volume name differs")
-            retained_expected[retained[1]] = restored
-    if len({s["final"]["id"] for s in specs}) != len(specs):
-        raise RuntimeError("duplicate recorded container identity")
-    if query in retained:
-        raise RuntimeError("temporary volume overlaps retained database storage")
-    return {
-        "path": path,
-        "mode": mode,
-        "label": label,
-        "value": value,
-        "specs": specs,
-        "query": query,
-        "network": network,
-        "retained": retained,
-        "retained_expected": retained_expected,
-        "artifacts": artifacts,
-    }
+        request.update(checkpoint=checkpoint, restored=restored)
+    selected = run_evidence_checker(
+        ["--check-cold-cleanup-plan", str(path)], request=request
+    )
+    if mode == "readback":
+        invocation = selected.pop("invocation")
+        image = storage_image(path, parent, checkpoint, restored, invocation)
+        if selected.pop("storage_image") != image:
+            raise RuntimeError("cleanup plan storage image differs from the registered transition")
+    selected["path"] = path
+    return selected
 
 
 def validate_container(raw, spec, selected):

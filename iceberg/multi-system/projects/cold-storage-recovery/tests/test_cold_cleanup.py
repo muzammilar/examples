@@ -11,6 +11,9 @@ import uuid
 
 import cold_cleanup as subject
 
+LEGACY_PERMISSION_CASE = "710e92e7-1532-4081-b1fa-d1024e8d0a90"
+LEGACY_SOURCE = "7c88893da5b48558e32ef23f0d9997bbf7cbf1f357cb91228fc1ee41dd1f83b7"
+
 
 def record(number=1, exit_code=0):
     return {
@@ -152,7 +155,11 @@ class CleanupSafety(unittest.TestCase):
         raw["Image"] = "sha256:" + "b" * 64
         with self.assertRaises(RuntimeError):
             subject.validate_container(raw, spec, selected)
-        for invalid in ("local/storage:latest", "local/storage@sha256:" + "b" * 64):
+        for invalid in (
+            "local/storage:latest",
+            "local/storage@sha256:" + "b" * 64,
+            "local/storage\t@" + expected,
+        ):
             compose["services"]["storage"]["image"] = invalid
             self.write("compose.json", compose)
             with self.subTest(image=invalid), self.assertRaises(RuntimeError):
@@ -232,12 +239,53 @@ class CleanupSafety(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.selected()
 
+    def test_plan_hashes_exact_export_and_refuses_linked_sidecar(self):
+        selected = self.selected()
+        proof = next(self.path.glob("recovery-*/verifications/*/verified.json"))
+        path = proof.with_name("duckdb-rows.csv")
+        self.assertEqual(
+            selected["artifacts"][str(path.relative_to(self.path))],
+            hashlib.sha256(path.read_bytes()).hexdigest(),
+        )
+        proof.with_name("unowned-rows.csv").symlink_to(path)
+        with self.assertRaisesRegex(RuntimeError, "symlinked evidence"):
+            self.selected()
+
+    def test_saved_proof_must_preserve_exact_json_types(self):
+        result = json.loads((self.path / "result.json").read_text())
+        result["verification"]["snapshot"] = 9007199254740992
+        self.write("result.json", result)
+        proof = next(self.path.glob("recovery-*/verifications/*/verified.json"))
+        proof.write_text(
+            json.dumps(result["verification"] | {"snapshot": 9007199254740992.0})
+        )
+        with self.assertRaisesRegex(RuntimeError, "saved native verification differs"):
+            self.selected()
+
+    def test_raw_nul_cannot_end_json_evidence_early(self):
+        path = self.path / "result.json"
+        path.write_bytes(path.read_bytes() + b"\0ignored truncated tail")
+        with self.assertRaisesRegex(RuntimeError, "NUL in cleanup JSON evidence"):
+            self.selected()
+
     def test_symlinked_or_foreign_results_path_is_rejected(self):
         alias = self.path.parent / "alias"
         alias.symlink_to(self.path, target_is_directory=True)
         for path in (alias, self.root / "outside"):
             with self.subTest(path=path), self.assertRaises(RuntimeError):
                 subject.owned(path)
+
+    def test_checkpoint_reference_cannot_normalize_away_a_link(self):
+        foreign = self.root / "foreign"
+        foreign.mkdir()
+        (self.root / "results/alias").symlink_to(foreign, target_is_directory=True)
+        invocation = json.loads((self.path / "invocation.json").read_text())
+        invocation["checkpoint"] = (
+            f"results/alias/../cold-storage/{self.checkpoint_id}"
+        )
+        self.write("invocation.json", invocation)
+        with self.assertRaisesRegex(RuntimeError, "checkpoint reference contains a parent"):
+            self.selected()
 
     def test_exact_runtime_labels_image_start_caps_and_mounts_required(self):
         selected = self.selected()
@@ -477,7 +525,7 @@ class CleanupSafety(unittest.TestCase):
         path = (
             self.checkpoint
             if not legacy
-            else self.checkpoint.parent / subject.LEGACY_PERMISSION_CASE
+            else self.checkpoint.parent / LEGACY_PERMISSION_CASE
         )
         path.mkdir(exist_ok=True)
         run_id = path.name
@@ -488,7 +536,7 @@ class CleanupSafety(unittest.TestCase):
                 "restore_volume": "iceberg-cold-" + uuid.UUID(run_id).hex,
                 "source_volume": {"Name": "original"},
                 "utility_image": record()["image_id"],
-                "source_sha256": {"cold_storage.py": subject.LEGACY_SOURCE},
+                "source_sha256": {"cold_storage.py": LEGACY_SOURCE},
             },
             path,
         )
@@ -524,6 +572,14 @@ class CleanupSafety(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(RuntimeError):
                 subject.plan(path, "checkpoint")
             file.write_bytes(data)
+
+    def test_checkpoint_restore_cannot_alias_the_source_volume(self):
+        path = self.checkpoint_fixture()
+        invocation = json.loads((path / "invocation.json").read_text())
+        invocation["source_volume"]["Name"] = invocation["restore_volume"]
+        self.write("invocation.json", invocation, path)
+        with self.assertRaisesRegex(RuntimeError, "overlaps source volume"):
+            subject.plan(path, "checkpoint")
 
     def test_checkpoint_capabilities_accept_native_prefix_but_no_extra_power(self):
         path = self.checkpoint_fixture()
