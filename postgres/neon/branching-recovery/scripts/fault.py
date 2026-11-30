@@ -8,6 +8,7 @@ import sys
 import time
 
 from live_observer import LiveObserver
+from production_observations import require_reporter
 
 mode = sys.argv[1]
 if mode not in ("process", "disk", "compute", "cache"):
@@ -21,6 +22,7 @@ if mode == "process":
     if target not in ("sk0", "sk1", "sk2"):
         raise ValueError("FAULT_SERVICE must be sk0, sk1 or sk2")
 compose = ["docker", "compose", "--profile", "workload"]
+reporter_sha = require_reporter()
 
 
 def run(*args, capture=False):
@@ -118,7 +120,9 @@ if not survivors or any(
     raise RuntimeError("unexpected project membership before fault")
 
 observer = LiveObserver(
-    case, [*compose, "run", "--rm", "-e", "FAULT_CASE=" + case, "observer", "watch"]
+    case,
+    [*compose, "run", "--rm", "-e", "FAULT_CASE=" + case, "observer", "watch"],
+    reporter_sha=reporter_sha,
 )
 
 log = (root / (case + "-load.log")).open("w")

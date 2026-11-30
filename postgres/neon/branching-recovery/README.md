@@ -110,6 +110,15 @@ The Go producer attempts 100-row COPY transactions with a 100 ms pause, bounded
 connection/statement timeouts and unique IDs. It does not blindly replay ambiguous
 mutations. An external fsynced journal records attempts, ACKs, errors and flush LSNs.
 Post-recovery progress requires three new acknowledged batches before stopping.
+
+The four fault entry points build the shared Rust phase reporter with Cargo
+before touching Compose. The tracked source links point to the common
+GreptimeDB reporter and the Neon host bridge. This example builds its own
+binary under `.build/observation-report` and pins it across the fault.
+`make check-observation-report` runs offline checks. The Rust reporter matched
+all five retained reports covering 133,600 acknowledged rows and 1,874 live
+reads. All 21 retained artifact hashes matched, including the previous failed
+compute attempt. No Compose fault was rerun for the reporter migration.
 Independent verification checks every payload and historical ACK and rejects partial
 COPY transactions, including partially visible ambiguous transactions. This bounded
 fault load is not a throughput benchmark.

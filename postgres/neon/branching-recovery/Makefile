@@ -74,3 +74,26 @@ docker-down:
 # Local build context is generated from the tracked source link.
 clean-build:
 	rm -rf .build
+
+CARGO ?= cargo
+override OBSERVATION_SOURCE := scripts/observation-report
+override OBSERVATION_BUILD := .build/observation-report
+override OBSERVATION_LINK := ../../../../greptimedb/docker-compose-cluster/scripts/observation-report
+override OBSERVATION_BRIDGE := ../../kubernetes-statefulset/scripts/production_observations.py
+
+.PHONY: guard-observation-build build-observation-report check-observation-report
+failover disk-failure chaos-compute compute-replacement: build-observation-report
+guard-observation-build:
+	@test "$$(readlink "$(OBSERVATION_SOURCE)")" = "$(OBSERVATION_LINK)" && test "$$(readlink scripts/production_observations.py)" = "$(OBSERVATION_BRIDGE)" || { echo 'Expected the tracked observation reporter source links' >&2; exit 1; }
+	@test ! -L .build && test ! -L "$(OBSERVATION_BUILD)" || { echo 'Observation reporter build paths must be real directories' >&2; exit 1; }
+	@source=$$(cd "$(OBSERVATION_SOURCE)" && pwd -P) && test "$$source" = "$$(cd ../../.. && pwd -P)/greptimedb/docker-compose-cluster/scripts/observation-report" || { echo 'Observation source escaped the checkout' >&2; exit 1; }
+	@for directory in "$(OBSERVATION_SOURCE)/" "$(OBSERVATION_BUILD)"; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo "Refuse linked reporter contents in $$directory" >&2; exit 1; }; \
+	done
+build-observation-report: guard-observation-build
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
+check-observation-report: build-observation-report
+	$(CARGO) fmt --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" -- --check
+	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)" -- -D warnings
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
+	python3 -m unittest discover -s tests -p 'test_production_observations.py'
