@@ -182,16 +182,35 @@ bool group_stopped(pid_t pid, Clock::time_point end) {
   } while (Clock::now() < end);
   return exited(pid) && no_live_group(pid);
 }
+bool fence_group(pid_t pid, std::chrono::milliseconds grace,
+                  GroupStop stop = GroupStop::bounded) {
+  for (;;) {
+    try {
+      signal_group(pid, SIGKILL);
+      if (group_stopped(pid, Clock::now() + grace))
+        return true;
+    } catch (...) {
+      if (stop == GroupStop::bounded)
+        throw;
+      // Observation/signaling errors cannot authorize releasing owned disks.
+      termination_requested.store(true, std::memory_order_relaxed);
+    }
+    if (stop == GroupStop::bounded)
+      return false;
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+}
 class Child {
   pid_t pid_;
+  GroupStop stop_;
 
 public:
-  explicit Child(pid_t pid) : pid_(pid) {}
+  explicit Child(pid_t pid, GroupStop stop = GroupStop::bounded)
+      : pid_(pid), stop_(stop) {}
   ~Child() {
     if (pid_ > 0) {
       try {
-        signal_group(pid_, SIGKILL);
-        if (group_stopped(pid_, Clock::now() + std::chrono::seconds(2))) {
+        if (fence_group(pid_, std::chrono::seconds(2), stop_)) {
           int status;
           while (::waitpid(pid_, &status, WNOHANG) < 0 && errno == EINTR) {
           }
@@ -219,6 +238,64 @@ void observe_signals() {
 bool interrupted() {
   return termination_requested.load(std::memory_order_relaxed);
 }
+int supervise_console(const std::vector<std::string> &argv,
+                      std::chrono::milliseconds shutdown_grace) {
+  observe_signals();
+  if (interrupted())
+    throw std::runtime_error("controller interrupted; no console child will start");
+  if (argv.empty() || argv.front().empty() || shutdown_grace.count() <= 0)
+    throw std::invalid_argument("invalid console argv/shutdown grace");
+  std::vector<char *> arguments;
+  for (const auto &argument : argv) {
+    if (argument.find('\0') != std::string::npos)
+      throw std::invalid_argument("NUL in console argument");
+    arguments.push_back(const_cast<char *>(argument.c_str()));
+  }
+  arguments.push_back(nullptr);
+  Spawn setup;
+  checked(posix_spawnattr_setflags(&setup.attributes, POSIX_SPAWN_SETPGROUP),
+          "console process group flags");
+  checked(posix_spawnattr_setpgroup(&setup.attributes, 0),
+          "console process group");
+  // Never clear the shared interruption flag between preparation and spawn.
+  if (interrupted())
+    throw std::runtime_error("controller interrupted; no console child will start");
+  pid_t pid = -1;
+  checked(posix_spawnp(&pid, arguments[0], nullptr, &setup.attributes,
+                       arguments.data(), environ),
+          "spawn console child");
+  std::exception_ptr error;
+  try {
+    while (!exited(pid) && !interrupted())
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    if (interrupted()) {
+      signal_group(pid, SIGTERM);
+      const auto end = Clock::now() + shutdown_grace;
+      // Leader exit does not shorten descendants' termination grace.
+      while (Clock::now() < end)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+  } catch (...) {
+    error = std::current_exception();
+  }
+  // A VM caller may hold disk ownership. Never release it after merely trying
+  // SIGKILL: retain the unreaped leader and retry until group stop is proven.
+  // Kernel-uninterruptible processes or unverifiable membership can hold this
+  // supervisor indefinitely; the owner must not be silently unlocked.
+  (void)fence_group(pid, std::chrono::seconds(2), GroupStop::required);
+  int status = 0;
+  pid_t reaped;
+  do {
+    reaped = ::waitpid(pid, &status, 0);
+  } while (reaped < 0 && errno == EINTR);
+  if (reaped != pid)
+    failed("reap fenced console child");
+  if (error)
+    std::rethrow_exception(error);
+  if (interrupted())
+    return 130;
+  return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
 Environment local_docker_environment(const fs::path &evidence,
                                      const std::string &endpoint) {
   if (!endpoint.starts_with("unix:///") ||
@@ -242,7 +319,8 @@ Environment local_docker_environment(const fs::path &evidence,
           {"AWS_EC2_METADATA_DISABLED", "true"}};
 }
 json command(const std::vector<std::string> &argv, const fs::path &evidence,
-             CommandDeadline deadlines, const Environment &overrides) {
+             CommandDeadline deadlines, const Environment &overrides,
+             GroupStop stop) {
   observe_signals();
   if (interrupted())
     throw std::runtime_error(
@@ -306,6 +384,7 @@ json command(const std::vector<std::string> &argv, const fs::path &evidence,
   const auto spawn_error =
       posix_spawnp(&pid, arguments[0], &setup.files, &setup.attributes,
                    arguments.data(), environment_pointers.data());
+  Child child(spawn_error ? -1 : pid, stop);
   const auto spawn_ended = now_ns();
   json result{{"spawn_started_ns", spawn_started},
               {"spawn_ended_ns", spawn_ended},
@@ -323,7 +402,6 @@ json command(const std::vector<std::string> &argv, const fs::path &evidence,
   if (spawn_error) {
     result["spawn_error"] = std::generic_category().message(spawn_error);
   } else {
-    Child child(pid);
     result["pid"] = pid;
     auto ready = wait_until(pid, Clock::now() + deadlines.execution, true);
     if (!ready) {
@@ -340,9 +418,8 @@ json command(const std::vector<std::string> &argv, const fs::path &evidence,
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
       }
     }
-    signal_group(pid, SIGKILL);
+    ready = fence_group(pid, deadlines.kill_grace, stop);
     result["group_signals"].push_back("SIGKILL");
-    ready = group_stopped(pid, Clock::now() + deadlines.kill_grace);
     result["group_fenced"] = ready;
     if (ready) {
       int status = 0;

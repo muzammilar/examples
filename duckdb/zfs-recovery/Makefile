@@ -132,3 +132,13 @@ native-host-check: native-host-build
 native-fixture-identity: native-host-build
 	@test -n "$(EVIDENCE)" || { echo 'Set EVIDENCE=.build/host-control/fixture-<unique-id> and DUCKLAB_DOCKER_HOST=unix:///local/docker.sock'; exit 1; }
 	.build/host-control/ducklab-host fixture-identity "$(EVIDENCE)"
+
+# Opt-in offline draft controls only; never starts QEMU or changes entrypoints.
+.PHONY: native-boot-check
+native-boot-check:
+	@test ! -L .build && test ! -L .build/vm-boot || { echo 'Refuse linked VM boot build path'; exit 1; }
+	@mkdir -p .build/vm-boot
+	@test "$$(cd .build/vm-boot && pwd -P)" = "$$(pwd -P)/.build/vm-boot" || { echo 'VM boot build escaped owned space'; exit 1; }
+	cmake -S vm-boot -B .build/vm-boot -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+	cmake --build .build/vm-boot --parallel 1
+	ctest --test-dir .build/vm-boot --output-on-failure

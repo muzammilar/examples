@@ -59,6 +59,11 @@ in flight to observe replication and failure; a tiny smoke test cannot establish
 that behavior. Successful batches are journaled and fsynced outside both guests.
 Failed requests have ambiguous outcomes and are recorded without blind retries.
 
+The [C++ VM boot draft](vm-boot/) passed four offline CTests on ARM64 macOS,
+including process-group fencing and interruption handoff. This lab still boots
+through Python. Linux build, fresh and retained guest boot, and recovery
+qualification for the C++ path remain pending.
+
 ## Topology and ownership
 
 ```text
