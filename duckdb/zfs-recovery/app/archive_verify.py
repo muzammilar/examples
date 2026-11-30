@@ -16,40 +16,75 @@ import history
 import lab
 
 
-PROCESS_PROBE = r"""import json,os,signal,time
+PROCESS_PROBE = r"""import json
+import os
+import re
+import signal
+import time
 from pathlib import Path
+
+
+def is_archive_helper(argv):
+    legacy = len(argv) > 1 and argv[1].startswith('/tmp/ducklab-archive-')
+    native = argv and re.fullmatch(r'/tmp/ducklab-archive-[0-9a-f]{32}/ducklab-archive', argv[0])
+    return legacy or bool(native)
+
+
 def observe(pid):
- try:
-  p=Path('/proc')/str(pid); fields=p.joinpath('stat').read_text().split(') ',1)[1].split()
-  return {'pid':pid,'start_ticks':fields[19],'state':fields[0],'argv':[v.decode() for v in p.joinpath('cmdline').read_bytes().split(b'\0') if v]}
- except FileNotFoundError:return None
-records=[value for p in Path('/proc').glob('[0-9]*') if (value:=observe(int(p.name)))]
-if not records:raise RuntimeError('native process listing unavailable')
-helpers=[v for v in records if len(v['argv'])>1 and v['argv'][1].startswith('/tmp/ducklab-archive-')]
-servers=[v for v in records if len(v['argv'])>1 and v['argv'][1]=='/opt/ducklab/server.py']
-selected=[v for v in helpers if v['argv']==expected] if expected else []
-if len(selected)>1:raise RuntimeError('ambiguous native helper identity')
-actions=[]
+    process = Path('/proc') / str(pid)
+    try:
+        # The executable name can itself contain a closing parenthesis and spaces.
+        fields = process.joinpath('stat').read_bytes().rsplit(b') ', 1)[1].split()
+        cmdline = process.joinpath('cmdline').read_bytes()
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    argv = cmdline.removesuffix(b'\0').split(b'\0') if cmdline else []
+    return {'pid': pid, 'start_ticks': fields[19].decode(), 'state': fields[0].decode(),
+            'argv': [os.fsdecode(arg) for arg in argv]}
+
+
+def stop_helper(before):
+    pid = before['pid']
+    try:
+        descriptor = os.pidfd_open(pid)
+    except ProcessLookupError:
+        return None
+    try:
+        current = observe(pid)
+        if current is None:
+            return None
+        if current['start_ticks'] != before['start_ticks'] or current['argv'] != before['argv']:
+            raise RuntimeError('native helper identity changed')
+        try:
+            signal.pidfd_send_signal(descriptor, signal.SIGTERM)
+        except ProcessLookupError:
+            return None
+    finally:
+        os.close(descriptor)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        after = observe(pid)
+        if after is None or after['start_ticks'] != before['start_ticks'] or after['state'] == 'Z':
+            return {'before': before, 'after': after, 'signal': 'SIGTERM via pidfd'}
+        time.sleep(.1)
+    raise RuntimeError('native helper failed to stop')
+
+
+records = [value for process in Path('/proc').glob('[0-9]*') if (value := observe(int(process.name)))]
+if not records:
+    raise RuntimeError('native process listing unavailable')
+helpers = [value for value in records if is_archive_helper(value['argv'])]
+servers = [value for value in records if value['argv'][1:2] == ['/opt/ducklab/server.py']]
+selected = [value for value in helpers if value['argv'] == expected]
+if len(selected) > 1:
+    raise RuntimeError('ambiguous native helper identity')
+actions = []
 if terminate:
- for before in selected:
-  try:
-   descriptor=os.pidfd_open(before['pid'])
-  except ProcessLookupError:continue
-  try:
-   current=observe(before['pid'])
-   if current is None:continue
-   if current['start_ticks']!=before['start_ticks'] or current['argv']!=before['argv']:raise RuntimeError('native helper identity changed')
-   try:signal.pidfd_send_signal(descriptor,signal.SIGTERM)
-   except ProcessLookupError:pass
-  finally:os.close(descriptor)
-  deadline=time.monotonic()+10
-  while time.monotonic()<deadline:
-   after=observe(before['pid'])
-   if after is None or after['start_ticks']!=before['start_ticks'] or after['state']=='Z':break
-   time.sleep(.1)
-  else:raise RuntimeError('native helper failed to stop')
-  actions.append({'before':before,'after':after,'signal':'SIGTERM via pidfd'})
-print(json.dumps({'helpers':helpers,'servers':servers,'termination':actions,'healthy_proc_listing':bool(records),'expected':expected,'fenced':terminate}))
+    for value in selected:
+        if action := stop_helper(value):
+            actions.append(action)
+print(json.dumps({'helpers': helpers, 'servers': servers, 'termination': actions,
+                  'healthy_proc_listing': True, 'expected': expected, 'fenced': terminate}))
 """
 
 
@@ -89,8 +124,9 @@ def fences():
     return {"passed": True, "nodes": observations}
 
 
-def native_job(root, token, arguments, timeout=600):
-    mode = arguments[2]
+def native_job(root, token, mode, arguments, timeout=600):
+    if mode not in ("recover", "export"):
+        raise ValueError("unexpected native archive job mode")
     history.save(
         root / ("native-job-" + token + "-" + mode + ".json"),
         {"argv": arguments, "utc_ns": time.time_ns()},
@@ -147,7 +183,7 @@ def native_clone_exports(root, dataset, tables):
         f"zfs snapshot {snapshot}; zfs clone -o readonly=off {snapshot} {clone}",
     )
     recovered = native_job(
-        root, token, ["/opt/venv/bin/python", helper, "recover", path, output]
+        root, token, "recover", ["/opt/venv/bin/python", helper, "recover", path, output]
     )
     if set(recovered["tables"]) != set(tables):
         raise RuntimeError(
@@ -155,7 +191,7 @@ def native_clone_exports(root, dataset, tables):
         )
     lab.ssh("primary", "zfs set readonly=on " + clone)
     exported = native_job(
-        root, token, ["/opt/venv/bin/python", helper, "export", path, output, *tables]
+        root, token, "export", ["/opt/venv/bin/python", helper, "export", path, output, *tables]
     )
     expected_sources = {
         name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest()

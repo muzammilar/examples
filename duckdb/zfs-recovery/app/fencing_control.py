@@ -42,7 +42,7 @@ arguments = [
     output,
 ]
 try:
-    archive_verify.native_job(root, token, arguments, timeout=10)
+    archive_verify.native_job(root, token, "export", arguments, timeout=10)
 except subprocess.TimeoutExpired:
     pass
 else:

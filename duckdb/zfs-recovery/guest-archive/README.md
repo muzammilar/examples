@@ -56,6 +56,11 @@ recomputes the digests on configure. Build-only regeneration follows file
 timestamps, so a receiver must compare the emitted digests with its expected
 source manifest.
 
+An isolated Linux process test verified that the guest controller recognizes
+both helper command lines and stops an exact match through pidfd. Duplicate
+matches and a near-miss path received no signal. The test also checked empty
+arguments and a process name containing a closing parenthesis.
+
 Guest integration still needs the packaged runtime and source receipt wired into
 the ZFS clone, fencing and recovery paths. The read-only directory control used
 regular filesystem permissions in an isolated ARM64 Linux container.
