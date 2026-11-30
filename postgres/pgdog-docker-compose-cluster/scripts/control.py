@@ -15,6 +15,7 @@ import tomllib
 import uuid
 
 from report import observations, timestamp
+from shard_observations import require_reporter
 
 PROJECT = "postgres-pgdog-pooling"
 ROOT = Path("results")
@@ -493,6 +494,7 @@ def snapshot():
 
 
 def scenario(mode):
+    require_reporter()
     validate_routing_config()
     folder, config = fixture()
     # Do not allow a later fault to conceal already missing historical ACKs.
@@ -821,6 +823,7 @@ def main():
         ):
             scenario(mode)
         elif mode == "compare-pools":
+            require_reporter()
             original = current_pool()
             os.environ["WORKERS"] = "64"
             prefix = os.environ.get("RUN_ID")

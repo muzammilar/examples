@@ -1,0 +1,1 @@
+../../../postgres/customer-sharding/scripts/shard_observations.py
