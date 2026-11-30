@@ -38,6 +38,7 @@ reference backend, not Tigris, AWS S3, or a replicated SlateDB cluster.
 | `config/backend-contract.json` | Checked-in guarantees, limits and reference client settings |
 | `scripts/lab.sh` | Owned lifecycle, actor supervision, fault proof, verification and guarded teardown |
 | `scripts/observe.py`, `scripts/resource_report.py` | Tracked symlinks to stateless Docker counter adapters; no sibling lab execution or state |
+| `report-curator/` | Rust reduction of retained case and resource evidence |
 | `reports/` | Curated measured summaries; raw histories, logs and builds stay ignored in `results/` |
 
 The prerequisite runs two independent processes against the same conditional
@@ -124,6 +125,27 @@ No custom compactor or cache implementation is introduced.
 Failed cases block normal teardown and remain on disk for investigation. Successful
 teardown archives only verified source histories under ignored `results/retired/`;
 compact reports belong in Git. Avoid concurrent heavyweight labs during timing.
+
+### Offline report replay
+
+`make report` builds the local curator with Rust 1.98 or newer and prints JSON
+to stdout. It reads this example's existing `results/` and calls the shared
+Python resource analyzer for Docker counters. Redirect stdout to an ignored
+file when a saved replay is needed. The tracked qualification stays intact.
+`make check-report` runs formatting, offline tests and Clippy with cached dependencies.
+
+The Rust replay matched every JSON value in the Python output and tracked
+qualification across eight saved cases and ten resource windows. The explicit
+failed case, missing historical source identities and separate verification
+counter captures were retained. Historical source manifests describe files;
+without a captured source-container receipt they cannot identify an image.
+Eight Rust checks passed. This was offline replay of existing witnesses.
+
+The replay preserves the historical resource arithmetic. The shared analyzer
+reported zero mean memory for one verifier with no memory sample. One missing
+final reader sample lowered its reported mean from 21,917,013 bytes over the
+available samples to 20,763,486 bytes, and produced three apparent counter
+resets. Treat those specific measurements as incomplete.
 
 Upstream references: [versioned native source](https://github.com/slatedb/slatedb/tree/v0.18.1/slatedb/src),
 [SeaweedFS tagged source](https://github.com/seaweedfs/seaweedfs/tree/4.55).

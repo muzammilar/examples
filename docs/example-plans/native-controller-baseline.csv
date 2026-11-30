@@ -79,7 +79,7 @@ seaweedfs/filesystem-cluster,14,1985,1847,Rust,planned,0
 seaweedfs/s3-cluster,16,2072,1908,Rust,planned,0
 slatedb/kubernetes-application,12,2456,2253,Rust,complete,2456
 slatedb/single-node,4,239,216,C++,complete,239
-slatedb/writer-fencing,2,303,278,Rust,planned,0
+slatedb/writer-fencing,2,303,278,Rust,complete,303
 spark/docker-compose-cluster,5,339,314,Python,planned,0
 spark/kubernetes-operator,9,756,672,Python,planned,0
 spark/single-node,5,325,294,Python,planned,0

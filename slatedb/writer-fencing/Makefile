@@ -26,6 +26,21 @@ test-production:
 	$(MAKE) failover
 	$(MAKE) test
 
-.PHONY: report
-report:
-	$(PYTHON) scripts/curate.py
+CARGO ?= cargo
+override REPORT_TARGET := .build/report-curator
+REPORT_MANIFEST := report-curator/Cargo.toml
+.PHONY: guard-report-build build-report check-report report
+guard-report-build:
+	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Report build paths must be real directories'; exit 1; }
+	@if [ -d "$(REPORT_TARGET)" ]; then \
+	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Report build contains a linked path'; exit 1; }; \
+	fi
+build-report: guard-report-build
+	@$(CARGO) build --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+check-report: guard-report-build
+	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
+report: build-report
+	@"$(REPORT_TARGET)/debug/slatedb-fencing-report" "$(PYTHON)"
