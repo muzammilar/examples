@@ -88,6 +88,26 @@ ignored `.build/tools` before Docker builds. The example does not execute a
 sibling Makefile or use its generated state. `results/recovery` preserves the new
 witnesses separately from historical `results/verified` measurements.
 
+### Saved report
+
+`make report RESULTS_DIR=results/<fixture>` replays a saved fixture and prints
+JSON to stdout. It uses Cargo/Rust 1.98+ and the same Python native identity
+validator as the live controller. `make unit-test` includes the Rust report
+controls. Run `make check-report-native` for just those controls, formatting and
+Clippy with cached locked crates. Replay needs no running lab and leaves the
+saved evidence intact.
+
+The Rust report matched the previous Python output for both retained fixtures.
+The current fixture held **1,069 verified objects and 321 deep-scrubbed PGs**.
+The four-fault archive `76b09b1877624bf887316bb3e284b485` held **13,583 verified
+objects, 10,319 write ACKs and 321 deep-scrubbed PGs**. The report cross-checks
+the OSD-to-host map against the same fixture identity. The before and after
+scrub ledgers must agree by PG ID. Their unique count must match Ceph status
+and settled pool totals, and each recorded scrub timestamp must advance with
+zero scrub errors. Tests
+reject missing PGs, foreign host assignments, malformed timestamps and stale
+witnesses.
+
 ## Independent traffic follow-up (2026-11-17)
 
 All four separate core fault cases passed with the default 32 KiB
@@ -441,8 +461,8 @@ ceph/s3-cluster/
   witness.py
   prefix_readback.py
   cold_reopen.py
-  report.py                 # saved evidence only
-  test_{capacity,native_state,reader,traffic,teardown,report}.py
+  scripts/report-curator/   # Rust offline evidence replay
+  test_{capacity,native_state,reader,traffic,teardown}.py
   prepare_build.py
   docker/Dockerfile.tools
   s3-workload -> ../../object-storage/client

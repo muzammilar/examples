@@ -3,7 +3,7 @@ cedardb/backup-recovery,5,2038,1930,C++,complete,2038
 cedardb/backup-recovery/projects/analytical-contention,4,1014,964,C++,complete,1014
 cedardb/backup-recovery/projects/transactional-mutations,6,2212,2114,C++,complete,2212
 ceph/filesystem-ha,40,4619,4282,Rust,planned,0
-ceph/s3-cluster,21,2699,2460,Rust,planned,0
+ceph/s3-cluster,21,2699,2460,Rust,partial,189
 clickhouse/iceberg,4,1543,1410,Python,planned,0
 clickhouse/s3-tiered-storage,4,702,645,Python,planned,0
 datasets/esci,7,1372,1262,Python,planned,0

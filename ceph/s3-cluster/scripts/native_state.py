@@ -81,3 +81,12 @@ def survivors(before, after, *, guest=None, unit=None, replaced_osd=None):
                 continue
             if old != new["units"][name]:
                 raise RuntimeError("surviving native process restarted: " + name)
+
+
+if __name__ == "__main__":
+    import json
+    import sys
+
+    if sys.argv[1:] != ["identity"]:
+        sys.exit("Usage: native_state.py identity < native-state.json")
+    print(json.dumps(identities(json.load(sys.stdin)), allow_nan=False))
