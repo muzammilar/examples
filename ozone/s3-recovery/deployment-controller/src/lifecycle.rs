@@ -211,22 +211,7 @@ impl Lab {
             .as_str()
             .ok_or("immutable workload image")?
             .to_owned();
-        let observed = success(
-            self.docker(
-                &[
-                    "run",
-                    "--rm",
-                    "--network",
-                    "none",
-                    "--pull",
-                    "never",
-                    &id,
-                    "source",
-                ],
-                30,
-            )?,
-            "workload embedded source",
-        )?;
+        let observed = self.image_source(&id)?;
         if observed.trim() != workload_manifest(&self.root)?.trim() {
             return Err("Native workload image source mismatch".into());
         }
@@ -239,22 +224,7 @@ impl Lab {
     pub(crate) fn check_image(&self) -> Result<()> {
         let owner = self.ready()?;
         let id = owner["workload_image"].as_str().ok_or("workload image")?;
-        let observed = success(
-            self.docker(
-                &[
-                    "run",
-                    "--rm",
-                    "--network",
-                    "none",
-                    "--pull",
-                    "never",
-                    id,
-                    "source",
-                ],
-                30,
-            )?,
-            "workload embedded source",
-        )?;
+        let observed = self.image_source(id)?;
         if observed.trim() != workload_manifest(&self.root)?.trim() {
             return Err("Workload source/image drift".into());
         }

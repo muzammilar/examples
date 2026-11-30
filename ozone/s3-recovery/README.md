@@ -128,6 +128,14 @@ failed. A launch receipt without an ID needs explicit manual inspection and
 reconciliation. A failed case containing ACKs blocks destructive cleanup until its
 original witnesses and effects have been explicitly reconciled.
 
+Image-source probes during bootstrap and retained setup also use these managed
+tasks, with no network and an immutable image ID. Their launch receipts survive a
+Docker-client interruption. The regression suite passed **56 tests**. A fresh
+local lifecycle reconciled **32 acknowledged objects** and retained receipts for
+both successful probes. A separate Docker check found both probe IDs and all
+**12 service containers, 11 volumes and one network** absent after teardown.
+The earlier replica-check failures remain part of the recovery results above.
+
 The diagnostic controller actions `recover-direct-memory` and
 `reconfigure-before-input` retain the old correction capabilities, restricted to
 zero-ACK precondition cases and exact persistent-volume identities. They retain

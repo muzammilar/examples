@@ -8,6 +8,60 @@ use std::{
     time::Duration,
 };
 impl Lab {
+    /// Even a read-only image probe creates a daemon-side actor. Keep its launch
+    /// and immutable ID recoverable if the local Docker client is interrupted.
+    pub(crate) fn image_source(&self, image: &str) -> Result<String> {
+        let digest = image.strip_prefix("sha256:").ok_or("Immutable image ID")?;
+        if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err("Invalid immutable source-probe image ID".into());
+        }
+        let path = {
+            let _task_guard = self
+                .task_lock
+                .lock()
+                .map_err(|_| "Task ownership lock poisoned")?;
+            let name = format!("{}-source-{}", self.project, state::unique_name()?);
+            if !self.absent("container", &name)? {
+                return Err("Source-probe task name collision".into());
+            }
+            let directory = self.results.join("native-tasks");
+            state::real_tree(&directory, true)?;
+            fs::create_dir_all(&directory)?;
+            let path = directory.join(format!("{}.json", state::unique_name()?));
+            let mut task = json!({"state":"launching","name":name,"role":"source-check","args":["source"],"image":image,"at_ns":state::now()?,"checkout_root":self.root,"docker_endpoint":self.endpoint});
+            state::write_json_once(&path, &task)?;
+            let project_label = format!("com.docker.compose.project={}", self.project);
+            let id = success(
+                self.docker(
+                    &[
+                        "run",
+                        "--detach",
+                        "--name",
+                        &name,
+                        "--network",
+                        "none",
+                        "--pull",
+                        "never",
+                        "--label",
+                        &project_label,
+                        "--label",
+                        "com.docker.compose.service=source-check",
+                        image,
+                        "source",
+                    ],
+                    30,
+                )?,
+                "launch managed source probe",
+            )?;
+            let inspected = self.inspect("container", &id)?;
+            validate_task(self, &task, &inspected)?;
+            task["id"] = id.into();
+            task["state"] = "running".into();
+            state::replace_file(&path, &serde_json::to_vec_pretty(&task)?)?;
+            path
+        };
+        self.finish(&path, 30)
+    }
     pub fn admin(&self, args: &[&str]) -> Result<String> {
         let mut a = vec!["ozone"];
         a.extend(args);
@@ -173,6 +227,82 @@ fn validate_task_context(lab: &Lab, task: &Value) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn source_probe_is_receipted_before_launch_and_removed_by_exact_id() -> Result<()> {
+        let root = state::test_directory("source-probe")?;
+        let id = "a".repeat(64);
+        let image = format!("sha256:{}", "b".repeat(64));
+        state::write_json_once(
+            &root.join("inspected.json"),
+            &json!([{
+                "Id":id,"Name":"/PROBE_NAME","Image":image,
+                "Config":{"Cmd":["source"],"Labels":{"com.docker.compose.project":"fixture","com.docker.compose.service":"source-check"}},
+                "State":{"Running":false,"ExitCode":0,"OOMKilled":false}
+            }]),
+        )?;
+        let script = format!(
+            r#"#!/bin/sh
+printf '%s\n' "$*" >> calls
+case "$1 $2" in
+ 'container ls') exit 0 ;;
+ 'run --detach')
+  for value; do case "$value" in fixture-source-*) echo "$value" > name;; esac; done
+  set -- results/native-tasks/*.json
+  test -f "$1" || exit 91
+  echo '{id}' ;;
+ 'container inspect') sed "s/PROBE_NAME/$(cat name)/" inspected.json ;;
+ 'logs {id}') printf 'source-proof\n' ;;
+ 'container rm') test "$3" = '{id}' || exit 92; touch removed ;;
+ *) exit 93 ;;
+esac
+"#
+        );
+        let lab = Lab::fixture(root.clone(), &script)?;
+        assert_eq!(lab.image_source(&image)?, "source-proof");
+        assert!(root.join("removed").exists());
+        let paths = task_files(&lab.results)?;
+        assert_eq!(paths.len(), 1);
+        let receipt: Value = state::read_json(&paths[0])?;
+        assert_eq!(receipt["state"], "complete");
+        assert_eq!(receipt["id"], id);
+        assert_eq!(receipt["image"], image);
+        assert_eq!(
+            fs::read_to_string(paths[0].with_extension("stdout"))?,
+            "source-proof\n"
+        );
+        let calls = fs::read_to_string(root.join("calls"))?;
+        assert!(
+            calls
+                .contains("--network none --pull never --label com.docker.compose.project=fixture")
+        );
+        assert!(!calls.contains("--rm"));
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
+    #[test]
+    fn ambiguous_source_probe_launch_retains_original_intent_without_adoption() -> Result<()> {
+        let root = state::test_directory("source-probe-ambiguous")?;
+        let lab = Lab::fixture(
+            root.clone(),
+            "#!/bin/sh\ncase \"$1 $2\" in\n 'container ls') exit 0;;\n 'run --detach') set -- results/native-tasks/*.json; test -f \"$1\" || exit 91; touch daemon-launch; exit 70;;\n *) touch unexpected; exit 92;;\nesac\n",
+        )?;
+        assert!(
+            lab.image_source(&format!("sha256:{}", "b".repeat(64)))
+                .is_err()
+        );
+        let paths = task_files(&lab.results)?;
+        assert_eq!(paths.len(), 1);
+        let before = fs::read(&paths[0])?;
+        let receipt: Value = serde_json::from_slice(&before)?;
+        assert_eq!(receipt["state"], "launching");
+        assert!(receipt.get("id").is_none());
+        assert!(crate::diagnostics::finish_tasks(&lab).is_err());
+        assert_eq!(before, fs::read(&paths[0])?);
+        assert!(root.join("daemon-launch").exists());
+        assert!(!root.join("unexpected").exists());
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
     #[test]
     fn completed_task_rejects_endpoint_switch_before_native_calls() -> Result<()> {
         let root = state::test_directory("task-endpoint")?;
