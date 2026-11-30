@@ -499,3 +499,18 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+## Offline traffic evidence
+
+`make check-report-native` builds the host Rust reporter and tests witness
+publication. Its [shared traffic reducer](../../rustfs/s3-cluster/scripts/report-curator/src/traffic.rs)
+is exposed through a tracked symlink into this example. The Ceph build checks
+the link and compiles locally. The controller still owns Docker, RGW checks and
+native recovery.
+
+Replay matched four retained fault reports and 24 phase intervals, including
+10,319 acknowledged writes and 504 ambiguous outcomes across 10,823 attempts.
+All 20 checked input hashes stayed unchanged. Torn journals preserve the prior
+witness and produce a failed cleanup receipt with the original fault retained.
+All nine Rust controls and the same replay also passed on Linux ARM64 in a
+network-disabled container. A fresh Compose fault run remains unrun.

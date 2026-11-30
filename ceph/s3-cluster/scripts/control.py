@@ -2,19 +2,18 @@
 
 import hashlib
 import json
-import math
 import os
+import re
 import shutil
 import subprocess
 import sys
 import time
 import uuid
 from contextlib import ExitStack
-from itertools import pairwise
 from pathlib import Path
 
-from native_state import REPORTER, identities, require_reporter, survivors
-from witness import attempted_objects, records
+from native_state import REPORTER, identities, require_reporter, run_report, survivors
+from witness import attempted_objects
 from witness_archive import archive_oracles
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,17 +92,7 @@ def check_survivors(before, after, target):
 
 
 def history():
-    values = []
-    seen = set()
-    for case in sorted(BASE.glob("fault-*")):
-        if not case.is_dir():
-            continue
-        for value in attempted_objects(records(case / "churn.jsonl")):
-            key = value["object"]["key"]
-            if key in seen:
-                raise RuntimeError("repeated object across histories: " + key)
-            seen.add(key)
-            values.append(value)
+    values = run_report(("--traffic-history", BASE), timeout=120)
     save(BASE / "fault-history.json", values)
     return values
 
@@ -144,60 +133,132 @@ def progress(directory, processes, since, seconds=60):
     raise RuntimeError("no live read/write progress within bounded wait")
 
 
-def distributions(events):
-    result = {"count": len(events)}
-    if not events:
-        return result
-    values = sorted(e["seconds"] * 1000 for e in events)
-    result |= {
-        f"p{p}_ms": values[math.ceil(len(values) * p / 100) - 1] for p in [50, 99]
-    }
-    result["max_ms"] = values[-1]
-    return result
-
-
 def report(directory):
-    marks = records(directory / "phases.jsonl")
-    reads = records(directory / "reader.jsonl")
-    writes = [r for r in records(directory / "churn.jsonl") if r["stage"] != "attempt"]
-    sections = {}
-    for begin, end in pairwise(marks):
-        duration = end["time"] - begin["time"]
-        section = {"seconds": duration}
-        for stage, events in [
-            ("ack", writes),
-            ("ambiguous", writes),
-            ("get", reads),
-            ("get_error", reads),
-        ]:
-            subset = [
-                e
-                for e in events
-                if e["stage"] == stage and begin["time"] <= e["time"] < end["time"]
-            ]
-            section[stage] = distributions(subset) | {
-                "ops_per_second": len(subset) / duration
-            }
-        sections[begin["phase"]] = section
-    success_times = [marks[0]["time"]] + [
-        r["time"] for r in reads if r["stage"] == "get"
-    ]
-    history_values = history()
-    return {
-        "phases": sections,
-        "writer": {
-            s: sum(r["stage"] == s for r in writes) for s in ["ack", "ambiguous"]
-        },
-        "reader": {
-            s: sum(r["stage"] == s for r in reads)
-            for s in ["get", "get_error", "wrong"]
-        },
-        "longest_read_completion_gap_seconds": max(
-            b - a for a, b in pairwise(success_times)
-        ),
-        "cumulative_ack_objects": sum(v["acked"] for v in history_values),
-        "histories": len([p for p in BASE.glob("fault-*") if p.is_dir()]),
-    }
+    if directory.parent != BASE:
+        raise RuntimeError("report must select a direct fault history")
+    evidence = run_report(("--traffic-report", BASE, directory.name), timeout=120)
+    save(BASE / "fault-history.json", evidence["history"])
+    return evidence["report"]
+
+
+def finish_fault(case, *, passed, errors, primary_error, writer_stopped=True):
+    if writer_stopped:
+        try:
+            history()
+        except Exception as error:
+            errors.append("writer history reconciliation failed: " + str(error))
+    else:
+        errors.append("writer may still be running; retained the previous history")
+
+    detail = "cleanup failed: " + "; ".join(errors) if errors else None
+    if primary_error is not None and detail is not None:
+        primary_error.add_note(detail)
+    try:
+        save(
+            case / "status.json",
+            {"passed": passed and detail is None, "cleanup_errors": errors},
+        )
+    except Exception as error:
+        if primary_error is None:
+            raise
+        primary_error.add_note("could not save final fault status: " + str(error))
+    if detail is not None and primary_error is None:
+        raise RuntimeError(detail)
+
+
+def fault_actor(name):
+    output = run(
+        [
+            "docker", "ps", "--all", "--no-trunc", "--filter", "name=" + name,
+            "--format", "{{.ID}} {{.Names}}",
+        ],
+        timeout=15,
+    )
+    matches = []
+    for line in output.splitlines():
+        identifier, names = line.split()
+        if name in names.split(","):
+            matches.append(identifier)
+    if not matches:
+        return None
+    (identifier,) = matches
+    if not re.fullmatch(r"[0-9a-f]{64}", identifier):
+        raise RuntimeError("invalid full actor container ID")
+    (actor,) = json.loads(run(["docker", "container", "inspect", identifier], timeout=15))
+    labels = actor["Config"]["Labels"] or {}
+    if (
+        actor["Id"] != identifier
+        or actor["Name"] != "/" + name
+        or labels.get("com.docker.compose.project") != PROJECT
+        or labels.get("com.docker.compose.service") != "tools"
+        or labels.get("com.docker.compose.oneoff") != "True"
+    ):
+        raise RuntimeError("actor does not belong to this Compose project")
+    return actor
+
+
+def actor_stopped(actor):
+    if actor is None:
+        return True
+    state = actor["State"]
+    return (
+        state["Status"] in {"exited", "dead"}
+        and state["Running"] is False
+        and state["Pid"] == 0
+    )
+
+
+def stop_fault_actor(case, role, process, name, errors):
+    actor_errors = (
+        KeyError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError
+    )
+    status = process.poll()
+    if status is None:
+        marker = "stop-churn" if role == "writer" else "stop-reader"
+        try:
+            (case / marker).touch()
+            status = process.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            pass
+        except (OSError, RuntimeError) as error:
+            errors.append(f"{role} cooperative stop failed: {error}")
+        if status is None:
+            status = process.poll()
+    if status == 0:
+        return True
+
+    # An attached CLI can fail after a successful daemon start. Check the
+    # uniquely named one-off on the daemon before treating its journal as final.
+    actor = None
+    try:
+        actor = fault_actor(name)
+        if not actor_stopped(actor):
+            run(["docker", "stop", "--timeout", "5", actor["Id"]], timeout=30)
+        elif status is not None:
+            return True
+    except actor_errors as error:
+        errors.append(f"{role} forced stop failed: {error}")
+
+    if status is None:
+        try:
+            status = process.wait(timeout=30)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            errors.append(f"{role} final wait failed: {error}")
+            status = process.poll()
+    if status == 0:
+        return True
+    if status is None:
+        return False
+    try:
+        final = fault_actor(name)
+        if actor is not None and final is not None and actor["Id"] != final["Id"]:
+            raise RuntimeError("actor container ID changed during cleanup")
+        if not actor_stopped(final):
+            raise RuntimeError("actor remains active on Docker")
+    except actor_errors as error:
+        errors.append(f"{role} daemon stop unconfirmed: {error}")
+        return False
+    return True
 
 
 def retire_removed_fixture():
@@ -571,20 +632,13 @@ def fault(mode):
             diagnostics(case, "after")
             passed = True
         finally:
+            primary_error = sys.exception()
             errors = []
+            writer_stopped = True
             for role, process in processes.items():
-                if process.poll() is None:
-                    (
-                        case / ("stop-churn" if role == "writer" else "stop-reader")
-                    ).touch()
-                    try:
-                        process.wait(timeout=30)
-                    except subprocess.TimeoutExpired:
-                        run(
-                            ["docker", "stop", "--timeout", "5", names[role]],
-                            timeout=30,
-                        )
-                        process.wait(timeout=30)
+                stopped = stop_fault_actor(case, role, process, names[role], errors)
+                if role == "writer":
+                    writer_stopped = stopped
             if injected and not passed:
                 try:
                     if mode == "router":
@@ -593,10 +647,13 @@ def fault(mode):
                         native(case, "fault.py", "recover", recovery_mode)
                 except (subprocess.SubprocessError, OSError, RuntimeError) as error:
                     errors.append(str(error))
-            history()
-            save(case / "status.json", {"passed": passed, "cleanup_errors": errors})
-            if errors:
-                raise RuntimeError("cleanup failed: " + "; ".join(errors))
+            finish_fault(
+                case,
+                passed=passed,
+                errors=errors,
+                primary_error=primary_error,
+                writer_stopped=writer_stopped,
+            )
 
 
 def teardown():

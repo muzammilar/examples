@@ -66,6 +66,11 @@ override REPORT_TARGET := .build/report-curator
 .PHONY: guard-report-build build-report-native check-report-native
 up verify repair failover disk-failure rebuilt-member-failure gateway-failure recover-bootstrap recover-replacement cold-reopen: build-report-native
 guard-report-build:
+	@test ! -L scripts && test ! -L scripts/report-curator && test ! -L scripts/report-curator/src || { echo 'Refuse linked report source ancestry' >&2; exit 1; }
+	@test "$$(readlink scripts/report-curator/src/traffic.rs)" = ../../../../../rustfs/s3-cluster/scripts/report-curator/src/traffic.rs || { echo 'Refuse changed traffic source link' >&2; exit 1; }
+	@shared="$$(cd ../.. && pwd -P)/rustfs/s3-cluster/scripts/report-curator/src"; \
+	  test "$$(cd "$$shared" && pwd -P)" = "$$shared" && test -f "$$shared/traffic.rs" && test ! -L "$$shared/traffic.rs" || { echo 'Refuse linked RustFS traffic source' >&2; exit 1; }
+	@links=$$(find scripts/report-curator -type l ! -path scripts/report-curator/src/traffic.rs -print -quit) && test -z "$$links" || { echo 'Refuse linked report input' >&2; exit 1; }
 	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Refuse linked report build paths' >&2; exit 1; }
 	@if test -d "$(REPORT_TARGET)"; then \
 	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
@@ -73,10 +78,11 @@ guard-report-build:
 	fi
 build-report-native: guard-report-build
 	@$(CARGO) build --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
-check-report-native: guard-report-build
+check-report-native: build-report-native
 	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
+	python3 -m unittest -v test_traffic_evidence
 repair:
 	python3 scripts/control.py repair
 recover-bootstrap:
@@ -97,8 +103,8 @@ test-production:
 	$(MAKE) rebuilt-member-failure
 	$(MAKE) gateway-failure
 	$(MAKE) verify
-unit-test: guard-report-build
+unit-test: build-report-native
 	$(RUN) unit
 	$(COMPOSE) run --rm --entrypoint python tools -m unittest -v test_traffic test_reader
-	python3 -m unittest -v test_capacity test_teardown
+	python3 -m unittest -v test_capacity test_teardown test_traffic_evidence
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"

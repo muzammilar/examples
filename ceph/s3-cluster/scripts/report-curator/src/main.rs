@@ -1,6 +1,7 @@
 //! Reconcile saved RGW witnesses and native proofs without contacting the lab.
 mod audit;
 mod identity;
+mod traffic;
 
 use serde_json::{Value, json};
 use std::{
@@ -8,7 +9,7 @@ use std::{
     env,
     fs::{self, File, Metadata},
     io::{self, BufReader, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
     time::SystemTime,
 };
 
@@ -41,7 +42,7 @@ fn counter(value: &Value) -> io::Result<u64> {
         .ok_or_else(|| invalid("Expected a nonnegative evidence count"))
 }
 
-fn regular(path: &Path) -> io::Result<Option<Metadata>> {
+fn optional_metadata(path: &Path) -> io::Result<Option<Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(info) if info.is_file() => Ok(Some(info)),
         Ok(_) => Err(invalid(format!(
@@ -54,7 +55,8 @@ fn regular(path: &Path) -> io::Result<Option<Metadata>> {
 }
 
 fn open(path: &Path) -> io::Result<File> {
-    regular(path)?.ok_or_else(|| invalid(format!("Missing evidence: {}", path.display())))?;
+    optional_metadata(path)?
+        .ok_or_else(|| invalid(format!("Missing evidence: {}", path.display())))?;
     File::open(path)
 }
 
@@ -77,7 +79,7 @@ const BAD_BODY_COUNTS: [&str; 4] = [
 
 fn modified(root: &Path, name: &str) -> io::Result<SystemTime> {
     let path = root.join(name);
-    regular(&path)?
+    optional_metadata(&path)?
         .ok_or_else(|| invalid(format!("Missing evidence timestamp: {}", path.display())))?
         .modified()
 }
@@ -85,7 +87,7 @@ fn modified(root: &Path, name: &str) -> io::Result<SystemTime> {
 fn freshness(root: &Path) -> io::Result<()> {
     let mut latest = modified(root, "fault-history.json")?;
     for name in MANIFESTS.into_iter().chain(["benchmark-attempts.json"]) {
-        if let Some(info) = regular(&root.join(name))? {
+        if let Some(info) = optional_metadata(&root.join(name))? {
             latest = latest.max(info.modified()?);
         }
     }
@@ -121,11 +123,10 @@ fn acknowledged_count(history: &[Value], required: &mut BTreeSet<String>) -> io:
     Ok(count)
 }
 
-fn saved_cases(root: &Path) -> io::Result<Vec<Value>> {
-    let mut entries = fs::read_dir(root)?.collect::<io::Result<Vec<_>>>()?;
-    entries.sort_by_key(fs::DirEntry::file_name);
+fn fault_directories(root: &Path) -> io::Result<Vec<PathBuf>> {
     let mut cases = Vec::new();
-    for entry in entries {
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
         let name = entry.file_name();
         if !name.as_encoded_bytes().starts_with(b"fault-") {
             continue;
@@ -137,10 +138,21 @@ fn saved_cases(root: &Path) -> io::Result<Vec<Value>> {
         if kind.is_symlink() {
             return Err(invalid(format!("Linked fault evidence: {name}")));
         }
-        if !kind.is_dir() {
-            continue;
+        if kind.is_dir() {
+            cases.push(entry.path());
         }
-        let directory = entry.path();
+    }
+    cases.sort_unstable();
+    Ok(cases)
+}
+
+fn saved_cases(root: &Path) -> io::Result<Vec<Value>> {
+    let mut cases = Vec::new();
+    for directory in fault_directories(root)? {
+        let name = directory
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| invalid("Non-UTF-8 fault case name"))?;
         let mut status = read(&directory.join("status.json"))?;
         if status.get("reason").and_then(Value::as_str) == Some("case not completed") {
             return Err(invalid(format!("Unfinished case {name}")));
@@ -169,7 +181,7 @@ fn summarize(root: &Path) -> io::Result<Value> {
     let mut required = BTreeSet::new();
     for name in MANIFESTS {
         let path = root.join(name);
-        if regular(&path)?.is_some() {
+        if optional_metadata(&path)?.is_some() {
             for item in array(&read(&path)?)? {
                 required.insert(string(field(item, "key")?)?.to_owned());
             }
@@ -215,6 +227,13 @@ fn summarize(root: &Path) -> io::Result<Value> {
 fn run() -> io::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let report = match args.as_slice() {
+        [flag] if flag == "--source-sha256" => {
+            let mut output = io::stdout().lock();
+            writeln!(output, "{}", env!("REPORT_SOURCE_SHA256"))?;
+            return output.flush();
+        }
+        [flag, root] if flag == "--traffic-history" => traffic::history(Path::new(root))?,
+        [flag, root, case] if flag == "--traffic-report" => traffic::report(Path::new(root), case)?,
         [mode, operation] if mode == "--native-state" => {
             const LIMIT: u64 = 2 * 1024 * 1024;
             let mut request = Vec::new();
@@ -236,7 +255,7 @@ fn run() -> io::Result<()> {
         [root] => summarize(Path::new(root))?,
         _ => {
             return Err(invalid(
-                "Usage: ceph-saved-report RESULTS_DIR | --native-state OP",
+                "Usage: ceph-saved-report ROOT | --native-state OP | --traffic-history ROOT | --traffic-report ROOT CASE",
             ));
         }
     };
