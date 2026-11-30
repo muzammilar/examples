@@ -36,8 +36,11 @@ verifier and saved results for the two-million-row hot and full runs. Each
 replay checked all 20 ACK intervals. Disposable receipt copies rejected
 missing and extra ACKs, altered body counters, wrong workload settings,
 changed extension versions or binary digests, and unsuccessful responses.
-The retained witness bytes matched their pre-replay hashes. A fresh live run
-with the new verifier remains open.
+The retained witness bytes matched their pre-replay hashes.
+
+A fresh hot-case attempt brought the local storage and ClickHouse services
+to healthy. The 8 GiB Docker disk gate stopped the run before mutation. Docker
+had 3.35 GiB free before startup. The normal teardown removed the new lab.
 
 ## Files
 
