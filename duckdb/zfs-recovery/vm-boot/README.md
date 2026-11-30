@@ -44,8 +44,10 @@ This avoids relying on QEMU preserving an unrelated inherited lock descriptor.
 Named disks, seed and metadata must be nonempty regular files owned by the
 runtime uid, without extra hard links. The runtime rejects symlinks, including
 parent symlinks. The argument-only `--plan` validates path syntax without
-opening or inspecting the target files. Native image-info verification requires qcow2, the declared
-virtual sizes, the expected OS backing file/format and no data backing chains.
+opening or inspecting the target files. On boot, OpenSSH `ssh-keygen` validates
+the copied Ed25519 public key before creating disks. Native image-info
+verification requires qcow2, the declared virtual sizes, the expected OS
+backing file and format, and no data backing chains.
 It never uses `qemu-img -U`, repair, resize, convert, destructive cleanup, host
 devices or privileged operations. [QEMU documents that image tools must not modify
 an active image](https://www.qemu.org/docs/master/tools/qemu-img.html).
@@ -80,14 +82,16 @@ when the leader exits first. Original QEMU and create argv parity also passes.
 
 The runtime smoke additionally exercised qemu-img output, cloud-localds, fresh
 and retained boot, native ownership fencing, QMP and PID 1 signals. Disk allocation
-and two-guest recovery remain unmeasured. An old Python/QEMU owner does not
-participate in the new advisory lock; native locking alone cannot fence it.
-Integration must preserve Compose ownership checks and independently stop/verify
-that owner before migration. QEMU native image locking also needs live proof;
-this component never bypasses it.
+and two-guest recovery remain unmeasured. The legacy Python owner does not
+participate in the advisory lock. In a separate isolated handoff probe, QEMU's
+image lock blocked the native contender while the legacy guest was running.
+Once QMP stopped the legacy guest, the native boot opened the same four disks
+and reached QMP readiness. Integration must verify the old owner is stopped
+before migration. [Handoff and key-preflight evidence](../reports/NATIVE_VM_LEGACY_LOCK.json)
 
-The Linux suite exercises the `--run` implementation's invalid-key rejection
-before disk creation. macOS binaries refuse `--run` before inspecting state.
+The Linux suite exercises both invalid-key syntax and a text-shaped Ed25519
+key with invalid encoded bytes. Both fail before disk creation. macOS binaries
+refuse `--run` before inspecting state.
 Before switching the live
 entry point, exercise runtime deployment, measure CPU, memory and I/O, and rerun
 the full recovery, archive and teardown tests.

@@ -217,7 +217,8 @@ json metadata(const Configuration &config) {
   validate(config);
   return {{"instance-id", config.node}, {"local-hostname", config.node}};
 }
-json inventory(const Configuration &config) {
+static json inspect_inventory(const Configuration &config,
+                              const std::string *captured_key) {
   validate(config);
   owned_directory(config.state);
   std::size_t present = 0;
@@ -240,14 +241,18 @@ json inventory(const Configuration &config) {
   if (load(config.state / "meta-data") != metadata(config))
     throw std::runtime_error("retained VM node identity changed");
   auto cloud = contents(config.state / "user-data");
+  const auto key = captured_key ? *captured_key : key_text(config);
   const std::string prefix = "#cloud-config\n";
   if (!cloud.starts_with(prefix) || json::parse(cloud.substr(prefix.size())) !=
-                                        cloud_config(config, key_text(config)))
+                                        cloud_config(config, key))
     throw std::runtime_error("retained VM cloud configuration/key changed");
   json sizes = json::object();
   for (const auto &name : state_files)
     sizes[name] = fs::file_size(config.state / name);
   return {{"fresh", false}, {"layout", expected}, {"artifact_bytes", sizes}};
+}
+json inventory(const Configuration &config) {
+  return inspect_inventory(config, nullptr);
 }
 void verify_image(const Configuration &config, const std::string &name,
                   const json &info) {
@@ -313,7 +318,8 @@ int run(const Configuration &config) {
     no_symlink_ancestors(config.firmware);
     regular_file(config.base, false);
     regular_file(config.firmware, false);
-    const auto before = inventory(config);
+    const auto key = key_text(config);
+    const auto before = inspect_inventory(config, &key);
     save(evidence / "before.json", before);
     auto invoke = [&](const std::vector<std::string> &arguments,
                       const std::string &name) {
@@ -328,8 +334,11 @@ int run(const Configuration &config) {
             "boot command failed; all state/evidence retained: " + name);
       return directory;
     };
+    const auto key_path = evidence / "guest-key.pub";
+    exclusive_text(key_path, key + "\n");
+    invoke({"ssh-keygen", "-l", "-f", key_path.string()}, "validate-key");
     if (before.at("fresh") == true) {
-      const auto cloud = cloud_config(config, key_text(config));
+      const auto cloud = cloud_config(config, key);
       const auto commands = disk_commands(config);
       for (std::size_t index = 0; index < commands.size(); ++index)
         invoke(commands[index], "create-" + std::to_string(index));
@@ -359,7 +368,7 @@ int run(const Configuration &config) {
       verify_image(config, name, load(output / "stdout"));
     }
     save(evidence / "prepared.json",
-         {{"inventory", inventory(config)},
+         {{"inventory", inspect_inventory(config, &key)},
           {"argv", qemu_arguments(config)},
           {"scope", "Native owned-file and image metadata checks; no proof of "
                     "ZFS/guest database correctness or physical durability."}});

@@ -16,7 +16,7 @@ pkgs.llvmPackages_22.stdenv.mkDerivation {
   pname = "ducklab-vm-boot";
   version = "0.1.0";
   src = exampleSource;
-  nativeBuildInputs = [ pkgs.cmake pkgs.binutils ];
+  nativeBuildInputs = [ pkgs.cmake pkgs.binutils pkgs.openssh ];
   buildInputs = [ pkgs.nlohmann_json pkgs.openssl ];
   configurePhase = ''
     runHook preConfigure

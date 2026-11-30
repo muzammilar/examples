@@ -1,0 +1,32 @@
+{
+  "date": "2026-11-29",
+  "scope": "isolated legacy QEMU image-lock handoff and independent native SSH key preflight controls",
+  "legacy_lock_run": {
+    "network_mode": "none",
+    "legacy_owner_boot": "Python",
+    "native_candidate_sha256": "9378883252e19aea868cfcf217afe1aa4d18eaf36575b2b3d0c9019d11cde15d",
+    "legacy_running_native_exit": 1,
+    "qemu_img_refusal": "qemu-img: Could not open '/state/os.qcow2': Failed to get shared \"write\" lock\nIs another process using the image [/state/os.qcow2]?",
+    "cleared_owner_qmp_exit": 0,
+    "native_after_handoff_qmp_exit": 0,
+    "retained_disk_identities": 4,
+    "cleanup": {
+      "containers_removed": 2,
+      "volumes_removed": 1
+    }
+  },
+  "public_key_preflight": {
+    "updated_native_binary_sha256": "fa247cbc2e2939ef8724b64b5d45a3bd3db2f509164a20603756859fc9052764",
+    "arm64_linux_controls_passed": 4,
+    "arm64_macos_controls_passed": 4,
+    "wire_invalid_ed25519": "Native Linux control rejected a malformed key through ssh-keygen before qemu-img created disks.",
+    "single_validated_snapshot": true
+  },
+  "log_sha256": {
+    "linux_controls": "50dc8fc5c193564e01d2c979cfb70b915220824e2c042ce891acdb2936b4d6c3",
+    "macos_controls": "2a60c418ade2de850f1db0214781ddc93d03a3a9676f2e40ef6d85ae829745c4",
+    "legacy_runtime_log": "a2c9d2850d11ab6491aaad12b7b2166450e5ce6723165845ae853542038cc6af",
+    "native_runtime_log": "537b0c6aa49c311c3e2abcb35dc55841897a640a0650717700437f38144c23c0",
+    "legacy_image_lock_error": "3d6568b8dfa3d207d7732b01b331af3878c937da686a383d0eae00119280a0b0"
+  }
+}

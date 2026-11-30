@@ -255,6 +255,25 @@ int main(int argc, char **argv) {
       }
       require(key_failure, "invalid VM public key left no failure evidence");
     }
+    {
+      Fixture f;
+      f.write("public-key", "ssh-ed25519 AAAA malformed wire encoding\n");
+      rejects([&] { boot::run(f.config); });
+      require(!fs::exists(f.config.state / "os.qcow2"),
+              "wire-invalid VM public key reached disk creation");
+      bool failed_validation = false;
+      for (const auto &entry : fs::directory_iterator(f.config.state)) {
+        if (!entry.path().filename().string().starts_with("native-boot-"))
+          continue;
+        const auto proof = load(entry.path() / "validate-key/command-result.json");
+        failed_validation = proof.at("exit_code") == 255 &&
+                            proof.at("succeeded") == false;
+        require(!fs::exists(entry.path() / "create-0"),
+                "wire-invalid VM public key launched disk creation");
+        fs::remove_all(entry.path());
+      }
+      require(failed_validation, "OpenSSH did not reject malformed key bytes");
+    }
 #endif
     {
       Fixture f;
