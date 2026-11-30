@@ -65,6 +65,7 @@ NATIVE_INPUTS = (
     "retirement.cpp",
     "cold_cleanup.cpp",
     "registry.cpp",
+    "lifecycle.cpp",
 )
 
 

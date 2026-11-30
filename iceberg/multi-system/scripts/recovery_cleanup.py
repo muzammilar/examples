@@ -362,62 +362,52 @@ def check_case(case, stamp, *, require_fresh=True, ignore_receipts=False):
     }
 
 
+def check_lifecycle(mode, **fields):
+    from compound_archive import run_evidence_checker
+
+    return run_evidence_checker(
+        ["--check-lifecycle", str(control.ROOT)], request={"mode": mode, **fields}
+    )
+
+
 def project_inventory():
-    containers = [
-        control.owned(identifier)
-        for identifier in control.call(
-            [
-                "docker",
-                "ps",
-                "-aq",
-                "--filter",
-                "label=com.docker.compose.project=" + control.PROJECT,
-            ]
-        ).split()
-    ]
-    for value in containers:
-        if value["Config"]["Labels"]["com.docker.compose.service"] not in SERVICES:
-            raise RuntimeError("unknown owned service; preserve resources")
-    volumes = []
-    for name in control.call(
-        [
-            "docker",
-            "volume",
-            "ls",
-            "-q",
-            "--filter",
-            "label=com.docker.compose.project=" + control.PROJECT,
-        ]
-    ).split():
-        (value,) = json.loads(control.call(["docker", "volume", "inspect", name]))
-        volumes.append(value)
-    networks = []
-    for identifier in control.call(
-        [
-            "docker",
-            "network",
-            "ls",
-            "-q",
-            "--filter",
-            "label=com.docker.compose.project=" + control.PROJECT,
-        ]
-    ).split():
-        (value,) = json.loads(
-            control.call(["docker", "network", "inspect", identifier])
-        )
-        networks.append(value)
-    return {"containers": containers, "volumes": volumes, "networks": networks}
+    selector = "label=com.docker.compose.project=" + control.PROJECT
+    listed = {
+        "containers": control.call(
+            ["docker", "ps", "-aq", "--no-trunc", "--filter", selector]
+        ).split(),
+        "volumes": control.call(
+            ["docker", "volume", "ls", "-q", "--filter", selector]
+        ).split(),
+        "networks": control.call(
+            ["docker", "network", "ls", "-q", "--no-trunc", "--filter", selector]
+        ).split(),
+    }
+    inventory = {"containers": [control.owned(cid) for cid in listed["containers"]]}
+    for resource in ("volume", "network"):
+        inventory[resource + "s"] = []
+        for identifier in listed[resource + "s"]:
+            (value,) = json.loads(
+                control.call(["docker", resource, "inspect", identifier])
+            )
+            inventory[resource + "s"].append(value)
+    check_lifecycle(
+        "inventory",
+        inventory=inventory,
+        listed=listed,
+        project=control.PROJECT,
+        services=sorted(SERVICES),
+    )
+    return inventory
 
 
 def current_volume(inventory):
-    candidates = [
-        value
-        for value in inventory["volumes"]
-        if value.get("Labels", {}).get("com.docker.compose.volume") == "storage"
-    ]
-    if len(candidates) > 1:
-        raise RuntimeError("ambiguous current storage fixture")
-    return volume_key(candidates[0]) if candidates else None
+    volume = check_lifecycle("volume", inventory=inventory)
+    return tuple(volume) if volume is not None else None
+
+
+def check_catalog_mount(storage, volume):
+    check_lifecycle("storage-mount", storage=storage, volume=volume)
 
 
 def catalog_recoveries(storage, *, snapshots=False):
@@ -559,12 +549,13 @@ def check_histories(groups=None, *, active_key=None, require_closure=False):
             intent = load(path.parent / "intent.json", results_root())
             if (
                 receipt["project"] != control.PROJECT
+                or intent["action"] != receipt["action"]
                 or receipt["intent_sha256"] != digest(path.parent / "intent.json")
                 or intent["fixtures"] != receipt["fixtures"]
-                or any(receipt["after"].values())
-                or receipt["image_tags_after"]
+                or receipt["image_tags_after"] != {}
             ):
                 raise RuntimeError("invalid closed-fixture teardown receipt")
+            check_lifecycle("after", action="docker-down", after=receipt["after"])
             for group in receipt["fixtures"]:
                 key = volume_key(group["volume"])
                 if key not in checked or checked[key] != group["cases"]:
@@ -584,6 +575,7 @@ def verify_history():
         raise RuntimeError("no current fixture; closed fixtures are checked offline")
     cases = groups.get(key, [])
     storage, query = control.service("storage"), control.service("clickhouse")
+    check_catalog_mount(storage, key)
     native = catalog_recoveries(storage)
     if set(native) != {case.name for case, _ in cases}:
         raise RuntimeError("native catalog contains missing/unregistered UUID history")
@@ -712,12 +704,7 @@ def teardown(action):
     groups, before = cases_by_volume(), project_inventory()
     key = current_volume(before)
     checked = check_histories(groups, active_key=key, require_closure=True)
-    for value in before["containers"]:
-        role = value["Config"]["Labels"]["com.docker.compose.service"]
-        if (role.startswith("recovery-") or role == "compaction-upload-gate") and (
-            value["State"]["Running"] or value["State"]["Pid"]
-        ):
-            raise RuntimeError("live/unfenced recovery client remains; preserve state")
+    check_lifecycle("before", inventory=before)
     if key is not None and key in groups:
         (storage,) = [
             value
@@ -731,6 +718,7 @@ def teardown(action):
             raise RuntimeError(
                 "native catalog must be healthy for final UUID discovery"
             )
+        check_catalog_mount(storage, key)
         native = catalog_recoveries(storage)
         expected = {value["run_id"]: value["table_uuid"] for value in checked[key]}
         if native != expected:
@@ -743,11 +731,12 @@ def teardown(action):
             for value in before["containers"]
             if value["Config"]["Labels"]["com.docker.compose.service"] == "storage"
         ]
-        if (
-            not storage
-            or not storage[0]["State"]["Running"]
-            or catalog_recoveries(storage[0])
-        ):
+        if len(storage) != 1 or not storage[0]["State"]["Running"]:
+            raise RuntimeError(
+                "unregistered native history or unavailable catalog; preserve state"
+            )
+        check_catalog_mount(storage[0], key)
+        if catalog_recoveries(storage[0]):
             raise RuntimeError(
                 "unregistered native history or unavailable catalog; preserve state"
             )
@@ -757,6 +746,14 @@ def teardown(action):
     )
     if set(rendered["services"]) != SERVICES:
         raise RuntimeError("teardown topology differs from the declared owned services")
+    preflight = {}
+    if action == "docker-down":
+        preflight["volume_admission"] = check_lifecycle(
+            "removable-volumes",
+            inventory=before,
+            declared=rendered.get("volumes", {}),
+            listed=control.call(["docker", "volume", "ls", "-q"]).split(),
+        )
     directory = results_root() / "lifecycle" / str(uuid.uuid4())
     directory.mkdir(parents=True)
     fixtures = [
@@ -771,6 +768,7 @@ def teardown(action):
             "fixtures": fixtures,
             "before": before,
             "images": images,
+            **preflight,
         },
     )
     if action == "down":
@@ -781,24 +779,16 @@ def teardown(action):
             timeout=180,
         )
         # Compose versions differ in whether rm includes one-offs. Remove only remaining positively fenced owned IDs.
-        for value in project_inventory()["containers"]:
-            if value["Config"]["Labels"]["com.docker.compose.service"] != "storage":
-                if value["State"]["Running"] or value["State"]["Pid"]:
-                    raise RuntimeError(
-                        "application container remains running after down"
-                    )
-                control.call(["docker", "rm", value["Id"]])
+        for identifier in check_lifecycle("remnants", inventory=project_inventory()):
+            control.call(["docker", "rm", identifier])
     else:
         control.call(
             control.COMPOSE + PROFILES + ["down", "--volumes", "--remove-orphans"],
             timeout=180,
         )
     after = project_inventory()
+    check_lifecycle("after", action=action, before=before, after=after)
     if action == "docker-down":
-        if any(after.values()):
-            raise RuntimeError(
-                "owned containers/volumes/networks remain after teardown"
-            )
         for name in images:
             (current,) = json.loads(control.call(["docker", "image", "inspect", name]))
             if (
@@ -810,16 +800,6 @@ def teardown(action):
             control.call(["docker", "image", "rm", name])
         if image_inventory():
             raise RuntimeError("owned image tags remain after teardown")
-    else:
-        if any(
-            value["Config"]["Labels"]["com.docker.compose.service"] != "storage"
-            for value in after["containers"]
-        ):
-            raise RuntimeError("application/one-shot resources remain after down")
-        if {volume_key(value) for value in after["volumes"]} != {
-            volume_key(value) for value in before["volumes"]
-        }:
-            raise RuntimeError("down unexpectedly changed retained volumes")
     control.save(
         directory / "receipt.json",
         {

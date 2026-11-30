@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(nlohmann_json 3.12 REQUIRED)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
-set(evidence_inputs CMakeLists.txt main.cpp evidence.cpp evidence.hpp files.hpp prefault.cpp prefault.hpp preservation.cpp verification.cpp retirement.cpp cold_cleanup.cpp registry.cpp)
+set(evidence_inputs CMakeLists.txt main.cpp evidence.cpp evidence.hpp files.hpp prefault.cpp prefault.hpp preservation.cpp verification.cpp retirement.cpp cold_cleanup.cpp registry.cpp lifecycle.cpp)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${evidence_inputs})
 set(input_hashes "")
 foreach(source IN LISTS evidence_inputs)
@@ -27,7 +27,8 @@ add_library(original_evidence
   "${compiled_source}/verification.cpp"
   "${compiled_source}/retirement.cpp"
   "${compiled_source}/cold_cleanup.cpp"
-  "${compiled_source}/registry.cpp")
+  "${compiled_source}/registry.cpp"
+  "${compiled_source}/lifecycle.cpp")
 target_link_libraries(original_evidence PUBLIC nlohmann_json::nlohmann_json PRIVATE OpenSSL::Crypto)
 target_compile_definitions(original_evidence PRIVATE EVIDENCE_SOURCE_SHA256="${evidence_source_sha256}")
 target_compile_options(original_evidence PRIVATE -Wall -Wextra -Wpedantic -Werror)

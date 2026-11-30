@@ -15,6 +15,7 @@ import recovery_retirement as retirement
 from test_recovery_cleanup import (
     fixture,
     sha,
+    storage_capture,
     write,
     write_verification,
     RUN,
@@ -528,7 +529,13 @@ class RetirementGates(unittest.TestCase):
                 patch.object(cleanup, "fixture_stamp", return_value=stamp)
             )
             stack.enter_context(
-                patch.object(control, "service", side_effect=lambda role: {"Id": role})
+                patch.object(
+                    control,
+                    "service",
+                    side_effect=lambda role: storage_capture(self.metadata["volume"])
+                    if role == "storage"
+                    else {"Id": role},
+                )
             )
             stack.enter_context(
                 patch.object(

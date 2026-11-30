@@ -11,6 +11,7 @@ int main(int argc, char **argv) {
         compound::retirement_source_sha256() != EVIDENCE_SOURCE_SHA256 ||
         compound::cold_cleanup_source_sha256() != EVIDENCE_SOURCE_SHA256 ||
         compound::registry_source_sha256() != EVIDENCE_SOURCE_SHA256 ||
+        compound::lifecycle_source_sha256() != EVIDENCE_SOURCE_SHA256 ||
         prefault::source_sha256() != EVIDENCE_SOURCE_SHA256)
       throw std::runtime_error("compiled checker objects differ");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
@@ -26,7 +27,7 @@ int main(int argc, char **argv) {
           "--check-clients CASE | --check-retirement-original CASE | "
           "--check-retirement-readonly CASE | "
           "--check-cold-cleanup CASE | --check-cold-cleanup-plan CASE | "
-          "--check-fixture-registry LAB");
+          "--check-fixture-registry LAB | --check-lifecycle LAB");
     nlohmann::json result;
     const std::string_view mode(argv[1]);
     if (mode == "--failed-preservation" || mode.starts_with("--prefault-") ||
@@ -59,6 +60,8 @@ int main(int argc, char **argv) {
         result = compound::plan_cold_cleanup(argv[2], request);
       else if (mode == "--check-fixture-registry")
         result = compound::check_fixture_registry(argv[2], request);
+      else if (mode == "--check-lifecycle")
+        result = compound::check_lifecycle(argv[2], request);
       else if (mode == "--check-cold-cleanup") {
         compound::require_cold_cleanup(request);
         result = true;

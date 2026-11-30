@@ -88,6 +88,15 @@ volume receipts. Nine index and case hashes stayed unchanged. The current
 compactor fixture still cannot qualify for cleanup because its required evidence
 is missing. No live teardown ran during the migration.
 
+The C++ lifecycle checks also bind full discovered container and network IDs,
+catalog mounts and the retained storage identities. `docker-down` checks for
+configured volume names outside the admitted inventory before removal. Eleven
+historical before/after pairs and all 22 input hashes matched in offline replay.
+The saved inspections were authentic. Discovery lists and the five historical
+removal declarations were reconstructed for replay. The normal host controls
+also refuse a missing closure record, a different catalog mount or a foreign
+volume with the configured name.
+
 ## Future work / TODO
 
 Deferred checks for supported configurations; these are **not executed coverage**.

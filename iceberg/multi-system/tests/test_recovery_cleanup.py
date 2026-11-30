@@ -431,6 +431,21 @@ class NativeVersionEvidence(unittest.TestCase):
                     self.check()
 
 
+def storage_capture(volume):
+    return {
+        "Id": "a" * 64,
+        "Config": {"Labels": {"com.docker.compose.service": "storage"}},
+        "State": {"Running": True, "Health": {"Status": "healthy"}, "Pid": 20},
+        "Mounts": [{
+            "Type": "volume",
+            "Destination": "/data",
+            "Name": volume["Name"],
+            "Source": volume["Mountpoint"],
+            "RW": True,
+        }],
+    }
+
+
 class EvidenceGates(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -670,6 +685,16 @@ class EvidenceGates(unittest.TestCase):
         ):
             self.assertEqual(cleanup.check_histories(require_closure=True), checked)
 
+        receipt_path = directory / "receipt.json"
+        valid_receipt = json.loads(receipt_path.read_text())
+        write(receipt_path, valid_receipt | {"after": {}})
+        with self.assertRaisesRegex(RuntimeError, "all lifecycle resource categories"):
+            cleanup.check_histories(require_closure=True)
+        write(directory / "intent.json", {"action": "down", "fixtures": fixtures})
+        write(receipt_path, valid_receipt | {"intent_sha256": sha(directory / "intent.json")})
+        with self.assertRaisesRegex(RuntimeError, "invalid closed-fixture"):
+            cleanup.check_histories(require_closure=True)
+
     def test_failed_case_blocks_destructive_commands(self):
         write(self.case / "failure.json", {"error": "native corruption"})
         with (
@@ -688,11 +713,7 @@ class EvidenceGates(unittest.TestCase):
         volume = self.metadata["volume"] | {
             "Labels": {"com.docker.compose.volume": "storage"}
         }
-        storage = {
-            "Id": "owned",
-            "Config": {"Labels": {"com.docker.compose.service": "storage"}},
-            "State": {"Running": True, "Health": {"Status": "healthy"}},
-        }
+        storage = storage_capture(volume)
         with (
             patch.object(
                 cleanup,
@@ -714,6 +735,85 @@ class EvidenceGates(unittest.TestCase):
 
 
 class LifecycleControls(unittest.TestCase):
+    def test_owned_catalog_must_mount_the_selected_volume(self):
+        volume = {"Name": "storage", "CreatedAt": "today", "Mountpoint": "/owned"}
+        capture = storage_capture(volume)
+        cleanup.check_catalog_mount(capture, cleanup.volume_key(volume))
+        capture["Mounts"][0]["Name"] = "different-volume"
+        with self.assertRaisesRegex(RuntimeError, "selected writable storage volume"):
+            cleanup.check_catalog_mount(capture, cleanup.volume_key(volume))
+
+    def test_docker_down_refuses_unadmitted_volume_with_configured_name(self):
+        declared = {"storage": {"name": "owned_storage"}}
+        empty = {"containers": [], "volumes": [], "networks": []}
+
+        def read_only(command, **_):
+            if command == ["docker", "volume", "ls", "-q"]:
+                return "unrelated\nowned_storage\n"
+            if command[-3:] == ["config", "--format", "json"]:
+                return json.dumps({"services": dict.fromkeys(cleanup.SERVICES), "volumes": declared})
+            raise AssertionError("unexpected lifecycle mutation: " + str(command))
+
+        with (
+            patch.object(cleanup, "cases_by_volume", return_value={}),
+            patch.object(cleanup, "project_inventory", return_value=empty),
+            patch.object(cleanup, "check_histories", return_value={}),
+            patch.object(cleanup, "image_inventory", return_value={}),
+            patch.object(control, "call", side_effect=read_only),
+            self.assertRaisesRegex(RuntimeError, "outside the admitted project"),
+        ):
+            cleanup.teardown("docker-down")
+
+    def test_down_retains_storage_container_and_network_id(self):
+        volume = {"Name": "storage", "CreatedAt": "today", "Mountpoint": "/owned"}
+        before = {"containers": [storage_capture(volume)], "volumes": [volume],
+                  "networks": [{"Id": "b" * 64}]}
+        self.assertIs(cleanup.check_lifecycle("after", action="down", before=before, after=before), True)
+        for discarded in ("containers", "networks"):
+            with (
+                self.subTest(discarded=discarded),
+                self.assertRaisesRegex(RuntimeError, "changed retained storage or networks"),
+            ):
+                cleanup.check_lifecycle(
+                    "after", action="down", before=before, after=before | {discarded: []}
+                )
+
+    def test_inventory_rejects_wrong_resource_identity_before_cleanup(self):
+        label = "com.docker.compose.project"
+        network = {
+            "Id": "a" * 64,
+            "Labels": {label: control.PROJECT, "com.docker.compose.network": "default"},
+        }
+        inventory = {"containers": [], "volumes": [], "networks": [network]}
+        listed = {"containers": [], "volumes": [], "networks": ["a" * 64]}
+
+        def check():
+            return cleanup.check_lifecycle(
+                "inventory", inventory=inventory, listed=listed, project=control.PROJECT,
+                services=sorted(cleanup.SERVICES),
+            )
+
+        self.assertIs(check(), True)
+        network["Id"] = "b" * 64
+        with self.assertRaisesRegex(RuntimeError, "differ from listing"):
+            check()
+        network["Id"] = "a" * 64
+        network["Labels"][label] = "another-checkout"
+        with self.assertRaisesRegex(RuntimeError, "another project"):
+            check()
+
+    def test_application_remnant_needs_zero_pid_before_id_is_returned(self):
+        entry = {
+            "Id": "a" * 64,
+            "Config": {"Labels": {"com.docker.compose.service": "runner"}},
+            "State": {"Running": False, "Pid": 10},
+        }
+        inventory = {"containers": [entry]}
+        with self.assertRaisesRegex(RuntimeError, "remains running"):
+            cleanup.check_lifecycle("remnants", inventory=inventory)
+        entry["State"]["Pid"] = 0
+        self.assertEqual(cleanup.check_lifecycle("remnants", inventory=inventory), ["a" * 64])
+
     def test_unsupported_python_stops_before_any_native_or_teardown_call(self):
         with (
             patch.object(cleanup.sys, "version_info", (3, 9)),
@@ -801,7 +901,7 @@ class LifecycleControls(unittest.TestCase):
             )
             stack.enter_context(
                 patch.object(
-                    control, "service", side_effect=[{"Id": "storage"}, {"Id": "query"}]
+                    control, "service", side_effect=[storage_capture(volume), {"Id": "query"}]
                 )
             )
             stack.enter_context(
@@ -833,7 +933,7 @@ class LifecycleControls(unittest.TestCase):
             )
             stack.enter_context(
                 patch.object(
-                    control, "service", side_effect=[{"Id": "storage"}, {"Id": "query"}]
+                    control, "service", side_effect=[storage_capture(volume), {"Id": "query"}]
                 )
             )
             stack.enter_context(
@@ -888,7 +988,7 @@ class LifecycleControls(unittest.TestCase):
             )
             stack.enter_context(
                 patch.object(
-                    control, "service", side_effect=[{"Id": "storage"}, {"Id": "query"}]
+                    control, "service", side_effect=[storage_capture(volume), {"Id": "query"}]
                 )
             )
             stack.enter_context(
@@ -971,9 +1071,9 @@ class LifecycleControls(unittest.TestCase):
                 patch.object(
                     control,
                     "call",
-                    return_value=json.dumps(
-                        {"services": dict.fromkeys(cleanup.SERVICES)}
-                    ),
+                    side_effect=lambda command, **_: ""
+                    if command == ["docker", "volume", "ls", "-q"]
+                    else json.dumps({"services": dict.fromkeys(cleanup.SERVICES)}),
                 )
             )
             with self.assertRaisesRegex(RuntimeError, "remain after teardown"):
@@ -1122,6 +1222,7 @@ class CompoundDispatchTests(unittest.TestCase):
             ),
             patch.object(cleanup, "current_volume", return_value="volume"),
             patch.object(control, "service", return_value={}),
+            patch.object(cleanup, "check_catalog_mount"),
             patch.object(
                 cleanup, "catalog_recoveries", return_value={case.name: "native"}
             ),
