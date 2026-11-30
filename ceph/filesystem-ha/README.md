@@ -330,6 +330,17 @@ it is not a compression ratio.
 
 ## Offline report replay
 
+The live audit uses C++ to verify nine OSDs across three guests, all clean PGs,
+pool durability and monitor quorum. It also checks the saved actor log before
+treating a native mount failure as blocked before publication. Python collects
+native facts and checks that the guest journal is absent.
+
+`make check-placement` runs the focused offline controls. Replay matched
+**19 saved placements** and **371 PG observations**, plus one original failed
+mount log. Status and pool envelopes for older placements were reconstructed.
+All 22 source artifacts stayed unchanged. A fresh CephFS audit and failure
+run remain unrun.
+
 The [shared native resource/fault reducer](scripts/recovery-report/README.md)
 uses one host C++20 build for `resource_report.py` and the base fault publisher.
 `make check-recovery-report` exercises counter resets, timestamp precision,

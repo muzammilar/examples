@@ -6,7 +6,8 @@ int main(int argc, char **argv) {
     if (recovery_report::resource_source_sha256() != REPORT_SOURCE_SHA256 ||
         recovery_report::fault_source_sha256() != REPORT_SOURCE_SHA256 ||
         recovery_report::kernel_source_sha256() != REPORT_SOURCE_SHA256 ||
-        recovery_report::history_source_sha256() != REPORT_SOURCE_SHA256)
+        recovery_report::history_source_sha256() != REPORT_SOURCE_SHA256 ||
+        recovery_report::placement_source_sha256() != REPORT_SOURCE_SHA256)
       throw std::runtime_error(
           "compiled report objects have different source identities");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
@@ -19,6 +20,11 @@ int main(int argc, char **argv) {
       result = recovery_report::history(argv[2], argv[3], argv[4]);
     else if (argc == 4 && std::string_view(argv[1]) == "resources")
       result = recovery_report::resources(argv[2], argv[3]);
+    else if (argc == 4 && std::string_view(argv[1]) == "placement")
+      result = recovery_report::placement(argv[2], argv[3]);
+    else if (argc == 5 && std::string_view(argv[1]) == "blocked-publication")
+      result = recovery_report::blocked_before_publication(argv[2], argv[3],
+                                                           argv[4]);
     else if (argc == 6 && std::string_view(argv[1]) == "fault")
       result = recovery_report::fault(argv[2], argv[3], argv[4], argv[5]);
     else if (argc == 9 && std::string_view(argv[1]) == "kernel-comparison")
@@ -30,7 +36,7 @@ int main(int argc, char **argv) {
     else
       throw std::runtime_error(
           "usage: recovery-report history ROOT JOURNAL RUN | resources ROOT "
-          "WINDOW | "
+          "WINDOW | placement ROOT INPUT | blocked-publication ROOT LOG RUN | "
           "fault ROOT CASE WINDOW NATIVE | "
           "kernel-comparison ROOT CASE BEFORE AFTER WINDOW MOUNTS REMOUNT | "
           "kernel-recovery ROOT CASE BEFORE AFTER WINDOW NAMESPACE");

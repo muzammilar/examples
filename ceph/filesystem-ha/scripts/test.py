@@ -161,18 +161,7 @@ def audit(directory):
         if case.get("blocked_before_publication"):
             proof = json.loads((path.parent / "no-publication.json").read_text())
             log = lab.ROOT / proof["writer_log"]
-            rows = events(log.read_text())
-            if not any(
-                r.get("event") == "fatal"
-                and r.get("error", "").startswith("mount native CephFS client:")
-                for r in rows
-            ) or any(
-                r.get("event") in ("connected", "attempt", "ack", "ambiguous")
-                for r in rows
-            ):
-                raise RuntimeError(
-                    "No-publication claim differs from original failed actor log"
-                )
+            offline_report.run("blocked-publication", log, case["run"])
             ssh(
                 case["node"],
                 "test ! -e /var/lib/cephfs-files/" + case["run"] + "/journal.jsonl",
@@ -184,44 +173,33 @@ def audit(directory):
     if not values:
         raise RuntimeError("No acknowledged fixture to audit")
     status = json.loads(ssh(0, "ceph status -f json").stdout)
-    if (
-        status["osdmap"]["num_up_osds"] != 9
-        or status["osdmap"]["num_in_osds"] != 9
-        or any(
-            v["state_name"] != "active+clean" for v in status["pgmap"]["pgs_by_state"]
-        )
-    ):
-        raise RuntimeError("Native RADOS redundancy is not fully restored")
-    for pool in ("labfs_meta", "labfs_data"):
-        knobs = json.loads(ssh(0, f"ceph osd pool get {pool} all -f json").stdout)
-        if knobs["size"] != 3 or knobs["min_size"] != 2:
-            raise RuntimeError("Pool durability differs from contract")
-    hosts = {
-        int(o["id"]): o["hostname"]
-        for o in json.loads(ssh(0, "ceph osd metadata -f json").stdout)
+    pools = {
+        pool: json.loads(ssh(0, f"ceph osd pool get {pool} all -f json").stdout)
+        for pool in ("labfs_meta", "labfs_data")
     }
+    metadata = json.loads(ssh(0, "ceph osd metadata -f json").stdout)
     pgs = json.loads(ssh(0, "ceph pg dump pgs -f json").stdout)["pg_stats"]
-    if not pgs or any(
-        p["state"] != "active+clean"
-        or len(p["acting"]) != 3
-        or len({hosts[o] for o in p["acting"]}) != 3
-        for p in pgs
-    ):
-        raise RuntimeError("PG placement does not span three native guest hosts")
     quorum = json.loads(ssh(0, "ceph quorum_status -f json").stdout)
-    if set(quorum["quorum_names"]) != {"ceph0", "ceph1", "ceph2"}:
-        raise RuntimeError("Monitor quorum not restored")
+    native = directory / "native-placement-inputs.json"
     save(
-        directory / "native-placement.json",
-        {"pgs": pgs, "hosts": hosts, "quorum_names": quorum["quorum_names"]},
+        native,
+        {
+            "status": status,
+            "pools": pools,
+            "osd_metadata": metadata,
+            "pgs": pgs,
+            "quorum_names": quorum["quorum_names"],
+        },
     )
+    placement = offline_report.run("placement", native)
+    save(directory / "native-placement.json", placement)
     result = {
         "histories": values,
         "total_acks": sum(v["acks"] for v in values),
         "acknowledged_bytes": sum(v["acknowledged_bytes"] for v in values),
         "osds_up_in": 9,
         "all_pgs_active_clean": True,
-        "pgs_on_three_hosts": len(pgs),
+        "pgs_on_three_hosts": len(placement["pgs"]),
         "monitor_quorum": 3,
     }
     save(directory / "result.json", result)

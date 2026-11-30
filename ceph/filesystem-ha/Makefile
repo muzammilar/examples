@@ -159,6 +159,9 @@ build-recovery-report: guard-recovery-report-build
 	$(CMAKE) --build "$(RECOVERY_REPORT_BUILD)" --parallel 1
 check-recovery-report: build-recovery-report
 	$(PYTHON) -m unittest discover -s tests -p test_recovery_report.py -v
+.PHONY: check-placement
+check-placement: build-recovery-report
+	$(PYTHON) -m unittest discover -s tests -p test_placement.py -v
 resource-report: build-recovery-report
 	@test -n "$(REPORT_RESOURCE)" || { echo 'Set REPORT_RESOURCE'; exit 1; }
 	$(PYTHON) scripts/resource_report.py "$(REPORT_RESOURCE)"

@@ -18,6 +18,7 @@ INPUTS = (
     "kernel.cpp",
     "resources.hpp",
     "history.cpp",
+    "placement.cpp",
 )
 
 
