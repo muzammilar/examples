@@ -22,6 +22,8 @@ nlohmann::json check_native_versions(const std::filesystem::path &case_path,
                                      const nlohmann::json &request);
 nlohmann::json check_verification(const std::filesystem::path &case_path,
                                   const nlohmann::json &request);
+nlohmann::json check_clients(const std::filesystem::path &case_path,
+                             const nlohmann::json &request);
 nlohmann::json seal(const std::filesystem::path &case_path,
                     const std::string &relative, const std::string &checksum,
                     std::size_t count, const nlohmann::json &files,

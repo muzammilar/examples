@@ -482,6 +482,17 @@ class EvidenceGates(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "actor completion identity"):
             cleanup.check_case(self.case, self.stamp)
 
+    def test_reused_native_container_cannot_prove_two_client_fences(self):
+        first, second, *_ = sorted((self.case / "processes").iterdir())
+        container = json.loads((first / "started.json").read_text())["id"]
+        for name in ("started.json", "ended.json"):
+            path = second / name
+            value = json.loads(path.read_text())
+            value["id"] = container
+            write(path, value)
+        with self.assertRaisesRegex(RuntimeError, "matching positive fencing"):
+            cleanup.check_case(self.case, self.stamp)
+
     def test_corrupt_csv_or_standalone_engine_proof_fails(self):
         directory = self.case / ("recovery-" + RUN) / "verifications" / VERIFY
         csv = directory / "duckdb-rows.csv"

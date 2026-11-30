@@ -87,3 +87,9 @@ fencing, then publishes preservation receipts. Replay matched nine qualifying
 verifications and all 184 of their artifact references. Four diagnostic
 verifications retained their rejection. The parent Make targets build the
 checker before history verification, compound archival or fixture teardown.
+
+The checker also verifies archived client identities, terminal states, build
+sources and artifact cutoffs. Four retained histories matched all 412 client
+artifact hashes. The full retirement replay also checked 252 artifacts and
+preserved the original failed verdict. Live fencing remains part of the
+controller's recovery workflow.

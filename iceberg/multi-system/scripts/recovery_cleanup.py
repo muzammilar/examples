@@ -311,81 +311,16 @@ def check_clients(
     allow_failed_verifiers=False,
     artifact_cutoff_ns=None,
 ):
-    roles, tools = set(), []
-    images = load(case / "profile.json", case)["images"]
-    for directory in sorted((case / "processes").iterdir()):
-        regular(directory, case)
-        launch, started, ended = [
-            load(directory / name, case)
-            for name in ("launch.json", "started.json", "ended.json")
-        ]
-        if launch["run_id"] != case.name or launch["invocation"] != directory.name:
-            raise RuntimeError("external client invocation identity changed")
-        service, role = launch["service"], launch["role"]
-        if service not in {"recovery-tools", "recovery-writer", "recovery-reader"}:
-            raise RuntimeError("unrecognized recovery client role")
-        original = launch["created_host_ns"] <= result["completed_ns"]
-        if not original and (
-            service != "recovery-tools" or launch["command"] != "recovery-verify"
-        ):
-            raise RuntimeError(
-                "post-result mutation actor is not an authorized verification"
-            )
-        if (
-            ended["id"] != started["id"]
-            or ended["image_id"] != started["image_id"]
-            or ended["state"]["Running"]
-            or ended["state"]["Pid"] != 0
-        ):
-            raise RuntimeError("external client lacks matching positive fencing")
-        failed_verifier = (
-            allow_failed_verifiers
-            and service == "recovery-tools"
-            and launch["command"] == "recovery-verify"
-            and ended["state"]["ExitCode"] == 1
-            and ended["clean"] is False
-        )
-        if original and (
-            (ended["clean"] is not True and not failed_verifier)
-            or ended["forced"]
-            or ended["aborted"]
-            or (ended["state"]["ExitCode"] != 0 and not failed_verifier)
-            or ended["state"]["OOMKilled"]
-            or ended["state"]["StartedAt"] != started["state"]["StartedAt"]
-            or ended["restart_count"] != started["restart_count"]
-        ):
-            raise RuntimeError("original client did not end cleanly")
-        if original and started["image_id"] != images[service]:
-            raise RuntimeError("original client image differs from frozen profile")
-        if original and service == "recovery-tools":
-            tools.append(launch["command"])
-        if service != "recovery-tools":
-            if role in roles:
-                raise RuntimeError("duplicate original actor")
-            roles.add(role)
-        expected_sources = {
-            Path(name).name: checksum
-            for name, checksum in metadata["source_sha256"].items()
-            if name.startswith("app/")
-        }
-        if original and started["built_source"]["sources"] != expected_sources:
-            raise RuntimeError("original client build sources differ from frozen case")
-        if (
-            artifact_cutoff_ns is None
-            or launch["created_host_ns"] <= artifact_cutoff_ns
-        ):
-            for path in directory.rglob("*"):
-                if path.is_file():
-                    add_artifact(manifest, path, case)
-    if roles != {"writer-000", "writer-001", "reader-000", "reader-001"}:
-        raise RuntimeError("missing external actor lifecycle proof")
-    expected_tools = ["recovery-seed", "recovery-verify"] + (
-        ["recovery-verify"] if allow_failed_verifiers else []
+    _checked_evidence(
+        "--check-clients",
+        case,
+        manifest,
+        completed_ns=result["completed_ns"],
+        source_sha256=metadata["source_sha256"],
+        kind=metadata["kind"],
+        allow_failed_verifiers=allow_failed_verifiers,
+        artifact_cutoff_ns=artifact_cutoff_ns,
     )
-    if metadata["kind"] == "iceberg-compactor-crash":
-        expected_tools += ["recovery-inspect"] * 4
-    if sorted(tools) != sorted(expected_tools):
-        raise RuntimeError("missing original seed/verification client proof")
 
 
 def _checked_evidence(mode, case, manifest, **request):

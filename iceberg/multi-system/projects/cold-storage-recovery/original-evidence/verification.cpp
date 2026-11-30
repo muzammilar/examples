@@ -159,6 +159,112 @@ void verify_storage(ProofFiles &files, const fs::path &directory,
 }
 } // namespace
 
+json check_clients(const fs::path &case_path, const json &request) {
+  ProofFiles files(case_path);
+  const auto profile_path = files.root / "profile.json";
+  const auto images = files.read(profile_path).at("images");
+  const auto completed = integer(request.at("completed_ns"));
+  const auto &cutoff = request.at("artifact_cutoff_ns");
+  const auto artifact_cutoff = cutoff.is_null() ? INT64_MAX : integer(cutoff);
+  const bool allow_failed = request.at("allow_failed_verifiers").get<bool>();
+  json sources = json::object(), artifacts = json::object();
+  const auto &source_sha = request.at("source_sha256");
+  require(source_sha.is_object(), "invalid original client sources");
+  for (const auto &[name, checksum] : source_sha.items()) {
+    if (!name.starts_with("app/"))
+      continue;
+    const auto filename = fs::path(name).filename().string();
+    require(!filename.empty() && !sources.contains(filename),
+            "duplicate original client build source");
+    sources[filename] = string(checksum);
+  }
+
+  std::set<std::string> roles, identities;
+  std::multiset<std::string> tools;
+  const auto processes = owned(files.root / "processes", files.root);
+  for (const auto &entry : fs::directory_iterator(processes)) {
+    const auto directory = owned(entry.path(), files.root);
+    const auto launch_path = directory / "launch.json";
+    const auto started_path = directory / "started.json";
+    const auto ended_path = directory / "ended.json";
+    const auto launch = files.read(launch_path);
+    const auto started = files.read(started_path);
+    const auto ended = files.read(ended_path);
+    require(launch.at("run_id") == files.root.filename().string() &&
+                launch.at("invocation") == directory.filename().string(),
+            "external client invocation identity changed");
+    const auto service = string(launch.at("service"));
+    const auto command = string(launch.at("command"));
+    const auto role = string(launch.at("role"));
+    require(service == "recovery-tools" || service == "recovery-writer" ||
+                service == "recovery-reader",
+            "unrecognized recovery client role");
+    const auto created = integer(launch.at("created_host_ns"));
+    const bool original = created <= completed;
+    const bool verifier =
+        service == "recovery-tools" && command == "recovery-verify";
+    require(original || verifier,
+            "post-result mutation actor is not an authorized verification");
+    const auto &state = ended.at("state");
+    const auto id = string(ended.at("id"));
+    require(!id.empty() && identities.insert(id).second &&
+                ended.at("id") == started.at("id") &&
+                ended.at("image_id") == started.at("image_id") &&
+                state.at("Running") == false && integer(state.at("Pid")) == 0,
+            "external client lacks matching positive fencing");
+    if (original) {
+      const auto exit = integer(state.at("ExitCode"));
+      const bool failed =
+          allow_failed && verifier && exit == 1 && ended.at("clean") == false;
+      require(((ended.at("clean") == true && exit == 0) || failed) &&
+                  ended.at("forced") == false && ended.at("aborted") == false &&
+                  state.at("OOMKilled") == false &&
+                  state.at("StartedAt") ==
+                      started.at("state").at("StartedAt") &&
+                  integer(ended.at("restart_count")) ==
+                      integer(started.at("restart_count")),
+              "original client did not end cleanly");
+      require(started.at("image_id") == images.at(service),
+              "original client image differs from frozen profile");
+      require(started.at("built_source").at("sources") == sources,
+              "original client build sources differ from frozen case");
+      if (service == "recovery-tools")
+        tools.insert(command);
+    }
+    if (service != "recovery-tools") {
+      require(role.starts_with(service == "recovery-writer" ? "writer-"
+                                                            : "reader-"),
+              "original actor role differs from service");
+      require(roles.insert(role).second, "duplicate original actor");
+    }
+    if (created <= artifact_cutoff) {
+      for (const auto &artifact : fs::recursive_directory_iterator(directory)) {
+        const auto path = owned(artifact.path(), files.root);
+        if (fs::is_regular_file(path))
+          artifacts[path.lexically_relative(files.root).generic_string()] =
+              files.checksum(path);
+        else
+          require(fs::is_directory(path), "non-regular client evidence");
+      }
+    } else {
+      for (const auto &path : {launch_path, started_path, ended_path})
+        files.checksum(path);
+    }
+  }
+  require(roles == std::set<std::string>{"writer-000", "writer-001",
+                                         "reader-000", "reader-001"},
+          "missing external actor lifecycle proof");
+  std::multiset<std::string> expected{"recovery-seed", "recovery-verify"};
+  if (allow_failed)
+    expected.insert("recovery-verify");
+  if (request.at("kind") == "iceberg-compactor-crash")
+    for (int i = 0; i < 4; ++i)
+      expected.insert("recovery-inspect");
+  require(tools == expected, "missing original seed/verification client proof");
+  files.checksum(profile_path);
+  return {{"artifacts", artifacts}};
+}
+
 json check_native_versions(const fs::path &case_path, const json &request) {
   ProofFiles files(case_path);
   const auto directory =
