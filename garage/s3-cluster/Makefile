@@ -135,8 +135,8 @@ cold-reopen:
 	python3 scripts/cold_reopen.py
 
 .PHONY: report
-report:
-	python3 scripts/report.py
+report: build-report-native
+	@"$(REPORT_TARGET)/debug/garage-saved-report" "$$RESULTS_DIR"
 
 .PHONY: recover-bootstrap
 recover-bootstrap:
@@ -204,3 +204,20 @@ check-build-context: guard-build-context
 	$(CARGO) fmt --manifest-path "$(CONTEXT_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --all-targets -- -D warnings
+
+# Offline saved report reduction; no lifecycle or data-plane calls.
+override REPORT_MANIFEST := report-curator/Cargo.toml
+override REPORT_TARGET := .build/report-curator
+.PHONY: guard-report-build build-report-native check-report-native
+guard-report-build:
+	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Refuse linked report build paths' >&2; exit 1; }
+	@if test -d "$(REPORT_TARGET)"; then \
+	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Refuse linked report build contents' >&2; exit 1; }; \
+	fi
+build-report-native: guard-report-build
+	@$(CARGO) build --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+check-report-native: guard-report-build
+	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings

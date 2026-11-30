@@ -14,7 +14,7 @@ duckdb/zfs-recovery,13,4260,4006,C++,partial,0
 flink/docker-compose-cluster,4,212,193,Python,planned,0
 flink/kubernetes-operator,5,368,332,Python,planned,0
 flink/single-node,2,96,87,Python,planned,0
-garage/s3-cluster,23,2710,2498,Rust,partial,39
+garage/s3-cluster,23,2710,2498,Rust,partial,139
 greptimedb/docker-compose-cluster,8,766,716,Rust,partial,54
 greptimedb/kubernetes-operator,17,2588,2444,Rust,planned,0
 greptimedb/single-node,2,105,97,Rust,complete,105

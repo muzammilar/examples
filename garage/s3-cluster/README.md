@@ -504,7 +504,7 @@ garage/s3-cluster/
   replica_audit.py                   # read-only exact-owner/block-byte audit
   witness.py
   cold_reopen.py
-  report.py                          # saved evidence; no live storage required
+  report-curator/                    # Rust reduction of saved witnesses/native proofs
   test_{config,control,placement,teardown,traffic,reader}.py
   build-context/                     # Rust-owned Docker context preparation
   docker/Dockerfile.tools
@@ -564,6 +564,26 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+## Saved report reduction
+
+`make report RESULTS_DIR=results/<fixture>` now builds and runs the local Rust
+curator in `report-curator/`, replacing `scripts/report.py`. It prints JSON to
+stdout and reads only saved observations; it does not contact Docker/storage,
+repair a fixture or overwrite tracked reports. Rust 1.98+/Cargo is required.
+
+`make check-report-native` runs formatting, offline controls and strict Clippy
+with one compile job. The curator retains failed and externally assisted labels,
+all native proof fields, cumulative ACK/attempt counts and optional-attempt
+accounting. It preserves the original nanosecond audit-order checks. Missing or
+empty metadata-sweep journals count as zero; malformed or torn journals fail.
+
+Offline Rust output matched the Python reducer exactly on the historical
+eight-case `production-20261116` fixture (one failed and two assisted cases), the
+Rust disk fixture, multipart fixture and zero-fault Rust lifecycle fixture. The
+historical `saved-report.json` also matched. These checks qualify saved evidence
+reduction, with no fresh native audit, data-plane query or performance result.
+Original measured reports remain unchanged.
 
 ## Native build-context preparation
 
