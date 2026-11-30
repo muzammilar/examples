@@ -62,8 +62,9 @@ Failed requests have ambiguous outcomes and are recorded without blind retries.
 The [C++ VM boot draft](vm-boot/) passed four offline CTests each on ARM64 macOS
 and Linux, including process-group fencing and interruption handoff. The
 installed Linux binary also ran `--plan`. This lab still boots through Python.
-Ubuntu runtime packaging, fresh and retained guest boot, and recovery testing
-for the C++ path remain pending.
+An opt-in Ubuntu layer passed a one-guest native smoke with fresh and retained
+boot, duplicate-owner rejection, four retained disk identities, and a synced
+guest marker. Full two-guest DuckDB/ZFS recovery remains pending. [Runtime report](reports/NATIVE_VM_BOOT_RUNTIME_SMOKE.json)
 
 ## Topology and ownership
 

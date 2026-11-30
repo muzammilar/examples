@@ -27,7 +27,15 @@ inside this isolated builder. The target prints the ELF header, interpreter and
 dynamic dependencies, the output derivation and binary SHA-256, and the runtime
 closure. It also runs the installed binary's read-only `--plan` command.
 
-Future integration should add a builder stage to the **existing** Dockerfile:
+The local smoke built the existing Ubuntu recipe, verified the eight-path
+closure archive and added it in a separate child image with `/nix/store` paths
+preserved. The child inherited the Python entry point. Only the isolated
+one-guest pilot selected `/opt/lab/ducklab-vm-boot --run`. The export initially
+failed because the minimal Nix image lacked `sed`. POSIX path conversion and
+pinned GNU tar produced the verified bundle on retry. [Smoke report](../reports/NATIVE_VM_BOOT_RUNTIME_SMOKE.json)
+
+Future integration of the native path should preserve the existing Dockerfile's
+default build behavior.
 
 1. Use the pinned ARM64 builder and the same test-enabled Nix derivation.
 2. Export the executable's complete Nix runtime closure (the result and
@@ -36,9 +44,9 @@ Future integration should add a builder stage to the **existing** Dockerfile:
    The executable's interpreter and RUNPATH rely on those paths. Keep the
    existing QEMU, ZFS and DuckDB artifacts. Record the licenses and source
    availability for the exact runtime closure before distributing an image.
-3. Keep the Python entry point active while qualifying the installed native
-   binary and fresh boot, retained boot and fencing cases on isolated volumes.
-   Preserve boot failures and the original externally witnessed data.
+3. Exercise legacy-owner fencing and the full two-guest recovery path on
+   isolated volumes. The one-guest smoke verifies only native contenders and
+   guest marker retention. Keep the original externally witnessed data.
 4. Change the entry point to `/opt/lab/ducklab-vm-boot --run` only after review,
    fresh and retained boot validation, effective resource/config readback and the
    full recovery/archive/teardown workflow. Keep the former Python source and

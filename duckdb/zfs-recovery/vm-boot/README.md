@@ -1,9 +1,9 @@
 # Staged native VM boot controller
 
 This component ports `../vm/boot.py` to C++20. The active Dockerfile and Python
-entry point remain unchanged. The compiled Linux binary has passed offline
-checks and `--plan`. QEMU boot and recovery remain unqualified. The original
-127-line Python boot script remains active.
+entry point remain unchanged. The compiled Linux binary passed offline checks,
+`--plan` and an isolated fresh and retained QEMU boot. Two-guest recovery
+remains unqualified. The original 127-line Python boot script remains active.
 
 From the repository root:
 
@@ -78,18 +78,17 @@ exclusive lock contention and reacquisition. A generated local helper's growing
 heartbeat proves it ran; termination proves its ignoring descendant stops even
 when the leader exits first. Original QEMU and create argv parity also passes.
 
-These are local ownership/configuration controls. qemu-img output compatibility,
-actual sparse allocation, cloud-localds output,
-fresh/retained boots, repeated setup, container PID1/signal/QMP behavior and
-real cross-process disk fencing are unrun. An old Python/QEMU owner does not
+The runtime smoke additionally exercised qemu-img output, cloud-localds, fresh
+and retained boot, native ownership fencing, QMP and PID 1 signals. Disk allocation
+and two-guest recovery remain unmeasured. An old Python/QEMU owner does not
 participate in the new advisory lock; native locking alone cannot fence it.
 Integration must preserve Compose ownership checks and independently stop/verify
 that owner before migration. QEMU native image locking also needs live proof;
 this component never bypasses it.
 
 The Linux suite exercises the `--run` implementation's invalid-key rejection
-before disk creation. The command-line path that starts QEMU remains unrun.
-macOS binaries refuse `--run` before inspecting state. Before switching the live
+before disk creation. macOS binaries refuse `--run` before inspecting state.
+Before switching the live
 entry point, exercise runtime deployment, measure CPU, memory and I/O, and rerun
 the full recovery, archive and teardown tests.
 No benchmark, recovery pass, data-loss guarantee or Python retirement is claimed.
@@ -104,6 +103,14 @@ binary with eight runtime closure paths, including the binary's package. The
 first run failed one test when argument planning checked the builder's `/usr/share`
 symlink. The rerun separates argument planning from runtime filesystem checks and
 confirms invalid keys are rejected before disk creation. [Build instructions](docker-build.md) · [Validation report](../reports/NATIVE_VM_BOOT_LINUX.json)
+
+The network-disabled Ubuntu smoke used two container CPUs, a 3 GiB container
+limit and one 1,536 MiB QEMU guest. A concurrent native contender exited `1`
+without obtaining the volume lock. QMP stopped the original container with
+exit `0`. Its restart retained all four disk identities and read back the synced
+guest marker. SIGTERM exited `130` with a reaped-child receipt, using a 25 s
+Docker stop timeout. The pilot containers, dedicated volume, generated key and
+temporary image tags were removed after evidence capture. [Runtime report](../reports/NATIVE_VM_BOOT_RUNTIME_SMOKE.json)
 
 Boot preparation uses `GroupStop::required` for bounded qemu-img/cloud-localds
 execution: a timeout still terminates the command, but return and exception

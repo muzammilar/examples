@@ -1,0 +1,60 @@
+{
+  "date": "2026-11-29",
+  "scope": "single native QEMU guest runtime smoke in a disposable Ubuntu image layer",
+  "source_snapshot": "6bfe16e",
+  "evidence_directory": ".build/vm-boot-runtime/smoke.NZXiYGhF",
+  "ubuntu_base_image": "sha256:60d7cd9775479550fee99de7f5bedf3c159fe95eebdfd5a3a7e876e23ed9a31a",
+  "smoke_child_image": "sha256:f1b835a9c26ec549bd71525f0554370bfb1d02b6941e8a3ebadf51a20e980746",
+  "default_entrypoint": [
+    "python3",
+    "/opt/lab/boot.py"
+  ],
+  "binary_sha256": "9378883252e19aea868cfcf217afe1aa4d18eaf36575b2b3d0c9019d11cde15d",
+  "runtime_closure_paths": 8,
+  "qemu_package_version": "1:8.2.2+ds-0ubuntu1.18",
+  "limits": {
+    "container_cpus": 2,
+    "container_memory_gib": 3,
+    "guest_memory_mib": 1536,
+    "docker_stop_timeout_seconds": 25,
+    "network_mode": "none",
+    "guest_data_disk_count": 3,
+    "guest_data_disk_gib_each": 8
+  },
+  "initial_export": {
+    "passed": false,
+    "error": "sed: command not found",
+    "recovery": "POSIX path conversion and GNU tar 1.35 from pinned nixpkgs"
+  },
+  "checks": {
+    "network_disabled_plan": true,
+    "fresh_ssh_and_zfs_ready": true,
+    "second_owner_exit": 1,
+    "qmp_stop_exit": 0,
+    "retained_same_container_and_volume": true,
+    "identical_disk_identities": 4,
+    "synced_guest_marker_read_back": true,
+    "sigterm_exit": 130,
+    "direct_child_reaped": true
+  },
+  "cleanup": {
+    "containers_removed": 2,
+    "volumes_removed": 1,
+    "smoke_image_tags_removed": 2,
+    "native_evidence_sha256": "b810aa28a02ee0390a095bca09c089bff80069576fe14e0e0e1e1a73eaa8eec3"
+  },
+  "logs_sha256": {
+    "ubuntu-build.log": "ebedec4aeff5cc3cb1e7ac2610cae8324ce1a4a2c3d9c2326e537a14f2f5f79d",
+    "closure-build.log": "7ab81835a61154aa859a251d4783b17c09e8940f26f11473c3d9bacf93ce4307",
+    "closure-export.log": "20fa180c71bd67f8f52697bc9da37e1b4cba1e7c5be3f09bfc8f0526b0a2fc4b",
+    "native-image-build.log": "14e3dedf6190cd73efdb339e5948afcd93126fcf6d45da03a87a21addde14ada",
+    "pilot.log": "b7e330b66302952c295141c4caa8ac1efdbe19ed3b2c5101059a6d700d0699a5",
+    "qemu.log": "32ccf28dba9052351e3eea5cae6229be4397244cb02b6eda08f45b9397ab2901",
+    "contender.log": "f5b2fbd97163dcb8f815ce811bad4711bd9b535701d6bde1229c3d212e3566bf"
+  },
+  "unrun": [
+    "legacy Python owner fencing",
+    "two-guest DuckDB and ZFS recovery",
+    "database workload and performance comparison"
+  ]
+}
