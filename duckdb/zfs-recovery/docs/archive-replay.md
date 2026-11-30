@@ -114,6 +114,18 @@ Replay matched all eight retained windows and 30,901 records. Controls reject
 duplicate phase markers, completion before invocation and missing reader
 outage observations. This change was checked offline.
 
+## Host live-case validation
+
+The host checker verifies the controller receipt, recorded source map and every
+exported row before those results can support publication or teardown. When
+available, it checks the configuration digest recorded before the run. It hashes
+the CSV bytes in the same pass that checks their bodies.
+
+Offline replay matched eight saved case directories and two prior-case exports.
+The eight main exports contain 15,177,000 rows, including repeated archives.
+All 76 input hashes stayed unchanged. The two recorded configuration-drift
+failures still block publication. Their retained bodies pass independent replay.
+
 ## Failed full-suite retirement
 
 `make retire-failed-suite` uses C++ to check the original failure stage, select

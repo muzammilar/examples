@@ -206,7 +206,7 @@ def resource_summary(root, records=None):
     return reduce_audit("resource-summary", records)
 
 
-def reduce_audit(operation, records=None, *, paths=()):
+def reduce_audit(operation, records=None, *, paths=(), timeout=120):
     binary = native_audit_binary()
     before = audit_identity(binary)
     receipt = run([str(binary), "source-sha256"], env={})
@@ -223,7 +223,7 @@ def reduce_audit(operation, records=None, *, paths=()):
         text=True,
         capture_output=True,
         env={},
-        timeout=120,
+        timeout=timeout,
     )
     if output.returncode:
         raise RuntimeError(
@@ -325,6 +325,7 @@ def crash():
     ):
         raise ValueError("invalid bounded live workload configuration")
     history.save(root / "config.json", config)
+    config_sha = hashlib.sha256((root / "config.json").read_bytes()).hexdigest()
     initial = {}
     names = {}
     for role in ("primary", "standby"):
@@ -502,11 +503,14 @@ def crash():
                 raise RuntimeError(
                     "cleanup/resource finalization failed; see preserved diagnostics"
                 )
+    if hashlib.sha256((root / "config.json").read_bytes()).hexdigest() != config_sha:
+        raise RuntimeError("live configuration changed during the case")
     history.save(
         root / "host-result.json",
         {
             "passed": True,
             "source_sha256": config["source_sha256"],
+            "config_sha256": config_sha,
             "result_sha256": hashlib.sha256(
                 (root / "result.json").read_bytes()
             ).hexdigest(),
@@ -612,6 +616,10 @@ def validate_retirement(suite):
     return value
 
 
+def verify_live_case(path):
+    return reduce_audit("verify-live-case", paths=(ROOT, path.absolute()), timeout=900)
+
+
 def retire_failed_suite(suite):
     suite = suite.absolute()
     evidence = reduce_audit("prepare-retirement", paths=(ROOT, suite))
@@ -714,29 +722,7 @@ def teardown_guard():
             raise RuntimeError("full suite has no complete native all-history export")
         replay_archive(max(archives, key=lambda path: path.stat().st_mtime_ns).parent)
     for config_path in (ROOT / "results").glob("**/live/*/config.json"):
-        root = config_path.parent
-        if (
-            not (root / "host-result.json").exists()
-            or not (root / "result.json").exists()
-        ):
-            raise RuntimeError(
-                "incomplete/failed live case retains native storage: " + str(root)
-            )
-        config = json.loads(config_path.read_text())
-        proof = history.reconcile(root / "rows.csv", root, config)
-        expected = json.loads((root / "result.json").read_text())["proof"]
-        if proof != {k: v for k, v in expected.items() if k != "gzip1"}:
-            raise RuntimeError("archived live proof changed")
-        for prior in json.loads((root / "result.json").read_text()).get(
-            "prior_cases", []
-        ):
-            prior_root = root.parent / prior["case"]
-            prior_config = json.loads((prior_root / "config.json").read_text())
-            verified = history.reconcile(
-                root / ("prior-" + prior["case"] + ".csv"), prior_root, prior_config
-            )
-            if verified != {k: v for k, v in prior["proof"].items() if k != "gzip1"}:
-                raise RuntimeError("prior case's post-fault export changed")
+        verify_live_case(config_path.parent)
 
 
 def native_audit_binary():
@@ -1114,42 +1100,26 @@ def full_test():
 
 
 def publish(root):
-    root = root.resolve(strict=True)
+    root = root.absolute()
     if not root.is_relative_to(ROOT / "results"):
         raise RuntimeError("select an example-owned result directory")
 
     def load(name):
         return json.loads((root / name).read_text())
 
-    config, result, host = (
-        load("config.json"),
-        load("result.json"),
-        load("host-result.json"),
-    )
+    evidence = verify_live_case(root)
+    if evidence["configuration_drift"]:
+        raise RuntimeError("configuration drift blocks publication")
+    config_data = (root / "config.json").read_bytes()
+    result_data = (root / "result.json").read_bytes()
     if (
-        not result["passed"]
-        or not host["passed"]
-        or any(
-            (root / name).exists()
-            for name in (
-                "failure.json",
-                "host-failure.json",
-                "cleanup-failure.json",
-                "configuration-drift.json",
-            )
-        )
+        hashlib.sha256(config_data).hexdigest() != evidence["config_sha256"]
+        or hashlib.sha256(result_data).hexdigest() != evidence["result_sha256"]
     ):
-        raise RuntimeError("failed/incomplete case cannot qualify")
+        raise RuntimeError("live metadata changed after body verification")
+    config, result = json.loads(config_data), json.loads(result_data)
     if config["source_sha256"] != source_hashes() or config["rows"] < 1000000:
         raise RuntimeError("require tested sources and at least one million seed rows")
-    if (
-        hashlib.sha256((root / "result.json").read_bytes()).hexdigest()
-        != host["result_sha256"]
-    ):
-        raise RuntimeError("controller result changed")
-    proof = history.reconcile(root / "rows.csv", root, config)
-    if proof != {k: v for k, v in result["proof"].items() if k != "gzip1"}:
-        raise RuntimeError("independent final-body replay differs")
     env = load("environment.json")
     resources = load("resource-summary.json")
     for role in ("primary", "controller"):

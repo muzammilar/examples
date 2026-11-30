@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import json
 import os
 import shutil
@@ -533,6 +534,98 @@ class RetirementTests(unittest.TestCase):
             ):
                 production.retire_failed_suite(suite)
             identity.assert_not_called()
+
+
+class NativeLiveCaseTests(unittest.TestCase):
+    def test_qualified_body_and_controller_receipt_must_match(self):
+        binary = production.native_audit_binary()
+        with fixture_directory() as temporary:
+            owner = Path(temporary)
+            case = owner / "results/manual/live" / ("a" * 32)
+            case.mkdir(parents=True)
+            config = {
+                "rows": 2,
+                "customers": 2,
+                "clients": 1,
+                "batch_rows": 1,
+                "source_sha256": {"fixture.py": "b" * 64},
+            }
+            config_path = case / "config.json"
+            production.history.save(config_path, config)
+            config_bytes = config_path.read_bytes()
+            (case / "writer-0.jsonl").touch()
+            (case / "reader.jsonl").touch()
+            csv_path = case / "rows.csv"
+            with csv_path.open("w", newline="") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(
+                    [
+                        "event_id",
+                        "customer_id",
+                        "amount_cents",
+                        "payload",
+                        "batch_start",
+                        "batch_end",
+                    ]
+                )
+                writer.writerows(
+                    production.history.body(identity, 0, 2, 2) for identity in range(2)
+                )
+            proof = production.history.reconcile(csv_path, case, config)
+            result = case / "result.json"
+            host = case / "host-result.json"
+
+            def save_result(value):
+                result.write_text(json.dumps(value) + "\n")
+                host.write_text(
+                    json.dumps(
+                        {
+                            "passed": True,
+                            "source_sha256": config["source_sha256"],
+                            "config_sha256": hashlib.sha256(config_bytes).hexdigest(),
+                            "result_sha256": hashlib.sha256(
+                                result.read_bytes()
+                            ).hexdigest(),
+                        }
+                    )
+                    + "\n"
+                )
+
+            def replay():
+                return subprocess.run(
+                    [binary, "verify-live-case", owner, case],
+                    capture_output=True,
+                    text=True,
+                )
+
+            saved = {"passed": True, "proof": proof}
+            save_result(saved)
+            passed = replay()
+            self.assertEqual(passed.returncode, 0, passed.stderr)
+            self.assertEqual(json.loads(passed.stdout)["rows_verified"], 2)
+            config_path.write_text(
+                json.dumps(dict(config, source_sha256={"other.py": "c" * 64}))
+            )
+            self.assertIn("recorded live sources differ", replay().stderr)
+            config_path.write_text(json.dumps(dict(config, delay_seconds=3)))
+            self.assertIn("recorded live configuration changed", replay().stderr)
+            config_path.write_bytes(config_bytes)
+            drift = case / "configuration-drift.json"
+            drift.write_text('{"passed":false,"functional_proof_preserved":true}\n')
+            self.assertTrue(json.loads(replay().stdout)["configuration_drift"])
+            drift.unlink()
+            result.write_bytes(result.read_bytes() + b" ")
+            self.assertIn("controller result changed", replay().stderr)
+
+            save_result(dict(saved, passed=False))
+            self.assertIn("failed live case", replay().stderr)
+            save_result(
+                dict(saved, prior_cases=[{"case": "../foreign", "proof": proof}])
+            )
+            self.assertIn("invalid or duplicate prior", replay().stderr)
+            save_result(saved)
+            (case / "reader.jsonl").write_bytes(b'{"kind":"fail"}\0invalid\n')
+            self.assertIn("invalid history record bytes", replay().stderr)
 
 
 class NativeArchiveReplayTests(unittest.TestCase):

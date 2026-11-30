@@ -43,6 +43,8 @@ int main(int argc, char **argv) {
       result = ducklab::prepare_retirement(argv[2], argv[3]);
     else if (action == "validate-retirement" && argc == 4)
       result = ducklab::validate_retirement(argv[2], argv[3]);
+    else if (action == "verify-live-case" && argc == 4)
+      result = ducklab::verify_live_case(argv[2], argv[3]);
     else if (action == "replay-archive" && argc == 3) {
       result = ducklab::replay_archive(argv[2]);
       result["source_sha256"] = DUCKLAB_SOURCE_DIGEST;
@@ -51,6 +53,7 @@ int main(int argc, char **argv) {
           "usage: ducklab-history reconcile CSV HISTORY CONFIG | legacy CSV "
           "HISTORY OPTIONS | witness-hashes ROOT | replay-archive ARCHIVE | "
           "prepare-retirement OWNER SUITE | validate-retirement OWNER SUITE | "
+          "verify-live-case OWNER CASE | "
           "resource-summary < ARRAY | availability < OBJECT | source-sha256");
     if (!(std::cout << result.dump(2) << '\n' << std::flush))
       throw std::runtime_error("audit output failed");

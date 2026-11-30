@@ -105,16 +105,44 @@ std::string label_pattern(const std::string &label) {
     fail("invalid legacy label");
   return label + "-.*";
 }
+
+class CsvInput {
+  std::ifstream stream;
+  Digest digest;
+  std::uint64_t bytes = 0;
+
+public:
+  explicit CsvInput(const fs::path &path) : stream(open(path)) {}
+
+  bool read(std::string &line) {
+    if (!std::getline(stream, line)) {
+      if (!stream.eof() || stream.bad())
+        fail("CSV read failed");
+      return false;
+    }
+    // Hash the bytes this parser actually consumed, including CRLF and a
+    // possibly unterminated final line.
+    digest.update(line.data(), line.size());
+    bytes += line.size();
+    if (!stream.eof()) {
+      digest.update("\n", 1);
+      ++bytes;
+    }
+    return true;
+  }
+
+  json metadata() {
+    return {{"csv_sha256", digest.finish()}, {"csv_bytes", bytes}};
+  }
+};
+
 // Exports contain only integer and hexadecimal bodies. Reject quoted/general
 // CSV rather than silently misparse an unsupported field; DuckDB COPY uses
 // CRLF.
-std::vector<std::string> csv_row(std::ifstream &stream) {
+std::vector<std::string> csv_row(CsvInput &stream) {
   std::string line;
-  if (!std::getline(stream, line)) {
-    if (!stream.eof())
-      fail("CSV read failed");
+  if (!stream.read(line))
     return {};
-  }
   if (!line.empty() && line.back() == '\r')
     line.pop_back();
   if (line.find_first_of("\"\r") != std::string::npos)
@@ -130,7 +158,7 @@ std::vector<std::string> csv_row(std::ifstream &stream) {
     start = end + 1;
   }
 }
-void header(std::ifstream &stream, bool payload) {
+void header(CsvInput &stream, bool payload) {
   std::vector<std::string> expected{"event_id", "customer_id", "amount_cents"};
   if (payload)
     expected.push_back("payload");
@@ -187,10 +215,6 @@ Intents write_intents(const fs::path &root, const json &config) {
       fail("writer stopped without every intent outcome");
   }
   return intents;
-}
-json csv_metadata(const fs::path &path) {
-  return {{"csv_sha256", sha256_file(path)},
-          {"csv_bytes", fs::file_size(path)}};
 }
 bool contains(const json &labels, const std::string &label) {
   return std::find(labels.begin(), labels.end(), label) != labels.end();
@@ -274,6 +298,8 @@ std::vector<json> events(const fs::path &path) {
   while (std::getline(stream, line)) {
     if (stream.eof())
       fail("incomplete history: " + path.string());
+    if (line.find('\0') != line.npos)
+      fail("invalid history record bytes: " + path.string());
     result.push_back(json::parse(line));
   }
   if (!stream.eof())
@@ -294,7 +320,7 @@ json reconcile(const fs::path &csv, const fs::path &root, const json &config) {
   if (customers < 1 || customers > seed)
     fail("invalid customers");
   std::int64_t previous = -1, rows = 0, seed_count = 0;
-  auto stream = open(csv);
+  CsvInput stream(csv);
   header(stream, true);
   for (auto row = csv_row(stream); !row.empty(); row = csv_row(stream)) {
     if (row.size() != 6)
@@ -377,7 +403,7 @@ json reconcile(const fs::path &csv, const fs::path &root, const json &config) {
         event.at("expected") != json(expected))
       fail("reader history differs from independent oracle");
   }
-  json result = csv_metadata(csv);
+  json result = stream.metadata();
   result.update({{"rows_verified", rows},
                  {"seed_rows_verified", seed},
                  {"mutation_intents", intents.size()},
@@ -417,7 +443,7 @@ json reconcile_legacy(const fs::path &csv, const fs::path &root,
     (void)label;
     counts[key] = 0;
   }
-  auto stream = open(csv);
+  CsvInput stream(csv);
   header(stream, false);
   std::int64_t previous = -1, rows = 0, ack_rows = 0, unack = 0;
   for (auto row = csv_row(stream); !row.empty(); row = csv_row(stream)) {
@@ -450,7 +476,7 @@ json reconcile_legacy(const fs::path &csv, const fs::path &root,
     } else if (count)
       ++unack;
   }
-  json result = csv_metadata(csv);
+  json result = stream.metadata();
   result.update({{"rows_verified", rows},
                  {"acknowledged_rows", ack_rows},
                  {"missing_acknowledged_by_label", missing},

@@ -79,13 +79,45 @@ public:
     return sha256_file(file(path));
   }
 
-  json document(const fs::path &path) const {
+  json document(const fs::path &path,
+                const std::optional<std::string> &expected = {}) const {
     const auto full = file(path);
-    require(fs::file_size(full) <= 4 * 1024 * 1024,
-            "oversized retirement JSON");
-    return load(full);
+    std::ifstream input(full, std::ios::binary);
+    require(bool(input), "cannot read retirement JSON");
+    std::array<char, 65536> block{};
+    std::string body;
+    while (input.read(block.data(), block.size()) || input.gcount()) {
+      require(body.size() + static_cast<std::size_t>(input.gcount()) <=
+                  4 * 1024 * 1024,
+              "oversized retirement JSON");
+      body.append(block.data(), input.gcount());
+    }
+    require(input.eof() && !input.bad() && body.find('\0') == body.npos,
+            "invalid retirement JSON bytes");
+    require(!expected || sha256(body) == *expected,
+            "controller result changed");
+    return json::parse(body);
   }
 };
+
+bool live_id(std::string_view id) {
+  return id.size() == 32 && id.find_first_not_of("0123456789abcdef") == id.npos;
+}
+
+void verify_live_export(const Evidence &evidence, const fs::path &directory,
+                        const fs::path &csv, const json &config,
+                        json expected) {
+  evidence.file(directory / "reader.jsonl");
+  for (const auto &entry : fs::directory_iterator(directory)) {
+    const auto name = entry.path().filename().string();
+    if (name.starts_with("writer-") && name.ends_with(".jsonl"))
+      evidence.file(entry.path());
+  }
+  require(expected.is_object(), "invalid stored live body proof");
+  expected.erase("gzip1");
+  require(reconcile(evidence.file(csv), directory, config) == expected,
+          "independent live body replay differs");
+}
 
 void verify_failed_suite(const Evidence &evidence, const fs::path &suite) {
   require(suite.filename().string().starts_with("full-suite-") &&
@@ -356,5 +388,57 @@ json validate_retirement(const fs::path &owner, const fs::path &requested) {
           "retired failure prefix receipt differs");
   verify_fences(receipt.at("native_fences"));
   return receipt;
+}
+
+json verify_live_case(const fs::path &owner, const fs::path &requested) {
+  const Evidence evidence(owner);
+  const auto directory = evidence.directory(requested);
+  const auto id = directory.filename().string();
+  require(directory.parent_path().filename() == "live" && live_id(id),
+          "expected an owned live recovery case");
+  for (const auto name :
+       {"failure.json", "host-failure.json", "cleanup-failure.json"})
+    require(!fs::exists(fs::symlink_status(directory / name)),
+            "incomplete/failed live case retains native storage");
+  const auto host = evidence.document(directory / "host-result.json");
+  require(host.at("passed") == true,
+          "incomplete/failed live case retains native storage");
+  const auto result_sha = host.at("result_sha256").get<std::string>();
+  const auto result = evidence.document(directory / "result.json", result_sha);
+  require(result.at("passed") == true,
+          "incomplete/failed live case retains native storage");
+  const auto config_path = directory / "config.json";
+  const auto config_sha = evidence.digest(config_path);
+  const auto config = evidence.document(config_path, config_sha);
+  const auto &sources = config.at("source_sha256");
+  require(sources.is_object() && !sources.empty() &&
+              host.at("source_sha256") == sources,
+          "recorded live sources differ");
+  if (host.contains("config_sha256"))
+    require(host.at("config_sha256").get<std::string>() == config_sha,
+            "recorded live configuration changed");
+  verify_live_export(evidence, directory, directory / "rows.csv", config,
+                     result.at("proof"));
+
+  const auto prior = result.value("prior_cases", json::array());
+  require(prior.is_array(), "invalid prior live case references");
+  std::set<std::string> seen;
+  for (const auto &item : prior) {
+    const auto previous = item.at("case").get<std::string>();
+    require(live_id(previous) && previous != id && seen.insert(previous).second,
+            "invalid or duplicate prior live case");
+    const auto original =
+        evidence.directory(directory.parent_path() / previous);
+    verify_live_export(
+        evidence, original, directory / ("prior-" + previous + ".csv"),
+        evidence.document(original / "config.json"), item.at("proof"));
+  }
+  return {
+      {"config_sha256", config_sha},
+      {"result_sha256", result_sha},
+      {"rows_verified", result.at("proof").at("rows_verified")},
+      {"prior_cases_verified", seen.size()},
+      {"configuration_drift",
+       fs::exists(fs::symlink_status(directory / "configuration-drift.json"))}};
 }
 } // namespace ducklab
