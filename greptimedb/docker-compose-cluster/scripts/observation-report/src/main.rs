@@ -6,6 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 
+mod disruption;
 mod operator;
 mod region;
 
@@ -287,7 +288,7 @@ fn summarize(writer: &Path, reader: &Path, bounds: Bounds) -> Result<Value> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let [flag, mode] = args.as_slice()
-        && (flag == "--operator-state" || flag == "--region-state")
+        && (flag == "--operator-state" || flag == "--region-state" || flag == "--disruption-state")
     {
         use std::io::Read;
         let mut body = Vec::new();
@@ -302,8 +303,10 @@ fn main() -> Result<()> {
         let request = serde_json::from_slice(&body)?;
         let result = if flag == "--operator-state" {
             json!(operator::evaluate(mode, request)?)
-        } else {
+        } else if flag == "--region-state" {
             region::evaluate(mode, request)?
+        } else {
+            disruption::evaluate(mode, request)?
         };
         let mut stdout = io::stdout().lock();
         serde_json::to_writer(&mut stdout, &result)?;

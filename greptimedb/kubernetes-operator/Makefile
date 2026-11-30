@@ -177,7 +177,7 @@ test-resilience:
 	$(MAKE) test
 
 .PHONY: check-controls check-operator-state lint-observation-report
-check-controls: lint-observation-report check-observation-report check-operator-state check-wal-bootstrap
+check-controls: lint-observation-report check-observation-report check-operator-state check-disruption-state check-wal-bootstrap
 check-operator-state: build-observation-report
 	python3 -m unittest discover -s tests -p test_operator_state.py -v
 	python3 -m unittest discover -s tests -p test_region_state.py -v
@@ -185,3 +185,7 @@ check-operator-state: build-observation-report
 lint-observation-report: guard-observation-build
 	$(CARGO) fmt --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" -- --check
 	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)" -- -D warnings
+
+.PHONY: check-disruption-state
+check-disruption-state: build-observation-report
+	python3 -m unittest discover -s tests -p test_disruption_state.py -v

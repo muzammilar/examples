@@ -7,8 +7,10 @@ import json
 import subprocess
 import sys
 import time
+from urllib.parse import quote
 
 from live_observer import LiveObserver
+from operator_state import disruption_state
 from runtime import (
     KUBE,
     ROOT,
@@ -89,16 +91,7 @@ def patch(spec):
 
 
 def identity(current):
-    return {
-        pod["metadata"]["name"]: {
-            "uid": pod["metadata"]["uid"],
-            "containers": [
-                {"id": c["containerID"], "restarts": c["restartCount"]}
-                for c in pod["status"].get("containerStatuses", [])
-            ],
-        }
-        for pod in current
-    }
+    return disruption_state("identity", pods=current)
 
 
 def cpu_stat(pod):
@@ -112,15 +105,9 @@ def cpu_stat(pod):
     membership = run(
         "docker", "exec", node, "cat", f"/proc/{pid}/cgroup", capture=True
     ).strip()
-    hierarchy, controllers, path = membership.split(":", 2)
-    if (
-        hierarchy != "0"
-        or controllers
-        or not path.startswith(("/kubepods.slice/", "/kubelet.slice/kubelet-kubepods"))
-        or pod["metadata"]["uid"].replace("-", "_") not in path
-        or not path.endswith("/cri-containerd-" + cid + ".scope")
-    ):
-        raise RuntimeError("expected exact workload cgroup v2 identity")
+    path = disruption_state(
+        "cpu-path", uid=pod["metadata"]["uid"], cid=cid, membership=membership
+    )
     stat = run(
         "docker",
         "exec",
@@ -136,21 +123,96 @@ def cpu_stat(pod):
         "cat",
         "/sys/fs/cgroup" + path + "/cpu.max",
         capture=True,
-    ).split()
-    if (
-        len(quota) != 2
-        or quota[0] == "max"
-        or abs(int(quota[0]) / int(quota[1]) - 0.1) > 0.00001
-    ):
-        raise RuntimeError("effective cgroup CPU quota is not 100m")
-    return {
-        "container_id": cid,
-        "cgroup": path,
-        "cpu_max": quota,
-        "cpu_stat": {
-            line.split()[0]: int(line.split()[1]) for line in stat.splitlines()
-        },
+    )
+    return disruption_state(
+        "cpu-record",
+        uid=pod["metadata"]["uid"],
+        cid=cid,
+        membership=membership,
+        stat=stat,
+        quota=quota,
+    )
+
+
+def delete_oom_victim(victim, evidence):
+    """Delete only the admitted UID; a conflict or timeout leaves this case failed."""
+    name, uid = victim["pod"], victim["old_uid"]
+    if not isinstance(name, str) or not isinstance(uid, str) or not name or not uid:
+        raise RuntimeError("Missing admitted OOM victim identity")
+    options = {
+        "apiVersion": "v1",
+        "kind": "DeleteOptions",
+        "preconditions": {"uid": uid},
+        "propagationPolicy": "Background",
     }
+    evidence.update(pod=name, uid=uid, request=options, state="attempting")
+    deadline = time.monotonic() + 120
+    try:
+        result = subprocess.run(
+            [
+                *KUBE,
+                "delete",
+                "--raw",
+                "/api/v1/namespaces/greptime-lab/pods/" + quote(name, safe=""),
+                "-f",
+                "-",
+            ],
+            input=json.dumps(options),
+            text=True,
+            capture_output=True,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired as error:
+        evidence["state"] = "ambiguous-timeout"
+        evidence["error"] = str(error)
+        for name in ("stdout", "stderr"):
+            value = getattr(error, name, None)
+            evidence[name] = (
+                value.decode(errors="replace") if isinstance(value, bytes) else value
+            )
+        raise
+    evidence["response"] = {
+        "returncode": result.returncode,
+        "stdout": result.stdout,
+        "stderr": result.stderr,
+    }
+    if result.returncode:
+        evidence["state"] = "refused-or-ambiguous"
+        raise RuntimeError(
+            "UID-bound OOM deletion failed; preserve the victim/replacement: "
+            + result.stderr
+        )
+    evidence["state"] = "accepted-awaiting-old-uid-absence"
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            evidence["state"] = "deletion-not-observed"
+            raise RuntimeError("Admitted OOM Pod UID did not disappear before deadline")
+        current = json.loads(
+            kubectl(
+                "get",
+                "pod",
+                name,
+                "--ignore-not-found",
+                "-o",
+                "json",
+                capture=True,
+                timeout=min(10, remaining),
+            )
+            or "null"
+        )
+        if current is not None and (
+            not isinstance(current["metadata"]["uid"], str)
+            or not current["metadata"]["uid"]
+        ):
+            raise RuntimeError("Malformed Pod UID during OOM deletion readback")
+        if current is None or current["metadata"]["uid"] != uid:
+            evidence["state"] = "old-uid-absent"
+            evidence["replacement_uid"] = (
+                None if current is None else current["metadata"]["uid"]
+            )
+            return
+        time.sleep(min(0.5, max(0, deadline - time.monotonic())))
 
 
 cr = wait_cluster()
@@ -180,37 +242,12 @@ try:
     begin = time.monotonic()
     if mode == "drain":
         disruption_budgets()
-        witness = next(
-            p["spec"]["nodeName"]
-            for p in before_pods
-            if p["metadata"]["name"] == "client"
-        )
-        candidates = []
-        for pod in before_pods:
-            if not pod["metadata"]["name"].startswith("telemetry-datanode-"):
-                continue
-            node = pod["spec"]["nodeName"]
-            if node == witness or node.endswith("control-plane"):
-                continue
-            colocated = [p for p in before_pods if p["spec"].get("nodeName") == node]
-            if all(
-                sum(
-                    p["metadata"]["name"].startswith("telemetry-" + role + "-")
-                    for p in colocated
-                )
-                <= 1
-                for role in ("meta", "frontend", "datanode")
-            ):
-                candidates.append((node, colocated))
-        if not candidates:
-            raise RuntimeError(
-                "no safe drain placement retaining witness and each role's quorum"
-            )
-        cordoned, affected = candidates[0]
+        plan = disruption_state("drain", pods=before_pods)
+        cordoned = plan["node"]
         owned_node(cordoned)
-        excluded = {p["metadata"]["name"] for p in affected}
+        excluded = set(plan["affected"])
         proof["drained_node"] = cordoned
-        proof["affected_pods"] = identity(affected)
+        proof["affected_pods"] = plan["affected"]
         kubectl(
             "drain",
             cordoned,
@@ -222,10 +259,7 @@ try:
         budgets = json.loads(
             kubectl("get", "pdb", "telemetry-datanode", "-o", "json", capture=True)
         )
-        if budgets["status"]["disruptionsAllowed"] != 0:
-            raise RuntimeError(
-                "expected no second datanode disruption while one local-PV pod is unavailable"
-            )
+        disruption_state("budget", pdb=budgets)
         victim = next(
             p
             for p in pods()
@@ -257,17 +291,19 @@ try:
             "stderr": rejected.stderr,
             "pdb": budgets,
         }
-        if rejected.returncode == 0 or not any(
-            word in rejected.stderr for word in ("TooManyRequests", "disruption budget")
-        ):
-            raise RuntimeError("second voluntary eviction was not rejected by PDB")
+        disruption_state(
+            "eviction", returncode=rejected.returncode, stderr=rejected.stderr
+        )
         current = json.loads(
             kubectl(
                 "get", "pod", victim["metadata"]["name"], "-o", "json", capture=True
             )
         )
-        if current["metadata"]["uid"] != victim["metadata"]["uid"]:
-            raise RuntimeError("PDB rejection replaced the protected survivor")
+        disruption_state(
+            "protected-survivor",
+            before=victim["metadata"]["uid"],
+            after=current["metadata"]["uid"],
+        )
         kubectl("uncordon", cordoned)
         cordoned = None
     elif mode == "partition":
@@ -331,13 +367,7 @@ try:
             capture=True,
         )
         proof["drop_counters"] = counters
-        if not any(
-            line.split()[0].isdigit() and int(line.split()[0]) > 0 and "DROP" in line
-            for line in counters.splitlines()
-        ):
-            raise RuntimeError(
-                "partition installed but no matching traffic was dropped"
-            )
+        disruption_state("partition", counters=counters)
         proof["regions_during_partition"] = query(
             "SELECT table_name,region_id,peer_id,status FROM information_schema.region_peers"
         )
@@ -353,6 +383,7 @@ try:
         }
         resources = json.loads(json.dumps(original_resources))
         if mode == "oom":
+            proof["oom_prefault"] = before
             resources["requests"]["memory"] = "32Mi"
             resources["limits"]["memory"] = "64Mi"
         else:
@@ -364,20 +395,13 @@ try:
         if mode == "oom":
             deadline = time.monotonic() + 180
             while time.monotonic() < deadline:
-                oom = [
-                    {
-                        "pod": p["metadata"]["name"],
-                        "uid": p["metadata"]["uid"],
-                        "status": status,
-                    }
-                    for p in pods()
-                    if p["metadata"]["name"].startswith("telemetry-datanode-")
-                    for status in p["status"].get("containerStatuses", [])
-                    if status.get("lastState", {}).get("terminated", {}).get("reason")
-                    == "OOMKilled"
-                    or status.get("state", {}).get("terminated", {}).get("reason")
-                    == "OOMKilled"
-                ]
+                proof["oom_snapshot"] = pods()
+                oom = disruption_state(
+                    "oom",
+                    pods=proof["oom_snapshot"],
+                    before=before,
+                    resources=resources,
+                )
                 if oom:
                     proof["oom_evidence"] = oom
                     break
@@ -444,25 +468,10 @@ try:
                 proof["analytical_reads"] = [
                     sample for future in readers for sample in future.result()
                 ]
-            if not any(
-                sample["outcome"] == "ok" for sample in proof["analytical_reads"]
-            ):
-                raise RuntimeError(
-                    "CPU-pressure analytics never completed successfully"
-                )
+            disruption_state("analytics", reads=proof["analytical_reads"])
             second = {p["metadata"]["name"]: cpu_stat(p) for p in targets}
             proof["cpu_before"], proof["cpu_after"] = first, second
-            if any(
-                first[name]["container_id"] != second[name]["container_id"]
-                for name in first
-            ) or not any(
-                second[name]["cpu_stat"]["nr_throttled"]
-                > first[name]["cpu_stat"]["nr_throttled"]
-                for name in first
-            ):
-                raise RuntimeError(
-                    "actual CPU throttling was not proven on stable containers"
-                )
+            disruption_state("cpu-complete", before=first, after=second)
         patch({"datanode": {"template": {"main": {"resources": original_resources}}}})
         if mode == "oom":
             # StatefulSet rollback can retain an unready pod from the bad revision.
@@ -487,37 +496,20 @@ try:
                 time.sleep(1)
             else:
                 raise RuntimeError("restored resource template was not reconciled")
-            recreated = []
-            for victim in pods():
-                if (
-                    not victim["metadata"]["name"].startswith("telemetry-datanode-")
-                    or victim["spec"]["containers"][0]["resources"]
-                    == original_resources
-                ):
-                    continue
-                if not any(
-                    status.get("lastState", {}).get("terminated", {}).get("reason")
-                    == "OOMKilled"
-                    or status.get("state", {}).get("terminated", {}).get("reason")
-                    == "OOMKilled"
-                    for status in victim["status"].get("containerStatuses", [])
-                ):
-                    raise RuntimeError(
-                        "unready resource revision lacks OOM evidence; refusing blind pod deletion"
-                    )
-                recreated.append(
-                    {
-                        "pod": victim["metadata"]["name"],
-                        "old_uid": victim["metadata"]["uid"],
-                    }
-                )
-                kubectl(
-                    "delete",
-                    "pod",
-                    victim["metadata"]["name"],
-                    "--wait=true",
-                    "--timeout=120s",
-                )
+            proof["oom_rollback_snapshot"] = pods()
+            recreated = disruption_state(
+                "rollback",
+                pods=proof["oom_rollback_snapshot"],
+                resources=original_resources,
+                before=before,
+                injected_resources=resources,
+            )
+            proof["rollback_oom_plan"] = recreated
+            deletions = proof["rollback_oom_deletions"] = []
+            for victim in recreated:
+                evidence = {}
+                deletions.append(evidence)
+                delete_oom_victim(victim, evidence)
             proof["rollback_oom_pod_recreation"] = recreated
         restore_resources = False
     else:
@@ -545,26 +537,11 @@ try:
     wait_cluster()
     after_pods = pods()
     after = identity(after_pods)
-    for name, value in before.items():
-        if name not in excluded and after.get(name) != value:
-            raise RuntimeError("unrelated survivor restarted: " + name)
+    proof["unchanged_survivors"] = disruption_state(
+        "survivors", before=before, after=after, excluded=sorted(excluded)
+    )
     if mode == "upgrade":
-        upgraded = [
-            p
-            for p in after_pods
-            if p["metadata"]["name"].startswith(
-                ("telemetry-datanode-", "telemetry-meta-", "telemetry-frontend-")
-            )
-        ]
-        if len(upgraded) != 8 or any(
-            not p["spec"]["containers"][0]["image"].endswith(":v1.3.1")
-            for p in upgraded
-        ):
-            raise RuntimeError("all native roles did not reach the target version")
-        proof["upgraded_roles"] = identity(upgraded)
-    proof["unchanged_survivors"] = {
-        name: value for name, value in before.items() if name not in excluded
-    }
+        proof["upgraded_roles"] = disruption_state("upgrade", pods=after_pods)
     wait_progress(case, load, after=now())
     reader.mark("after")
     reader.progress()

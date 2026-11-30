@@ -38,3 +38,7 @@ def evaluate(mode, value):
 
 def region_state(mode, **value):
     return request("--region-state", mode, value)
+
+
+def disruption_state(mode, **value):
+    return request("--disruption-state", mode, value)

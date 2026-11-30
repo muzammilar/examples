@@ -425,3 +425,24 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+## Native disruption-evidence guards
+
+Rust checks drain placement, PDB refusal, partition counters, OOM identity, CPU
+throttling and the upgrade roster. Drain requires the full three-datanode,
+three-metapod and two-frontend topology plus the workload witness. CPU admission
+matches the exact Pod UID and container ID in systemd cgroup v2. Other layouts
+remain unqualified. Python collects facts and runs the operations.
+
+OOM admission requires a replacement Pod UID, the injected limits and an OOM
+record for the resource-bound `datanode` container. Rollback deletes the admitted
+UID and waits for it to disappear. A replacement conflict or timeout fails the
+case. The request, outcome and Pod snapshots remain in the case evidence.
+[Kubernetes 1.34 DeleteOptions](https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.34/#deleteoptions-v1-meta).
+
+`make check-disruption-state` runs **13 offline controls**. Replay matched
+**48 checks across nine retained cases** and preserved all **537 file hashes**.
+The original zero-throttling failure still rejects, and the missing-cgroup and
+incomplete-upgrade failures remain recorded. Some API envelopes and CPU file
+text were reconstructed from saved fields. Synthetic controls cover the new OOM
+freshness and UID deletion gates. Fresh kind faults and rollback remain unrun.
