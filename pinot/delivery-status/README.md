@@ -58,11 +58,13 @@ verified 1,000,000 exact rows across 62 windows and decoded 315,625,758 JSON byt
 Its largest response was 5,176,331 bytes. Live cluster measurements below are
 from earlier runs.
 
-`make report` writes current evidence to `results/current-report.json`. It
-keeps historical single-query timings separate from paged sweep durations and
-reports attempted broker requests separately from sweeps. `make check-report`
-runs the offline report checks. Live multi-page sweep cadence and the load that
-those sweeps add to Pinot remain unmeasured.
+`make report` uses Cargo, zlib and the shared Python resource reducer to replay
+retained evidence offline into `results/current-report.json`. It reports single
+queries, paged sweeps and broker requests separately. The replay matched all four
+retained cases and four resource windows, including 440,000 acknowledgements and
+both gzip corpus ratios. The tracked qualification report kept its original bytes.
+Run `make check-report` for the offline Rust checks. Live multi-page sweep cadence
+and the load that those sweeps add to Pinot remain unmeasured.
 
 Strict replica-group routing and FULL upsert are enabled. Snapshot/preload use the
 current enum fields, and native preload threads are nonzero. A separate append-only

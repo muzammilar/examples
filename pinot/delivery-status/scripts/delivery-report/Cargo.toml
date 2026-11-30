@@ -1,0 +1,11 @@
+[package]
+name = "pinot-delivery-report"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+flate2 = { version = "1", default-features = false, features = ["zlib"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
+tempfile = "3"
