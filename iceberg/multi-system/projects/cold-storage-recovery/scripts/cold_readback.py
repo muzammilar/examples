@@ -361,11 +361,11 @@ def run(
     }
     compose = [
         "docker",
-        "compose", "--project-directory", str(control.ROOT),
-        "--env-file",
-        "/dev/null",
+        "compose",
         "--project-directory",
         str(control.ROOT),
+        "--env-file",
+        "/dev/null",
         *compose_files,
     ]
     frozen = control.sources()
