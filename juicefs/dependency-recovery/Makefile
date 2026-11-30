@@ -9,7 +9,7 @@ export FILES LIVE_FILES PAYLOAD_BYTES
 .PHONY: prepare check docker-up up test verify backup locks metadata-outage object-store-outage test-production down docker-down report status
 prepare:
 	$(PYTHON) scripts/prepare.py
-check: prepare
+check: prepare build-report build-resource-observer
 	$(PYTHON) -m unittest discover -s tests
 	bash -n file-publication/mount.sh
 	docker compose --profile tools config --quiet
@@ -17,13 +17,14 @@ docker-up: build-resource-observer prepare
 	"$(OBSERVER_TARGET)/debug/juicefs-resource-observer" "$(PYTHON)" $@
 up test verify backup locks metadata-outage object-store-outage down docker-down: build-resource-observer
 	"$(OBSERVER_TARGET)/debug/juicefs-resource-observer" "$(PYTHON)" $@
+up test verify backup metadata-outage object-store-outage down: build-report
 test-production:
 	$(MAKE) locks
 	$(MAKE) metadata-outage
 	$(MAKE) object-store-outage
 	$(MAKE) verify
 report: guard-report-build
-	$(CARGO) run --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+	$(CARGO) run --locked --release --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 status:
 	docker compose ps --all
 
@@ -48,14 +49,19 @@ check-resource-observer: build-resource-observer
 
 override REPORT_MANIFEST := scripts/report-curator/Cargo.toml
 override REPORT_TARGET := .build/report-curator
-.PHONY: guard-report-build check-report
+.PHONY: guard-report-build build-report check-report
 guard-report-build:
-	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
-	@if test -d "$(REPORT_TARGET)"; then \
-	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
-	  test -z "$$links" || { echo 'Report build contains a linked path' >&2; exit 1; }; \
-	fi
-check-report: guard-report-build
+	@test ! -L scripts && test ! -L scripts/report-curator && test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Report source and build paths must be real directories' >&2; exit 1; }
+	@for directory in scripts/report-curator "$(REPORT_TARGET)"; do \
+	  if test -d "$$directory"; then \
+	    links=$$(find "$$directory" -type l -print -quit) || exit 1; \
+	    test -z "$$links" || { echo 'Report source and build files must be regular' >&2; exit 1; }; \
+	  fi; \
+	done
+build-report: guard-report-build
+	$(CARGO) build --locked --release --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+check-report: build-report
 	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
+	$(PYTHON) -m unittest discover -s tests -p test_audit.py

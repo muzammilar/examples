@@ -122,19 +122,36 @@ def verify(path, fixture):
     file, tree = lab.dump(path)
     if tree["Setting"]["UUID"] != fixture["uuid"]:
         raise ValueError("Filesystem identity changed")
-    log = path / ("native-audit-" + str(time.time_ns()) + ".log")
+    stamp = time.time_ns()
+    log = path / f"native-audit-{stamp}.log"
+    plan = path / f"native-audit-plan-{stamp}.json"
+    results = lab.ROOT / "results"
+    evidence = subprocess.check_output(
+        [
+            lab.ROOT / ".build/report-curator/release/juicefs-qualification-report",
+            "--audit-plan",
+            results,
+            STATE.relative_to(results),
+            file.relative_to(results),
+        ],
+        cwd=lab.ROOT,
+        timeout=120,
+    )
+    with plan.open("xb") as out:
+        out.write(evidence)
     with log.open("x") as out:
         subprocess.run(
             [
                 *lab.COMPOSE,
                 "run",
+                "-T",
                 "--rm",
                 "--no-deps",
                 "control",
                 "/opt/lab/audit.py",
-                "/results/" + str(file.relative_to(lab.ROOT / "results")),
             ],
             cwd=lab.ROOT,
+            input=evidence,
             stdout=out,
             stderr=subprocess.STDOUT,
             check=True,

@@ -1,4 +1,5 @@
-//! Publish saved JuiceFS evidence without contacting any lab service.
+//! Publish saved JuiceFS evidence and plan native object readback.
+mod audit;
 mod resources;
 
 use chrono::DateTime;
@@ -460,9 +461,22 @@ fn publish(root: &Path) -> io::Result<PathBuf> {
 }
 
 fn main() -> io::Result<()> {
-    let path = publish(&env::current_dir()?)?;
-    println!("{}", path.display());
-    Ok(())
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    match args.as_slice() {
+        [] => {
+            let path = publish(&env::current_dir()?)?;
+            println!("{}", path.display());
+            Ok(())
+        }
+        [mode, root, fixture, dump] if mode == "--audit-plan" => {
+            let plan = audit::plan(Path::new(root), Path::new(fixture), Path::new(dump))?;
+            serde_json::to_writer(io::stdout().lock(), &plan)?;
+            Ok(())
+        }
+        _ => Err(invalid(
+            "Usage: juicefs-qualification-report [--audit-plan ROOT FIXTURE DUMP]",
+        )),
+    }
 }
 
 #[cfg(test)]

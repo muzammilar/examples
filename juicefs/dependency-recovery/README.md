@@ -34,8 +34,9 @@ requires verified teardown; never delete witnesses to make a failed run pass.
   no sibling Makefile, generated state or host application toolchain is required.
 - `compose.yaml`, `deploy/`: pinned images, explicit lab-only endpoints/credentials,
   resource limits and the checked-in backend/client contract.
-- `scripts/`: Python lifecycle, independent byte oracle and native metadata/object
-  checks. Rust builds the `resource-observer/` and `report-curator/` commands.
+- `scripts/`: Python lifecycle and native volume reader. Rust builds the
+  `resource-observer/` and `report-curator/` commands, including the independent
+  journal and metadata verifier.
 - `tests/`: offline oracle and Docker identity regression tests.
 - `reports/QUALIFICATION.json`: curated successful and failed outcomes from both
   fixtures; raw logs, histories and logical archives remain ignored in `results/`.
@@ -54,6 +55,13 @@ fsynced. This chain is not one atomic transaction. Failed fsync/close is ambiguo
 never blindly replay it or promote its temporary file. Independent readers verify
 complete bodies. A native metadata dump maps inodes/slices to object keys; a
 separate oracle checks full bodies on all three SeaweedFS owners.
+
+The Rust verifier checks intent order, recomputes the expected body digests, and
+maps each required file to one native slice. The volume reader checks the fixture,
+metadata dump and journal hashes before and after fetching all three copies.
+An empty fixture checks filesystem identity and reports zero body reads.
+The volume reader's container counters cover its reads. Plan generation runs on
+the host.
 
 Metadata fsync, synchronous commit and full-page writes are read back as enabled.
 JuiceFS writeback and disk cache are disabled; metadata/open-cache TTLs are zero.
@@ -92,6 +100,12 @@ a restart or stale timestamp breaks that association. An interrupted or failed
 capture lets the active controller finish its recovery, then exits nonzero and
 records the observation failure. `make check-resource-observer` exercises the
 real CLI against a disposable Unix-socket fixture.
+
+Offline replay matched 15 saved native audit receipts across the two filesystem
+fixtures, covering 12,619 acknowledged publications and 53 ambiguous attempts
+across repeated audits. Eleven fixture rosters were reconstructed from saved
+metadata and ordered retirement records. The readback handoff used simulated
+volume responses. A fresh Compose recovery run remains unrun.
 
 ## Executed results — 2026-11-27, level 3
 
