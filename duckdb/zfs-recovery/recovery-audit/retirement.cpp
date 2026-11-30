@@ -210,15 +210,35 @@ void add_tree(std::set<fs::path> &paths, const Evidence &evidence,
   }
 }
 
+bool later_archive(const Evidence &evidence, const fs::path &directory,
+                   const json &receipt) {
+  const auto prefix = evidence.relative(directory) + "/";
+  for (const auto &[name, digest] : receipt.at("evidence_sha256").items()) {
+    if (name.starts_with(prefix))
+      return false;
+  }
+  const auto started = directory / "started.json";
+  if (!fs::exists(fs::symlink_status(started)))
+    return false;
+  const auto start = evidence.document(started).at("utc_ns");
+  const auto &cutoff = receipt.at("utc_ns");
+  require(start.is_number_integer() && start.get<std::int64_t>() > 0 &&
+              cutoff.is_number_integer() && cutoff.get<std::int64_t>() > 0,
+          "invalid retirement archive timestamp");
+  return start.get<std::int64_t>() > cutoff.get<std::int64_t>();
+}
+
 std::set<fs::path> evidence_paths(const Evidence &evidence,
-                                  const fs::path &suite) {
+                                  const fs::path &suite,
+                                  const json *receipt = nullptr) {
   const auto base = suite.parent_path();
   std::set<fs::path> paths;
   add_tree(paths, evidence, suite, suite / "retirement.json");
   for (const auto &entry : fs::directory_iterator(base)) {
     const auto name = entry.path().filename().string();
     if (name.starts_with("archive-") && entry.is_directory() &&
-        fs::exists(entry.path() / "failure.json"))
+        fs::exists(entry.path() / "failure.json") &&
+        (!receipt || !later_archive(evidence, entry.path(), *receipt)))
       add_tree(paths, evidence, entry.path());
     if (name.starts_with("old-export-") && name.ends_with(".json"))
       paths.insert(evidence.file(entry.path()));
@@ -301,7 +321,7 @@ json validate_retirement(const fs::path &owner, const fs::path &requested) {
           evidence.digest(archive / "result.json") ==
               receipt.at("archive_result_sha256").get<std::string>(),
       "retirement archive changed or escaped fixture");
-  auto expected = evidence_paths(evidence, suite);
+  auto expected = evidence_paths(evidence, suite, &receipt);
   const auto &registrations = receipt.at("registrations");
   require(registrations.is_array() && !registrations.empty(),
           "retirement fixture registration missing");

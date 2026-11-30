@@ -121,6 +121,9 @@ the complete replacement archive, compare both partial export prefixes and
 hash the frozen source and failure artifacts. A saved receipt must cover the
 full evidence inventory and match its pre-mutation fixture registration and
 recorded fencing state. Preparation and replay reject linked evidence paths.
+A failed sibling archive started after the receipt's timestamp is outside the
+receipt's scope. Replay still checks every file in each covered archive and
+requires evidence of the start time before excluding any later failure.
 The Python controller still verifies the replacement archive's full bodies,
 checks current Docker ownership and obtains live fencing before retirement.
 

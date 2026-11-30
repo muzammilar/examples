@@ -906,6 +906,7 @@ def verify_archives():
         raise RuntimeError("owned results directory required")
     root = base / ("archive-controller-" + uuid.uuid4().hex)
     root.mkdir(parents=True)
+    history.save(root / "started.json", {"utc_ns": time.time_ns()})
     primary = run(COMPOSE + ["ps", "--all", "-q", "primary"])
     before = inspect(primary)
     history.save(root / "primary-before.json", state(before))

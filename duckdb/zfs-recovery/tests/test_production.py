@@ -423,6 +423,9 @@ class RetirementTests(unittest.TestCase):
 
     def test_replay_checks_completeness_scope_and_original_negative_verdict(self):
         suite, _, _ = self.create_failed_suite()
+        first = suite.parent / "archive-controller-first"
+        first.mkdir()
+        production.history.save(first / "failure.json", {"passed": False})
         evidence = self.native("prepare-retirement", suite)
         volumes = {
             "primary": {"Name": "lab_primary"},
@@ -446,6 +449,7 @@ class RetirementTests(unittest.TestCase):
         receipt = evidence | {
             "status": "failed-but-archived",
             "passed": False,
+            "utc_ns": 100,
             "suite": str(suite.relative_to(production.ROOT)),
             "volumes": volumes,
             "registrations": [relative],
@@ -457,6 +461,20 @@ class RetirementTests(unittest.TestCase):
         path = suite / "retirement.json"
         production.history.save(path, receipt)
         self.assertEqual(self.native("validate-retirement", suite), receipt)
+        later = suite.parent / "archive-verification-later"
+        later.mkdir()
+        production.history.save(later / "failure.json", {"passed": False})
+        with self.assertRaisesRegex(RuntimeError, "evidence inventory differs"):
+            self.native("validate-retirement", suite)
+        production.history.save(later / "started.json", {"utc_ns": 100})
+        with self.assertRaisesRegex(RuntimeError, "evidence inventory differs"):
+            self.native("validate-retirement", suite)
+        (later / "started.json").write_text(json.dumps({"utc_ns": 101}))
+        self.assertEqual(self.native("validate-retirement", suite), receipt)
+        production.history.save(first / "started.json", {"utc_ns": 101})
+        with self.assertRaisesRegex(RuntimeError, "evidence inventory differs"):
+            self.native("validate-retirement", suite)
+        (first / "started.json").unlink()
         with self.assertRaisesRegex(RuntimeError, "already has a retirement receipt"):
             self.native("prepare-retirement", suite)
         omitted = {
