@@ -23,7 +23,8 @@ int main(int argc, char **argv) {
     if (argc != 3)
       throw std::runtime_error(
           "usage: compound-original-evidence CASE PROJECT | "
-          "--failed-preservation CASE | --prefault-MODE CASE | "
+          "--failed-preservation CASE | --check-compound-receipt CASE | "
+          "--prefault-MODE CASE | "
           "--check-verification CASE | --check-native-versions CASE | "
           "--check-clients CASE | --check-retirement-original CASE | "
           "--check-retirement-readonly CASE | "
@@ -48,6 +49,8 @@ int main(int argc, char **argv) {
       const auto request = nlohmann::json::parse(body);
       if (mode == "--failed-preservation")
         result = compound::failed_preservation(argv[2], request);
+      else if (mode == "--check-compound-receipt")
+        result = compound::check_compound_receipt(argv[2], request);
       else if (mode == "--check-verification")
         result = compound::check_verification(argv[2], request);
       else if (mode == "--check-native-versions")

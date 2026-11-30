@@ -1,5 +1,7 @@
 #include "evidence.hpp"
 #include "files.hpp"
+#include <map>
+#include <regex>
 #include <string_view>
 
 namespace compound {
@@ -133,5 +135,130 @@ json failed_preservation(const fs::path &input, const json &request) {
           {"clients", stopped_clients(root, files, originals)},
           {"latest_operation_ns",
            latest_operation(root, files, integer(metadata.at("created_ns")))}};
+}
+
+namespace {
+bool exact_json(const json &left, const json &right) {
+  // The catalog uses full-width integer snapshot IDs. Comparing a fractional
+  // JSON number with one of those IDs must never round the integer to double.
+  return left.dump() == right.dump();
+}
+
+json parse_receipt(const std::string &body) {
+  require(body.find('\0') == body.npos && !body.starts_with("\xef\xbb\xbf"),
+          "invalid bytes in compound receipt JSON");
+  return json::parse(body);
+}
+
+void check_receipt_fences(const json &clients, const json &saved) {
+  static const std::regex container_id("[0-9a-f]{64}");
+  std::set<std::string> listed;
+  const auto &all = saved.at("all_container_ids");
+  const auto &running = saved.at("running_run_ids");
+  require(all.is_array() && running.is_array() && running.empty(),
+          "invalid positive native runtime listing");
+  for (const auto &value : all) {
+    const auto id = string(value);
+    require(std::regex_match(id, container_id) && listed.insert(id).second,
+            "invalid or duplicate native container ID");
+  }
+
+  constexpr std::size_t actor_count = 17;
+  const auto &fences = saved.at("fences");
+  require(clients.is_array() && clients.size() == actor_count &&
+              fences.is_array() && fences.size() == actor_count,
+          "saved native fence set differs");
+  std::map<std::string, const json *> expected;
+  std::set<std::string> expected_ids;
+  for (const auto &client : clients) {
+    const auto &record = client.at("record");
+    require_stopped_process(record);
+    require(
+        expected_ids.insert(string(record.at("id"))).second &&
+            expected.emplace(string(client.at("directory")), &record).second,
+        "duplicate original actor identity");
+  }
+  for (const auto &fence : fences) {
+    const auto found = expected.find(string(fence.at("directory")));
+    require(found != expected.end(), "saved native fence set differs");
+    const auto &record = *found->second;
+    const auto &native = fence.at("native");
+    require(exact_json(fence.at("record"), record) &&
+                (listed.contains(string(record.at("id")))
+                     ? exact_json(native, record)
+                     : native.is_null()),
+            "saved fence does not prove the recorded process stopped/absent");
+    expected.erase(found);
+  }
+}
+} // namespace
+
+json check_compound_receipt(const fs::path &case_path, const json &request) {
+  static const std::regex archive_uuid(
+      "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");
+  const auto root = fs::absolute(case_path).lexically_normal();
+  const auto &selected = request.at("invocation");
+  const auto archive_id = string(selected.at("archive_id"));
+  const auto run_id = root.filename().string();
+  require(std::regex_match(archive_id, archive_uuid) &&
+              selected.at("run_id") == run_id,
+          "compound archive invocation identity differs");
+  const auto directory = fs::path("compound-archives") / archive_id;
+  const auto invocation_path = directory / "invocation.json";
+  const auto receipt_path = directory / "receipt.json";
+  const auto invocation_bytes = bytes(root / invocation_path, root);
+  const auto receipt_bytes = bytes(root / receipt_path, root);
+  require(exact_json(parse_receipt(invocation_bytes), selected),
+          "compound archive invocation changed after selection");
+  const auto receipt = parse_receipt(receipt_bytes);
+  const auto &identity = request.at("identity");
+  const auto &preservation = request.at("preservation");
+  const auto &tables = request.at("native_tables");
+  require(receipt.at("passed") == false &&
+              receipt.at("status") == "failed-but-preserved" &&
+              receipt.at("original_status") == "failed" &&
+              receipt.at("data_preservation_passed") == true &&
+              receipt.at("run_id") == run_id &&
+              receipt.at("archive_id") == archive_id &&
+              exact_json(receipt.at("invocation"), selected) &&
+              exact_json(receipt.at("preservation"), preservation) &&
+              exact_json(receipt.at("native_tables"), tables),
+          "compound preservation is stale, changed or incomplete");
+  for (const auto field :
+       {"case_sha256", "source_seal_sha256", "original_seal_sha256",
+        "artifacts", "artifacts_fingerprint", "failure_fingerprint",
+        "preservation_fingerprint"})
+    require(exact_json(receipt.at(field), identity.at(field)),
+            "compound preservation artifacts or fingerprints differ");
+  if (request.at("require_fresh").get<bool>())
+    require(exact_json(receipt.at("fixture"), request.at("fixture")),
+            "compound preservation fixture differs");
+
+  const auto &heads = receipt.at("native_heads");
+  require(heads.is_object() && tables.is_object() &&
+              heads.size() == tables.size(),
+          "compound preservation native head set differs");
+  for (const auto &[id, table] : tables.items())
+    require(heads.at(id).at("table_uuid") == table,
+            "compound preservation native table differs");
+  require(exact_json(heads.at(run_id), preservation.at("snapshot")),
+          "compound preservation native snapshot differs");
+  const auto &volume = receipt.at("volume");
+  const auto &expected_volume = request.at("volume");
+  for (const auto field : {"Name", "CreatedAt", "Mountpoint"}) {
+    const auto observed = string(volume.at(field));
+    require(!observed.empty() && observed == string(expected_volume.at(field)),
+            "compound preservation volume identity differs");
+  }
+
+  const auto &fences = receipt.at("native_fences");
+  check_receipt_fences(request.at("clients"), fences);
+  const auto start = integer(selected.at("started_ns"));
+  const auto observed = integer(fences.at("observed_ns"));
+  const auto end = integer(receipt.at("completed_ns"));
+  require(start > 0 && start <= observed && observed <= end,
+          "native fences do not belong to this publication");
+  return {{invocation_path.generic_string(), hash(invocation_bytes)},
+          {receipt_path.generic_string(), hash(receipt_bytes)}};
 }
 } // namespace compound

@@ -62,6 +62,14 @@ files are rejected before opening. JSON proof inputs are bounded at 32 MiB; larg
 in 64 KiB blocks. Its own `compound-archives/` receipts remain excluded from the
 original fingerprint. The checked-in reports and raw history are never rewritten.
 
+The latest compound preservation receipt also uses the C++ checker. It binds the
+exact invocation and receipt bytes, verifies all 17 stopped or absent actors,
+and compares the full-width snapshot ID, storage identity and fixture stamp.
+Offline replay matched the completed preservation summary for **3,390,000 ACK
+rows** and all **391** retained hashes. The earlier failed preservation attempt
+still rejects. The recorded reader abort and storage OOM remain a failed live
+experiment. This check ran without a new fault or teardown.
+
 The separate prefault mode replaces the original prefault seal, actor-registry and
 audit-artifact reduction while retaining the Python `archived_base`, `evidence`,
 `clients` and `audit_artifacts` interfaces. Replay the already archived baseline with:

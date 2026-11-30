@@ -288,26 +288,16 @@ def _native_fences(clients):
     }
 
 
-def _check_fences(clients, saved):
-    if saved["running_run_ids"] or len(saved["all_container_ids"]) != len(
-        set(saved["all_container_ids"])
-    ):
-        raise RuntimeError("invalid positive native runtime listing")
-    expected = {c["directory"]: c["record"] for c in clients}
-    if len(saved["fences"]) != 17 or {f["directory"] for f in saved["fences"]} != set(
-        expected
-    ):
-        raise RuntimeError("saved native fence set differs")
-    for fence in saved["fences"]:
-        record = expected[fence["directory"]]
-        if fence["record"] != record or (
-            fence["native"] != record
-            if record["id"] in saved["all_container_ids"]
-            else fence["native"] is not None
-        ):
-            raise RuntimeError(
-                "saved fence does not prove the recorded process stopped/absent"
-            )
+def _archive_identity(evidence, preservation):
+    return {
+        "case_sha256": CASE_SHA,
+        "source_seal_sha256": SOURCE_SHA,
+        "original_seal_sha256": ORIGINAL_SHA,
+        "artifacts": evidence["artifacts"],
+        "artifacts_fingerprint": _hash(evidence["artifacts"]),
+        "failure_fingerprint": evidence["failure_fingerprint"],
+        "preservation_fingerprint": _hash(preservation),
+    }
 
 
 def preserved_case(value, stamp, require_fresh=True):
@@ -323,45 +313,25 @@ def preserved_case(value, stamp, require_fresh=True):
     if not attempts:
         raise RuntimeError("compound failure requires a completed preservation archive")
     _, directory, invocation = max(attempts)
-    receipt = cleanup.load(directory / "receipt.json", case)
+    cleanup.regular(directory / "receipt.json", case).stat()
     evidence = original_evidence(case)
     preservation = _preservation(case, evidence["metadata"])
-    if (
-        receipt.get("passed") is not False
-        or receipt.get("status") != STATUS
-        or receipt.get("data_preservation_passed") is not True
-        or receipt.get("original_status") != "failed"
-        or receipt["run_id"] != RUN_ID
-        or receipt["archive_id"] != directory.name
-        or receipt["case_sha256"] != CASE_SHA
-        or receipt["source_seal_sha256"] != SOURCE_SHA
-        or receipt["original_seal_sha256"] != ORIGINAL_SHA
-        or receipt["invocation"] != invocation
-        or receipt["artifacts"] != evidence["artifacts"]
-        or receipt["artifacts_fingerprint"] != _hash(evidence["artifacts"])
-        or receipt["failure_fingerprint"] != evidence["failure_fingerprint"]
-        or receipt["preservation"] != preservation
-        or receipt["preservation_fingerprint"] != _hash(preservation)
-        or receipt["native_tables"] != EXPECTED_TABLES
-        or {run: head["table_uuid"] for run, head in receipt["native_heads"].items()}
-        != EXPECTED_TABLES
-        or receipt["native_heads"].get(RUN_ID) != preservation["snapshot"]
-        or cleanup.volume_key(receipt["volume"])
-        != cleanup.volume_key(evidence["metadata"]["volume"])
-        or (require_fresh and receipt["fixture"] != stamp)
-    ):
-        raise RuntimeError("compound preservation is stale, changed or incomplete")
-    _check_fences(evidence["clients"], receipt["native_fences"])
-    if (
-        receipt["native_fences"]["observed_ns"] < invocation["started_ns"]
-        or receipt["completed_ns"] < receipt["native_fences"]["observed_ns"]
-    ):
-        raise RuntimeError("native fences do not belong to this publication")
+    receipt_artifacts = run_evidence_checker(
+        ["--check-compound-receipt", str(case)],
+        request={
+            "invocation": invocation,
+            "identity": _archive_identity(evidence, preservation),
+            "preservation": preservation,
+            "native_tables": EXPECTED_TABLES,
+            "volume": evidence["metadata"]["volume"],
+            "clients": evidence["clients"],
+            "fixture": stamp,
+            "require_fresh": require_fresh,
+        },
+    )
     artifacts = evidence["artifacts"] | {
         "@external:" + n: sha for n, sha in preservation["external_artifacts"].items()
-    }
-    for file in (directory / "invocation.json", directory / "receipt.json"):
-        artifacts[str(file.relative_to(case))] = cleanup.digest(file)
+    } | receipt_artifacts
     return {
         "case": str(case.relative_to(control.ROOT)),
         "run_id": RUN_ID,
@@ -427,16 +397,10 @@ def archive_case(value):
             "data_preservation_passed": True,
             "run_id": RUN_ID,
             "archive_id": directory.name,
-            "case_sha256": CASE_SHA,
-            "source_seal_sha256": SOURCE_SHA,
-            "original_seal_sha256": ORIGINAL_SHA,
+            **_archive_identity(evidence, preservation),
             "invocation": invocation,
             "volume": evidence["metadata"]["volume"],
-            "artifacts": evidence["artifacts"],
-            "artifacts_fingerprint": _hash(evidence["artifacts"]),
-            "failure_fingerprint": evidence["failure_fingerprint"],
             "preservation": preservation,
-            "preservation_fingerprint": _hash(preservation),
             "fixture": stamp,
             "native_fences": native_fences,
             "native_tables": native,

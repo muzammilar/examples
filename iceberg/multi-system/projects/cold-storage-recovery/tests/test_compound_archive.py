@@ -173,6 +173,17 @@ class CompoundPreservation(unittest.TestCase):
         ):
             return archive.preserved_case(self.case, stamp or self.stamp)
 
+    def replay_fences(self, fences):
+        directory, receipt = self.receipt()
+        receipt["native_fences"] = fences | {"observed_ns": 20}
+        self.write(directory / "receipt.json", receipt)
+        try:
+            return self.replay()
+        finally:
+            (directory / "receipt.json").unlink()
+            (directory / "invocation.json").unlink()
+            directory.rmdir()
+
     def test_missing_or_stale_native_checker_refuses_before_invocation(self):
         with patch.object(archive, "BINARY", self.root / "absent"):
             with self.assertRaisesRegex(RuntimeError, "build-original-evidence"):
@@ -309,10 +320,10 @@ class CompoundPreservation(unittest.TestCase):
             ),
         ):
             saved = archive._native_fences(self.clients)
-        archive._check_fences(self.clients, saved)
+        self.replay_fences(saved)
         saved["fences"][0]["native"]["image_id"] = "wrong"
         with self.assertRaises(RuntimeError):
-            archive._check_fences(self.clients, saved)
+            self.replay_fences(saved)
 
     def test_native_inspection_failure_never_proves_absence(self):
         identifier = self.clients[0]["record"]["id"]
@@ -339,7 +350,7 @@ class CompoundPreservation(unittest.TestCase):
         ):
             saved = archive._native_fences(self.clients)
         inspect.assert_not_called()
-        archive._check_fences(self.clients, saved)
+        self.replay_fences(saved)
         with (
             patch.object(archive.control, "call", side_effect=["", "foreign-live-id"]),
             self.assertRaisesRegex(RuntimeError, "live actor"),
@@ -347,7 +358,27 @@ class CompoundPreservation(unittest.TestCase):
             archive._native_fences(self.clients)
         saved["all_container_ids"] = [self.clients[0]["record"]["id"]]
         with self.assertRaises(RuntimeError):
-            archive._check_fences(self.clients, saved)
+            self.replay_fences(saved)
+
+    def test_receipt_rejects_malformed_listing_and_rounded_snapshot(self):
+        with self.assertRaisesRegex(RuntimeError, "runtime listing"):
+            self.replay_fences(self.fence() | {"running_run_ids": {}})
+        large_id = 2119811354969392301
+        self.preservation["snapshot"]["snapshot_id"] = large_id
+        directory, receipt = self.receipt()
+        receipt["native_heads"] = copy.deepcopy(receipt["native_heads"])
+        receipt["native_heads"][archive.RUN_ID]["snapshot_id"] = float(large_id)
+        self.write(directory / "receipt.json", receipt)
+        with self.assertRaisesRegex(RuntimeError, "native snapshot differs"):
+            self.replay()
+
+    def test_receipt_rejects_raw_incomplete_trailing_records(self):
+        directory, receipt = self.receipt()
+        (directory / "receipt.json").write_bytes(
+            json.dumps(receipt).encode() + b"\x00{\"trailing\":true}"
+        )
+        with self.assertRaisesRegex(RuntimeError, "invalid bytes"):
+            self.replay()
 
     def test_native_name_or_state_drift_is_not_a_fence(self):
         client = self.clients[0]
