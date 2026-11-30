@@ -48,6 +48,11 @@ ignored generated-config comparison and cleanup's initial image-reference
 spelling rejection remain recorded; neither changed data or qualified a failed
 operational case. Cleanup still requires exact recorded native image/container
 identities, even when configuration spells an immutable image as `name@digest`.
+Before deleting the temporary query-cache volume, cleanup inspects it again and
+compares its creation identity, driver, labels and options to the preflight
+receipt. An offline control replaces the volume between those checks and
+verifies that cleanup does not issue a removal. Docker still removes volumes
+by name, so avoid external modifications during cleanup.
 
 This is offline same-host recovery of three witnessed tables. It does not qualify
 online backup, host/disk loss or every catalog table. **All-history preservation

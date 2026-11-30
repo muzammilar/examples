@@ -324,7 +324,7 @@ class CleanupSafety(unittest.TestCase):
 
     def test_foreign_query_volume_user_blocks_removal(self):
         selected = self.selected()
-        query = {
+        query = self.restored | {
             "Name": selected["query"],
             "Labels": {
                 subject.PROJECT_LABEL: self.project,
@@ -379,7 +379,7 @@ class CleanupSafety(unittest.TestCase):
         before = {
             "containers": raws,
             "network": {"Id": "private-network"},
-            "query": {"Name": selected["query"]},
+            "query": self.restored | {"Name": selected["query"]},
             "retained": {"original": {"Name": "original"}},
         }
         after = before | {"containers": {}, "network": None, "query": None}
@@ -388,6 +388,7 @@ class CleanupSafety(unittest.TestCase):
             patch.object(subject, "plan", return_value=selected),
             patch.object(subject, "preflight", side_effect=[before, after]),
             patch.object(subject.cold, "inspect", side_effect=raws.get),
+            patch.object(subject, "inspect_resource", return_value=before["query"]),
             patch.object(subject.control, "call") as call,
         ):
             receipt = subject.run(self.path, "readback")
@@ -401,6 +402,29 @@ class CleanupSafety(unittest.TestCase):
         )
         self.assertTrue(all("--force" not in c and "-v" not in c for c in calls))
         self.assertTrue(json.loads((receipt / "result.json").read_text())["passed"])
+
+    def test_query_volume_replacement_after_preflight_is_preserved(self):
+        selected = self.selected()
+        original = self.restored | {"Name": selected["query"]}
+        replaced = original | {"CreatedAt": "2026-11-22T01:00:00Z"}
+        before = {
+            "containers": {},
+            "network": None,
+            "query": original,
+            "retained": {self.restored["Name"]: self.restored},
+        }
+        with (
+            patch.object(subject.control, "local_docker"),
+            patch.object(subject, "plan", return_value=selected),
+            patch.object(subject, "preflight", return_value=before),
+            patch.object(subject, "inspect_resource", return_value=replaced),
+            patch.object(subject.control, "call") as call,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "query volume identity changed"):
+                subject.run(self.path, "readback")
+            call.assert_not_called()
+        result = next((self.path / "cleanup").glob("*/result.json"))
+        self.assertFalse(json.loads(result.read_text())["passed"])
 
     def test_repeat_cleanup_uses_healthy_absence_and_makes_no_mutations(self):
         empty = {"containers": {}, "network": None, "query": None, "retained": {}}

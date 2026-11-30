@@ -419,6 +419,7 @@ def preflight(selected):
             raise RuntimeError("unregistered project volumes/networks")
         if selected["query"] in volumes:
             query = inspect_resource("volume", selected["query"])
+            cleanup.volume_key(query)
             labels = query.get("Labels") or {}
             if (
                 query["Name"] not in scoped_volumes
@@ -506,6 +507,15 @@ def run(path, mode):
             control.call(["docker", "network", "rm", before["network"]["Id"]])
             removed.append({"network": before["network"]["Id"]})
         if before["query"]:
+            original = before["query"]
+            query = inspect_resource("volume", selected["query"])
+            if cleanup.volume_key(query) != cleanup.volume_key(original) or any(
+                query.get(key) != original.get(key)
+                for key in ("Driver", "Labels", "Options")
+            ):
+                raise RuntimeError("query volume identity changed; preserve replacement")
+            # Docker accepts only a volume name, so keep the identity check
+            # adjacent to removal. There is no atomic compare-and-delete.
             control.call(["docker", "volume", "rm", selected["query"]])
             removed.append({"query_volume": selected["query"]})
         after = preflight(selected)
