@@ -380,8 +380,8 @@ existing teardown receipt.
 
 ### Live MDS admission
 
-The C++ checker verifies the active rank, GID and owned standby before fault
-admission, and the controller requires a newer FSMap epoch for promotion.
+The C++ checker verifies the active rank and GID. The controller requires the
+owned standby before fault admission and a newer FSMap epoch for promotion.
 Actor progress uses complete role-specific records between matching systemd
 process observations. Terminal evidence requires a normal cooperative exit.
 
