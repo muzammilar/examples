@@ -31,148 +31,36 @@ CATALOG_RECORDS = (
 )
 
 
-def _sealed_files(path, root, expected_sha, manifest, *, source=False):
-    if cleanup.digest(cleanup.regular(path, root)) != expected_sha:
-        raise RuntimeError("original preservation seal changed")
-    seal = cleanup.load(path, root)
-    if seal["run_id"] != RUN_ID or not seal["files"]:
-        raise RuntimeError("original preservation seal identity differs")
-    for name, entry in seal["files"].items():
-        relative = Path(name)
-        if relative.is_absolute() or ".." in relative.parts:
-            raise RuntimeError("invalid preservation seal path")
-        target = (
-            cleanup.regular(path.parent / relative, root)
-            if source
-            else cleanup.regular(root / relative, root)
-        )
-        if (
-            cleanup.digest(target) != entry["sha256"]
-            or target.stat().st_size != entry["bytes"]
-        ):
-            raise RuntimeError("original sealed artifact changed: " + name)
-        cleanup.add_artifact(manifest, target, root)
-    cleanup.add_artifact(manifest, path, root)
-    return seal
-
-
 def original_evidence(
     case, source_manifest, original_manifest, *, artifact_cutoff_ns=None
 ):
-    """Offline eligibility; rehash old CSVs, witnesses, sources and failed verdicts."""
-    case = cleanup.regular(Path(case).resolve(), cleanup.results_root())
-    if case.name != RUN_ID or (case / "result.json").exists():
-        raise RuntimeError(
-            "only the identified failed instrumentation case is eligible"
-        )
-    metadata = cleanup.load(case / "case.json", case)
-    if (
-        metadata["run_id"] != case.name
-        or metadata["project"] != control.PROJECT
-        or metadata["kind"] != "iceberg-storage-crash"
-    ):
-        raise RuntimeError("original failed case identity differs")
-    manifest = {}
-    source = _sealed_files(
-        Path(source_manifest), case, SOURCE_SHA, manifest, source=True
+    """Verify the sealed snapshot instrumentation failure and its original exports."""
+    from compound_archive import run_evidence_checker
+
+    case = cleanup.regular(Path(case).absolute(), cleanup.results_root())
+    source = cleanup.regular(Path(source_manifest).absolute(), case).relative_to(case)
+    original = cleanup.regular(Path(original_manifest).absolute(), case).relative_to(case)
+    result = run_evidence_checker(
+        ["--check-retirement-original", str(case)],
+        request={
+            "run_id": RUN_ID,
+            "project": control.PROJECT,
+            "source_manifest": {"path": str(source), "sha256": SOURCE_SHA},
+            "original_manifest": {"path": str(original), "sha256": ARTIFACT_SHA},
+            "catalog": {"path": CATALOG_FILE, "sha256": CATALOG_SHA},
+            "verification_id": ORIGINAL_VERIFY,
+            "rounded_snapshot": ROUNDED_SNAPSHOT,
+            "actual_snapshot": ACTUAL_SNAPSHOT,
+            "artifact_cutoff_ns": artifact_cutoff_ns,
+        },
     )
-    original = _sealed_files(Path(original_manifest), case, ARTIFACT_SHA, manifest)
-    if source["original_case_sha256"] != cleanup.digest(case / "case.json") or set(
-        source["files"]
-    ) != set(metadata["source_sha256"]):
-        raise RuntimeError("original frozen source set differs")
-    for name, checksum in metadata["source_sha256"].items():
-        if source["files"][name]["sha256"] != checksum:
-            raise RuntimeError("original source does not match case")
-    failure = cleanup.load(case / "failure.json", case)
-    needle = "Could not find snapshot with id " + str(ROUNDED_SNAPSHOT)
-    if (
-        failure["passed"] is not False
-        or failure.get("native_storage_preserved") is not True
-        or needle not in failure["error"]
-        or "recovery-verify" not in failure["error"]
-    ):
-        raise RuntimeError("failure is not the identified instrumentation failure")
-    cutoff = original["captured_ns"]
-    if type(cutoff) is not int or cutoff <= metadata["created_ns"]:
-        raise RuntimeError("invalid original process cutoff")
-    base = {"completed_ns": cutoff}
-    cleanup.check_clients(
-        case,
-        base,
-        metadata,
-        manifest,
-        allow_failed_verifiers=True,
-        artifact_cutoff_ns=artifact_cutoff_ns,
+    return (
+        result["metadata"],
+        {"completed_ns": result["completed_ns"]},
+        result["snapshot"],
+        result["proof"],
+        result["artifacts"],
     )
-    catalog_path = cleanup.regular(case / CATALOG_FILE, case)
-    if cleanup.digest(catalog_path) != CATALOG_SHA:
-        raise RuntimeError("original native catalog body changed")
-    catalog = cleanup.load(catalog_path, case)
-    snapshot = {
-        "table_uuid": catalog["metadata"]["table-uuid"],
-        "snapshot_id": catalog["metadata"]["current-snapshot-id"],
-        "metadata_location": catalog["metadata-location"],
-    }
-    if (
-        catalog["metadata"]["format-version"] != 2
-        or snapshot["snapshot_id"] != ACTUAL_SNAPSHOT
-    ):
-        raise RuntimeError("original exact native snapshot differs")
-    cleanup.add_artifact(manifest, catalog_path, case)
-    workload = case / ("recovery-" + case.name)
-    checksum = cleanup.digest(workload / "config.json")
-    directory = workload / "verifications" / ORIGINAL_VERIFY
-    invocation = cleanup.load(directory / "invocation.json", case)
-    if (
-        invocation["diagnostic"] is not False
-        or invocation["run_id"] != case.name
-        or invocation["verification_id"] != ORIGINAL_VERIFY
-        or invocation["config_sha256"] != checksum
-        or (directory / "verified.json").exists()
-    ):
-        raise RuntimeError("original verification identity/verdict differs")
-    failed_storage = cleanup.load(directory / "storage-metrics.json", case)
-    failed_export = cleanup.load(directory / "failure.json", case)
-    if (
-        failed_storage["passed"] is not False
-        or needle not in failed_storage["unavailable_error"]
-        or needle not in failed_export["error"]
-        or failed_storage["snapshot"] != {**snapshot, "snapshot_id": ROUNDED_SNAPSHOT}
-    ):
-        raise RuntimeError(
-            "original failure is not isolated to snapshot instrumentation"
-        )
-    exports = {}
-    for engine in ("duckdb", "clickhouse"):
-        path = directory / (engine + "-proof.json")
-        exported = cleanup.load(path, case)
-        if (
-            exported["run_id"] != case.name
-            or exported["verification_id"] != ORIGINAL_VERIFY
-            or exported["config_sha256"] != checksum
-            or exported["csv_file"] != engine + "-rows.csv"
-            or cleanup.digest(directory / exported["csv_file"])
-            != exported["csv_sha256"]
-        ):
-            raise RuntimeError("original complete body export changed")
-        exports[engine] = exported["proof"]
-    if (
-        exports["duckdb"] != exports["clickhouse"]
-        or exports["duckdb"]["rows_verified"] <= 0
-        or exports["duckdb"]["acknowledged_rows"] <= 0
-    ):
-        raise RuntimeError("original complete body proofs differ")
-    for name in CATALOG_RECORDS:
-        old_catalog = cleanup.load(directory / name, case)
-        if (
-            old_catalog["available"] is not True
-            or old_catalog["body_sha256"] != CATALOG_SHA
-            or old_catalog["load_table"]["metadata"]["current-snapshot-id"]
-            != ROUNDED_SNAPSHOT
-        ):
-            raise RuntimeError("original rounded catalog identity differs")
-    return metadata, {"completed_ns": cutoff}, snapshot, exports["duckdb"], manifest
 
 
 def native_fences(case, cutoff):

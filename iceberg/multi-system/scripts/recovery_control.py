@@ -316,7 +316,7 @@ def sources():
         *[ROOT / "projects/cold-storage-recovery/original-evidence" / name for name in (
             "CMakeLists.txt", "main.cpp", "evidence.cpp", "evidence.hpp",
             "files.hpp", "prefault.cpp", "prefault.hpp", "preservation.cpp",
-            "verification.cpp",
+            "verification.cpp", "retirement.cpp",
         )],
         ROOT / "projects/cold-storage-recovery/tests/test_compound_archive.py",
         ROOT / "projects/cold-storage-recovery/scripts/cold_storage.py",

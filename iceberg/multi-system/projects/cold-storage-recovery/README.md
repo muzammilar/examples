@@ -54,7 +54,7 @@ proofs. The returned metadata, 333 artifact hashes, client records, latest opera
 bound and failure fingerprint match the saved Python reduction exactly. Source seals
 remain tied to the originally executed source, not the current checker source.
 
-The native source boundary is the seven explicitly inventoried production/build files in `original-evidence/`.
+The checker pins the ten inventoried build and source files in `original-evidence/`.
 Content-named build inputs and matching library/executable receipts reject stale or
 mixed objects. Parsed metadata, client/fault records and event-time bytes must match the same
 inventory before decoding. Native identity counters require integral types; special
@@ -93,3 +93,9 @@ sources and artifact cutoffs. Four retained histories matched all 412 client
 artifact hashes. The full retirement replay also checked 252 artifacts and
 preserved the original failed verdict. Live fencing remains part of the
 controller's recovery workflow.
+
+The saved snapshot-instrumentation failure also replays through the C++ checker.
+It verified 205 original artifact hashes and 193 at the retirement cutoff,
+including both complete exports covering 2,480,000 acknowledged rows. The native
+snapshot ID `2696719651453291395` survives as an integer. The retirement receipt
+remains `failed-but-archived`. No new fault or teardown ran for this change.

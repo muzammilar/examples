@@ -62,6 +62,7 @@ NATIVE_INPUTS = (
     "prefault.hpp",
     "preservation.cpp",
     "verification.cpp",
+    "retirement.cpp",
 )
 
 

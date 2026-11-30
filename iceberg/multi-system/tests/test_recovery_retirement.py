@@ -465,6 +465,32 @@ class RetirementGates(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "identified failed"):
                 self.evidence()
 
+    def test_original_catalog_snapshot_id_must_be_exact_integer(self):
+        catalog = self.case / "preservation/native.json"
+        data = json.loads(catalog.read_text())
+        data["metadata"]["current-snapshot-id"] = float(retirement.ACTUAL_SNAPSHOT)
+        write(catalog, data)
+        seal = json.loads(self.original.read_text())
+        seal["files"][str(catalog.relative_to(self.case))] = {
+            "sha256": sha(catalog),
+            "bytes": catalog.stat().st_size,
+        }
+        write(self.original, seal)
+        with (
+            patch.object(retirement, "ARTIFACT_SHA", sha(self.original)),
+            patch.object(retirement, "CATALOG_SHA", sha(catalog)),
+            self.assertRaisesRegex(RuntimeError, "expected bounded integer"),
+        ):
+            self.evidence()
+
+    def test_original_proof_lists_every_file_covered_by_the_seals(self):
+        _, _, _, _, files = self.evidence()
+        originals = json.loads(self.original.read_text())["files"]
+        for name, entry in originals.items():
+            self.assertEqual(files.get(name), entry["sha256"], name)
+        for seal in (self.original, self.source):
+            self.assertEqual(files.get(str(seal.relative_to(self.case))), sha(seal))
+
     def test_history_reverification_uses_retirement_as_immutable_base(self):
         retirement_dir = self.receipt()
         stamp = {
