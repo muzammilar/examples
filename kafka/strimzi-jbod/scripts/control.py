@@ -451,6 +451,11 @@ class Experiment:
         )
         return path
 
+    def disk_evidence(self, mode, **fields):
+        return report.native_topology(
+            "jbod-disk-" + mode, expected_sha=self.reporter_sha, **fields
+        )
+
     def disk_failure(self, snapshot):
         before = snapshot["identities"]
         pool = lab.json_kube("get", "kafkanodepool", "brokers", "-o", "json")
@@ -484,67 +489,28 @@ class Experiment:
             self.phase("reuse-two-log-directories")
         else:
             raise RuntimeError("unexpected JBOD storage; no mutation authorized")
-        leader = next(
-            r["leader"]
-            for r in snapshot["partitions"]
-            if r["topic"] == self.plan["topic"] and r["partition"] == 0
-        )
-        pod = "kafka-brokers-" + str(leader)
-        target = next(
-            b for b in snapshot["log_dirs"]["brokers"] if b["broker"] == leader
-        )
-        directories = [
-            d["logDir"]
-            for d in target["logDirs"]
-            if re.fullmatch(r"/var/lib/kafka/data-1/kafka-log[0-9]+", d["logDir"])
-        ]
-        if len(directories) != 1:
-            raise RuntimeError("native second log directory unavailable")
-        directory = directories[0]
+        topic = self.plan["topic"]
+        target = self.disk_evidence("plan", snapshot=snapshot, topic=topic)
+        leader, pod, directory = target["broker"], target["pod"], target["directory"]
         config = lab.call(
             lab.KUBE
             + ["exec", pod, "-c", "kafka", "--", "cat", "/tmp/strimzi.properties"]
         )
-        metadata = re.search(r"^metadata.log.dir=(.+)$", config, re.MULTILINE)
-        if not metadata or not metadata[1].startswith("/var/lib/kafka/data-0/"):
-            raise RuntimeError("metadata log must be verified on untouched volume 0")
+        metadata = self.disk_evidence("metadata", text=config)
         lab.save(
             self.root / "disk-metadata-location.json",
-            {"directory": directory, "metadata_log_dir": metadata[1]},
+            {"directory": directory, "metadata_log_dir": metadata},
         )
-        entries = [
-            {
-                "topic": r["topic"],
-                "partition": r["partition"],
-                "replicas": r["replicas"],
-                "log_dirs": [
-                    directory if b == leader else "any" for b in r["replicas"]
-                ],
-            }
-            for r in snapshot["partitions"]
-            if r["topic"] == self.plan["topic"]
-        ]
         self.phase("move-replicas-to-log-directory")
-        self.reassign(entries, pod)
+        self.reassign(target["entries"], pod)
 
-        def moved():
-            state = self.repaired()
-            b = next(b for b in state["log_dirs"]["brokers"] if b["broker"] == leader)
-            d = next(d for d in b["logDirs"] if d["logDir"] == directory)
-            return (
-                len(
-                    [
-                        p
-                        for p in d["partitions"]
-                        if p["partition"].startswith(self.plan["topic"] + "-")
-                        and p["size"] > 0
-                        and p["offsetLag"] == 0
-                    ]
-                )
-                == 6
-            )
-
-        lab.wait(moved, "native replica movement onto selected disk", 300)
+        lab.wait(
+            lambda: self.disk_evidence(
+                "moved", snapshot=self.repaired(), broker=leader, topic=topic
+            ),
+            "native replica movement onto selected disk",
+            300,
+        )
         self.live_progress()
         text = lab.call(
             lab.KUBE
@@ -562,18 +528,7 @@ class Experiment:
                 "%m %p\n",
             ]
         )
-        modes = []
-        for line in text.splitlines():
-            mode, path = line.split(" ", 1)
-            if (
-                not re.fullmatch("[0-7]{3,4}", mode)
-                or not (path == directory or path.startswith(directory + "/"))
-                or any(c in path for c in "\n\r")
-            ):
-                raise RuntimeError("unsafe directory mode record")
-            modes.append((mode, path))
-        if not modes:
-            raise RuntimeError("no owned directories to inject")
+        modes = self.disk_evidence("restore-modes", text=text, broker=leader)
         lab.save(self.root / "disk-original-modes.json", modes)
 
         def restore():
@@ -614,14 +569,9 @@ class Experiment:
             lab.save(
                 self.root / ("disk-offline-" + str(time.time_ns()) + ".json"), state
             )
-            b = next(b for b in state["log_dirs"]["brokers"] if b["broker"] == leader)
-            d = next(d for d in b["logDirs"] if d["logDir"] == directory)
-            isr_loss = any(
-                leader not in r["isr"]
-                for r in state["partitions"]
-                if r["topic"] == self.plan["topic"]
+            return self.disk_evidence(
+                "offline", snapshot=state, broker=leader, topic=topic
             )
-            return d["error"] is not None and isr_loss
 
         lab.wait(offline, "fresh native offline log-directory and ISR loss", 180)
         self.phase("disk-offline-confirmed")
@@ -633,26 +583,10 @@ class Experiment:
         self.repaired()
         # Prefer the repaired broker for all retained histories; the replay must
         # fetch complete bodies from this member, rather than a surviving leader.
-        state = native()
-        preferred = [
-            {
-                "topic": r["topic"],
-                "partition": r["partition"],
-                "replicas": [leader] + [b for b in r["replicas"] if b != leader],
-            }
-            for r in state["partitions"]
-        ]
-        self.reassign(preferred, pod)
+        preferred = self.disk_evidence("preferred", snapshot=native(), broker=leader)
+        self.reassign(preferred["partitions"], pod)
         self.repaired()
-        election = self.native_json_file(
-            {
-                "partitions": [
-                    {"topic": r["topic"], "partition": r["partition"]}
-                    for r in preferred
-                ]
-            },
-            pod,
-        )
+        election = self.native_json_file(preferred["election"], pod)
         response = cli(
             "kafka-leader-election.sh",
             "--election-type",
@@ -666,7 +600,12 @@ class Experiment:
             {"target": leader, "response": response},
         )
         lab.wait(
-            lambda: all(r["leader"] == leader for r in native()["partitions"]),
+            lambda: self.disk_evidence(
+                "leaders",
+                snapshot=native(),
+                broker=leader,
+                election=preferred["election"],
+            ),
             "repaired member leads every retained partition",
             180,
         )

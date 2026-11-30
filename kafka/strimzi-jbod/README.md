@@ -362,6 +362,17 @@ MirrorMaker evaluator also matched all 30 retained topology verdicts and 138
 CLI parser results. Live topology and fault validation for this port remains
 unrun.
 
+Disk-fault planning and qualification also use the source-bound C++ reporter.
+It chooses partition zero's broker and checks the selected volume-1 log
+directory, metadata on volume 0, all six moved replicas, native offline/ISR
+evidence, and the complete repaired-broker election roster. The controller
+still runs Kafka and permission changes and saves the original replies.
+Offline replay matched both saved move requests, the **72-partition** repair
+request, **eight** movement observations and **three** offline observations.
+The properties and `find` text were reconstructed from their saved receipts.
+The completed and failed cases and all **28** captured input hashes remain
+intact. No live fault ran for this port.
+
 ### Native physical capture checker
 
 `make capture-failed-history CASE_ID=<failed-case>` builds the source-bound C++

@@ -7,7 +7,8 @@ int main(int argc, char **argv) {
   try {
     if (orders::source_sha256() != ORDER_REPORT_SOURCE_SHA256 ||
         orders::topology_source_sha256() != ORDER_REPORT_SOURCE_SHA256 ||
-        orders::physical_source_sha256() != ORDER_REPORT_SOURCE_SHA256)
+        orders::physical_source_sha256() != ORDER_REPORT_SOURCE_SHA256 ||
+        orders::disk_source_sha256() != ORDER_REPORT_SOURCE_SHA256)
       throw std::runtime_error("reporter library source identity differs");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
       if (!(std::cout << ORDER_REPORT_SOURCE_SHA256 << '\n' << std::flush))
@@ -86,6 +87,8 @@ int main(int argc, char **argv) {
             request.at("topic").get<std::string>());
       else if (mode == "mirror-recovery-receipt")
         result = orders::mirror_recovery_receipt(request);
+      else if (mode.starts_with("jbod-disk-"))
+        result = orders::jbod_disk(request);
       else
         throw std::runtime_error("unknown native topology mode");
       if (!(std::cout << result.dump() << '\n' << std::flush))

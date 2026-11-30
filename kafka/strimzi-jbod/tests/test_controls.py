@@ -112,6 +112,143 @@ class PhysicalCaptureTests(unittest.TestCase):
             owner.assert_not_called()
 
 
+class DiskAdmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.experiment = control.Experiment.__new__(control.Experiment)
+        _, self.experiment.reporter_sha = report.require_reporter()
+        self.topic = "orders-" + "a" * 32
+        self.directory = "/var/lib/kafka/data-1/kafka-log4"
+        self.disk = {
+            "logDir": self.directory,
+            "error": None,
+            "partitions": [
+                {"partition": f"{self.topic}-{i}", "size": 100, "offsetLag": 0}
+                for i in range(6)
+            ],
+        }
+        self.snapshot = {
+            "partitions": [
+                {
+                    "topic": self.topic,
+                    "partition": i,
+                    "leader": 4,
+                    "replicas": [4, 3, 5],
+                    "isr": [3, 4, 5],
+                }
+                for i in range(6)
+            ],
+            "log_dirs": {"brokers": [{"broker": 4, "logDirs": [self.disk]}]},
+        }
+
+    def disk_evidence(self, mode, **fields):
+        return self.experiment.disk_evidence(mode, **fields)
+
+    def test_plan_selects_partition_zero_owner_and_all_six_replicas(self):
+        plan = self.disk_evidence("plan", snapshot=self.snapshot, topic=self.topic)
+        self.assertEqual(
+            (plan["broker"], plan["pod"], plan["directory"]),
+            (4, "kafka-brokers-4", self.directory),
+        )
+        self.assertEqual([row["partition"] for row in plan["entries"]], list(range(6)))
+        self.assertTrue(
+            all(
+                row["log_dirs"] == [self.directory, "any", "any"]
+                for row in plan["entries"]
+            )
+        )
+        self.snapshot["partitions"][0]["replicas"] = [4, 3, 3]
+        with self.assertRaisesRegex(ValueError, "duplicate JBOD replica"):
+            self.disk_evidence("plan", snapshot=self.snapshot, topic=self.topic)
+
+    def test_movement_and_native_offline_are_independent_predicates(self):
+        fields = {"snapshot": self.snapshot, "broker": 4, "topic": self.topic}
+        self.assertTrue(self.disk_evidence("moved", **fields))
+        self.assertFalse(self.disk_evidence("offline", **fields))
+        self.disk["partitions"][0]["isFuture"] = True
+        self.assertFalse(self.disk_evidence("moved", **fields))
+        self.disk["partitions"][0]["isFuture"] = False
+        self.disk["partitions"][-1] = self.disk["partitions"][0]
+        with self.assertRaisesRegex(ValueError, "duplicate migrated partition"):
+            self.disk_evidence("moved", **fields)
+        self.disk["error"] = "KafkaStorageException"
+        self.assertFalse(self.disk_evidence("offline", **fields))
+        self.snapshot["partitions"][0]["isr"] = [3, 5]
+        self.assertTrue(self.disk_evidence("offline", **fields))
+        self.assertFalse(
+            self.disk_evidence(
+                "offline", **(fields | {"snapshot": {"transitional": True}})
+            )
+        )
+
+    def test_metadata_and_restore_argv_stay_on_different_owned_disks(self):
+        metadata = "/var/lib/kafka/data-0/kafka-log4"
+        prop = f"metadata.log.dir={metadata}\n"
+        self.assertEqual(self.disk_evidence("metadata", text=prop), metadata)
+        for text in (
+            prop + prop,
+            prop.replace("data-0", "data-1"),
+            prop.replace("kafka-log4", "../data-1/kafka-log4"),
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.disk_evidence("metadata", text=text)
+        good = f"755 {self.directory}\r\n700 {self.directory}/partition\r\n"
+        self.assertEqual(
+            self.disk_evidence("restore-modes", text=good, broker=4),
+            [["755", self.directory], ["700", self.directory + "/partition"]],
+        )
+        for text in (
+            good + good,
+            f"755 {self.directory}/../foreign\n",
+            f"755 {self.directory}/sub\n",
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.disk_evidence("restore-modes", text=text, broker=4)
+
+    def test_metadata_uses_java_property_boundaries_and_rejects_hidden_overrides(self):
+        metadata = "/var/lib/kafka/data-0/kafka-log4"
+        safe = "metadata.log.dir=" + metadata + "\n"
+        for text in (
+            " \tmetadata.log.dir : \t" + metadata + "\r\n",
+            "metadata.log.dir " + metadata + "\n",
+            "! ignored comment\\\r\nmetadata.log.dir=" + metadata + "\r",
+            "# comment\nother.key=value\n" + safe,
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self.disk_evidence("metadata", text=text), metadata)
+        for text in (
+            safe + "metadata.log.dir:/var/lib/kafka/data-1/kafka-log4\n",
+            safe + " metadata.log.dir=/var/lib/kafka/data-1/kafka-log4\n",
+            safe + "\fmetadata.log.dir /var/lib/kafka/data-1/kafka-log4\n",
+            safe.rstrip("\n") + "\rmetadata.log.dir:/var/lib/kafka/data-1/kafka-log4\r",
+            "metadata.log.dir=/var/lib/kafka/data-0/\\u002e\\u002e/data-1/kafka-log4\n",
+            safe + "metadata\\.log\\.dir=/var/lib/kafka/data-1/kafka-log4\n",
+            "other.key=value\\\n" + safe,
+            safe.rstrip("\n") + "\\\r\n /../../data-1/kafka-log4\n",
+            safe + "other\\u002ekey=value\n",
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.disk_evidence("metadata", text=text)
+
+    def test_repaired_leadership_requires_the_exact_election_roster(self):
+        preferred = self.disk_evidence("preferred", snapshot=self.snapshot, broker=3)
+        self.assertEqual(preferred["partitions"][0]["replicas"], [3, 4, 5])
+        fields = {"broker": 3, "election": preferred["election"]}
+        self.assertFalse(
+            self.disk_evidence("leaders", snapshot=self.snapshot, **fields)
+        )
+        for partition in self.snapshot["partitions"]:
+            partition["leader"] = 3
+        self.assertTrue(self.disk_evidence("leaders", snapshot=self.snapshot, **fields))
+        self.snapshot["partitions"].pop()
+        self.assertFalse(
+            self.disk_evidence("leaders", snapshot=self.snapshot, **fields)
+        )
+        self.snapshot["partitions"].clear()
+        self.assertFalse(
+            self.disk_evidence("leaders", snapshot=self.snapshot, **fields)
+        )
+
+
 class NativeTests(unittest.TestCase):
     def test_description(self):
         text = "Topic: orders-x Partition: 0 Leader: 3 Replicas: 3,4,5 Isr: 3,4,5"

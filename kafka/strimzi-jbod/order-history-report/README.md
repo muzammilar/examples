@@ -60,7 +60,22 @@ the locally built executable's source and binary identities before and after rep
 `healthy`, `partitions` or `embedded-json` mode. Health requests carry a saved
 `snapshot`, explicit `topics` array and example-owned `cluster` name; parser
 requests carry the CLI `text`. No cluster commands run in this reducer.
-`topology.cpp` embeds its own source receipt, checked alongside the history
-library before any request. The five production inputs are `CMakeLists.txt`,
-`main.cpp`, `report.cpp`, `report.hpp` and `topology.cpp`; all linked Kafka
-examples build and verify that same source inventory in their own build space.
+The `jbod-disk-*` modes inspect typed topology evidence, metadata-log placement,
+directory modes and reassignment plans. `disk.cpp`, `topology.cpp` and
+`physical.cpp` embed source receipts, checked with the history library. The
+seven production inputs are `CMakeLists.txt`, `main.cpp`, `report.cpp`,
+`report.hpp`, `topology.cpp`, `physical.cpp` and `disk.cpp`. Each linked Kafka
+example verifies the same source inventory in its own build space.
+
+The JBOD metadata guard recognizes the Java Properties whitespace, `=`/`:`
+separators and CR/LF/CRLF natural lines documented by the
+[official Properties API](https://docs.oracle.com/en/java/javase/26/docs/api/java.base/java/util/Properties.html#load(java.io.Reader)).
+It refuses escaped keys, logical-line continuations and escapes in the metadata
+path, rather than interpret a spelling differently from Kafka. Duplicate metadata
+keys are rejected across all recognized separator/leading-whitespace forms.
+Focused negatives cover Unicode-escaped `..` and hidden volume-1 overrides before
+the permission fault; single unescaped metadata paths on volume 0 still pass.
+This is a bounded safety guard, not a general Properties implementation. Retained
+`metadata_log_dir` and directory-mode receipts supply reconstructed formatter text
+for replay; they do not establish that a complete historical properties file was
+retained. The original failed JBOD case remains failed.
