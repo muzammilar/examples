@@ -41,6 +41,8 @@ the original tool output was unavailable.
 | Doris operator publication | The active publisher could overwrite the tracked result and Python optimization could disable recovery assertions. The new target publishes to an ignored file atomically. Fourteen controls passed and the tracked result hash stayed unchanged. |
 | Iceberg storage command | Scanning for required strings could accept protected flags after `--` or a positional argument, or accept a conflicting duplicate. The C++ check requires an explicit `weed mini` argument list. Four retained settings reports still match and malformed arguments reject. |
 | Citus router group | The JSON comparison treated the largest unsigned integer as the router's signed `-1` group. The checker now compares signed and unsigned groups explicitly. All 48 retained reports still match and the overflow control rejects. |
+| Kafka Connect retained startup | An owner receipt skipped validation of the current runtime and let Compose start before detecting a foreign checkout. The native ownership check now runs first. A transport stub confirms the conflicting checkout triggers no Compose calls. |
+| Ceph S3 shared reporter | Updating the shared RustFS journal reader broke the Ceph build because one file guard was missing. Ceph now supplies the guard and uses the shared capture path. Both native build suites passed and all four Ceph prefixes replay exactly. |
 
 ## Performance bounds and measurement
 
