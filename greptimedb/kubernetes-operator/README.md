@@ -334,11 +334,14 @@ support containers/volumes, generated identities or private kubeconfig remained.
 ## Source and build
 
 `telemetry-workload/` is a tracked symlink to this system’s workload source.
-The first lifecycle command runs `prepare.py` to materialize regular files in
-`.build/telemetry-workload/`, which is the local Docker build context. `.build/` is
-gitignored and is never committed. The application runs as this example’s
-Compose service or Kubernetes workload Pod; its lifecycle needs no sibling
-example’s running services or generated state.
+`make kind-up` runs `make prepare-rust` to materialize regular files in the
+ignored `.build/telemetry-workload/` context. The Rust tool hard-links files when
+supported and copies them otherwise. The Go application runs as this example's
+Compose service or Kubernetes workload Pod. Its lifecycle needs only tracked
+source and example-owned state. The native and legacy preparers produced the
+same nine files with matching modes and hashes, and both support image builds
+resolved that context in Compose configuration. No cluster was started for
+this build-context check.
 
 After `make down` and `make kind-down`, the next `make kind-up` uses the Rust
 lifecycle archiver before provisioning. It requires a cleanup receipt and checks
@@ -372,8 +375,8 @@ a separately selected depth; this list does not restart paused experiments.
 
 - [`scripts/`](scripts/): lifecycle, fault and report controllers.
 - [`config/`](config/): contracts and configuration.
-- [`context-preparer/`](context-preparer/): tracked link to the Rust archive
-  controller, built into this example's ignored `.build/`.
+- [`context-preparer/`](context-preparer/): tracked link to the Rust context
+  preparer and archive controller, built into this example's ignored `.build/`.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
