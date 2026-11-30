@@ -7,6 +7,8 @@ from pathlib import Path
 import subprocess
 import time
 
+from operator_state import evaluate
+
 KUBE = ["kubectl", "--context", "kind-greptime-operator", "--namespace", "greptime-lab"]
 ROOT = Path("results")
 os.environ["KUBECONFIG"] = str(ROOT.resolve() / "kubeconfig")
@@ -58,10 +60,7 @@ def now():
 
 
 def ready(pod):
-    return not pod["metadata"].get("deletionTimestamp") and any(
-        c["type"] == "Ready" and c["status"] == "True"
-        for c in pod["status"].get("conditions", [])
-    )
+    return evaluate("ready", pod)
 
 
 def pods():
@@ -69,35 +68,7 @@ def pods():
 
 
 def desired_pods_match(cr, current):
-    # Operator 1.3.0 advances CR observedGeneration only on phase transitions.
-    # Verify the actual supported desired fields instead of trusting that field.
-    for role in ("meta", "datanode", "frontend"):
-        desired = cr["spec"][role]
-        members = [
-            pod
-            for pod in current
-            if pod["metadata"]["name"].startswith("telemetry-" + role + "-")
-        ]
-        if len(members) != desired["replicas"]:
-            return False
-        template = desired.get("template", {})
-        resources = template.get("main", {}).get("resources")
-        for member in members:
-            if not member["spec"]["containers"][0]["image"].endswith(
-                ":" + cr["spec"]["version"]
-            ):
-                return False
-            if (
-                resources
-                and member["spec"]["containers"][0].get("resources") != resources
-            ):
-                return False
-            if any(
-                member["metadata"].get("annotations", {}).get(key) != value
-                for key, value in template.get("annotations", {}).items()
-            ):
-                return False
-    return True
+    return evaluate("desired", {"cr": cr, "pods": current, "controllers": []})
 
 
 def wait_cluster(timeout=600):
@@ -106,35 +77,11 @@ def wait_cluster(timeout=600):
         cr = json.loads(
             kubectl("get", "greptimedbcluster", "telemetry", "-o", "json", capture=True)
         )
-        status = cr.get("status", {})
         controllers = json.loads(
             kubectl("get", "deployments,statefulsets", "-o", "json", capture=True)
         )["items"]
-        converged = all(
-            c.get("status", {}).get("observedGeneration", 0)
-            >= c["metadata"]["generation"]
-            and c.get("status", {}).get("updatedReplicas", 0)
-            == c["spec"].get("replicas", 1)
-            and c.get("status", {}).get("readyReplicas", 0)
-            == c["spec"].get("replicas", 1)
-            and (
-                c["kind"] != "StatefulSet"
-                or c["status"].get("currentRevision")
-                == c["status"].get("updateRevision")
-            )
-            for c in controllers
-        )
         current = pods()
-        if (
-            converged
-            and desired_pods_match(cr, current)
-            and all(
-                status.get(role, {}).get("readyReplicas", 0)
-                == cr["spec"][role]["replicas"]
-                for role in ("meta", "datanode", "frontend")
-            )
-            and all(ready(p) for p in current)
-        ):
+        if evaluate("converged", {"cr": cr, "controllers": controllers, "pods": current}):
             native = query("SELECT status FROM information_schema.region_peers")
             if native and all(row[0] == "ALIVE" for row in native):
                 wait_baseline()

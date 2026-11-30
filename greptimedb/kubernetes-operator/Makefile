@@ -154,3 +154,12 @@ test-resilience:
 	$(MAKE) chaos-oom
 	$(MAKE) chaos-cpu
 	$(MAKE) test
+
+.PHONY: check-controls check-operator-state lint-observation-report
+check-controls: lint-observation-report check-observation-report check-operator-state
+check-operator-state: build-observation-report
+	python3 -m unittest discover -s tests -p test_operator_state.py -v
+
+lint-observation-report: guard-observation-build
+	$(CARGO) fmt --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" -- --check
+	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)" -- -D warnings

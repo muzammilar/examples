@@ -57,7 +57,32 @@ Each case uses a new journal name and preserves previous acknowledged histories.
 The fault targets build the Rust observation reducer into this example's own
 ignored `.build/` from the tracked source link. The offline replay matched all
 19 saved Kubernetes phase summaries. Run `make check-observation-report` for
-its interval and correctness controls. The run needs aligned host and Pod clocks
+its interval and correctness controls. `make check-controls` also builds and tests
+the Rust operator-readiness guard used by `runtime.py`. The guard compares the
+actual `greptime/greptimedb` Pod image/resources/annotations, all three workload controllers, rollout
+counts/revisions and CR ready counts. Collection, polling, native region checks
+and baseline visibility queries remain in the Python controller. A stale CR
+`observedGeneration` alone remains permitted for operator 1.3.0; observed child
+state must still match the desired fields.
+
+Readiness validation currently uses independently frozen **synthetic** API
+objects matching this example's pinned values. Missing or duplicate workload
+controllers, wrong controller kinds, missing StatefulSet revisions, extra total
+replicas, duplicate Pods and contradictory Ready conditions now fail closed.
+Meta/frontend must be Deployments and datanodes a StatefulSet, matching the PDB
+selectors in `scripts/resilience.py`; only the datanode fixture uses revisions.
+The image guard accepts the configured repository with an optional `docker.io/`
+prefix, not a foreign repository sharing the version tag.
+
+The retained `controller-precheck-generation-failure.json` contains a real CR;
+OOM and partition results retain image and Deployment Pod-name fragments. They
+corroborate the fixture schema, but no complete matching historical
+CR/Pod/controller tuple is retained, so historical live readiness replay remains
+unavailable; fresh live validation of this guard is pending. The existing saved phase summaries
+and their failed outcomes remain unchanged. `make lint-observation-report` checks
+formatting and all-target Clippy without a cluster.
+
+The run needs aligned host and Pod clocks
 to assign completions and rates to the recorded phases.
 
 | Command | Injection and recovery |
