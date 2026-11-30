@@ -12,6 +12,34 @@ applies a higher sequence revision without increasing the logical row count.
 4. `make down` removes the example database.
 5. `make docker-down` removes all owned roles, volumes, network and built images.
 
+## Offline resource report
+
+`make report` builds the host C++20 reducer and runs `scripts/report.py`; use
+CMake 3.25+, nlohmann-json 3.12+ and the repository's pinned compiler shell.
+`make check-resource-report` builds with one job and exercises isolated arithmetic,
+source identity and damaged-evidence controls. The five-command Docker lifecycle
+keeps its existing prerequisites. Generated compiler outputs stay in `.build/`.
+
+`resource-report/` owns the resource delta and final storage/cgroup arithmetic.
+The Python publisher retains evidence selection, measured failures, table display
+and the original report/wrapper shape. It checks the compiled source digest at startup and pins source/binary identity
+around each reduction, with regular-file identity checks around each owned input. Resource JSONL records and native role receipts are bounded to 4 MiB;
+linked/foreign inputs, incomplete records, invalid counters and missing final
+role/config receipts refuse publication.
+
+Doris's original accounting remains deliberately different from the CDC reducer:
+only positive observed counter differences accumulate. Decreases contribute zero;
+the new lifetime counter is not added after a reset. First samples contribute no
+delta, memory includes page cache, final I/O counts retain their lifetime scope,
+and absent native disk counters retain the original zero/default behavior. These
+are the historical diagnostics, not a stronger measurement or a new benchmark.
+
+Offline qualification matched all five genuine resource windows with exact JSON
+values and types. Detached original/native full publication and the small stdout
+wrapper match exactly, including 286,957,568 allocated storage bytes. All original
+input and report hashes remain unchanged, including failed immediate-read and
+initial-topology evidence. No Docker fault, workload or performance run was added.
+
 ## Data path and operations
 
 `orders-workload/` is a local Go program using the maintained MySQL driver.

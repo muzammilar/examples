@@ -34,7 +34,7 @@ topology:
 status:
 	$(COMPOSE) ps
 	$(COMPOSE) exec -T fe1 mysql -h127.0.0.1 -P9030 -uroot -e 'SHOW FRONTENDS; SHOW BACKENDS; SHOW TABLETS FROM lab.orders;'
-report:
+report: build-resource-report
 	python3 scripts/report.py
 cli:
 	$(COMPOSE) exec fe1 mysql -h127.0.0.1 -P9030 -uroot
@@ -42,3 +42,16 @@ down:
 	$(COMPOSE) run --rm orders drop
 docker-down:
 	$(COMPOSE) --profile tools down --volumes --remove-orphans --rmi local
+
+.PHONY: guard-resource-report build-resource-report check-resource-report
+guard-resource-report:
+	@test -f scripts/report.py && test ! -L scripts/report.py && test -f scripts/resource_evidence.py && test ! -L scripts/resource_evidence.py || { echo 'Expected local resource report controllers' >&2; exit 1; }
+	@test ! -L .build && test ! -L scripts && test ! -L resource-report && test ! -L .build/resource-report || { echo 'Refuse linked resource reporter ancestry' >&2; exit 1; }
+	@for directory in resource-report .build/resource-report; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo 'Refuse linked resource reporter contents' >&2; exit 1; }; \
+	done
+build-resource-report: guard-resource-report
+	cmake -S resource-report -B .build/resource-report -DCMAKE_BUILD_TYPE=Release
+	cmake --build .build/resource-report --parallel 1
+check-resource-report: build-resource-report
+	PYTHONPATH=scripts python3 -m unittest discover -s tests -p test_resource_report.py
