@@ -11,7 +11,7 @@ import subprocess
 
 REPORT_SOURCES = (
     "CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp", "topology.cpp", "physical.cpp", "disk.cpp",
-    "process.cpp", "job.cpp",
+    "process.cpp", "job.cpp", "mirror_process.cpp",
 )
 EXAMPLE = Path(__file__).absolute().parents[1]
 

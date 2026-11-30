@@ -145,21 +145,16 @@ def healthy(snapshot, topics):
     )
 
 
-def data_volume(inspection, uid):
-    mounts = [
-        mount
-        for mount in inspection["info"]["runtimeSpec"]["mounts"]
-        if mount["destination"] == "/var/lib/kafka/data"
-    ]
-    prefix = "/var/lib/kubelet/pods/" + uid + "/volumes/kubernetes.io~empty-dir/"
-    if (
-        len(mounts) != 1
-        or mounts[0]["type"] != "bind"
-        or not mounts[0]["source"].startswith(prefix)
-        or "rw" not in mounts[0]["options"]
-    ):
-        raise RuntimeError("broker data is not a verified writable, UID-owned EmptyDir")
-    return mounts[0]["source"]
+def data_volume(inspection, uid, *, expected_sha=None):
+    try:
+        return native_topology(
+            "mirror-process-volume",
+            expected_sha=expected_sha,
+            inspection=inspection,
+            uid=uid,
+        )
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
 
 
 def owned_file(path):
@@ -499,171 +494,155 @@ class Experiment:
         self.wait_native()
         self.phase("repaired-copy-serving", broker=broker)
 
+    def process_evidence(self, mode, **fields):
+        try:
+            return native_topology(
+                "mirror-process-" + mode, expected_sha=self.reporter_sha, **fields
+            )
+        except ValueError as error:
+            raise RuntimeError(str(error)) from error
+
     def crash(self, target, empty_disk=False):
+        owner_nodes = dict(lab.owner()["nodes"])
+
+        def owned_node(name):
+            observed = lab.node(name)
+            if observed["Id"] != owner_nodes.get(name):
+                raise RuntimeError("fault node differs from immutable owner receipt")
+            return observed
+
         before = identities()
         old = before[target]
-        self.allowed_replacements.add(target)
-        if self.operation == "mm2-worker-crash":
-            tasks = connect()["east->west.MirrorSourceConnector"]["status"]["tasks"]
-            if not any(
-                task["state"] == "RUNNING"
-                and task["worker_id"].split(".")[0] == old["pod"]
-                for task in tasks
-            ):
-                raise RuntimeError(
-                    "selected worker no longer owns a running source task"
+        incident = {"before": before, "target": target}
+        selection = (
+            {"connect": connect()}
+            if self.operation == "mm2-worker-crash"
+            else {
+                "partitions": partitions(
+                    cli("west", "kafka-topics.sh", "--describe", "--topic", self.topic)
                 )
-        else:
-            leaders = partitions(
-                cli("west", "kafka-topics.sh", "--describe", "--topic", self.topic)
-            )
-            leader = next(row["leader"] for row in leaders if row["partition"] == 0)
-            if old["pod"] != f"west-west-brokers-{leader}":
-                raise RuntimeError(
-                    "selected broker is no longer the partition-zero leader"
-                )
-        node = lab.node(old["node"])
-        inspection = json.loads(
-            lab.call(
-                ["docker", "exec", node["Id"], "crictl", "inspect", old["container"]]
-            )
+            }
         )
-        status = inspection["status"]
-        if (
-            status["id"] != old["container"]
-            or status["state"] != "CONTAINER_RUNNING"
-            or status["labels"]["io.kubernetes.pod.uid"] != old["uid"]
-        ):
-            raise RuntimeError("native crash target identity mismatch")
-        pid = int(inspection["info"]["pid"])
-        if pid <= 1 or old["container"] not in lab.call(
-            ["docker", "exec", node["Id"], "cat", f"/proc/{pid}/cgroup"]
-        ):
-            raise RuntimeError("unsafe or incorrectly fenced target PID")
+        node = owned_node(old["node"])
+        lab.save(
+            self.root / "fault-node.json", {"nodes": owner_nodes, "target": node["Id"]}
+        )
+
+        def node_call(*arguments):
+            return lab.call(["docker", "exec", node["Id"], *arguments])
+
+        def containers():
+            return json.loads(node_call("crictl", "ps", "-a", "-o", "json"))
+
+        inspection = json.loads(node_call("crictl", "inspect", old["container"]))
         lab.save(
             self.root / "fault-before.json", {"identities": before, "cri": inspection}
         )
-        old_volume = (
-            data_volume(inspection, old["uid"]) if old["name"] == "kafka" else None
+        lab.save(self.root / "fault-selection.json", selection)
+        admitted = self.process_evidence(
+            "target",
+            operation=self.operation,
+            topic=self.topic,
+            inspection=inspection,
+            **selection,
+            **incident,
         )
+        pid, old_volume = admitted["pid"], admitted["old_volume"]
+        cgroup = node_call("cat", f"/proc/{pid}/cgroup")
+        lab.save(
+            self.root / "fault-cgroup.json",
+            {"pid": pid, "container": old["container"], "cgroup": cgroup},
+        )
+        self.process_evidence("cgroup", cgroup=cgroup, **incident)
+        self.allowed_replacements.add(target)
         paused = False
         try:
             if empty_disk:
                 pod = lab.kube("get", "pod", old["pod"], "-o", "json")
-                volume = old_volume.rsplit("/", 1)[1]
-                declared = [v for v in pod["spec"]["volumes"] if v["name"] == volume]
-                if (
-                    pod["metadata"]["uid"] != old["uid"]
-                    or len(declared) != 1
-                    or "emptyDir" not in declared[0]
-                    or declared[0]["emptyDir"].get("medium", "") != ""
-                ):
-                    raise RuntimeError(
-                        "empty-disk test requires a disk-backed EmptyDir"
-                    )
-                # Prevent kubelet from restarting the old writer between fencing and
-                # marking its Pod for normal volume cleanup. Other containers keep running.
+                lab.save(self.root / "fault-pod.json", pod)
+                deletion = self.process_evidence(
+                    "pod",
+                    pod=pod,
+                    old_volume=old_volume,
+                    inspection=inspection,
+                    **incident,
+                )
+                # Keep kubelet from restarting the old writer during fencing and
+                # UID-bound Pod deletion. The finally path also handles a lost stop response.
                 paused = True
-                lab.call(["docker", "exec", node["Id"], "systemctl", "stop", "kubelet"])
+                node_call("systemctl", "stop", "kubelet")
                 if (
-                    lab.call(
-                        [
-                            "docker",
-                            "exec",
-                            node["Id"],
-                            "systemctl",
-                            "show",
-                            "kubelet",
-                            "--property=ActiveState",
-                            "--value",
-                        ]
+                    node_call(
+                        "systemctl",
+                        "show",
+                        "kubelet",
+                        "--property=ActiveState",
+                        "--value",
                     ).strip()
                     != "inactive"
                 ):
                     raise RuntimeError("owned worker kubelet did not stop")
                 self.phase("kubelet-paused-for-fencing", node=old["node"])
             self.phase("fault", target=target, container=old["container"], pid=pid)
-            lab.call(["docker", "exec", node["Id"], "kill", "-KILL", str(pid)])
+            # Signal the immutable containerd task, never a reusable numeric PID.
+            node_call(
+                "ctr",
+                "--namespace",
+                "k8s.io",
+                "tasks",
+                "kill",
+                "--signal",
+                "SIGKILL",
+                old["container"],
+            )
 
             def fenced():
-                records = json.loads(
-                    lab.call(
-                        [
-                            "docker",
-                            "exec",
-                            node["Id"],
-                            "crictl",
-                            "ps",
-                            "-a",
-                            "-o",
-                            "json",
-                        ]
-                    )
-                )
+                records = containers()
                 lab.save(
                     self.root / ("fence-" + str(time.time_ns()) + ".json"), records
                 )
-                matches = [
-                    r for r in records["containers"] if r["id"] == old["container"]
-                ]
-                return not matches or matches[0]["state"] == "CONTAINER_EXITED"
+                return self.process_evidence("exited", records=records, **incident)
 
             lab.wait(fenced, "positive old process exit", 60)
             self.phase("process-fenced")
             if empty_disk:
-                records = json.loads(
-                    lab.call(
-                        [
-                            "docker",
-                            "exec",
-                            node["Id"],
-                            "crictl",
-                            "ps",
-                            "-a",
-                            "-o",
-                            "json",
-                        ]
-                    )
-                )
-                if any(
-                    r.get("labels", {}).get("io.kubernetes.pod.uid") == old["uid"]
-                    and r["state"] == "CONTAINER_RUNNING"
-                    for r in records["containers"]
-                ):
-                    raise RuntimeError(
-                        "an old writer remains alive before volume removal"
-                    )
+                records = containers()
+                lab.save(self.root / "volume-replacement-containers.json", records)
+                self.process_evidence("pod-fenced", records=records, **incident)
                 lab.save(self.root / "fenced-before-volume-replacement.json", records)
-                lab.call(lab.KUBE + ["delete", "pod", old["pod"], "--wait=false"])
-                pods = lab.kube("get", "pods", "-o", "json")
-                existing = [
-                    p for p in pods["items"] if p["metadata"]["uid"] == old["uid"]
-                ]
-                if existing and not existing[0]["metadata"].get("deletionTimestamp"):
-                    raise RuntimeError(
-                        "old Pod was not marked for normal kubelet cleanup"
+                lab.save(self.root / "volume-replacement-delete-request.json", deletion)
+                try:
+                    response = lab.call(
+                        lab.KUBE + ["delete", "--raw", deletion["path"], "-f", "-"],
+                        stdin=json.dumps(deletion["options"]),
                     )
+                except Exception as error:
+                    lab.save(
+                        self.root / "volume-replacement-delete-failure.json",
+                        {"state": "failed-or-ambiguous", "error": str(error)},
+                    )
+                    raise
+                lab.save(
+                    self.root / "volume-replacement-delete-response.json",
+                    {"response": response},
+                )
+                pods = lab.kube("get", "pods", "-o", "json")
+                lab.save(self.root / "volume-replacement-pods.json", pods)
+                self.process_evidence("deleting", pods=pods, **incident)
                 lab.save(
                     self.root / "volume-replacement-authorized.json",
                     {"pods": pods, "old_volume": old_volume, "old_uid": old["uid"]},
                 )
         finally:
             if paused:
-                lab.call(
-                    ["docker", "exec", node["Id"], "systemctl", "start", "kubelet"]
-                )
+                node_call("systemctl", "start", "kubelet")
                 if (
-                    lab.call(
-                        [
-                            "docker",
-                            "exec",
-                            node["Id"],
-                            "systemctl",
-                            "show",
-                            "kubelet",
-                            "--property=ActiveState",
-                            "--value",
-                        ]
+                    node_call(
+                        "systemctl",
+                        "show",
+                        "kubelet",
+                        "--property=ActiveState",
+                        "--value",
                     ).strip()
                     != "active"
                 ):
@@ -673,65 +652,52 @@ class Experiment:
         def restarted():
             self.alive()
             current = identities()
-            if (
-                target not in current
-                or not current[target]["ready"]
-                or current[target]["container"] == old["container"]
-            ):
-                return None
-            if empty_disk and current[target]["uid"] == old["uid"]:
-                return None
-            if not empty_disk and current[target]["uid"] != old["uid"]:
-                raise RuntimeError(
-                    "retained-volume crash unexpectedly replaced Pod storage"
+            return (
+                current
+                if self.process_evidence(
+                    "restarted", after=current, empty_disk=empty_disk, **incident
                 )
-            for key, state in before.items():
-                if key != target and (
-                    key not in current
-                    or current[key]["container"] != state["container"]
-                ):
-                    raise RuntimeError("unrelated survivor restarted: " + key)
-            return current
+                else None
+            )
 
         after = lab.wait(restarted, "replacement process readiness", 300)
+        replacement_node = owned_node(after[target]["node"])
+        lab.save(
+            self.root / "fault-node-after.json",
+            {"name": after[target]["node"], "id": replacement_node["Id"]},
+        )
         self.phase(
             "replacement-ready",
             pod_uid=after[target]["uid"],
             container=after[target]["container"],
         )
         if empty_disk:
-            records = json.loads(
-                lab.call(
-                    ["docker", "exec", node["Id"], "crictl", "ps", "-a", "-o", "json"]
-                )
-            )
+            records = containers()
             lab.save(self.root / "old-pod-fenced.json", records)
-            if any(
-                r.get("labels", {}).get("io.kubernetes.pod.uid") == old["uid"]
-                and r["state"] == "CONTAINER_RUNNING"
-                for r in records["containers"]
-            ):
-                raise RuntimeError(
-                    "an old Pod process remains alive after storage replacement"
-                )
+            self.process_evidence("pod-fenced", records=records, **incident)
         if old_volume is not None:
             replacement = json.loads(
                 lab.call(
                     [
                         "docker",
                         "exec",
-                        lab.node(after[target]["node"])["Id"],
+                        replacement_node["Id"],
                         "crictl",
                         "inspect",
                         after[target]["container"],
                     ]
                 )
             )
-            new_volume = data_volume(replacement, after[target]["uid"])
-            if (new_volume != old_volume) != empty_disk:
-                raise RuntimeError(
-                    "retained versus replaced data-volume identity is incorrect"
-                )
+            lab.save(self.root / "replacement-cri.json", replacement)
+            new_volume = self.process_evidence(
+                "volume-after",
+                after=after,
+                inspection=replacement,
+                old_volume=old_volume,
+                old_inspection=inspection,
+                empty_disk=empty_disk,
+                **incident,
+            )
             lab.save(
                 self.root / "data-volume-after.json",
                 {"old": old_volume, "new": new_volume, "cri": replacement},
@@ -739,14 +705,14 @@ class Experiment:
         if empty_disk:
 
             def old_directory_removed():
-                entries = lab.call(
-                    ["docker", "exec", node["Id"], "ls", "-1", "/var/lib/kubelet/pods"]
-                ).splitlines()
+                entries = node_call("ls", "-1", "/var/lib/kubelet/pods").splitlines()
                 lab.save(
                     self.root / ("pod-directories-" + str(time.time_ns()) + ".json"),
                     entries,
                 )
-                return old["uid"] not in entries
+                return self.process_evidence(
+                    "directory-removed", entries=entries, **incident
+                )
 
             lab.wait(
                 old_directory_removed,
@@ -947,15 +913,12 @@ class Experiment:
             for side in ("east", "west")
         }
         final = self.wait_native()
-        if any(
-            key not in final["identities"]
-            or final["identities"][key]["container"] != old["container"]
-            for key, old in self.original_identities.items()
-            if key not in self.allowed_replacements
-        ):
-            raise RuntimeError(
-                "an unrelated survivor restarted during the experiment or reconciliation"
-            )
+        self.process_evidence(
+            "survivors",
+            before=self.original_identities,
+            after=final["identities"],
+            allowed=sorted(self.allowed_replacements),
+        )
         self.recorder.stop()
         resource_report = resources.summarize(
             self.root / "resources.jsonl.gz", expected_sha=self.reporter_sha

@@ -130,7 +130,7 @@ verify-mirror:
 	$(KUBECTL) logs job/kafka-consumer
 
 check-controls: check-order-history-report
-	PYTHONPYCACHEPREFIX=$(CURDIR)/results/pycache python3 -m unittest test_checkpoint_probe test_replication
+	PYTHONPYCACHEPREFIX=$(CURDIR)/results/pycache python3 -m unittest test_checkpoint_probe test_replication test_process
 
 checkpoint-proof: check-controls images
 	python3 scripts/checkpoint_probe.py --topic "$(TOPIC)" --target-topic "$(TARGET_TOPIC)" --group "dr-$(RUN_ID)" --image "$(CONSUMER_IMAGE)"

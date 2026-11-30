@@ -59,6 +59,26 @@ Duplicate logical records at different offsets fail. Application mutation retrie
 are disabled; SDK admission retries, ambiguous responses and read errors remain
 separate recorded outcomes.
 
+The host C++ reporter admits fault targets, exact CRI/Pod/container identities,
+writable UID-owned EmptyDir mounts, old-process fencing, survivors and replacement
+storage. Python retains native collection, mutation, polling and kubelet recovery.
+Signals address the immutable containerd task ID. Empty-disk Pod deletion uses
+the admitted UID as a Kubernetes precondition, with a durable request and separate
+response/failure evidence; a conflict or timeout fails without deleting by name.
+An attempted kubelet stop always reaches the existing resume path.
+Both the initial target and replacement inspection must use the Docker node ID
+from the same captured owner receipt; a same-name kind node cannot be adopted.
+
+`make check-controls` exercises that active bridge with fake native transport.
+Offline replay matched the original crash gate outputs/phases for four retained
+worker, retained-broker and empty-disk cases, including the failed disk case
+`45ec30c4317447b19c9fc35798b08bc6`; its later exit-139 failure remains failed.
+The CRI, mount, fence, after-state and post-delete Pod-list observations are real.
+Missing cgroup and pre-delete Pod calls, exact fresh selection reads and host node
+transport are explicitly projected. Future runs also retain those newly collected
+inputs. This port has no fresh cluster trial; native repair and complete ACK/body
+readback remain separate gates.
+
 The C++ producer fsyncs intents before admission and records ACK/rejected/ambiguous
 outcomes. Readers fsync observed IDs, hashes, timestamps, positions and errors
 before committing explicit offsets. Their journals and phase markers live under

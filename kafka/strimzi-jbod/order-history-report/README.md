@@ -63,10 +63,18 @@ requests carry the CLI `text`. No cluster commands run in this reducer.
 The `jbod-disk-*` modes inspect typed topology evidence, metadata-log placement,
 directory modes and reassignment plans. `disk.cpp`, `topology.cpp` and
 `physical.cpp` embed source receipts, checked with the history library. The
-nine production inputs are `CMakeLists.txt`, `main.cpp`, `report.cpp`,
-`report.hpp`, `topology.cpp`, `physical.cpp`, `disk.cpp`, `process.cpp` and
-`job.cpp`. Each linked Kafka
+ten production inputs are `CMakeLists.txt`, `main.cpp`, `report.cpp`,
+`report.hpp`, `topology.cpp`, `physical.cpp`, `disk.cpp`, `process.cpp`,
+`job.cpp` and `mirror_process.cpp`. Each linked Kafka
 example verifies the same source inventory in its own build space.
+
+The `mirror-process-*` modes validate MirrorMaker fault selection, CRI fencing,
+Pod/EmptyDir ownership, survivors and retained/replaced data volumes. They do not
+run Kubernetes or Docker commands. The MirrorMaker controller checks the same
+compiled source and binary pin before each decision, while retaining mutation
+and kubelet restoration in Python. Its separate `test_process` controls cover
+transitional observations, malformed identities, path traversal, task-ID signals,
+UID-precondition conflicts and interrupted kubelet-stop recovery.
 
 The `jbod-job-manifest` and `jbod-job-identity` modes construct Strimzi's
 producer, reader and verifier Jobs and check their startup identity. Python
