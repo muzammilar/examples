@@ -9,6 +9,7 @@ import time
 
 from live_observer import LiveObserver
 from production_observations import require_reporter
+from storage_evidence import StorageEvidence
 
 mode = sys.argv[1]
 if mode not in ("process", "disk", "compute", "cache"):
@@ -23,6 +24,7 @@ if mode == "process":
         raise ValueError("FAULT_SERVICE must be sk0, sk1 or sk2")
 compose = ["docker", "compose", "--profile", "workload"]
 reporter_sha = require_reporter()
+storage_evidence = StorageEvidence()
 
 
 def run(*args, capture=False):
@@ -55,16 +57,11 @@ def progress(after=0):
     raise RuntimeError("no three new acknowledged batches before deadline")
 
 
-def lsn(value):
-    hi, lo = value.split("/")
-    return (int(hi, 16) << 32) + int(lo, 16)
-
-
 def wal_barrier():
-    frozen = max(
-        (row["flush_lsn"] for row in journal() if row["stage"] == "ack"), key=lsn
+    frozen = storage_evidence.check(
+        "freeze",
+        ack_lsns=[row["flush_lsn"] for row in journal() if row["stage"] == "ack"],
     )
-    expected = lsn(frozen)
     deadline = time.monotonic() + 180
     last_error = None
     while time.monotonic() < deadline:
@@ -78,11 +75,7 @@ def wal_barrier():
             last_error = str(error)
             time.sleep(2)
             continue
-        if len(statuses) == 3 and all(
-            lsn(status["flush_lsn"]) >= expected
-            and lsn(status["commit_lsn"]) >= expected
-            for status in statuses.values()
-        ):
+        if storage_evidence.check("wal-ready", cutoff=frozen, status=statuses):
             return frozen, statuses
         time.sleep(2)
     raise RuntimeError(

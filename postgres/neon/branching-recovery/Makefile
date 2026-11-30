@@ -81,9 +81,11 @@ override OBSERVATION_BUILD := .build/observation-report
 override OBSERVATION_LINK := ../../../../greptimedb/docker-compose-cluster/scripts/observation-report
 override OBSERVATION_BRIDGE := ../../kubernetes-statefulset/scripts/production_observations.py
 
-.PHONY: guard-observation-build build-observation-report check-observation-report
-failover disk-failure chaos-compute compute-replacement: build-observation-report
-guard-observation-build:
+.PHONY: guard-fault-controller guard-observation-build build-observation-report check-observation-report
+failover disk-failure chaos-compute compute-replacement: build-observation-report build-storage-evidence
+guard-fault-controller:
+	@test ! -L scripts && test -f scripts/fault.py && test ! -L scripts/fault.py || { echo 'Expected the local fault controller' >&2; exit 1; }
+guard-observation-build: guard-fault-controller
 	@test "$$(readlink "$(OBSERVATION_SOURCE)")" = "$(OBSERVATION_LINK)" && test "$$(readlink scripts/production_observations.py)" = "$(OBSERVATION_BRIDGE)" || { echo 'Expected the tracked observation reporter source links' >&2; exit 1; }
 	@test ! -L .build && test ! -L "$(OBSERVATION_BUILD)" || { echo 'Observation reporter build paths must be real directories' >&2; exit 1; }
 	@source=$$(cd "$(OBSERVATION_SOURCE)" && pwd -P) && test "$$source" = "$$(cd ../../.. && pwd -P)/greptimedb/docker-compose-cluster/scripts/observation-report" || { echo 'Observation source escaped the checkout' >&2; exit 1; }
@@ -97,3 +99,24 @@ check-observation-report: build-observation-report
 	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)" -- -D warnings
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
 	python3 -m unittest discover -s tests -p 'test_production_observations.py'
+
+override STORAGE_SOURCE := scripts/storage-evidence
+override STORAGE_BUILD := .build/storage-evidence
+override STORAGE_LINK := ../../kubernetes-statefulset/scripts/storage-evidence
+override STORAGE_BRIDGE := ../../kubernetes-statefulset/scripts/storage_evidence.py
+
+.PHONY: guard-storage-evidence build-storage-evidence check-storage-evidence
+guard-storage-evidence: guard-fault-controller
+	@test "$$(readlink "$(STORAGE_SOURCE)")" = "$(STORAGE_LINK)" && test "$$(readlink scripts/storage_evidence.py)" = "$(STORAGE_BRIDGE)" || { echo 'Expected the tracked storage checker links' >&2; exit 1; }
+	@test ! -L .build && test ! -L "$(STORAGE_BUILD)" || { echo 'Storage checker build paths must be real directories' >&2; exit 1; }
+	@source=$$(cd "$(STORAGE_SOURCE)" && pwd -P) && test "$$source" = "$$(cd .. && pwd -P)/kubernetes-statefulset/scripts/storage-evidence" || { echo 'Storage checker source escaped the checkout' >&2; exit 1; }
+	@for directory in "$(STORAGE_SOURCE)/" "$(STORAGE_BUILD)"; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo "Refuse linked storage checker contents in $$directory" >&2; exit 1; }; \
+	done
+build-storage-evidence: guard-storage-evidence
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)"
+check-storage-evidence: build-storage-evidence build-observation-report
+	$(CARGO) fmt --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" -- --check
+	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)" -- -D warnings
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)"
+	python3 -m unittest discover -s tests -p 'test_storage_evidence.py'

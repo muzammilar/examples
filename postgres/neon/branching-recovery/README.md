@@ -119,6 +119,13 @@ binary under `.build/observation-report` and pins it across the fault.
 all five retained reports covering 133,600 acknowledged rows and 1,874 live
 reads. All 21 retained artifact hashes matched, including the previous failed
 compute attempt. No Compose fault was rerun for the reporter migration.
+
+Fault targets also build the shared Neon storage checker locally. It finds the
+largest acknowledged LSN and requires flush and commit progress on exactly
+`sk0`, `sk1` and `sk2`. `make check-storage-evidence` runs offline controls.
+Replay matched ten retained before/recovery decisions across the five runs.
+The journal prefixes were reconstructed from the recorded cutoffs. All 11
+selected input hashes matched, including the earlier failed compute record.
 Independent verification checks every payload and historical ACK and rejects partial
 COPY transactions, including partially visible ambiguous transactions. This bounded
 fault load is not a throughput benchmark.
