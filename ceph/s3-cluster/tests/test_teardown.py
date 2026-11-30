@@ -10,6 +10,70 @@ import control
 
 
 class RetireFixture(unittest.TestCase):
+    def test_teardown_refuses_a_foreign_checkout_before_any_removal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            identifier = "1" * 64
+            found = {
+                "Id": identifier,
+                "Config": {
+                    "Labels": {
+                        "com.docker.compose.project": control.PROJECT,
+                        "com.docker.compose.project.working_dir": "/other-checkout",
+                    }
+                },
+            }
+            with (
+                patch.object(control, "BASE", root),
+                patch.object(
+                    control, "run", side_effect=[identifier + "\n", json.dumps([found])]
+                ),
+                patch.object(control, "compose") as compose,
+                self.assertRaisesRegex(RuntimeError, "another checkout"),
+            ):
+                control.teardown()
+            compose.assert_not_called()
+            self.assertFalse((root / "teardown.json").exists())
+
+    def test_teardown_accepts_a_partial_local_roster_without_a_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            identifier = "1" * 64
+            found = {
+                "Id": identifier,
+                "Config": {
+                    "Labels": {
+                        "com.docker.compose.project": control.PROJECT,
+                        "com.docker.compose.project.working_dir": str(control.ROOT),
+                    }
+                },
+            }
+
+            def runtime(args):
+                if args[:2] == ["docker", "inspect"]:
+                    return json.dumps([found])
+                if args[:4] == ["docker", "ps", "-aq", "--no-trunc"]:
+                    return identifier + "\n"
+                return ""
+
+            with (
+                patch.object(control, "BASE", root),
+                patch.object(control, "run", side_effect=runtime),
+                patch.object(control, "compose") as compose,
+            ):
+                control.teardown()
+            compose.assert_called_once_with(
+                "--profile",
+                "tools",
+                "down",
+                "--volumes",
+                "--remove-orphans",
+                cwd=control.ROOT,
+            )
+            self.assertTrue(
+                json.loads((root / "teardown.json").read_text())["finished"]
+            )
+
     def test_teardown_for_another_fixture_cannot_retire_witness(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

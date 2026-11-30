@@ -522,7 +522,9 @@ full container IDs, guest-state mount/volume identity, survivor process tuples,
 exact one-off actor identity and stopped state, capacity floors, and completed
 teardown admission. Python retains observation collection, fault restoration,
 Ceph-native checks and all archive moves. `docker-up` builds the checker before
-boot admission; already-fenced `docker-down` remains independent of rebuilding it.
+boot admission. `docker-down` works without rebuilding the checker. It verifies
+that each matching container belongs to this checkout before running Compose
+from the example directory, including when only part of the lab was created.
 `capacity.py measure` remains a standalone guest filesystem observation.
 
 Offline replay matched 33 frozen original decisions: six genuine two-role Docker

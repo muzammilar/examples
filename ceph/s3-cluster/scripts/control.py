@@ -617,19 +617,30 @@ def fault(mode):
 
 
 def teardown():
-    fixture = (
-        json.loads((BASE / "fixture.json").read_text())
-        if (BASE / "fixture.json").exists()
-        else None
-    )
-    if fixture and fixture["project"] != PROJECT:
-        raise RuntimeError("foreign teardown witness")
-    compose("--profile", "tools", "down", "--volumes", "--remove-orphans")
+    fixture_path = BASE / "fixture.json"
+    if fixture_path.is_symlink():
+        raise RuntimeError("linked teardown witness")
+    fixture = None
+    if fixture_path.exists():
+        fixture = json.loads(fixture_path.read_text())
+        if not isinstance(fixture, dict) or fixture.get("project") != PROJECT:
+            raise RuntimeError("foreign teardown witness")
+    label = "label=com.docker.compose.project=" + PROJECT
+    identifiers = run(["docker", "ps", "-aq", "--no-trunc", "--filter", label]).split()
+    if identifiers:
+        observations = json.loads(run(["docker", "inspect", *identifiers]))
+        if sorted(row["Id"] for row in observations) != sorted(identifiers) or any(
+            row["Config"]["Labels"].get("com.docker.compose.project") != PROJECT
+            or row["Config"]["Labels"].get("com.docker.compose.project.working_dir")
+            != str(ROOT)
+            for row in observations
+        ):
+            raise RuntimeError("teardown infrastructure belongs to another checkout")
+    compose("--profile", "tools", "down", "--volumes", "--remove-orphans", cwd=ROOT)
     tags = [PROJECT + "-" + role + ":dev" for role in ["tools", "guests"]]
     for tag in tags:
         if run(["docker", "image", "ls", "-q", tag]).strip():
             run(["docker", "image", "rm", tag])
-    label = "label=com.docker.compose.project=" + PROJECT
     remaining = {
         kind: run(["docker", command, *options, "--filter", label]).split()
         for kind, command, options in [
