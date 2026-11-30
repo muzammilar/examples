@@ -15,6 +15,8 @@ struct Metadata {
 }
 #[derive(Default, Deserialize)]
 struct PodStatus {
+    #[serde(rename = "podIP")]
+    pod_ip: Option<std::net::IpAddr>,
     #[serde(default)]
     conditions: Vec<Condition>,
 }
@@ -49,6 +51,30 @@ impl Pod {
             && conditions.next().is_some_and(|c| c.status == "True")
             && conditions.next().is_none()
     }
+}
+
+pub fn datanode_addresses(input: Vec<Value>) -> Result<Option<Vec<std::net::IpAddr>>> {
+    let mut ready = BTreeMap::new();
+    for row in input {
+        let Some(name) = row["metadata"]["name"]
+            .as_str()
+            .and_then(|name| name.strip_prefix("telemetry-datanode-"))
+        else {
+            continue;
+        };
+        let ordinal: usize = name.parse()?;
+        let pod: Pod = serde_json::from_value(row)?;
+        if pod.ready() {
+            let ip = pod.status.pod_ip.ok_or("ready datanode has no Pod IP")?;
+            if ready.insert(ordinal, ip).is_some() {
+                return Err("duplicate datanode Pod ordinal".into());
+            }
+        }
+    }
+    if ready.is_empty() || ready.keys().copied().ne(0..ready.len()) {
+        return Ok(None);
+    }
+    Ok(Some(ready.into_values().collect()))
 }
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]

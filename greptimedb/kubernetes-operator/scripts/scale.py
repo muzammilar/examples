@@ -7,10 +7,9 @@ import sys
 import time
 
 from live_observer import LiveObserver
+from operator_state import region_state
+from runtime import KUBE, kubectl, now, query, wait_baseline, wait_progress
 
-from runtime import now, wait_baseline, wait_progress
-
-KUBE = ["kubectl", "--context", "kind-greptime-operator", "--namespace", "greptime-lab"]
 root = Path("results")
 mode = sys.argv[1]
 if mode not in ("out", "in"):
@@ -18,39 +17,14 @@ if mode not in ("out", "in"):
 case = "k8s-scale-" + mode + "-" + now().strftime("%Y%m%dT%H%M%S")
 
 
-def kubectl(*args, capture=False):
-    return subprocess.run(
-        [*KUBE, *args], check=True, text=True, capture_output=capture
-    ).stdout
-
-
-def query(sql):
-    return json.loads(
-        kubectl("exec", "client", "--", "client", "sql", sql, capture=True)
-    )
-
-
 def active_peers():
-    pods = json.loads(kubectl("get", "pods", "-o", "json", capture=True))["items"]
-    addresses = {
-        p["status"]["podIP"]
-        for p in pods
-        if p["metadata"]["name"].startswith("telemetry-datanode-")
-        and not p["metadata"].get("deletionTimestamp")
-        and any(
-            c["type"] == "Ready" and c["status"] == "True"
-            for c in p["status"].get("conditions", [])
-        )
-    }
-    # cluster_info retains drained historical peers. Count only registered IDs
-    # whose native RPC address belongs to a currently ready datanode pod.
-    return {
-        int(row[0])
-        for row in query(
+    return region_state(
+        "peers",
+        pods=json.loads(kubectl("get", "pods", "-o", "json", capture=True))["items"],
+        peers=query(
             "SELECT peer_id,peer_addr FROM information_schema.cluster_info WHERE peer_type='DATANODE'"
-        )
-        if row[1].split(":")[0] in addresses
-    }
+        ),
+    )
 
 
 def patch(count):
@@ -102,6 +76,12 @@ def migrate(region, source, target):
     raise RuntimeError("native region migration timed out")
 
 
+def native_regions():
+    return query(
+        "SELECT table_name,region_id,peer_id,status FROM information_schema.region_peers"
+    )
+
+
 observer = LiveObserver(
     case,
     [*KUBE, "exec", "client", "--", "env", "FAULT_CASE=" + case, "client", "watch"],
@@ -121,43 +101,40 @@ try:
     begin = time.monotonic()
     if mode == "out":
         original = active_peers()
-        if len(original) != 3:
+        if original is None or len(original) != 3:
             raise RuntimeError("expected three datanodes before scale-out")
         patch(5)
         end = time.monotonic() + 120
         while time.monotonic() < end:
             current = active_peers()
-            added = sorted(current - original)
-            if len(added) == 2:
-                break
+            if current is not None:
+                added = region_state("added", original=original, current=current)
+                if added is not None:
+                    break
             time.sleep(2)
         else:
             raise RuntimeError("new datanode IDs not registered")
-        regions = query(
-            "SELECT region_id,peer_id FROM information_schema.region_peers WHERE table_name='fleet_load' ORDER BY region_id"
-        )
-        if len(regions) != 3:
-            raise RuntimeError("unexpected workload partition count")
-        for row, target in zip(regions[:2], added):
-            migrate(int(row[0]), int(row[1]), target)
-        (root / "scale-plan.json").write_text(
-            json.dumps({"original": sorted(original), "added": added}) + "\n"
-        )
+        peers = {"original": sorted(original), "added": added}
     else:
-        plan = json.loads((root / "scale-plan.json").read_text())
-        original = plan["original"]
-        added = set(plan["added"])
-        regions = query("SELECT region_id,peer_id FROM information_schema.region_peers")
-        for region, source in regions:
-            if int(source) in added:
-                migrate(int(region), int(source), original[int(region) % len(original)])
-        if any(
-            int(r[1]) in added
-            for r in query(
-                "SELECT region_id,peer_id FROM information_schema.region_peers"
-            )
-        ):
-            raise RuntimeError("new nodes still own regions")
+        peers = json.loads((root / "scale-plan.json").read_text())
+        current = active_peers()
+        if current is None:
+            raise RuntimeError("native peer registration is incomplete")
+    plan = region_state(
+        "plan", direction=mode, peers=peers, current=current, regions=native_regions()
+    )
+    for region, source, target in plan["moves"]:
+        migrate(region, source, target)
+    remaining = current if mode == "out" else peers["original"]
+    region_state(
+        "complete",
+        peers=remaining,
+        expected=plan["expected_regions"],
+        observed=native_regions(),
+    )
+    if mode == "out":
+        (root / "scale-plan.json").write_text(json.dumps(peers) + "\n")
+    else:
         patch(3)
     elapsed = time.monotonic() - begin
     wait_baseline()
@@ -172,14 +149,21 @@ try:
         "exec", "client", "--", "env", "FAULT_CASE=" + case, "client", "verify-fault"
     )
     kubectl("exec", "client", "--", "client", "verify")
+    active = active_peers()
+    if active is None or set(active) != set(remaining):
+        raise RuntimeError("native peer roster changed during scaling")
+    regions = native_regions()
+    placement = region_state(
+        "complete", peers=remaining, expected=plan["expected_regions"], observed=regions
+    )
     (root / (case + "-result.json")).write_text(
         json.dumps(
             {
                 "migration_seconds": elapsed,
                 "observations": observations,
-                "regions": query(
-                    "SELECT table_name,region_id,peer_id,status FROM information_schema.region_peers"
-                ),
+                "regions": regions,
+                "region_moves": plan["moves"],
+                "placement": placement,
                 "reconciliation": json.loads(
                     (root / ("fault-" + case + "-reconciliation.json")).read_text()
                 ),

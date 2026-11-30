@@ -7,6 +7,7 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 
 mod operator;
+mod region;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -286,7 +287,7 @@ fn summarize(writer: &Path, reader: &Path, bounds: Bounds) -> Result<Value> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let [flag, mode] = args.as_slice()
-        && flag == "--operator-state"
+        && (flag == "--operator-state" || flag == "--region-state")
     {
         use std::io::Read;
         let mut body = Vec::new();
@@ -297,10 +298,13 @@ fn main() -> Result<()> {
         if body.len() > 4 * 1024 * 1024 {
             return Err("operator snapshot exceeds 4 MiB".into());
         }
-        let result = operator::evaluate(
-            mode.to_str().ok_or("invalid guard mode")?,
-            serde_json::from_slice(&body)?,
-        )?;
+        let mode = mode.to_str().ok_or("invalid guard mode")?;
+        let request = serde_json::from_slice(&body)?;
+        let result = if flag == "--operator-state" {
+            json!(operator::evaluate(mode, request)?)
+        } else {
+            region::evaluate(mode, request)?
+        };
         let mut stdout = io::stdout().lock();
         serde_json::to_writer(&mut stdout, &result)?;
         writeln!(stdout)?;

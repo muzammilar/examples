@@ -97,16 +97,24 @@ func sql(query string) [][]any {
 	return rows
 }
 func sqlE(query string) ([][]any, error) {
+	return sqlRows[any](query)
+}
+
+func sqlRows[T any](query string) ([][]T, error) {
 	b, err := requestE("POST", greptime+"/v1/sql", "application/x-www-form-urlencoded", []byte(url.Values{"sql": {query}}.Encode()))
 	if err != nil {
 		return nil, err
 	}
+	return decodeSQLRows[T](b)
+}
+
+func decodeSQLRows[T any](b []byte) ([][]T, error) {
 	var v struct {
 		Code   int    `json:"code"`
 		Error  string `json:"error"`
 		Output []struct {
 			Records struct {
-				Rows [][]any `json:"rows"`
+				Rows [][]T `json:"rows"`
 			} `json:"records"`
 		} `json:"output"`
 	}
@@ -726,7 +734,10 @@ func seed(owner resultOwner) {
 
 func main() {
 	if len(os.Args) == 3 && os.Args[1] == "sql" {
-		check(json.NewEncoder(os.Stdout).Encode(sql(os.Args[2])))
+		// Region and peer identifiers must survive the SQL CLI as exact integers.
+		rows, err := sqlRows[json.RawMessage](os.Args[2])
+		check(err)
+		check(json.NewEncoder(os.Stdout).Encode(rows))
 		return
 	}
 	if len(os.Args) == 3 && os.Args[1] == "health" {

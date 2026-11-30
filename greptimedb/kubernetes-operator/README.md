@@ -96,6 +96,13 @@ to assign completions and rates to the recorded phases.
 | `make chaos-operator` | Scale the operator deployment to zero; submit a frontend template change through the CR. Require continued data-plane writes and no reconciliation until the operator returns; then require the pending rollout. |
 | `make chaos-wal-quorum` | Stop two of three WAL brokers for 30 seconds. After a 10-second allowance for pre-fault completions, require no new write acknowledgements. Restore brokers, wait for native WAL health, then require new writes and full reconciliation. |
 
+The scale controller matches native peer registrations to Ready Pod addresses
+and uses Pod ordinals to identify the two members to drain. The Rust verifier
+checks each region's owner before scale-in and again after convergence. The SQL
+CLI preserves the unsigned region IDs in [REGION_PEERS](https://docs.greptime.com/reference/sql/information-schema/region-peers/).
+Offline replay reproduced the two recorded moves and all 12 placements after
+scale-in. The replay used saved peer IDs. A fresh kind scale cycle remains unrun.
+
 `make test-resilience` independently runs these additional cases and full verification;
 `test-production` includes it after the existing ten cases. Upgrade is a separate
 fresh-old-version workflow, so ordinary tests never downgrade populated storage.
