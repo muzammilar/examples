@@ -75,6 +75,10 @@ measured results, limitations and scenario commands. The
 [plan](docs/PLAN.md) records unfinished work. The root README is an index, not a
 running log of every investigation.
 
+[Offline C++ recovery replay](scripts/recovery-operation-report/README.md)
+summarizes retained operation journals and snapshot measurements from the
+storage and compactor recovery cases.
+
 ## Future work / TODO
 
 Deferred checks for supported configurations; these are **not executed coverage**.

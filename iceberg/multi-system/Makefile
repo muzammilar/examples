@@ -139,6 +139,27 @@ storage-crash: config recovery-unit-test
 compactor-crash: config recovery-unit-test
 	python3 projects/compactor-recovery/scripts/compactor_control.py
 
+CMAKE ?= cmake
+override OPERATION_BUILD := .build/recovery-operation-report
+RECOVERY_CASE ?=
+export RECOVERY_CASE
+.PHONY: guard-operation-build build-recovery-operation-report check-recovery-operation-report replay-recovery-operations
+guard-operation-build:
+	@test ! -L .build && test ! -L "$(OPERATION_BUILD)" || { echo 'Refuse a linked operation report build path'; exit 1; }
+	@if test -d "$(OPERATION_BUILD)"; then \
+	  links=$$(find "$(OPERATION_BUILD)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Operation report build contains a linked path'; exit 1; }; \
+	fi
+build-recovery-operation-report: guard-operation-build
+	$(CMAKE) -S scripts/recovery-operation-report -B "$(OPERATION_BUILD)" -DBUILD_TESTING=ON
+	$(CMAKE) --build "$(OPERATION_BUILD)" --parallel 1
+check-recovery-operation-report: build-recovery-operation-report
+	ctest --test-dir "$(OPERATION_BUILD)" --output-on-failure
+replay-recovery-operations: guard-operation-build
+	@test -n "$$RECOVERY_CASE" || { echo 'Set RECOVERY_CASE to a saved recovery case directory'; exit 1; }
+	@test -x "$(OPERATION_BUILD)/recovery-operation-report" || { echo 'Run make build-recovery-operation-report first'; exit 1; }
+	@"$(OPERATION_BUILD)/recovery-operation-report" "$$RECOVERY_CASE"
+
 MANIFEST_CASE ?=
 MANIFEST_INSPECTION ?=
 MANIFEST_VERIFICATION ?=

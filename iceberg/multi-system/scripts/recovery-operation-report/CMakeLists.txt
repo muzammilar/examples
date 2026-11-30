@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.25)
+project(iceberg_recovery_operation_report LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(nlohmann_json 3.12 REQUIRED)
+find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+
+add_library(recovery_summary report.cpp)
+target_link_libraries(recovery_summary PUBLIC nlohmann_json::nlohmann_json PRIVATE OpenSSL::Crypto)
+target_compile_options(recovery_summary PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+add_executable(recovery-operation-report main.cpp)
+target_link_libraries(recovery-operation-report PRIVATE recovery_summary)
+target_compile_options(recovery-operation-report PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(recovery-operation-report-tests tests.cpp)
+  target_link_libraries(recovery-operation-report-tests PRIVATE recovery_summary)
+  target_compile_options(recovery-operation-report-tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  add_test(NAME recovery-operation-controls COMMAND recovery-operation-report-tests)
+  set_tests_properties(recovery-operation-controls PROPERTIES TIMEOUT 15)
+endif()
