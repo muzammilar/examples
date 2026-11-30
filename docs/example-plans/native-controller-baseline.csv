@@ -16,7 +16,7 @@ flink/kubernetes-operator,5,368,332,Python,planned,0
 flink/single-node,2,96,87,Python,planned,0
 garage/s3-cluster,23,2710,2498,Rust,partial,531
 greptimedb/docker-compose-cluster,8,766,716,Rust,partial,199
-greptimedb/kubernetes-operator,17,2588,2444,Rust,partial,491
+greptimedb/kubernetes-operator,17,2588,2444,Rust,partial,521
 greptimedb/single-node,2,105,97,Rust,complete,105
 greptimedb/wal-bootstrap-reproducer,1,194,182,Rust,partial,0
 hadoop/metadata-ha,10,1212,1127,Python,planned,0
@@ -41,7 +41,7 @@ mysql/vitess-docker-compose-cluster,4,1117,1037,Python,planned,0
 object-storage,13,1800,1659,Rust,partial,0
 observability/clickstack-multi-instance,9,1584,1477,Rust,partial,291
 observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,1034
-observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,345
+observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,429
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,partial,100
 observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,445
 observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,partial,70
@@ -61,7 +61,7 @@ pipelines/postgres-cdc-clickhouse,10,1484,1384,Python,planned,0
 postgres/citus-docker-compose-cluster,5,1298,1210,Python,planned,0
 postgres/customer-sharding,5,1045,971,Python,planned,0
 postgres/neon/branching-recovery,8,669,619,Python,planned,0
-postgres/neon/kubernetes-statefulset,16,2311,2188,Python,planned,0
+postgres/neon/kubernetes-statefulset,16,2311,2188,Python,partial,125
 postgres/neon/orders-workload,2,414,372,Python,planned,0
 postgres/neon/single-node,3,183,173,Python,planned,0
 postgres/pgdog-docker-compose-cluster,6,1202,1121,Python,planned,0
@@ -87,6 +87,6 @@ starrocks/docker-compose-cluster,8,1020,964,Python,planned,0
 starrocks/kubernetes-operator,7,1325,1245,Python,planned,0
 starrocks/single-node,4,344,331,Python,planned,0
 tools,1,121,118,Python,planned,0
-typesense/product-search,13,2996,2759,Python,planned,0
+typesense/product-search,13,2996,2759,Python,partial,310
 vespa/phased-product-search,13,3163,2955,Python,planned,0
 zfs/storage-lab,13,2581,2374,Rust,partial,768
