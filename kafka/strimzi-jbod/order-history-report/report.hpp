@@ -12,6 +12,7 @@ std::string_view process_source_sha256() noexcept;
 std::string_view job_source_sha256() noexcept;
 std::string_view mirror_process_source_sha256() noexcept;
 nlohmann::json mirror_process(const nlohmann::json &request);
+nlohmann::json jbod_owner(const nlohmann::json &request);
 nlohmann::json jbod_job(const nlohmann::json &request);
 nlohmann::json mirror_job(const nlohmann::json &request);
 nlohmann::json jbod_disk(const nlohmann::json &request);

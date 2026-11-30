@@ -419,3 +419,36 @@ and **31** progress windows. All **65** retained files were unchanged, including
 four original failure records. The original proc cgroup text and host poll
 timestamps were unavailable, so those replay inputs were reconstructed. No
 fresh kind fault ran for this migration.
+
+## Native kind ownership admission
+
+The same local history reporter now checks the exact four-node kind ownership
+roster, immutable Docker IDs, node names/roles, running state, pinned loopback API
+endpoint, kube-system UID and external witness marker. It also decides retained
+versus fresh kind admission and checks an existing namespace's owner label.
+Python retains Docker/kind/kubectl transport, namespace creation and the original
+fixed context. Endpoint admission still precedes the namespace API request; the
+control plane is inspected again before validating that endpoint.
+
+The previous owner loop trusted whichever nodes were present in `owner.json`:
+an empty or control-plane-only roster could pass without inspecting any worker.
+The native guard requires all four fixed names with distinct full Docker IDs,
+and rejects those incomplete records before running tools. A missing/stale
+reporter also refuses before direct `kind_up` creates state or calls kind. Make
+builds/checks it before kind-up's image prerequisite and every direct ownership
+route, including kind-down. After this preflight, the retained-cluster path still
+checks ownership and returns without recreating the cluster or changing witnesses.
+Make pins the cluster, namespace, kubeconfig, kubectl/Helm wiring and Python
+ownership wrappers to the physical checkout (`pwd -P`). Command-line variable
+overrides, including `CURDIR`, cannot redirect a recipe after ownership admission.
+
+Qualification here is offline. The archived owner record is genuine; Docker
+inspection, kube-system, endpoint and marker responses used to replay its
+admission are explicitly projected from it because original runtime responses
+were not retained. These controls establish guard behavior, not a fresh cluster,
+transport or daemon-isolation qualification. `make check-controls` exercises the
+actual Python bridge with bounded fake tools, including the retained setup path,
+partial rosters, replacement/role changes and independent namespace/marker drift.
+The shared reporter source inventory remains unchanged, so the linked MirrorMaker
+and Connect examples continue to use the same canonical source in their own
+normal builds. No histories or archived verdicts are reset by this migration.

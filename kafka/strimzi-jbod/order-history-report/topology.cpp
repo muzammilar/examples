@@ -218,9 +218,10 @@ bool read_line(std::istream &input, std::string &line) {
 } // namespace
 
 bool mirror_zero_offsets(const std::string &text, std::string_view topic) {
-  if (topic.empty() || topic.find_first_not_of(
-                           "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                           "0123456789._-") != std::string_view::npos)
+  if (topic.empty() ||
+      topic.find_first_not_of(
+          "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+          "0123456789._-") != std::string_view::npos)
     return false;
   const auto prefix = std::string(topic) + ':';
   std::bitset<6> seen;
@@ -250,8 +251,9 @@ std::string mirror_recovery_receipt(const json &request) {
   constexpr std::string_view hex = "0123456789abcdef";
   if (case_id.size() != 32 || case_id.find_first_not_of(hex) != case_id.npos ||
       owner.empty() || receipt.at("original_status") != "failed" ||
-      sealed.at("owner") != owner || !proofs.is_object() || proofs.size() != 2 ||
-      digest.size() != 64 || digest.find_first_not_of(hex) != digest.npos ||
+      sealed.at("owner") != owner || !proofs.is_object() ||
+      proofs.size() != 2 || digest.size() != 64 ||
+      digest.find_first_not_of(hex) != digest.npos ||
       sealed.at("proof").dump() != proofs.dump())
     throw std::runtime_error(
         "failed-history recovery receipt does not match its sealed proof");
@@ -264,9 +266,8 @@ std::string mirror_recovery_receipt(const json &request) {
     return proof.at("strict_verification") == true &&
            proof.at("run_id") == case_id &&
            proof.at("mirrored_offset_policy") == mirrored &&
-           expected.is_number_unsigned() &&
-           observed.is_number_unsigned() && observed == expected &&
-           lost.is_number_unsigned() && lost == 0 &&
+           expected.is_number_unsigned() && observed.is_number_unsigned() &&
+           observed == expected && lost.is_number_unsigned() && lost == 0 &&
            corrupt.is_number_unsigned() && corrupt == 0;
   };
   if (!valid("east", false) || !valid("west", true) ||
@@ -518,5 +519,148 @@ json jbod_diagnostic_state(const json &proof, std::string_view run_id) {
     state[key] = count;
   }
   return state;
+}
+namespace {
+const std::map<std::string, std::string> &jbod_nodes() {
+  static const std::map<std::string, std::string> names{
+      {"kafka-strimzi-jbod-control-plane", "control-plane"},
+      {"kafka-strimzi-jbod-worker", "worker"},
+      {"kafka-strimzi-jbod-worker2", "worker"},
+      {"kafka-strimzi-jbod-worker3", "worker"}};
+  return names;
+}
+void owner_need(bool valid, const char *message) {
+  if (!valid)
+    throw std::runtime_error(message);
+}
+bool owner_hex(const std::string &text, std::size_t size) {
+  return text.size() == size &&
+         text.find_first_not_of("0123456789abcdef") == text.npos;
+}
+void owner_record(const json &record) {
+  owner_need(record.at("cluster") == "kafka-strimzi-jbod" &&
+                 record.at("context") == "kind-kafka-strimzi-jbod",
+             "wrong cluster owner record");
+  owner_need(owner_hex(record.at("owner").get<std::string>(), 32) &&
+                 !record.at("kube_system_uid").get<std::string>().empty(),
+             "invalid cluster owner identity");
+  const auto &nodes = record.at("nodes");
+  owner_need(nodes.is_object() && nodes.size() == jbod_nodes().size(),
+             "owner must identify all four kind nodes");
+  std::set<std::string> ids;
+  for (const auto &[name, role] : jbod_nodes()) {
+    (void)role;
+    const auto id = nodes.at(name).get<std::string>();
+    owner_need(owner_hex(id, 64) && ids.insert(id).second,
+               "invalid or duplicate owned kind node ID");
+  }
+}
+const json &kind_node(const std::string &name, const json &row) {
+  const auto expected = jbod_nodes().find(name);
+  owner_need(expected != jbod_nodes().end(), "unexpected kind node name");
+  const auto &labels = row.at("Config").at("Labels");
+  owner_need(labels.at("io.x-k8s.kind.cluster") == "kafka-strimzi-jbod" &&
+                 labels.at("io.x-k8s.kind.role") == expected->second,
+             "unowned kind node or role");
+  owner_need(row.at("Name") == "/" + name &&
+                 owner_hex(row.at("Id").get<std::string>(), 64),
+             "kind node identity changed");
+  return row;
+}
+void retained_node(const json &record, const std::string &name,
+                   const json &row) {
+  kind_node(name, row);
+  owner_need(row.at("Id") == record.at("nodes").at(name) &&
+                 row.at("State").at("Running") == true,
+             "owned kind node missing/stopped");
+}
+} // namespace
+json jbod_owner(const json &request) {
+  const auto mode = request.at("mode").get<std::string>();
+  if (mode == "jbod-kind-node") {
+    const auto &rows = request.at("rows");
+    owner_need(rows.is_array() && rows.size() == 1, "ambiguous kind node");
+    return kind_node(request.at("name").get<std::string>(), rows[0]);
+  }
+  if (mode == "jbod-kind-admission") {
+    const auto &clusters = request.at("clusters");
+    owner_need(clusters.is_array(), "invalid kind cluster listing");
+    bool exists = false;
+    std::set<std::string> found;
+    for (const auto &entry : clusters) {
+      const auto name = entry.get<std::string>();
+      owner_need(!name.empty() && found.insert(name).second,
+                 "ambiguous kind cluster listing");
+      exists = exists || name == "kafka-strimzi-jbod";
+    }
+    const auto owned = request.at("owner_exists").get<bool>();
+    if (exists) {
+      owner_need(owned, "existing cluster lacks this example ownership proof; "
+                        "refusing adoption");
+      return "reuse";
+    }
+    owner_need(!owned && !request.at("histories_exist").get<bool>(),
+               "missing cluster with retained ownership/ACK histories; "
+               "diagnose before recreating");
+    owner_need(!request.at("marker_exists").get<bool>(),
+               "retained witness marker without cluster; preserve/retire it "
+               "before setup");
+    return "create";
+  }
+  const auto &record = request.at("record");
+  owner_record(record);
+  if (mode == "jbod-owner-record")
+    return record;
+  if (mode == "jbod-owner-nodes") {
+    const auto &nodes = request.at("nodes");
+    owner_need(nodes.is_object() && nodes.size() == jbod_nodes().size(),
+               "incomplete inspected kind node roster");
+    for (const auto &[name, role] : jbod_nodes()) {
+      (void)role;
+      retained_node(record, name, nodes.at(name));
+    }
+    return true;
+  }
+  if (mode == "jbod-owner-endpoint") {
+    const auto &control = request.at("control");
+    retained_node(record, "kafka-strimzi-jbod-control-plane", control);
+    const auto &ports =
+        control.at("NetworkSettings").at("Ports").at("6443/tcp");
+    owner_need(ports.is_array(), "missing owned API port mapping");
+    std::set<std::string> endpoints;
+    for (const auto &port : ports) {
+      const auto text = port.at("HostPort").get<std::string>();
+      owner_need(!text.empty() &&
+                     text.find_first_not_of("0123456789") == text.npos &&
+                     decimal(text) > 0 && decimal(text) <= 65535,
+                 "invalid owned API port");
+      endpoints.insert("https://127.0.0.1:" + text);
+      endpoints.insert("https://localhost:" + text);
+    }
+    const auto endpoint = request.at("endpoint").get<std::string>();
+    owner_need(endpoints.contains(endpoint) &&
+                   record.at("api_server") == endpoint,
+               "kubeconfig endpoint is not the owned control plane");
+    return true;
+  }
+  if (mode == "jbod-owner-system" || mode == "jbod-owner-cluster") {
+    owner_need(request.at("system").at("metadata").at("uid") ==
+                   record.at("kube_system_uid"),
+               "Kubernetes cluster identity changed");
+    if (mode == "jbod-owner-system")
+      return true;
+    owner_need(request.at("marker") == record.at("owner"),
+               "external witness mount differs from this lab");
+    return record;
+  }
+  if (mode == "jbod-owner-namespace") {
+    owner_need(request.at("namespace")
+                       .at("metadata")
+                       .at("labels")
+                       .at("lab.example/owner") == record.at("owner"),
+               "namespace is not owned by this lab");
+    return true;
+  }
+  throw std::runtime_error("unknown JBOD ownership mode");
 }
 } // namespace orders

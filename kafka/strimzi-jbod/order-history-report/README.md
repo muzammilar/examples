@@ -107,3 +107,12 @@ This is a bounded safety guard, not a general Properties implementation. Retaine
 `metadata_log_dir` and directory-mode receipts supply reconstructed formatter text
 for replay; they do not establish that a complete historical properties file was
 retained. The original failed JBOD case remains failed.
+
+The `jbod-kind-node` and `jbod-owner-*` modes validate typed responses for this
+example's fixed kind cluster: complete saved node roster, exact inspected IDs,
+roles/running state, local published API endpoint, kube-system UID, witness marker
+and namespace label. `jbod-kind-admission` rejects adoption without an owner record
+and recreation while ownership, ACK history or an orphan witness marker remains.
+These are pure decisions; Python keeps all transport and lifecycle mutations.
+Ownership code is part of the existing `topology.cpp` source receipt, preserving
+the ten-input inventory used by both symlink consumers.

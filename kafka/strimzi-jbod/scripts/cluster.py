@@ -11,6 +11,8 @@ import sys
 import time
 import uuid
 
+import report
+
 ROOT = Path(__file__).resolve().parents[1]
 STATE = ROOT / "results"
 if not STATE.resolve().is_relative_to(ROOT):
@@ -82,29 +84,27 @@ def json_kube(*args, timeout=180):
     return json.loads(call(KUBE + list(args), timeout=timeout))
 
 
+def owner_decision(mode, **fields):
+    try:
+        return report.native_topology(mode, **fields)
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
+
+
 def docker_node(name):
+    report.require_reporter()
     rows = json.loads(call(["docker", "inspect", name], timeout=30))
-    if len(rows) != 1:
-        raise RuntimeError("ambiguous kind node")
-    row = rows[0]
-    labels = row["Config"].get("Labels", {})
-    if labels.get("io.x-k8s.kind.cluster") != CLUSTER or labels.get(
-        "io.x-k8s.kind.role"
-    ) not in ("worker", "control-plane"):
-        raise RuntimeError("unowned kind node: " + name)
-    if row["Name"].lstrip("/") != name:
-        raise RuntimeError("kind node name changed")
-    return row
+    return owner_decision("jbod-kind-node", name=name, rows=rows)
 
 
 def owner():
+    _, reporter_sha = report.require_reporter()
     data = json.loads((STATE / "owner.json").read_text())
-    if data["cluster"] != CLUSTER or data["context"] != CONTEXT:
-        raise RuntimeError("wrong cluster owner record")
-    for name, identity in data["nodes"].items():
-        row = docker_node(name)
-        if row["Id"] != identity or not row["State"]["Running"]:
-            raise RuntimeError("owned kind node missing/stopped: " + name)
+    owner_decision("jbod-owner-record", expected_sha=reporter_sha, record=data)
+    nodes = {name: docker_node(name) for name in data["nodes"]}
+    owner_decision(
+        "jbod-owner-nodes", expected_sha=reporter_sha, record=data, nodes=nodes
+    )
     control = docker_node(CLUSTER + "-control-plane")
     endpoint = call(
         KUBE
@@ -117,44 +117,46 @@ def owner():
         ],
         timeout=30,
     )
-    ports = control["NetworkSettings"]["Ports"].get("6443/tcp") or []
-    expected = {"https://127.0.0.1:" + p["HostPort"] for p in ports} | {
-        "https://localhost:" + p["HostPort"] for p in ports
-    }
-    if endpoint not in expected or endpoint != data["api_server"]:
-        raise RuntimeError("kubeconfig endpoint is not the owned control plane")
+    owner_decision(
+        "jbod-owner-endpoint",
+        expected_sha=reporter_sha,
+        record=data,
+        control=control,
+        endpoint=endpoint,
+    )
     system = json_kube("get", "namespace", "kube-system", "-o", "json")
-    if system["metadata"]["uid"] != data["kube_system_uid"]:
-        raise RuntimeError("Kubernetes cluster identity changed")
+    owner_decision(
+        "jbod-owner-system", expected_sha=reporter_sha, record=data, system=system
+    )
     marker = call(
         ["docker", "exec", control["Id"], "cat", "/var/lab/witness/.owner"], timeout=30
     ).strip()
-    if marker != data["owner"]:
-        raise RuntimeError("external witness mount differs from this lab")
-    return data
+    return owner_decision(
+        "jbod-owner-cluster",
+        expected_sha=reporter_sha,
+        record=data,
+        system=system,
+        marker=marker,
+    )
 
 
 def kind_up():
+    report.require_reporter()
     STATE.mkdir(exist_ok=True)
     WITNESS.mkdir(exist_ok=True)
     RESULTS.mkdir(exist_ok=True)
-    if CLUSTER in call(["kind", "get", "clusters"], timeout=30).splitlines():
-        if not (STATE / "owner.json").exists():
-            raise RuntimeError(
-                "existing cluster lacks this example ownership proof; refusing adoption"
-            )
+    admission = owner_decision(
+        "jbod-kind-admission",
+        clusters=call(["kind", "get", "clusters"], timeout=30).splitlines(),
+        owner_exists=(STATE / "owner.json").exists(),
+        histories_exist=bool(list(WITNESS.glob("*/case.json"))),
+        marker_exists=(WITNESS / ".owner").exists(),
+    )
+    if admission == "reuse":
         owner()
         return
-    if (STATE / "owner.json").exists() or list(WITNESS.glob("*/case.json")):
-        raise RuntimeError(
-            "missing cluster with retained ownership/ACK histories; diagnose before recreating"
-        )
     identity = uuid.uuid4().hex
     marker = WITNESS / ".owner"
-    if marker.exists():
-        raise RuntimeError(
-            "retained witness marker without cluster; preserve/retire it before setup"
-        )
     with marker.open("x") as stream:
         stream.write(identity + "\n")
         stream.flush()
@@ -221,8 +223,7 @@ def namespace():
     )
     if existing:
         found = json.loads(existing)
-        if found["metadata"].get("labels", {}).get(LABEL) != data["owner"]:
-            raise RuntimeError("namespace is not owned by this lab")
+        owner_decision("jbod-owner-namespace", record=data, namespace=found)
     else:
         call(
             KUBE + ["create", "-f", "-"],

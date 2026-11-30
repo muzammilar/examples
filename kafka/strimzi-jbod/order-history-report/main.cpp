@@ -99,6 +99,9 @@ int main(int argc, char **argv) {
         result = orders::mirror_process(request);
       else if (mode.starts_with("mirror-job-"))
         result = orders::mirror_job(request);
+      else if (mode.starts_with("jbod-owner-") ||
+               mode.starts_with("jbod-kind-"))
+        result = orders::jbod_owner(request);
       else if (mode.starts_with("jbod-job-"))
         result = orders::jbod_job(request);
       else if (mode.starts_with("jbod-process-"))
