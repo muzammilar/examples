@@ -8,6 +8,7 @@ import unittest
 import zlib
 
 import aof_segments
+import publish_aof_segments
 from publish_aof import verify_fault_outcomes
 from aof import (
     COMMIT_LENGTH,
@@ -198,11 +199,81 @@ class AofGuards(unittest.TestCase):
                 verify_fault_outcomes(case, record, jobs, witness, 2, 64)
 
     def test_tail_loss_requires_exact_missing_sequence(self):
-        aof_segments.require_tail_loss({"missing_ids": [3, 4], "wrong_bodies": 0}, 3, 5)
+        proof = {
+            "acknowledged": 5,
+            "bodies_verified": 3,
+            "missing_acknowledged": 2,
+            "missing_ids": [3, 4],
+            "wrong_bodies": 0,
+            "wrong_ids": [],
+            "duplicate_ids": 0,
+        }
+        aof_segments.require_tail_loss(proof, 3, 5)
         with self.assertRaisesRegex(RuntimeError, "tail-loss"):
-            aof_segments.require_tail_loss(
-                {"missing_ids": [2, 4], "wrong_bodies": 0}, 3, 5
+            aof_segments.require_tail_loss({**proof, "missing_ids": [2, 4]}, 3, 5)
+        with self.assertRaisesRegex(RuntimeError, "incomplete/corrupt"):
+            aof_segments.require_complete(proof)
+
+    def test_segment_inventory_rejects_unrecognized_and_linked_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp).resolve()
+            for lsn in (0, 3, 6):
+                (directory / f"{lsn:020d}.aof").write_bytes(b"record")
+            inventory = aof_segments.segment_inventory(directory, 7)
+            self.assertEqual(inventory["tail_first_lsn"], 6)
+            self.assertEqual(inventory["files"]["00000000000000000000.aof"]["bytes"], 6)
+            malformed = directory / ".aof"
+            malformed.touch()
+            with self.assertRaisesRegex(RuntimeError, "segment filename"):
+                aof_segments.segment_files(directory)
+            malformed.unlink()
+            (directory / "00000000000000000007.aof").symlink_to(
+                directory / "00000000000000000000.aof"
             )
+            with self.assertRaisesRegex(RuntimeError, "linked AOF"):
+                aof_segments.segment_files(directory)
+
+    def test_sealed_crc_scan_cannot_mask_an_edit_to_another_segment(self):
+        names = [f"{lsn:020d}.aof" for lsn in (0, 3, 6)]
+        original = {name: {"bytes": 100, "sha256": "a" * 64} for name in names}
+        changed = {"bytes": 100, "sha256": "b" * 64}
+        request = {
+            "fault": "sealed-crc",
+            "mode": "scan",
+            "rows": 9,
+            "status": [10, -1, 3],
+            "exit_code": 2,
+            "original": original,
+        }
+        before = {**original, names[1]: changed}
+        report = aof_segments.segment_evidence(
+            "outcome", **request, before=before, after=before
+        )
+        self.assertFalse(report["files_changed"])
+        with self.assertRaisesRegex(RuntimeError, "sealed committed CRC"):
+            aof_segments.segment_evidence(
+                "outcome",
+                **(request | {"status": [10, -1, 0]}),
+                before=before,
+                after=before,
+            )
+        before[names[0]] = changed
+        with self.assertRaisesRegex(RuntimeError, "unexpected segment files"):
+            aof_segments.segment_evidence(
+                "outcome", **request, before=before, after=before
+            )
+
+    def test_publisher_refuses_an_incomplete_native_job_inventory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with self.assertRaisesRegex(RuntimeError, "job inventory"):
+                publish_aof_segments.verify_observations(
+                    root,
+                    {"native_jobs": {"seed": {"exit_code": 0}}},
+                    root / "witness.json",
+                    1200,
+                    64,
+                )
 
 
 if __name__ == "__main__":

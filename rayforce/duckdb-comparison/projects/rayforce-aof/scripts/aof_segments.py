@@ -13,22 +13,66 @@ import aof
 import aof_evidence
 import experiment as bench
 import ingestion
-from journal_restore import archive_compressibility, fingerprint
+from journal_restore import archive_compressibility
 from journal_tail import native_job, require_empty_project
 
 
 def require_complete(proof):
-    if proof["missing_acknowledged"] or proof["wrong_bodies"]:
-        raise RuntimeError("independent witness rejects incomplete/corrupt AOF")
+    segment_evidence("witness", rows=proof["acknowledged"], proof=proof)
 
 
 def require_tail_loss(proof, first_lsn, rows):
-    if (
-        not 0 < first_lsn < rows
-        or proof["missing_ids"] != list(range(first_lsn, rows))
-        or proof["wrong_bodies"]
-    ):
-        raise RuntimeError("controlled tail-loss observation differs")
+    segment_evidence("witness", rows=rows, proof=proof, first_lost=first_lsn)
+
+
+def segment_evidence(kind, **request):
+    data = json.dumps({"kind": kind, **request}, allow_nan=False).encode()
+    return aof_evidence.run("segment-evidence", data=data)
+
+
+def segment_files(directory):
+    return aof_evidence.run("segment-files", directory)
+
+
+def segment_inventory(directory, rows):
+    return aof_evidence.run("segment-inventory", directory, rows)
+
+
+def segment_outcome(stage, mode, fault, *, rows, exit_code, original, before):
+    return segment_evidence(
+        "outcome",
+        fault=fault,
+        mode=mode,
+        rows=rows,
+        status=aof.native_status(stage, mode),
+        exit_code=exit_code,
+        original=original,
+        before=before,
+        after=segment_files(stage / "state"),
+    )
+
+
+def fault_edit(segments, fault, rows, size):
+    if fault == "tail-trailer":
+        return {"file": segments[-1].name, "appended_hex": "010203"}
+    if fault == "missing-tail":
+        tail = segments[-1]
+        return {"file": tail.name, "deleted_acknowledged_records": rows - int(tail.stem)}
+    if fault != "sealed-crc":
+        raise ValueError("unknown segment fault: " + fault)
+    middle = segments[len(segments) // 2]
+    with middle.open("rb") as stream:
+        length, _ = aof.HEADER.unpack(stream.read(aof.HEADER.size))
+        payload = stream.read(size)
+    if length != size or payload != aof.payload(int(middle.stem), size):
+        raise RuntimeError("controlled sealed-record fixture differs")
+    return {
+        "file": middle.name,
+        "offset": aof.HEADER.size + size - 1,
+        "old_byte": payload[-1],
+        "new_byte": payload[-1] ^ 1,
+        "bits_changed": 1,
+    }
 
 
 def run():
@@ -110,6 +154,17 @@ def run():
         jobs[name] = native_job(stage, aof_mode=mode)
         return state
 
+    def observe(state, fault, mode, original, before):
+        return segment_outcome(
+            state.parent,
+            mode,
+            fault,
+            rows=rows,
+            exit_code=jobs[state.parent.name]["exit_code"],
+            original=original,
+            before=before,
+        )
+
     try:
         seed = job("seed", "seed")
         if jobs["seed"]["exit_code"] or aof.native_status(root / "seed", "open") != [
@@ -138,29 +193,12 @@ def run():
                 ],
             },
         )
-        segments = sorted(seed.glob("*.aof"))
-        if len(segments) < 3 or int(segments[0].stem) != 0:
-            raise RuntimeError(
-                "native rotation did not produce three segments from LSN zero"
-            )
-        original = fingerprint(segments)
-        observations["inventory"] = {
-            "segments": len(segments),
-            "first_lsn": int(segments[0].stem),
-            "tail_first_lsn": int(segments[-1].stem),
-            "files": original,
-        }
+        inventory = observations["inventory"] = segment_inventory(seed, rows)
+        original = inventory["files"]
+        segments = [seed / name for name in original]
         for mode in ("open", "scan"):
             state = job("healthy-" + mode, mode, seed)
-            if (
-                jobs["healthy-" + mode]["exit_code"]
-                or fingerprint(sorted(state.glob("*.aof"))) != original
-            ):
-                raise RuntimeError(
-                    "healthy multi-segment operation failed/changed native files"
-                )
-            if mode == "open" and aof.native_status(state.parent, mode) != [0, rows]:
-                raise RuntimeError("healthy next LSN differs")
+            observe(state, "healthy", mode, original, original)
             if mode == "scan":
                 proof = aof.scan_proof(state / "aof-export.tsv", rows, size, witness)
                 require_complete(proof)
@@ -170,118 +208,50 @@ def run():
         for fault in ("tail-trailer", "sealed-crc", "missing-tail"):
             damaged = root / (fault + "-input")
             aof.clone(seed, damaged)
-            target = damaged / (
-                segments[len(segments) // 2].name
-                if fault == "sealed-crc"
-                else segments[-1].name
-            )
+            edit = fault_edit(segments, fault, rows, size)
+            target = damaged / edit["file"]
             if fault == "tail-trailer":
                 with target.open("ab") as stream:
-                    stream.write(b"\x01\x02\x03")
+                    stream.write(bytes.fromhex(edit["appended_hex"]))
                     stream.flush()
                     os.fsync(stream.fileno())
-                edit = {"file": target.name, "appended_hex": "010203"}
             elif fault == "sealed-crc":
-                data = bytearray(target.read_bytes())
-                length, _ = aof.HEADER.unpack_from(data)
-                if length != size or data[8 : 8 + size] != aof.payload(
-                    int(target.stem), size
-                ):
-                    raise RuntimeError("controlled sealed-record fixture differs")
-                offset = 8 + size - 1
-                old = data[offset]
-                data[offset] ^= 1
-                with target.open("wb") as stream:
-                    stream.write(data)
+                with target.open("r+b") as stream:
+                    stream.seek(edit["offset"])
+                    stream.write(bytes([edit["new_byte"]]))
                     stream.flush()
                     os.fsync(stream.fileno())
-                edit = {
-                    "file": target.name,
-                    "offset": offset,
-                    "old_byte": old,
-                    "new_byte": data[offset],
-                    "bits_changed": 1,
-                }
             else:
-                edit = {
-                    "file": target.name,
-                    "deleted_acknowledged_records": rows - int(target.stem),
-                }
                 target.unlink()
                 descriptor = os.open(damaged, os.O_RDONLY)
                 try:
                     os.fsync(descriptor)
                 finally:
                     os.close(descriptor)
-            before = fingerprint(sorted(damaged.glob("*.aof")))
+            before = segment_files(damaged)
             cell = observations[fault] = {"fault": edit, "input_files": before}
             for mode in ("scan", "open"):
                 state = job(fault + "-" + mode, mode, damaged)
-                status = aof.native_status(state.parent, mode)
-                code = jobs[fault + "-" + mode]["exit_code"]
-                after = fingerprint(sorted(state.glob("*.aof")))
-                observation = {
-                    "native_status": status,
-                    "exit_code": code,
-                    "files_changed": after != before,
-                }
-                cell[mode] = observation
-                if fault == "sealed-crc" and mode == "scan":
-                    if code != 2 or status[0] != 10 or after != before:
-                        raise RuntimeError(
-                            "sealed committed CRC failure was not rejected without mutation"
-                        )
-                    observation["verdict"] = (
-                        "Native full scan rejected corrupt committed data"
-                    )
+                observation = cell[mode] = observe(state, fault, mode, original, before)
+                if mode == "open" or fault == "sealed-crc":
                     continue
-                if code:
-                    raise RuntimeError("unexpected native operation failure")
-                if fault == "tail-trailer":
-                    if mode == "open" and after != original:
-                        raise RuntimeError(
-                            "tail recovery changed more than the known uncommitted suffix"
-                        )
-                    if mode == "scan" and after != before:
-                        raise RuntimeError("read-only scan changed the known trailer")
-                elif after != before:
-                    raise RuntimeError(
-                        "native operation unexpectedly changed damaged files"
-                    )
-                expected_next = (
-                    int(segments[-1].stem) if fault == "missing-tail" else rows
-                )
-                if mode == "open" and status != [0, expected_next]:
-                    raise RuntimeError(
-                        "native open next LSN differs from the observed file inventory"
-                    )
-                if mode == "scan":
-                    proof = aof.scan_proof(
-                        state / "aof-export.tsv", rows, size, witness
-                    )
-                    observation["proof"] = proof
-                    if fault == "missing-tail":
-                        require_tail_loss(proof, expected_next, rows)
-                        try:
-                            require_complete(proof)
-                        except RuntimeError:
-                            observation["witness_rejected"] = True
-                        else:
-                            raise RuntimeError("witness accepted missing ACK bodies")
-                    else:
-                        require_complete(proof)
-            if fingerprint(sorted(damaged.glob("*.aof"))) != before:
+                proof = aof.scan_proof(state / "aof-export.tsv", rows, size, witness)
+                observation["proof"] = proof
+                if fault == "missing-tail":
+                    require_tail_loss(proof, inventory["tail_first_lsn"], rows)
+                    observation["witness_rejected"] = True
+                else:
+                    require_complete(proof)
+            if segment_files(damaged) != before:
                 raise RuntimeError(
                     "fault source changed during independent observations"
                 )
         restored = job("intact-backup", "scan", seed)
+        observe(restored, "intact-backup", "scan", original, original)
         proof = aof.scan_proof(restored / "aof-export.tsv", rows, size, witness)
         require_complete(proof)
-        if (
-            jobs["intact-backup"]["exit_code"]
-            or fingerprint(sorted(seed.glob("*.aof"))) != original
-        ):
-            raise RuntimeError("backup scan failed or original native source changed")
+        if segment_files(seed) != original:
+            raise RuntimeError("original native source changed")
         observations["backup"] = proof
         require_empty_project()
         usage = resource.getrusage(resource.RUSAGE_SELF)

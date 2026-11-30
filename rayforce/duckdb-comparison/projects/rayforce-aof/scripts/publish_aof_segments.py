@@ -10,11 +10,77 @@ import aof
 import aof_segments
 import experiment as bench
 import ingestion
-from journal_restore import fingerprint
 
 
 def load(path):
     return json.loads(path.read_text())
+
+
+def verify_observations(root, result, witness, rows, size):
+    jobs = result["native_jobs"]
+    faults = ("tail-trailer", "sealed-crc", "missing-tail")
+    modes = ("open", "scan")
+    expected_jobs = {"seed", "intact-backup"} | {
+        f"{case}-{mode}" for case in ("healthy", *faults) for mode in modes
+    }
+    if set(jobs) != expected_jobs:
+        raise RuntimeError("native segment job inventory differs")
+    if jobs["seed"]["exit_code"] != 0 or aof.native_status(root / "seed", "open") != [
+        0,
+        rows,
+    ]:
+        raise RuntimeError("retained rotating seed failed")
+    observed = result["observations"]
+    if (
+        aof_segments.segment_inventory(root / "seed/state", rows)
+        != observed["inventory"]
+    ):
+        raise RuntimeError("untouched native source changed")
+    original = observed["inventory"]["files"]
+    tail_lsn = observed["inventory"]["tail_first_lsn"]
+    segments = [root / "seed/state" / name for name in sorted(original)]
+
+    def replay(job, mode, fault, before):
+        stage = root / job
+        evidence = aof_segments.segment_outcome(
+            stage,
+            mode,
+            fault,
+            rows=rows,
+            exit_code=jobs[job]["exit_code"],
+            original=original,
+            before=before,
+        )
+        if mode == "scan" and fault != "sealed-crc":
+            proof = aof.scan_proof(stage / "state/aof-export.tsv", rows, size, witness)
+            evidence["proof"] = proof
+            if fault == "missing-tail":
+                aof_segments.require_tail_loss(proof, tail_lsn, rows)
+                evidence["witness_rejected"] = True
+            else:
+                aof_segments.require_complete(proof)
+        return evidence
+
+    replay("healthy-open", "open", "healthy", original)
+    for job, fault, key in (
+        ("healthy-scan", "healthy", "healthy_scan"),
+        ("intact-backup", "intact-backup", "backup"),
+    ):
+        if replay(job, "scan", fault, original)["proof"] != observed[key]:
+            raise RuntimeError("stored witness proof differs: " + job)
+    for fault in faults:
+        if (
+            aof_segments.fault_edit(segments, fault, rows, size)
+            != observed[fault]["fault"]
+        ):
+            raise RuntimeError("stored segment edit differs: " + fault)
+        before = aof_segments.segment_files(root / (fault + "-input"))
+        if before != observed[fault]["input_files"]:
+            raise RuntimeError("retained fault input manifest differs: " + fault)
+        for mode in modes:
+            job = f"{fault}-{mode}"
+            if replay(job, mode, fault, before) != observed[fault][mode]:
+                raise RuntimeError("stored segment observation differs: " + job)
 
 
 def publish(root):
@@ -22,7 +88,11 @@ def publish(root):
     if not root.is_relative_to((bench.RESULTS / "aof-segments").resolve()):
         raise ValueError("select an owned aof-segments result directory")
     result, env = load(root / "result.json"), load(root / "environment.json")
-    if not result["diagnostic_passed"] or (root / "failure.json").exists():
+    if (
+        result["diagnostic_passed"] is not True
+        or result["original_integrity_failures_still_open"] is not True
+        or (root / "failure.json").exists()
+    ):
         raise RuntimeError("native segment diagnostic did not pass")
     for name, digest in env["source_sha256"].items():
         if hashlib.sha256((bench.ROOT / name).read_bytes()).hexdigest() != digest:
@@ -31,45 +101,13 @@ def publish(root):
     if hashlib.sha256(witness.read_bytes()).hexdigest() != result["witness_sha256"]:
         raise RuntimeError("external witness changed")
     rows, size = env["config"]["rows"], env["config"]["payload_bytes"]
-    segments = sorted((root / "seed/state").glob("*.aof"))
-    inventory = result["observations"]["inventory"]
-    if (
-        len(segments) < 3
-        or segments[0].stem != "0" * 20
-        or any(
-            len(file.stem) != 20 or not file.stem.isascii() or not file.stem.isdecimal()
-            for file in segments
-        )
-        or len(segments) != inventory["segments"]
-        or fingerprint(segments) != inventory["files"]
-    ):
-        raise RuntimeError("untouched native source changed")
-    tail_lsn = int(segments[-1].stem)
-    expected_deletion = {
-        "file": segments[-1].name,
-        "deleted_acknowledged_records": rows - tail_lsn,
-    }
-    if (
-        tail_lsn != inventory["tail_first_lsn"]
-        or result["observations"]["missing-tail"]["fault"] != expected_deletion
-    ):
-        raise RuntimeError("retained tail deletion differs from the native inventory")
-    for name in (
-        "healthy-scan",
-        "tail-trailer-scan",
-        "missing-tail-scan",
-        "intact-backup",
-    ):
-        proof = aof.scan_proof(
-            root / name / "state/aof-export.tsv", rows, size, witness
-        )
-        if name == "missing-tail-scan":
-            aof_segments.require_tail_loss(proof, tail_lsn, rows)
-        else:
-            aof_segments.require_complete(proof)
+    verify_observations(root, result, witness, rows, size)
     images, jobs = set(), {}
     for name, metrics in result["native_jobs"].items():
         stage = root / name
+        native_result = (stage / "native-result.json").read_bytes()
+        if json.loads(native_result) != metrics:
+            raise RuntimeError("stored native metrics differ: " + name)
         info = load(stage / "after-inspection.json")
         if (
             info["State"]["Running"]
@@ -121,9 +159,7 @@ def publish(root):
             "native_file_bytes": sum(
                 v["bytes"] for v in metrics["native_files"].values()
             ),
-            "native_result_sha256": hashlib.sha256(
-                (stage / "native-result.json").read_bytes()
-            ).hexdigest(),
+            "native_result_sha256": hashlib.sha256(native_result).hexdigest(),
         }
     if len(images) != 1:
         raise RuntimeError("native jobs used different images")
@@ -166,7 +202,9 @@ def publish(root):
         ],
         "publisher_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
     }
-    ingestion.save(bench.ROOT / "projects/rayforce-aof/reports/AOF_SEGMENT_RESULTS.json", report)
+    ingestion.save(
+        bench.ROOT / "projects/rayforce-aof/reports/AOF_SEGMENT_RESULTS.json", report
+    )
     print("Published native AOF segment diagnostics:", root)
 
 

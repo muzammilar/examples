@@ -35,9 +35,18 @@ int main(int argc, char **argv) {
       result = aof::scan(argv[2], argv[3], count(argv[4]), count(argv[5]));
     else if (mode == "status" && argc == 4)
       result = aof::status(argv[2], argv[3]);
+    else if (mode == "segment-files" && argc == 3)
+      result = aof::segment_files(argv[2]);
+    else if (mode == "segment-inventory" && argc == 4)
+      result = aof::segment_inventory(argv[2], count(argv[3]));
+    else if (mode == "segment-evidence" && argc == 2)
+      result = aof::segment_evidence(std::cin);
     else
-      throw std::runtime_error("usage: aof-proof fault-plan | scan EXPORT "
-                               "WITNESS ROWS BYTES | status LOG open|scan");
+      throw std::runtime_error(
+          "usage: aof-proof fault-plan | scan EXPORT "
+          "WITNESS ROWS BYTES | status LOG open|scan | "
+          "segment-files DIR | segment-inventory DIR ROWS | "
+          "segment-evidence");
     if (!(std::cout << result.dump() << '\n' << std::flush))
       throw std::runtime_error("cannot write AOF proof");
     return 0;

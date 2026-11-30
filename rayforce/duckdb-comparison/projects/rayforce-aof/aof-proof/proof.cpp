@@ -5,10 +5,13 @@
 #include <charconv>
 #include <cstdint>
 #include <fstream>
+#include <iterator>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <openssl/evp.h>
 #include <set>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 #include <zlib.h>
 
@@ -58,13 +61,7 @@ struct ByteEdit {
   }
 };
 
-std::string sha256(std::string_view body) {
-  std::array<unsigned char, 32> digest{};
-  unsigned bytes{};
-  require(EVP_Digest(body.data(), body.size(), digest.data(), &bytes,
-                     EVP_sha256(), nullptr) == 1 &&
-              bytes == digest.size(),
-          "cannot hash AOF export body");
+std::string hex_digest(const std::array<unsigned char, 32> &digest) {
   constexpr std::string_view hex = "0123456789abcdef";
   std::string result;
   result.reserve(2 * digest.size());
@@ -73,6 +70,16 @@ std::string sha256(std::string_view body) {
     result += hex[byte & 15];
   }
   return result;
+}
+
+std::string sha256(std::string_view body) {
+  std::array<unsigned char, 32> digest{};
+  unsigned bytes{};
+  require(EVP_Digest(body.data(), body.size(), digest.data(), &bytes,
+                     EVP_sha256(), nullptr) == 1 &&
+              bytes == digest.size(),
+          "cannot hash AOF export body");
+  return hex_digest(digest);
 }
 
 bool digest_form(const json &value) {
@@ -92,8 +99,7 @@ template <typename Number> Number decimal(std::string_view value) {
   return number;
 }
 
-json witness(const std::filesystem::path &path) {
-  auto input = file(path);
+json read_evidence(std::istream &input) {
   std::string encoded;
   std::array<char, 65536> block{};
   constexpr auto max_bytes = 128 * max_body;
@@ -117,6 +123,11 @@ json witness(const std::filesystem::path &path) {
       keys.pop_back();
     return true;
   });
+}
+
+json witness(const std::filesystem::path &path) {
+  auto input = file(path);
+  return read_evidence(input);
 }
 } // namespace
 
@@ -252,5 +263,191 @@ json status(const std::filesystem::path &path, std::string_view mode) {
               values.size() == (mode == "open" ? 2 : 3),
           "missing/malformed native AOF outcome");
   return values;
+}
+
+namespace {
+std::uint64_t integer(const json &value) {
+  require(value.is_number_unsigned() ||
+              (value.is_number_integer() && value.get<std::int64_t>() >= 0),
+          "invalid AOF evidence integer");
+  return value.get<std::uint64_t>();
+}
+
+std::uint64_t segment_lsn(std::string_view name) {
+  require(name.size() == 24 && name.ends_with(".aof") &&
+              name.substr(0, 20).find_first_not_of("0123456789") == name.npos,
+          "invalid AOF segment filename");
+  return decimal<std::uint64_t>(name.substr(0, 20));
+}
+
+json fingerprint(const std::filesystem::path &path) {
+  auto input = file(path);
+  using Context = std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)>;
+  Context context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+  require(context &&
+              EVP_DigestInit_ex(context.get(), EVP_sha256(), nullptr) == 1,
+          "cannot initialize segment digest");
+  std::array<char, 65536> block{};
+  std::uint64_t bytes = 0;
+  while (input.read(block.data(), block.size()) || input.gcount()) {
+    const auto received = static_cast<std::uint64_t>(input.gcount());
+    require(received <= 2 * max_payload - bytes,
+            "AOF segment exceeds the fixture bound");
+    require(EVP_DigestUpdate(context.get(), block.data(), received) == 1,
+            "cannot hash AOF segment");
+    bytes += received;
+  }
+  require(input.eof() && !input.bad() &&
+              bytes == std::filesystem::file_size(path),
+          "AOF segment read failed or its size changed");
+  std::array<unsigned char, 32> digest{};
+  unsigned length = 0;
+  require(EVP_DigestFinal_ex(context.get(), digest.data(), &length) == 1 &&
+              length == digest.size(),
+          "cannot finish AOF segment digest");
+  return {{"bytes", bytes}, {"sha256", hex_digest(digest)}};
+}
+
+void validate_files(const json &files) {
+  require(files.is_object() && !files.empty() && files.size() <= max_records,
+          "invalid AOF segment manifest");
+  for (const auto &[name, item] : files.items()) {
+    segment_lsn(name);
+    require(item.is_object() && item.size() == 2 &&
+                integer(item.at("bytes")) <= 2 * max_payload &&
+                digest_form(item.at("sha256")),
+            "invalid AOF segment fingerprint");
+  }
+}
+
+std::uint64_t verify_fault_input(const json &original, const json &before,
+                                 std::string_view fault, std::uint64_t rows) {
+  const auto tail = std::prev(original.end());
+  const auto tail_lsn = segment_lsn(tail.key());
+  require(original.size() >= 3 && segment_lsn(original.begin().key()) == 0 &&
+              tail_lsn < rows,
+          "invalid original AOF segment inventory");
+  auto expected = original;
+  if (fault == "missing-tail") {
+    expected.erase(tail.key());
+  } else if (fault == "tail-trailer" || fault == "sealed-crc") {
+    const auto edited = fault == "tail-trailer"
+                            ? tail
+                            : std::next(original.begin(), original.size() / 2);
+    const auto &changed = before.at(edited.key());
+    const auto added = fault == "tail-trailer" ? 3 : 0;
+    require(integer(changed.at("bytes")) ==
+                    integer(edited->at("bytes")) + added &&
+                changed.at("sha256") != edited->at("sha256"),
+            "AOF fault size or fingerprint differs from the admitted edit");
+    expected[edited.key()] = changed;
+  }
+  require(expected == before, "AOF fault touched unexpected segment files");
+  return fault == "missing-tail" ? tail_lsn : rows;
+}
+
+json segment_witness(const json &request, std::uint64_t rows) {
+  const auto &proof = request.at("proof");
+  const auto first_lost =
+      request.contains("first_lost") ? integer(request.at("first_lost")) : rows;
+  require(first_lost > 0 && first_lost <= rows &&
+              (!request.contains("first_lost") || first_lost < rows),
+          "invalid AOF tail-loss interval");
+  const auto &missing = proof.at("missing_ids");
+  const auto lost = rows - first_lost;
+  require(integer(proof.at("acknowledged")) == rows &&
+              integer(proof.at("wrong_bodies")) == 0 &&
+              proof.at("wrong_ids") == json::array() &&
+              integer(proof.at("duplicate_ids")) == 0 &&
+              integer(proof.at("bodies_verified")) == first_lost &&
+              integer(proof.at("missing_acknowledged")) == lost &&
+              missing.is_array() && missing.size() == lost,
+          "independent witness rejects incomplete/corrupt AOF");
+  for (std::size_t index = 0; index < missing.size(); ++index)
+    require(integer(missing[index]) == first_lost + index,
+            "controlled tail-loss observation differs");
+  return nullptr;
+}
+} // namespace
+
+json segment_files(const std::filesystem::path &directory) {
+  namespace fs = std::filesystem;
+  const auto path = fs::absolute(directory);
+  require(fs::is_directory(fs::symlink_status(path)) &&
+              fs::canonical(path) == path,
+          "missing or linked AOF segment directory");
+  auto result = json::object();
+  for (const auto &entry : fs::directory_iterator(path)) {
+    const auto name = entry.path().filename().string();
+    if (!name.ends_with(".aof"))
+      continue;
+    segment_lsn(name);
+    require(result.size() < max_records, "too many AOF segments");
+    result[name] = fingerprint(entry.path());
+  }
+  validate_files(result);
+  return result;
+}
+
+json segment_inventory(const std::filesystem::path &directory,
+                       std::size_t rows) {
+  auto files = segment_files(directory);
+  const auto first = segment_lsn(files.begin().key());
+  const auto tail = segment_lsn(std::prev(files.end()).key());
+  require(
+      rows <= max_records && files.size() >= 3 && first == 0 && tail < rows,
+      "native rotation did not produce a valid segment sequence from LSN zero");
+  return {{"segments", files.size()},
+          {"first_lsn", first},
+          {"tail_first_lsn", tail},
+          {"files", std::move(files)}};
+}
+
+json segment_evidence(std::istream &input) {
+  const auto request = read_evidence(input);
+  const auto rows = integer(request.at("rows"));
+  require(rows > 0 && rows <= max_records, "invalid AOF segment row limit");
+  if (request.at("kind") == "witness")
+    return segment_witness(request, rows);
+  require(request.at("kind") == "outcome", "unknown AOF segment evidence kind");
+  const auto fault = request.at("fault").get<std::string>();
+  const auto mode = request.at("mode").get<std::string>();
+  require(fault == "healthy" || fault == "intact-backup" ||
+              fault == "tail-trailer" || fault == "sealed-crc" ||
+              fault == "missing-tail",
+          "unknown AOF segment fault");
+  require(mode == "open" || mode == "scan", "unknown AOF segment operation");
+  const auto &status = request.at("status");
+  require(status.is_array() && status.size() == (mode == "open" ? 2 : 3) &&
+              std::ranges::all_of(
+                  status, [](const json &v) { return v.is_number_integer(); }),
+          "malformed AOF segment operation status");
+  const auto &before = request.at("before"), &after = request.at("after"),
+             &original = request.at("original");
+  for (const auto *files : {&before, &after, &original})
+    validate_files(*files);
+  const auto next = verify_fault_input(original, before, fault, rows);
+  const auto code = integer(request.at("exit_code"));
+  json proof = {{"native_status", status},
+                {"exit_code", code},
+                {"files_changed", after != before}};
+  if (fault == "sealed-crc" && mode == "scan") {
+    const auto count = integer(status[2]);
+    const auto middle = std::next(original.begin(), original.size() / 2);
+    require(code == 2 && status[0] == 10 && status[1] == -1 &&
+                count == segment_lsn(middle.key()) && after == before,
+            "sealed committed CRC failure was not rejected without mutation");
+    proof["verdict"] = "Native full scan rejected corrupt committed data";
+    return proof;
+  }
+  require(code == 0, "unexpected native operation failure");
+  require(after ==
+              (fault == "tail-trailer" && mode == "open" ? original : before),
+          "native operation changed more than the admitted bytes");
+  require(next > 0 && next <= rows &&
+              status == (mode == "open" ? json::array({0, next})
+                                        : json::array({0, next, next})),
+          "native AOF status differs from the observed file inventory");
+  return proof;
 }
 } // namespace aof

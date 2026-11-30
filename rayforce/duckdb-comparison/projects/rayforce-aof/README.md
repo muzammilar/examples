@@ -46,6 +46,18 @@ stayed unchanged. The persisted Linux reports retain their original results.
 Deleting the last rotated segment made exactly LSNs 1176–1199 unreadable, which
 the complete readback identified as 24 lost acknowledged bodies.
 
+The C++ segment verifier also matched the nine saved open and scan decisions
+from that local 1,200-record control, with all 28 selected source and result
+hashes unchanged. On the sealed CRC edit, open returned next LSN 1,200 while
+the full scan rejected the file after 616 records. On the three-byte trailer,
+open restored the original segment hashes and the read-only scan left the
+trailer intact. The intact backup returned every acknowledged body. The
+controller still isolates the file edits and runs the engine. The verifier
+checks segment names, inventory, file hashes, outcomes and witness counts.
+The existing and updated controllers also matched all ten jobs on fresh local
+engine runs with the Docker transport mocked. Publication replays the complete
+job roster and refuses changed edit metadata, scan decisions or per-job metrics.
+
 | Edit on the 300-row fixture | Native open | Missing acknowledged bodies |
 |---|---|---:|
 | Payload bit | CRC rejection, code 10 | No successful reopen |
