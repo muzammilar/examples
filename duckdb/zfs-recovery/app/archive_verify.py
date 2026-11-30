@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import re
 import subprocess
 import signal
 import traceback
@@ -124,17 +125,92 @@ def fences():
     return {"passed": True, "nodes": observations}
 
 
-def native_job(root, token, mode, arguments, timeout=600):
+def native_job(
+    root,
+    token,
+    mode,
+    arguments,
+    timeout=600,
+    *,
+    as_lab=False,
+    guest_boot_id=None,
+    readonly_clone=None,
+):
     if mode not in ("recover", "export"):
         raise ValueError("unexpected native archive job mode")
+    if as_lab:
+        if guest_boot_id is None or str(uuid.UUID(guest_boot_id)) != guest_boot_id:
+            raise ValueError("native job needs its pinned guest boot ID")
+        if readonly_clone is not None and not re.fullmatch(
+            r"ducklab/verify-[0-9a-f]{32}", readonly_clone
+        ):
+            raise ValueError("unexpected native readonly clone")
     history.save(
         root / ("native-job-" + token + "-" + mode + ".json"),
-        {"argv": arguments, "utc_ns": time.time_ns()},
+        {
+            "argv": arguments,
+            "utc_ns": time.time_ns(),
+            **(
+                {
+                    "run_as": "lab",
+                    "guest_boot_id": guest_boot_id,
+                    "readonly_clone": readonly_clone,
+                }
+                if as_lab
+                else {}
+            ),
+        },
     )
     try:
+        if as_lab:
+            # No sudo wrapper: /proc argv must equal the recorded helper argv.
+            gate = (
+                "set -eu\n"
+                'test "$(cat /proc/sys/kernel/random/boot_id)" = '
+                + shlex.quote(guest_boot_id)
+                + "\n"
+                'test "$(systemctl show ducklab.service -p MainPID --value)" = 0\n'
+                'test "$(systemctl is-active ducklab.service || true)" = inactive\n'
+            )
+            if readonly_clone is not None:
+                mount = "/srv/ducklab/" + readonly_clone.split("/", 1)[1]
+                gate += (
+                    f"mount_info=$(findmnt -n -o SOURCE,FSTYPE,VFS-OPTIONS -T {shlex.quote(mount)})\n"
+                    "set -- $mount_info\n"
+                    'test "$#" -eq 3\n'
+                    f'test "$1" = {shlex.quote(readonly_clone)}\n'
+                    'test "$2" = zfs\n'
+                    'case ",$3," in *,ro,*) ;; *) exit 1 ;; esac\n'
+                )
+            result = subprocess.run(
+                lab.SSH + ["lab@primary", gate + "exec " + shlex.join(arguments)],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+            history.save(
+                root / ("native-ssh-" + token + "-" + mode + ".json"),
+                {
+                    "returncode": result.returncode,
+                    "stdout": result.stdout,
+                    "stderr": result.stderr,
+                },
+            )
+            if result.returncode:
+                raise RuntimeError(
+                    "unprivileged native helper failed: " + result.stderr
+                )
+            return json.loads(result.stdout)
         return json.loads(lab.ssh("primary", shlex.join(arguments), timeout=timeout))
-    except BaseException:
+    except BaseException as error:
         failure = {"error": traceback.format_exc(), "argv": arguments}
+        if as_lab:
+            for name in ("stdout", "stderr"):
+                value = getattr(error, name, None)
+                if isinstance(value, bytes):
+                    value = value.decode("utf-8", errors="replace")
+                if value is not None:
+                    failure[name] = value
         try:
             failure["fencing"] = native_processes("primary", arguments, terminate=True)
         except BaseException:
@@ -163,7 +239,22 @@ def transfer(source, destination):
     subprocess.run(command, check=True, timeout=300)
 
 
-def native_clone_exports(root, dataset, tables):
+def native_clone_exports(root, dataset, tables, *, native_runtime=None):
+    if native_runtime is not None:
+        import archive_native
+
+        processes = native_processes("primary")
+        if processes["helpers"] or processes["servers"]:
+            raise RuntimeError(
+                "native archive requires the old primary and helpers fenced"
+            )
+        result = archive_native.clone_exports(
+            root, dataset, tables, native_runtime, job=native_job, transfer=transfer
+        )
+        processes = native_processes("primary")
+        if processes["helpers"] or processes["servers"]:
+            raise RuntimeError("native helper or old primary server remains active")
+        return result
     token = uuid.uuid4().hex
     snapshot = dataset + "@verify-" + token
     clone = "ducklab/verify-" + token

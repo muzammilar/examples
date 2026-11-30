@@ -97,3 +97,12 @@ repeat. The unprivileged helper then exported the same three rows from a fresh
 read-only ZFS clone. The original database and WAL digests and ownership
 matched afterward. The normal controller still needs to select and invoke
 this path as part of its complete recovery workflow.
+
+The opt-in clone dispatcher ran against this installed guest. A wrong boot ID
+and an active primary service both failed before creating a snapshot or clone.
+The first export gate tried an unprivileged `zfs get`, which Ubuntu rejected.
+The corrected gate checks the effective mount with `findmnt` in the same SSH
+session before running the helper. It then recovered and exported **three
+rows** as `lab`. The original database and WAL bytes and modes matched, and no
+archive helper was left running. The default archive controller still uses the
+Python helper.
