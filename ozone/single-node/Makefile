@@ -12,10 +12,12 @@ docker-up up test down docker-down status: controller
 	$(CONTROLLER) $@
 
 controller:
+	sh deployment-controller/scripts/build-guard.sh
 	$(CARGO) build --locked --manifest-path $(MANIFEST)
 
 .PHONY: check
 check:
+	sh deployment-controller/scripts/build-guard.sh
 	$(CARGO) fmt --manifest-path $(MANIFEST) --check
 	$(CARGO) test --locked --manifest-path $(MANIFEST)
 	$(CARGO) clippy --locked --manifest-path $(MANIFEST) -- -D warnings

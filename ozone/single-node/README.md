@@ -42,8 +42,9 @@ exact container IDs, four volume creation identities and network ID recorded by
 this example. The generated Docker context, Cargo caches/builds and raw results
 remain ignored; neither a sibling lifecycle nor a host Python interpreter is used.
 Materialization rejects a symlinked/non-directory `.build` parent and any overlap
-with tracked workload source before removing an old generated context. Atomic
-manifest replacement also unlinks a pre-existing output symlink without writing
+with tracked workload source before removing an old generated context. Make also
+checks the Cargo cache and target paths before the compiler writes. Atomic
+manifest replacement unlinks a pre-existing output symlink without writing
 through it. Isolated sentinel regressions reproduce both former source-damage
 paths. Cleanup also rejects linked/non-regular witnesses in active and archived
 locations before deleting infrastructure; regular hardlinks remain supported.
