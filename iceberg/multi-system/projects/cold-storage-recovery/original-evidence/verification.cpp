@@ -2,6 +2,9 @@
 #include "files.hpp"
 #include <cmath>
 #include <set>
+#include <sstream>
+#include <utility>
+#include <vector>
 
 namespace compound {
 std::string_view verification_source_sha256() { return EVIDENCE_SOURCE_SHA256; }
@@ -24,15 +27,39 @@ public:
   json read(const fs::path &path) {
     const auto file = owned(path, root);
     const auto body = bytes(file, root);
+    require(body.find('\0') == body.npos, "raw NUL in verification JSON");
     remember(file, hash(body));
+    documents.insert(file);
     return json::parse(body);
   }
+  json lines(const fs::path &path) {
+    const auto file = owned(path, root);
+    const auto body = bytes(file, root);
+    require(body.find('\0') == body.npos, "raw NUL in verification JSON");
+    remember(file, hash(body));
+    documents.insert(file);
+    require(body.empty() || body.back() == '\n',
+            "incomplete finalized resource history");
+    std::istringstream input(body);
+    json rows = json::array();
+    for (std::string line; std::getline(input, line);)
+      rows.push_back(json::parse(line));
+    return rows;
+  }
+
   const json &recorded(const fs::path &path) const {
     return artifacts.at(
         owned(path, root).lexically_relative(root).generic_string());
   }
 
+  void finish() const {
+    for (const auto &path : documents)
+      require(recorded(path) == digest(path, root),
+              "verification evidence changed after parsing");
+  }
+
 private:
+  std::set<fs::path> documents;
   std::string remember(const fs::path &file, std::string sha) {
     const auto key = file.lexically_relative(root).generic_string();
     require(!artifacts.contains(key) || artifacts.at(key) == sha,
@@ -374,5 +401,332 @@ json check_verification(const fs::path &case_path, const json &request) {
   verify_storage(files, directory, proof,
                  request.at("require_versions").get<bool>(), config_sha);
   return {{"proof", proof}, {"artifacts", files.artifacts}};
+}
+
+namespace {
+json fence(const json &ended) {
+  json value;
+  for (const auto *name : {"id", "image_id", "state", "restart_count"})
+    value[name] = ended.at(name);
+  return value;
+}
+std::string canonical_uuid(const json &value) {
+  const auto id = string(value);
+  require(id.size() == 36 && id[14] == '4' &&
+              std::string_view("89ab").find(id[19]) != std::string_view::npos,
+          "expected canonical version-4 verification UUID");
+  for (std::size_t i = 0; i < id.size(); ++i)
+    require((i == 8 || i == 13 || i == 18 || i == 23)
+                ? id[i] == '-'
+                : std::string_view("0123456789abcdef").find(id[i]) !=
+                      std::string_view::npos,
+            "expected canonical verification UUID");
+  return id;
+}
+json readonly_fences(ProofFiles &files, const json &request) {
+  const auto cutoff = integer(request.at("original_cutoff"));
+  const auto end = request.value("completed_ns", json());
+  json expected = json::object();
+  for (const auto &entry :
+       fs::directory_iterator(owned(files.root / "processes", files.root))) {
+    const auto directory = owned(entry.path(), files.root);
+    const auto launch = files.read(directory / "launch.json");
+    const auto created = integer(launch.at("created_host_ns"));
+    if (created <= cutoff || (!end.is_null() && created > integer(end)))
+      continue;
+    require(launch.at("service") == "recovery-tools" &&
+                launch.at("command") == "recovery-verify" &&
+                launch.at("run_id") == files.root.filename().string() &&
+                launch.at("invocation") == directory.filename().string(),
+            "later retirement helper is not the owned read-only verifier");
+    const auto ended = files.read(directory / "ended.json");
+    require(ended.at("state").at("Running") == false &&
+                integer(ended.at("state").at("Pid")) == 0,
+            "later retirement helper is not positively fenced");
+    auto value = fence(ended);
+    value["invocation"] = directory.filename().string();
+    value["service"] = launch.at("service");
+    expected[directory.filename().string()] = value;
+  }
+  return expected;
+}
+json corrected(ProofFiles &files, const json &request) {
+  std::vector<std::pair<fs::path, json>> matches;
+  for (const auto &entry :
+       fs::directory_iterator(owned(files.root / "processes", files.root))) {
+    const auto launch = files.read(entry.path() / "launch.json");
+    if (launch.value("extra", json::object())
+            .value("RECOVERY_VERIFICATION_ID", json()) ==
+        request.at("verification_id"))
+      matches.emplace_back(entry.path(), launch);
+  }
+  require(matches.size() == 1,
+          "one exact corrected verification client required");
+  const auto &[directory, launch] = matches.front();
+  const auto started = files.read(directory / "started.json");
+  const auto ended = files.read(directory / "ended.json");
+  json sources = json::object();
+  for (const auto &[name, checksum] : request.at("sources").items()) {
+    if (!name.starts_with("app/"))
+      continue;
+    const auto key = fs::path(name).filename().string();
+    require(!sources.contains(key), "duplicate corrected build source name");
+    sources[key] = checksum;
+  }
+  const auto &state = ended.at("state");
+  require(
+      launch.at("run_id") == files.root.filename().string() &&
+          launch.at("invocation") == directory.filename().string() &&
+          launch.at("service") == "recovery-tools" &&
+          launch.at("command") == "recovery-verify" &&
+          launch.value("extra", json::object())
+                  .value("RECOVERY_DIAGNOSTIC", json("false")) == "false" &&
+          started.at("image_id") ==
+              request.at("plan").at("images").at("recovery-tools") &&
+          started.at("built_source").at("sources").dump() == sources.dump() &&
+          ended.at("clean") == true && ended.at("forced") == false &&
+          ended.at("aborted") == false && state.at("Running") == false &&
+          integer(state.at("Pid")) == 0 && integer(state.at("ExitCode")) == 0 &&
+          state.at("OOMKilled") == false &&
+          !string(state.at("StartedAt")).empty() &&
+          string(state.at("StartedAt")) ==
+              string(started.at("state").at("StartedAt")) &&
+          integer(ended.at("restart_count")) >= 0 &&
+          integer(ended.at("restart_count")) ==
+              integer(started.at("restart_count")) &&
+          ended.at("id") == started.at("id") &&
+          ended.at("image_id") == started.at("image_id"),
+      "corrected verification client identity/source/clean exit differs");
+  const auto role = string(launch.at("role"));
+  require(!role.empty() && role != "storage" && role != "clickhouse",
+          "corrected helper sampler role collides");
+  return {{"native", fence(ended)},
+          {"role", launch.at("role")},
+          {"invocation", directory.filename().string()}};
+}
+void add_tree(ProofFiles &files, const fs::path &directory, json &selected) {
+  require(fs::is_directory(owned(directory, files.root)),
+          "missing read-only verification directory");
+  for (const auto &entry : fs::recursive_directory_iterator(directory)) {
+    require(!entry.is_symlink(), "linked read-only verification artifact");
+    if (entry.is_regular_file())
+      selected[entry.path().lexically_relative(files.root).generic_string()] =
+          files.checksum(entry.path());
+  }
+}
+struct Collector {
+  std::string id;
+  json invocation, result;
+};
+Collector collector(ProofFiles &files, const fs::path &directory) {
+  require(
+      directory.parent_path() == files.root / "preservation" &&
+          directory.filename().string().starts_with("corrected-verification-"),
+      "completed export must be the owned preservation job");
+  const auto invocation = files.read(directory / "invocation.json");
+  const auto id = canonical_uuid(invocation.at("verification_id"));
+  const auto result = files.read(directory / "result.json");
+  require(directory.filename().string() == "corrected-verification-" + id &&
+              invocation.at("run_id") == files.root.filename().string() &&
+              result.at("verification_id") == id &&
+              result.at("data_verification_passed") == true &&
+              result.at("original_case_passed") == false &&
+              result.at("error").is_null() &&
+              integer(result.at("completed_ns")) >
+                  integer(invocation.at("started_ns")),
+          "completed read-only export did not finalize cleanly");
+  return {id, invocation, result};
+}
+} // namespace
+
+json check_retirement_readonly(const fs::path &case_path, const json &request) {
+  ProofFiles files(case_path);
+  const auto operation = string(request.at("operation"));
+  json result, selected;
+  if (operation == "original-fences") {
+    result = json::object();
+    for (const auto &entry :
+         fs::directory_iterator(owned(files.root / "processes", files.root))) {
+      const auto launch = files.read(entry.path() / "launch.json");
+      if (integer(launch.at("created_host_ns")) >
+          integer(request.at("original_cutoff")))
+        continue;
+      auto value = fence(files.read(entry.path() / "ended.json"));
+      value["invocation"] = entry.path().filename().string();
+      value["service"] = launch.at("service");
+      result[entry.path().filename().string()] = value;
+    }
+  } else if (operation == "readonly-fences") {
+    result = readonly_fences(files, request);
+  } else if (operation == "corrected-client") {
+    result = corrected(files, request);
+  } else if (operation == "corrected-catalog") {
+    auto checked = check_verification(case_path, request.at("verification"));
+    const auto &proof = checked.at("proof");
+    require(proof.at("snapshot").dump() == request.at("snapshot").dump() &&
+                proof.at("exports").at("duckdb").at("proof").dump() ==
+                    request.at("bodies").dump(),
+            "corrected verification changed original snapshot/body proof");
+    const auto directory =
+        files.root / ("recovery-" + files.root.filename().string()) /
+        "verifications" /
+        canonical_uuid(request.at("verification").at("verification_id"));
+    const auto config = files.checksum(
+        files.root / ("recovery-" + files.root.filename().string()) /
+        "config.json");
+    for (const auto *name :
+         {"verify-start-catalog.json", "verify-duckdb-catalog.json",
+          "verify-clickhouse-catalog.json"}) {
+      const auto record = files.read(directory / name);
+      const auto &body = record.at("load_table");
+      const json snapshot{
+          {"table_uuid", body.at("metadata").at("table-uuid")},
+          {"snapshot_id", body.at("metadata").at("current-snapshot-id")},
+          {"metadata_location", body.at("metadata-location")}};
+      require(record.at("available") == true &&
+                  record.at("run_id") == files.root.filename().string() &&
+                  record.at("config_sha256") == config &&
+                  record.at("body_sha256") == request.at("catalog_sha256") &&
+                  snapshot.dump() == request.at("snapshot").dump(),
+              "corrected native catalog changed from original raw body");
+    }
+    result = proof;
+    for (const auto &[name, sha] : checked.at("artifacts").items()) {
+      require(!files.artifacts.contains(name) ||
+                  files.artifacts.at(name) == sha,
+              "corrected artifacts changed between checks");
+      files.artifacts[name] = sha;
+    }
+  } else if (operation == "readonly-artifacts") {
+    selected = json::object();
+    const auto completed = integer(request.at("completed_ns"));
+    const auto workload =
+        files.root / ("recovery-" + files.root.filename().string());
+    for (const auto &entry : fs::directory_iterator(
+             owned(workload / "verifications", files.root))) {
+      const auto invocation = files.read(entry.path() / "invocation.json");
+      require(invocation.at("run_id") == files.root.filename().string() &&
+                  canonical_uuid(invocation.at("verification_id")) ==
+                      entry.path().filename().string(),
+              "read-only verification directory identity differs");
+      if (integer(invocation.at("utc_ns")) <= completed)
+        add_tree(files, entry.path(), selected);
+    }
+    for (const auto &entry : fs::directory_iterator(
+             owned(files.root / "preservation", files.root))) {
+      const auto name = entry.path().filename().string();
+      if (!name.starts_with("corrected-verification-"))
+        continue;
+      const auto invocation = files.read(entry.path() / "invocation.json");
+      require(invocation.at("run_id") == files.root.filename().string() &&
+                  name == "corrected-verification-" +
+                              canonical_uuid(invocation.at("verification_id")),
+              "preserved collector invocation identity differs");
+      if (integer(invocation.at("started_ns")) <= completed) {
+        files.read(entry.path() / "result.json");
+        add_tree(files, entry.path(), selected);
+      }
+    }
+    result = nullptr;
+  } else if (operation == "completed-export") {
+    const auto directory =
+        owned(files.root / string(request.at("directory")), files.root);
+    const auto collected = collector(files, directory);
+    const auto &id = collected.id;
+    const auto &invocation = collected.invocation;
+    const auto &completed = collected.result;
+    require(invocation.dump() == request.at("invocation").dump() &&
+                completed.dump() == request.at("result").dump(),
+            "completed export changed during admission");
+    const auto verified_path = files.root /
+                               ("recovery-" + files.root.filename().string()) /
+                               "verifications" / id / "verified.json";
+    const auto verified = files.read(verified_path);
+    const auto config_sha = files.checksum(
+        files.root / ("recovery-" + files.root.filename().string()) /
+        "config.json");
+    require(verified.at("run_id") == files.root.filename().string() &&
+                verified.at("verification_id") == id &&
+                verified.at("config_sha256") == config_sha &&
+                verified.at("diagnostic") == false &&
+                verified.at("integrity_passed") == true,
+            "verification identity/config/integrity differs");
+    for (const auto *flag :
+         {"passed", "qualified", "actor_lifecycle_passed",
+          "strict_mutation_history_passed", "reader_contract_passed"})
+      require(verified.at(flag) == true, "native verification did not qualify");
+    require(!truth(verified.at("qualification_issues")),
+            "native verification did not qualify");
+    const json reference{
+        {"verification_id", id},
+        {"verification_sha256", files.recorded(verified_path)}};
+    require(reference.dump() == completed.at("reference").dump(),
+            "completed export reference changed");
+    const auto client = corrected(files, {{"verification_id", id},
+                                          {"plan", request.at("plan")},
+                                          {"sources", request.at("sources")}});
+    auto records = files.lines(directory / "resources.jsonl");
+    const json identities{
+        {"storage", request.at("storage_id")},
+        {"clickhouse", request.at("query_id")},
+        {string(client.at("role")), client.at("native").at("id")}};
+    for (const auto &record : records) {
+      const auto role = string(record.at("role"));
+      require(identities.contains(role) &&
+                  record.at("container_id") == identities.at(role) &&
+                  integer(record.at("host_ended_ns")) <=
+                      integer(completed.at("completed_ns")),
+              "completed export sampler identity/time differs");
+    }
+    require(integer(verified.at("utc_ns")) >=
+                std::max(integer(request.at("newest_ns")),
+                         integer(invocation.at("started_ns"))),
+            "completed export predates latest fixture operation");
+    result = {{"reference", reference},
+              {"client", client},
+              {"started_ns", invocation.at("started_ns")}};
+    result["records"] = std::move(records);
+  } else if (operation == "completed-artifacts") {
+    const auto directory =
+        owned(files.root / string(request.at("directory")), files.root);
+    const auto collected = collector(files, directory);
+    require(collected.id == canonical_uuid(request.at("verification_id")),
+            "completed collector artifact identity differs");
+    for (const auto *name : {"invocation.json", "result.json", "profile.json",
+                             "resources.jsonl", "resource-summary.json"})
+      files.checksum(directory / name);
+    result = nullptr;
+  } else {
+    throw std::runtime_error("unknown read-only retirement operation");
+  }
+  if ((operation == "original-fences" || operation == "readonly-fences") &&
+      request.contains("fences")) {
+    const auto &actual = request.at("fences");
+    const auto *error = operation == "original-fences"
+                            ? "saved original native fence set differs"
+                            : "saved later helper native fence set differs";
+    require(actual.is_array() && actual.size() == result.size() &&
+                (operation == "original-fences" ? result.size() == 7
+                                                : !result.empty()),
+            error);
+    std::set<std::string> identities;
+    for (const auto &[invocation, value] : result.items()) {
+      const auto id = string(value.at("id"));
+      require(!id.empty() && identities.insert(id).second, error);
+    }
+    std::set<std::string> seen;
+    for (const auto &value : actual) {
+      const auto invocation = string(value.at("invocation"));
+      require(result.contains(invocation) && seen.insert(invocation).second &&
+                  result.at(invocation).dump() == value.dump(),
+              error);
+    }
+  }
+  files.finish();
+  json output;
+  output["value"] = std::move(result);
+  output["artifacts"] =
+      selected.is_null() ? std::move(files.artifacts) : std::move(selected);
+  return output;
 }
 } // namespace compound

@@ -31,6 +31,25 @@ CATALOG_RECORDS = (
 )
 
 
+def _readonly_check(case, operation, **request):
+    from compound_archive import run_evidence_checker
+
+    case = cleanup.regular(Path(case).absolute(), cleanup.results_root())
+    return run_evidence_checker(
+        ["--check-retirement-readonly", str(case)],
+        request={"operation": operation, **request},
+    )
+
+
+def _merge_artifacts(manifest, artifacts):
+    if any(
+        name in manifest and manifest[name] != value
+        for name, value in artifacts.items()
+    ):
+        raise RuntimeError("retirement evidence changed between checks")
+    manifest.update(artifacts)
+
+
 def original_evidence(
     case, source_manifest, original_manifest, *, artifact_cutoff_ns=None
 ):
@@ -39,7 +58,9 @@ def original_evidence(
 
     case = cleanup.regular(Path(case).absolute(), cleanup.results_root())
     source = cleanup.regular(Path(source_manifest).absolute(), case).relative_to(case)
-    original = cleanup.regular(Path(original_manifest).absolute(), case).relative_to(case)
+    original = cleanup.regular(Path(original_manifest).absolute(), case).relative_to(
+        case
+    )
     result = run_evidence_checker(
         ["--check-retirement-original", str(case)],
         request={
@@ -97,54 +118,16 @@ def native_fences(case, cutoff):
 
 
 def _check_fences(case, cutoff, fences):
-    expected = {}
-    for directory in (case / "processes").iterdir():
-        launch = cleanup.load(directory / "launch.json", case)
-        if launch["created_host_ns"] <= cutoff:
-            ended = cleanup.load(directory / "ended.json", case)
-            expected[directory.name] = {
-                "invocation": directory.name,
-                "service": launch["service"],
-                **{
-                    key: ended[key]
-                    for key in ("id", "image_id", "state", "restart_count")
-                },
-            }
-    if (
-        len(expected) != 7
-        or len(fences) != 7
-        or {value["invocation"] for value in fences} != set(expected)
-        or any(value != expected[value["invocation"]] for value in fences)
-    ):
-        raise RuntimeError("saved original native fence set differs")
+    _readonly_check(case, "original-fences", original_cutoff=cutoff, fences=fences)
 
 
 def _readonly_fence_set(case, original_cutoff, completed_ns=None):
-    expected = {}
-    for directory in sorted((case / "processes").iterdir()):
-        launch = cleanup.load(directory / "launch.json", case)
-        if launch["created_host_ns"] <= original_cutoff or (
-            completed_ns is not None and launch["created_host_ns"] > completed_ns
-        ):
-            continue
-        if (
-            launch["service"] != "recovery-tools"
-            or launch["command"] != "recovery-verify"
-            or launch["run_id"] != case.name
-            or launch["invocation"] != directory.name
-        ):
-            raise RuntimeError(
-                "later retirement helper is not the owned read-only verifier"
-            )
-        ended = cleanup.load(directory / "ended.json", case)
-        if ended["state"]["Running"] or ended["state"]["Pid"] != 0:
-            raise RuntimeError("later retirement helper is not positively fenced")
-        expected[directory.name] = {
-            "invocation": directory.name,
-            "service": launch["service"],
-            **{key: ended[key] for key in ("id", "image_id", "state", "restart_count")},
-        }
-    return expected
+    return _readonly_check(
+        case,
+        "readonly-fences",
+        original_cutoff=original_cutoff,
+        completed_ns=completed_ns,
+    )["value"]
 
 
 def readonly_native_fences(case, original_cutoff):
@@ -173,139 +156,64 @@ def readonly_native_fences(case, original_cutoff):
 
 
 def _check_readonly_fences(case, original_cutoff, completed_ns, fences):
-    expected = _readonly_fence_set(case, original_cutoff, completed_ns)
-    if (
-        not expected
-        or len(fences) != len(expected)
-        or {value["invocation"] for value in fences} != set(expected)
-        or any(value != expected[value["invocation"]] for value in fences)
-    ):
-        raise RuntimeError("saved later helper native fence set differs")
+    _readonly_check(
+        case,
+        "readonly-fences",
+        original_cutoff=original_cutoff,
+        completed_ns=completed_ns,
+        fences=fences,
+    )
 
 
 def _check_corrected(case, reference, metadata, snapshot, bodies, manifest, newest_ns):
-    proof = cleanup.check_verification(case, reference, metadata, manifest, newest_ns)
-    if proof["snapshot"] != snapshot or proof["exports"]["duckdb"]["proof"] != bodies:
-        raise RuntimeError(
-            "corrected verification changed original snapshot/body proof"
-        )
-    directory = (
-        case
-        / ("recovery-" + case.name)
-        / "verifications"
-        / reference["verification_id"]
+    checked = _readonly_check(
+        case,
+        "corrected-catalog",
+        verification={
+            "verification_id": cleanup.valid_uuid(reference["verification_id"]),
+            "verification_sha256": reference["verification_sha256"],
+            "table": "recovery_" + uuid.UUID(case.name).hex,
+            "require_versions": "duckdb_version" in metadata,
+            "newest_ns": newest_ns,
+        },
+        snapshot=snapshot,
+        bodies=bodies,
+        catalog_sha256=CATALOG_SHA,
     )
-    for name in CATALOG_RECORDS:
-        path = directory / name
-        record = cleanup.load(path, case)
-        body = record["load_table"]
-        if (
-            record["available"] is not True
-            or record["run_id"] != case.name
-            or record["config_sha256"]
-            != cleanup.digest(case / ("recovery-" + case.name) / "config.json")
-            or record["body_sha256"] != CATALOG_SHA
-            or {
-                "table_uuid": body["metadata"]["table-uuid"],
-                "snapshot_id": body["metadata"]["current-snapshot-id"],
-                "metadata_location": body["metadata-location"],
-            }
-            != snapshot
-        ):
-            raise RuntimeError(
-                "corrected native catalog changed from original raw body"
-            )
-        cleanup.add_artifact(manifest, path, case)
-    return proof
+    _merge_artifacts(manifest, checked["artifacts"])
+    return checked["value"]
 
 
 def corrected_client(case, reference, plan, sources, *, native=None):
-    matches = []
-    for directory in (case / "processes").iterdir():
-        launch = cleanup.load(directory / "launch.json", case)
-        if (
-            launch.get("extra", {}).get("RECOVERY_VERIFICATION_ID")
-            == reference["verification_id"]
-        ):
-            matches.append((directory, launch))
-    if len(matches) != 1:
-        raise RuntimeError("one exact corrected verification client required")
-    directory, launch = matches[0]
-    started, ended = [
-        cleanup.load(directory / name, case) for name in ("started.json", "ended.json")
-    ]
-    expected_sources = {
-        Path(name).name: checksum
-        for name, checksum in sources.items()
-        if name.startswith("app/")
-    }
-    if (
-        launch["run_id"] != case.name
-        or launch["invocation"] != directory.name
-        or launch["service"] != "recovery-tools"
-        or launch["command"] != "recovery-verify"
-        or launch.get("extra", {}).get("RECOVERY_DIAGNOSTIC", "false") != "false"
-        or started["image_id"] != plan["images"]["recovery-tools"]
-        or started["built_source"]["sources"] != expected_sources
-        or ended["clean"] is not True
-        or ended["forced"]
-        or ended["aborted"]
-        or ended["state"]["Running"]
-        or ended["state"]["Pid"] != 0
-        or ended["state"]["ExitCode"] != 0
-        or ended["state"]["OOMKilled"]
-        or ended["state"]["StartedAt"] != started["state"]["StartedAt"]
-        or ended["restart_count"] != started["restart_count"]
-        or ended["id"] != started["id"]
-        or ended["image_id"] != started["image_id"]
-    ):
-        raise RuntimeError(
-            "corrected verification client identity/source/clean exit differs"
-        )
-    expected = {key: ended[key] for key in ("id", "image_id", "state", "restart_count")}
+    checked = _readonly_check(
+        case,
+        "corrected-client",
+        verification_id=reference["verification_id"],
+        plan={"images": plan.get("images", {})},
+        sources=sources,
+    )["value"]
+    return _corrected_native(case, checked, native)
+
+
+def _corrected_native(case, checked, native=None):
+    expected = checked["native"]
     if native is None:
-        value = control.owned(ended["id"], "recovery-tools")
+        value = control.owned(expected["id"], "recovery-tools")
         labels = value["Config"]["Labels"]
         if (
             labels.get("org.examples.recovery.run") != case.name
-            or labels.get("org.examples.recovery.invocation") != directory.name
+            or labels.get("org.examples.recovery.invocation") != checked["invocation"]
         ):
             raise RuntimeError("corrected client native ownership differs")
         native = control.state(value)
     if native != expected:
         raise RuntimeError("corrected verification client lacks matching native fence")
-    return native, launch["role"]
+    return native, checked["role"]
 
 
 def readonly_artifacts(case, manifest, completed_ns):
-    # Preserve intermediate failed collectors too. Later history checks have new
-    # invocation timestamps and belong to their own immutable receipts.
-    workload = case / ("recovery-" + case.name)
-    directories = []
-    for directory in (workload / "verifications").iterdir():
-        invocation = cleanup.load(directory / "invocation.json", case)
-        if invocation["run_id"] != case.name or invocation[
-            "verification_id"
-        ] != cleanup.valid_uuid(directory.name):
-            raise RuntimeError("read-only verification directory identity differs")
-        if invocation["utc_ns"] <= completed_ns:
-            directories.append(directory)
-    for directory in (case / "preservation").glob("corrected-verification-*"):
-        invocation = cleanup.load(directory / "invocation.json", case)
-        if (
-            invocation["run_id"] != case.name
-            or directory.name
-            != "corrected-verification-"
-            + cleanup.valid_uuid(invocation["verification_id"])
-        ):
-            raise RuntimeError("preserved collector invocation identity differs")
-        if invocation["started_ns"] <= completed_ns:
-            cleanup.load(directory / "result.json", case)
-            directories.append(directory)
-    for directory in directories:
-        for path in sorted(directory.rglob("*")):
-            if path.is_file():
-                cleanup.add_artifact(manifest, path, case)
+    checked = _readonly_check(case, "readonly-artifacts", completed_ns=completed_ns)
+    _merge_artifacts(manifest, checked["artifacts"])
 
 
 def archived_base(case):
@@ -397,70 +305,40 @@ def archived_base(case):
 
 
 def completed_export(case, directory, plan, sources, storage, query, newest_ns):
-    """Adopt the parent's finalized read-only export, never a partial running job."""
-    directory = cleanup.regular(Path(directory).resolve(), case)
-    if directory.parent != case / "preservation" or not directory.name.startswith(
-        "corrected-verification-"
-    ):
-        raise RuntimeError("completed export must be the owned preservation job")
+    """Adopt only a finalized read-only export; retain actual native inspection."""
+    directory = cleanup.regular(Path(directory).absolute(), case)
     invocation = cleanup.load(directory / "invocation.json", case)
-    identifier = cleanup.valid_uuid(invocation["verification_id"])
     result = cleanup.load(directory / "result.json", case)
-    if (
-        directory.name != "corrected-verification-" + identifier
-        or invocation["run_id"] != case.name
-        or result["verification_id"] != identifier
-        or result["data_verification_passed"] is not True
-        or result["original_case_passed"] is not False
-        or result["error"] is not None
-        or result["completed_ns"] <= invocation["started_ns"]
-    ):
-        raise RuntimeError("completed read-only export did not finalize cleanly")
-    reference = control.verification_proof(case, identifier)
-    if reference != result["reference"]:
-        raise RuntimeError("completed export reference changed")
-    native, role = corrected_client(case, reference, plan, sources)
-    records = control.history(directory / "resources.jsonl")
-    require_coverage(records, ["storage", "clickhouse", role], invocation["started_ns"])
-    identities = {
-        "storage": storage["Id"],
-        "clickhouse": query["Id"],
-        role: native["id"],
-    }
-    if any(
-        record["role"] not in identities
-        or record["container_id"] != identities[record["role"]]
-        or record["host_ended_ns"] > result["completed_ns"]
-        for record in records
-    ):
-        raise RuntimeError("completed export sampler identity/time differs")
+    checked = _readonly_check(
+        case,
+        "completed-export",
+        directory=str(directory.relative_to(case)),
+        invocation=invocation,
+        result=result,
+        plan={"images": plan.get("images", {})},
+        sources=sources,
+        storage_id=storage.get("Id"),
+        query_id=query.get("Id"),
+        newest_ns=newest_ns,
+    )["value"]
+    records = checked["records"]
+    native, role = _corrected_native(case, checked["client"])
+    require_coverage(records, ["storage", "clickhouse", role], checked["started_ns"])
     metrics = cleanup.load(directory / "resource-summary.json", case)
     if summarize(records) != metrics:
         raise RuntimeError("completed export resource summary changed")
-    proof = cleanup.load(
-        case
-        / ("recovery-" + case.name)
-        / "verifications"
-        / identifier
-        / "verified.json",
-        case,
-    )
-    if proof["utc_ns"] < max(newest_ns, invocation["started_ns"]):
-        raise RuntimeError("completed export predates latest fixture operation")
-    return reference, native, metrics, invocation["started_ns"]
+    return checked["reference"], native, metrics, checked["started_ns"]
 
 
 def _completed_artifacts(case, invocation, manifest):
     if invocation.get("completed_export"):
-        directory = cleanup.regular(case / invocation["completed_export"], case)
-        for name in (
-            "invocation.json",
-            "result.json",
-            "profile.json",
-            "resources.jsonl",
-            "resource-summary.json",
-        ):
-            cleanup.add_artifact(manifest, directory / name, case)
+        checked = _readonly_check(
+            case,
+            "completed-artifacts",
+            directory=invocation["completed_export"],
+            verification_id=invocation["verification_id"],
+        )
+        _merge_artifacts(manifest, checked["artifacts"])
 
 
 def retire_case(

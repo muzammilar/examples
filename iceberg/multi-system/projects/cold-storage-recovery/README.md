@@ -54,7 +54,7 @@ proofs. The returned metadata, 333 artifact hashes, client records, latest opera
 bound and failure fingerprint match the saved Python reduction exactly. Source seals
 remain tied to the originally executed source, not the current checker source.
 
-The checker pins the ten inventoried build and source files in `original-evidence/`.
+The checker pins the eleven inventoried build and source files in `original-evidence/`.
 Content-named build inputs and matching library/executable receipts reject stale or
 mixed objects. Parsed metadata, client/fault records and event-time bytes must match the same
 inventory before decoding. Native identity counters require integral types; special
@@ -99,6 +99,39 @@ It verified 205 original artifact hashes and 193 at the retirement cutoff,
 including both complete exports covering 2,480,000 acknowledged rows. The native
 snapshot ID `2696719651453291395` survives as an integer. The retirement receipt
 remains `failed-but-archived`. No new fault or teardown ran for this change.
+
+
+## Corrected retirement qualification
+
+The same native checker now validates corrected verifier identity/build/clean
+exit, exact original and later fence rosters, catalog snapshot identity,
+completed collector references and sampled identities/times, and the selected
+read-only artifact inventory. Eight original Python functions span 238 lines;
+Python keeps the actual current Docker inspections, existing source-bound
+resource reduction, locks and publication. Original failed collectors remain in
+the selected artifact roster; later attempts stay outside an older cutoff.
+
+`make check-original-evidence` runs the existing retirement controls and nine
+focused read-only controls through the default Python callers. Raw NUL JSON,
+rounded snapshot/restart numbers, missing native start identities, non-v4 UUIDs,
+aliased container IDs, ambiguous build-source names and backend/helper role
+collisions fail closed. A completed resource journal must have complete framing;
+it is parsed natively within its 32 MiB file bound, rechecked, and returned
+for the existing resource reducer, without a 4 MiB request-size bottleneck.
+
+From this project, replay the saved snapshot-instrumentation failure with:
+
+```sh
+make replay-retirement-readonly PYTHON=python3.13 \
+  CASE=results/qualification-20261122/recovery/production/36e77aab-4a09-4bf8-8192-2b4ed20a7696
+```
+
+The offline replay exactly matches the original Python receipt/230-artifact map
+and the completed export's reference, saved native fence, resource metrics and
+start cutoff. All 257 pinned case-file hashes remain unchanged. For completed
+export replay, the current-inspection envelope was explicitly projected from its
+saved immutable fence; no fresh Docker observation or lifecycle is claimed.
+The original `failed-but-archived` / `passed: false` verdict remains unchanged.
 
 ## Cold cleanup checks
 

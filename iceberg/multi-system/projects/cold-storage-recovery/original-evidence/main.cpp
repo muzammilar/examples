@@ -23,6 +23,7 @@ int main(int argc, char **argv) {
           "--failed-preservation CASE | --prefault-MODE CASE | "
           "--check-verification CASE | --check-native-versions CASE | "
           "--check-clients CASE | --check-retirement-original CASE | "
+          "--check-retirement-readonly CASE | "
           "--check-cold-cleanup CASE");
     nlohmann::json result;
     const std::string_view mode(argv[1]);
@@ -50,11 +51,12 @@ int main(int argc, char **argv) {
         result = compound::check_clients(argv[2], request);
       else if (mode == "--check-retirement-original")
         result = compound::check_retirement_original(argv[2], request);
+      else if (mode == "--check-retirement-readonly")
+        result = compound::check_retirement_readonly(argv[2], request);
       else if (mode == "--check-cold-cleanup") {
         compound::require_cold_cleanup(request);
         result = true;
-      }
-      else if (mode.starts_with("--prefault-"))
+      } else if (mode.starts_with("--prefault-"))
         result = prefault::check(argv[2], mode.substr(11), request);
       else
         throw std::runtime_error("unknown original-evidence mode");
