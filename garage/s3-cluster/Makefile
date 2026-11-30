@@ -119,10 +119,11 @@ verify:
 	python3 scripts/control.py verify
 gateway-failure:
 	FAULT_TARGET=s3 python3 scripts/control.py process
-unit-test:
+unit-test: guard-report-build
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" resources::tests
 	$(PYTHON_RUN) unit
 	$(COMPOSE) run --rm --entrypoint python tools -m unittest -v test_traffic test_placement test_reader test_multipart
-	python3 -m unittest -v test_control test_teardown test_config test_resource_report test_multipart_history
+	python3 -m unittest -v test_control test_teardown test_config test_multipart_history
 test-production:
 	$(MAKE) test
 	$(MAKE) failover
@@ -134,9 +135,13 @@ test-production:
 cold-reopen:
 	python3 scripts/cold_reopen.py
 
-.PHONY: report
+.PHONY: report resource-report
 report: build-report-native
 	@"$(REPORT_TARGET)/debug/garage-saved-report" "$$RESULTS_DIR"
+export REPORT_RESOURCE
+resource-report: build-report-native
+	@test -n "$${REPORT_RESOURCE:-}" || { echo 'Set REPORT_RESOURCE to a retained Docker resource journal' >&2; exit 1; }
+	@"$(REPORT_TARGET)/debug/garage-saved-report" resources "$$REPORT_RESOURCE"
 
 .PHONY: recover-bootstrap
 recover-bootstrap:

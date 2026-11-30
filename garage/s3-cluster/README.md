@@ -86,7 +86,7 @@ below records those tests without changing the original trial's scope.
 
 To observe another case, use `RESULTS_DIR=... python3 scripts/observe.py failover`
 (or `verify`) with the same local fixture. `scripts/storage_usage.py` runs inside
-the read-only audit container; `scripts/resource_report.py` summarizes raw Docker
+the read-only audit container; `make resource-report` summarizes raw Docker
 counters and accounts for counter resets across container restart. No host cloud
 credentials or host filesystem storage paths are used.
 
@@ -584,6 +584,15 @@ Rust disk fixture, multipart fixture and zero-fault Rust lifecycle fixture. The
 historical `saved-report.json` also matched. These checks qualify saved evidence
 reduction, with no fresh native audit, data-plane query or performance result.
 Original measured reports remain unchanged.
+
+`make resource-report REPORT_RESOURCE=results/<fixture>/resources-<run>.jsonl`
+prints saved Docker CPU, memory and block I/O measurements. Replay of nine
+retained journals excluded 12 Docker zero-time samples. This removed spurious
+near-zero CPU utilization and left total CPU time, aggregate memory peaks and
+disk byte totals unchanged. The original reports and journals were preserved.
+A decrease in an advancing sample counts as a counter reset. Several counters
+can reset together. Missing block I/O columns stay unavailable. The replica
+auditor measures native volume allocation separately.
 
 ## Native build-context preparation
 

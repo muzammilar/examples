@@ -1,4 +1,6 @@
 //! Reduce saved S3 witnesses and native proofs; never query or repair storage.
+mod resources;
+
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
@@ -192,10 +194,15 @@ fn summarize(root: &Path) -> Result<Value> {
 }
 fn run() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let [root] = args.as_slice() else {
-        return Err(invalid("Usage: garage-saved-report RESULTS_DIR"));
+    let report = match args.as_slice() {
+        [root] => summarize(Path::new(root))?,
+        [mode, path] if mode == "resources" => resources::report(Path::new(path))?,
+        _ => {
+            return Err(invalid(
+                "Usage: garage-saved-report RESULTS_DIR | resources WINDOW",
+            ));
+        }
     };
-    let report = summarize(Path::new(root))?;
     let mut output = io::stdout().lock();
     serde_json::to_writer_pretty(&mut output, &report).map_err(io::Error::other)?;
     writeln!(output)?;
