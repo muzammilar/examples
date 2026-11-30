@@ -83,8 +83,10 @@ native build dependencies.
 The native cleanup gate checks the fixture index, case metadata hashes and
 complete case inventory before grouping cases by storage volume. Offline replay
 matched four historical cases across two volumes and three current cases on
-one volume. Nine input hashes stayed unchanged. The current compactor fixture
-still cannot qualify for cleanup because its required evidence is missing.
+one volume. The C++ fingerprint and freshness checks reproduced both historical
+volume receipts. Nine index and case hashes stayed unchanged. The current
+compactor fixture still cannot qualify for cleanup because its required evidence
+is missing. No live teardown ran during the migration.
 
 ## Future work / TODO
 

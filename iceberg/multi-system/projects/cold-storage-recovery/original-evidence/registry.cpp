@@ -150,28 +150,34 @@ std::set<fs::path> existing_cases(const Scope &scope) {
   return result;
 }
 
+json case_metadata(const fs::path &path, const json &record,
+                   const Scope &scope) {
+  const auto input = owned(path / "case.json", path);
+  if (!fs::exists(input))
+    throw fs::filesystem_error(
+        "missing indexed case evidence", input,
+        std::make_error_code(std::errc::no_such_file_or_directory));
+  const auto encoded = bytes(input, path);
+  auto metadata = registry_json(encoded);
+  const auto &kind = metadata.at("kind");
+  require(
+      (kind == "iceberg-storage-crash" || kind == "iceberg-compactor-crash") &&
+          metadata.at("project") == scope.project &&
+          metadata.at("run_id") == path.filename().string() &&
+          hash(encoded) == string(record.at("case_sha256")) &&
+          volume(metadata.at("volume")) == volume(record.at("volume")),
+      "indexed case identity/metadata changed");
+  return metadata;
+}
+
 json groups(const Scope &scope, const json &records) {
   auto result = json::array();
   std::map<Volume, std::size_t> positions;
   std::set<fs::path> indexed;
   for (const auto &record : records) {
     const auto path = case_path(record, scope);
-    const auto input = owned(path / "case.json", path);
-    if (!fs::exists(input))
-      throw fs::filesystem_error(
-          "missing indexed case evidence", input,
-          std::make_error_code(std::errc::no_such_file_or_directory));
-    const auto encoded = bytes(input, path);
-    auto metadata = registry_json(encoded);
+    auto metadata = case_metadata(path, record, scope);
     const auto key = volume(metadata.at("volume"));
-    const auto &kind = metadata.at("kind");
-    require((kind == "iceberg-storage-crash" ||
-             kind == "iceberg-compactor-crash") &&
-                metadata.at("project") == scope.project &&
-                metadata.at("run_id") == path.filename().string() &&
-                hash(encoded) == string(record.at("case_sha256")) &&
-                key == volume(record.at("volume")),
-            "indexed case identity/metadata changed");
     indexed.insert(path);
     const auto [position, added] = positions.try_emplace(key, result.size());
     if (added)
@@ -183,6 +189,92 @@ json groups(const Scope &scope, const json &records) {
           "missing or unregistered recovery case; retain storage");
   return result;
 }
+
+json case_files(const fs::path &path, const std::string &id,
+                const json &metadata) {
+  auto files = json::object();
+  const auto add = [&](const fs::path &file) {
+    const auto canonical = owned(file, path);
+    if (!fs::is_regular_file(fs::symlink_status(canonical)))
+      throw std::runtime_error("missing/non-regular evidence file: " +
+                               canonical.string());
+    files[canonical.lexically_relative(path).generic_string()] =
+        digest(canonical, path);
+  };
+  add(path / "case.json");
+  const auto workload = owned(path / ("recovery-" + id), path);
+  if (fs::exists(workload)) {
+    for (const auto &entry : fs::directory_iterator(workload)) {
+      const auto name = entry.path().filename().string();
+      if (name.ends_with(".json") || name.ends_with(".jsonl"))
+        add(entry.path());
+    }
+  }
+  for (const auto *name : {"before-kill.json", "after-kill.json",
+                           "reopened.json", "phases.jsonl"}) {
+    const auto file = owned(path / name, path);
+    if (fs::exists(file))
+      add(file);
+  }
+  if (metadata.at("kind") == "iceberg-compactor-crash") {
+    if (id != "f1b2af24-f6c2-4bd2-8e44-a35392666f23")
+      add(path / "compactor-evidence.json");
+    for (const auto &directory :
+         {path / "maintenance", workload / "observations"}) {
+      const auto source = owned(directory, path);
+      if (fs::exists(source))
+        for (const auto &entry : fs::recursive_directory_iterator(source)) {
+          owned(entry.path(), path);
+          if (entry.is_regular_file())
+            add(entry.path());
+        }
+    }
+  }
+  return files;
+}
+
+json fixture_stamp(const Scope &scope, const json &records, const json &cases) {
+  require(cases.is_array() && !cases.empty(),
+          "expected cases for fixture stamp");
+  std::map<std::string, const json *> by_id;
+  for (const auto &record : records)
+    by_id.emplace(string(record.at("run_id")), &record);
+  std::set<std::string> included;
+  auto hashes = json::object();
+  std::int64_t latest = 0;
+  std::string last;
+  for (const auto &item : cases) {
+    const auto stated = fs::path(string(item));
+    last = stated.filename().string();
+    const auto found = by_id.find(last);
+    require(found != by_id.end() && included.insert(last).second,
+            "fixture stamp references an unregistered or repeated case");
+    const auto &record = *found->second;
+    const auto path = case_path(record, scope);
+    require(path == stated,
+            "fixture stamp case path differs from its registration");
+    const auto metadata = case_metadata(path, record, scope);
+    latest = std::max(latest, integer(metadata.at("created_ns")));
+    hashes["@registration:" + last] = hash(record.dump(-1, ' ', true));
+    auto files = json::object();
+    if (last == "2b463a19-1a8c-43bf-b84d-5a0fa03f5836") {
+      const auto failed = original_evidence(path, scope.project);
+      files = failed.at("artifacts");
+      latest = std::max(latest, integer(failed.at("latest_operation_ns")));
+    } else {
+      files = case_files(path, last, metadata);
+      latest = latest_operation(path, files, latest, true);
+    }
+    require(files.at("case.json") == record.at("case_sha256"),
+            "indexed case metadata changed during stamp");
+    const auto prefix = path.lexically_relative(scope.root);
+    for (auto &[name, digest] : files.items())
+      hashes[(prefix / name).generic_string()] = std::move(digest);
+  }
+  return {{"fingerprint", hash(hashes.dump(-1, ' ', true))},
+          {"latest_operation_ns", latest},
+          {"last_case", last}};
+}
 } // namespace
 
 nlohmann::json check_fixture_registry(const std::filesystem::path &root,
@@ -191,6 +283,8 @@ nlohmann::json check_fixture_registry(const std::filesystem::path &root,
   const auto records = index(selected);
   if (request.at("operation") == "index")
     return records;
+  if (request.at("operation") == "stamp")
+    return fixture_stamp(selected, records, request.at("cases"));
   require(request.at("operation") == "groups",
           "invalid fixture registry operation");
   return groups(selected, records);

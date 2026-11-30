@@ -118,7 +118,7 @@ def results_root():
     return results
 
 
-def fixture_registry(operation):
+def fixture_registry(operation, **fields):
     from compound_archive import run_evidence_checker
 
     return run_evidence_checker(
@@ -127,6 +127,7 @@ def fixture_registry(operation):
             "operation": operation,
             "profile": control.lab.PROFILE,
             "variant": control.lab.VARIANT,
+            **fields,
         },
     )
 
@@ -179,82 +180,8 @@ def cases_by_volume():
     }
 
 
-def event_time(path):
-    # Timestamp is a freshness bound, not the correctness oracle. Raw bytes also enter the fingerprint.
-    try:
-        values = (
-            control.history(path)
-            if path.suffix == ".jsonl"
-            else [json.loads(path.read_text())]
-        )
-    except (ValueError, UnicodeError):
-        return 0  # A malformed witness will separately fail qualification/hash checks.
-    return max(
-        (
-            value[key]
-            for value in values
-            if isinstance(value, dict)
-            for key in ("started_ns", "ended_ns", "utc_ns", "created_ns")
-            if type(value.get(key)) is int
-        ),
-        default=0,
-    )
-
-
 def fixture_stamp(cases):
-    hashes, latest = {}, 0
-    registrations = {value["run_id"]: value for value in index_records()}
-    for case, metadata in cases:
-        registered = json.dumps(
-            registrations[case.name], sort_keys=True, separators=(",", ":")
-        ).encode()
-        hashes["@registration:" + case.name] = hashlib.sha256(registered).hexdigest()
-        latest = max(latest, metadata["created_ns"])
-        if case.name == COMPOUND_ARCHIVE_ID:
-            from compound_archive import fingerprint
-
-            failed = fingerprint(case)
-            hashes.update(failed["files"])
-            latest = max(latest, failed["latest_operation_ns"])
-            continue
-        paths = [case / "case.json"]
-        workload = case / ("recovery-" + case.name)
-        paths += sorted(workload.glob("*.json")) + sorted(workload.glob("*.jsonl"))
-        for name in (
-            "before-kill.json",
-            "after-kill.json",
-            "reopened.json",
-            "phases.jsonl",
-        ):
-            if (case / name).exists():
-                paths.append(case / name)
-        if metadata["kind"] == "iceberg-compactor-crash":
-            if case.name != PREFAULT_ARCHIVE_ID:
-                paths.append(case / "compactor-evidence.json")
-            for directory in (case / "maintenance", workload / "observations"):
-                paths += sorted(path for path in directory.rglob("*") if path.is_file())
-        for path in paths:
-            regular(path, case)
-            hashes[str(path.relative_to(control.ROOT))] = digest(path)
-            if path.name == "phases.jsonl":
-                latest = max(
-                    [
-                        latest,
-                        *(
-                            row["host_ns"]
-                            for row in control.history(path)
-                            if row["phase"] in {"fault", "recovery"}
-                        ),
-                    ],
-                )
-            else:
-                latest = max(latest, event_time(path))
-    body = json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode()
-    return {
-        "fingerprint": hashlib.sha256(body).hexdigest(),
-        "latest_operation_ns": latest,
-        "last_case": cases[-1][0].name,
-    }
+    return fixture_registry("stamp", cases=[str(path) for path, _ in cases])
 
 
 def add_artifact(manifest, path, case):

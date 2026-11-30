@@ -24,8 +24,8 @@ void require_stopped_process(const nlohmann::json &record);
 nlohmann::json inventory(const std::filesystem::path &case_path,
                          std::string_view excluded = "compound-archives");
 std::int64_t latest_operation(const std::filesystem::path &case_path,
-                              const nlohmann::json &files,
-                              std::int64_t initial);
+                              const nlohmann::json &files, std::int64_t initial,
+                              bool fixture_timestamps = false);
 nlohmann::json failed_preservation(const std::filesystem::path &case_path,
                                    const nlohmann::json &request);
 nlohmann::json check_native_versions(const std::filesystem::path &case_path,

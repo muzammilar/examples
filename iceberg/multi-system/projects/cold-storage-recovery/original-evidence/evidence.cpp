@@ -73,28 +73,43 @@ void require_stopped_process(const nlohmann::json &record) {
 }
 namespace {
 std::int64_t event_time(const fs::path &path, const fs::path &root,
-                        const json &files) {
+                        const json &files, bool phase_times) {
   const auto data = bound_bytes(path, root, files);
   try {
-    json values = json::array();
+    std::int64_t latest = 0;
+    const auto observe = [&](const json &value) {
+      if (phase_times) {
+        const auto phase = string(value.at("phase"));
+        if (phase == "fault" || phase == "recovery")
+          latest = std::max(latest, integer(value.at("host_ns")));
+      } else if (value.is_object()) {
+        for (const auto key :
+             {"started_ns", "ended_ns", "utc_ns", "created_ns"})
+          if (value.contains(key) && value.at(key).is_number_integer())
+            latest = std::max(latest, integer(value.at(key)));
+      }
+    };
     if (path.extension() == ".jsonl") {
       const auto end = data.rfind('\n');
       if (end == data.npos)
         return 0;
       std::istringstream rows(data.substr(0, end + 1));
-      for (std::string row; std::getline(rows, row);)
-        values.push_back(json::parse(row));
-    } else
-      values.push_back(json::parse(data));
-    std::int64_t latest = 0;
-    for (const auto &value : values)
-      if (value.is_object())
-        for (const auto key :
-             {"started_ns", "ended_ns", "utc_ns", "created_ns"})
-          if (value.contains(key) && value.at(key).is_number_integer())
-            latest = std::max(latest, integer(value.at(key)));
+      for (std::string row; std::getline(rows, row);) {
+        if (row.find('\0') != row.npos) {
+          require(!phase_times, "NUL in fixture phase journal");
+          return 0;
+        }
+        observe(json::parse(row));
+      }
+    } else {
+      if (data.find('\0') != data.npos || data.starts_with("\xef\xbb\xbf"))
+        return 0;
+      observe(json::parse(data));
+    }
     return latest;
   } catch (const json::exception &) {
+    if (phase_times)
+      throw;
     return 0;
   }
 }
@@ -121,12 +136,25 @@ json inventory(const fs::path &case_path, std::string_view excluded) {
   return files;
 }
 std::int64_t latest_operation(const fs::path &case_path, const json &files,
-                              std::int64_t latest) {
+                              std::int64_t latest, bool fixture_timestamps) {
   for (const auto &[name, unused] : files.items()) {
     (void)unused;
     const fs::path path(name);
-    if (path.extension() == ".json" || path.extension() == ".jsonl")
-      latest = std::max(latest, event_time(case_path / path, case_path, files));
+    if (path.extension() != ".json" && path.extension() != ".jsonl") {
+      if (!fixture_timestamps)
+        continue;
+      // Maintenance logs may contain JSON. Ordinary text and binary output
+      // are already bound by the fingerprint.
+      std::ifstream input(owned(case_path / path, case_path), std::ios::binary);
+      require(bool(input), "cannot read hashed maintenance artifact");
+      input >> std::ws;
+      if (input.peek() != '{')
+        continue;
+    }
+    latest =
+        std::max(latest, event_time(case_path / path, case_path, files,
+                                    fixture_timestamps &&
+                                        path.filename() == "phases.jsonl"));
   }
   return latest;
 }

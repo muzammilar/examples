@@ -626,6 +626,19 @@ class EvidenceGates(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "NUL in fixture registry"):
             cleanup.cases_by_volume()
 
+    def test_invalid_timestamps_still_change_fingerprint_without_moving_cutoff(self):
+        workload = self.case / ("recovery-" + self.case.name)
+        for suffix, value in (
+            (".json", b'{"ended_ns":999999}\0garbage'),
+            (".json", b'\xef\xbb\xbf{"ended_ns":999999}'),
+            (".jsonl", b'{"ended_ns":999999}\0garbage\n'),
+        ):
+            with self.subTest(suffix=suffix, value=value):
+                (workload / ("diagnostic" + suffix)).write_bytes(value)
+                current = cleanup.fixture_stamp([(self.case, self.metadata)])
+                self.assertNotEqual(current["fingerprint"], self.stamp["fingerprint"])
+                self.assertEqual(current["latest_operation_ns"], self.stamp["latest_operation_ns"])
+
     def test_closed_fixture_checks_are_offline(self):
         checked = cleanup.check_histories()
         directory = self.root / "results/lifecycle" / OTHER
@@ -1092,28 +1105,13 @@ class CompoundDispatchTests(unittest.TestCase):
             case, {"fingerprint": "p"}, require_fresh=True
         )
 
-    def test_failed_fingerprint_never_reads_uncompleted_compactor_evidence(self):
-        case = control.ROOT / "results/production" / cleanup.COMPOUND_ARCHIVE_ID
-        with (
-            patch.object(
-                cleanup, "index_records", return_value=[{"run_id": case.name}]
-            ),
-            patch(
-                "compound_archive.fingerprint",
-                return_value={
-                    "files": {"actual-failed-observation": "a" * 64},
-                    "latest_operation_ns": 42,
-                },
-            ),
-            patch.object(
-                cleanup,
-                "digest",
-                side_effect=AssertionError("no invented final artifact"),
-            ),
-        ):
-            stamp = cleanup.fixture_stamp([(case, {"created_ns": 1})])
-        self.assertEqual(stamp["latest_operation_ns"], 42)
-        self.assertEqual(stamp["last_case"], case.name)
+    def test_failed_fingerprint_requires_original_failure_at_its_pinned_id(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            with patch.object(control, "ROOT", root):
+                case, metadata = fixture(root, cleanup.COMPOUND_ARCHIVE_ID)
+                with self.assertRaisesRegex(RuntimeError, "original failed case identity"):
+                    cleanup.fixture_stamp([(case, metadata)])
 
     def verify(self, failure=None):
         case = control.ROOT / "results/production" / cleanup.COMPOUND_ARCHIVE_ID
