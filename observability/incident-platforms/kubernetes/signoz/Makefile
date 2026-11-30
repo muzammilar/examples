@@ -34,3 +34,5 @@ kind-down:
 .PHONY: readiness-control
 readiness-control:
 	$(PYTHON) scripts/bootstrap.py --admission-control
+
+include ../deployment-tools/case-report.mk

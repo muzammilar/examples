@@ -30,3 +30,5 @@ down:
 	$(PYTHON) scripts/kind_lifecycle.py down
 kind-down:
 	$(PYTHON) scripts/kind_lifecycle.py kind-down
+
+include ../deployment-tools/case-report.mk

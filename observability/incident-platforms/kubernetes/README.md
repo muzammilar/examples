@@ -20,3 +20,22 @@ one retained-storage recovery, not a full HA or performance matrix.
 exposed through local links. It owns no shared cluster, state or generated files.
 Each example builds independently. Completed deployments get their own README,
 curated reports and commit; unfinished skeletons are not execution evidence.
+
+## Replay a saved case
+
+From the platform directory, run `make report CASE=<case-id>` with Rust 1.98+ and
+Cargo. It prints JSON to stdout. The reports under `reports/` are the original
+qualification artifacts. The replay reads present journals and reports, which
+can include later captures. `make check-report` runs the same offline controls
+as `make check`.
+
+The Rust command reproduced all 12 current Python replays and kept every saved
+case verdict. Four case summaries match the historical report before lab-level
+metadata fallback notes are included. SigNoz `39e7b431` and `6008e6d7` match in
+full. Grafana `757bad44` and `824abdc9` only gain metadata fallback notes.
+
+| Platform | Other historical case differences on replay |
+|---|---|
+| ClickStack | `711ea148`, `7bb22df4` and `a0ef9e2f` include 1, 2 and 3 additional readbacks. The latter two add metadata fallback notes. |
+| OpenObserve | `4ee5362b`, `8224a074` and `ce14ba6c` compact the first readback with its path and hash and include 2, 1 and 5 later readbacks. The original readback moves to the second cut for `8224a074` and the fourth for `ce14ba6c` under the current file timestamps. All add fallback notes. `4ee5362b` and `ce14ba6c` also read newer lab-level environment fields. |
+| SigNoz | `8d33bbfa` and `ffc1287e` each include 2 additional readbacks. |

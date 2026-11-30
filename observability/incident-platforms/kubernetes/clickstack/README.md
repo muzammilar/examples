@@ -7,7 +7,8 @@ also passed. This is not full HA or operator qualification.
 
 ## Quick start
 
-Requires local Docker Desktop, kind 0.33.0, kubectl, Helm and Python 3.13.
+Requires local Docker Desktop, kind 0.33.0, kubectl, Helm, Python 3.13 and
+Rust 1.98+ with Cargo for the case report controls.
 
 1. `make kind-up` — build local workload and create owned kind cluster/context.
 2. `make up` — install the pinned deployment and seed a small control once.
