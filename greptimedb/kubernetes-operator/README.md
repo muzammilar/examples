@@ -23,6 +23,15 @@ The cluster is `greptime-operator`, its explicit context is
 The Makefile exports that file before kind creation. Every kubectl/Helm command
 specifies the context. No user default context is selected or changed.
 
+`make check-controls` checks the Rust write-journal gates on the host. The
+recovery tests use them to count live acknowledged batches, check the WAL
+quorum-loss grace window and reconcile final counts with independent readback.
+Replay matched 94 progress windows and 25 operation reports covering 8,442
+acknowledged batches. All 97 selected input hashes, including three failed
+records, stayed unchanged. Archived injection clocks were reconstructed from
+recorded ACK times and delays. The new controller records the operation and WAL
+stop clocks directly. No fresh kind fault ran for this port.
+
 ## Topology and resources
 
 | Component | Version / configuration | Per-container limits |

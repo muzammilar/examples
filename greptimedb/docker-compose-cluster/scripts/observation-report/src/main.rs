@@ -6,6 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 
+mod acknowledgements;
 mod disruption;
 mod operator;
 mod region;
@@ -235,17 +236,44 @@ impl Phase {
     }
 }
 
+enum JournalTail {
+    Parse,
+    Ignore,
+    RequireNewline,
+}
+
 fn replay<T: DeserializeOwned>(
     path: &Path,
+    tail: JournalTail,
     mut observe: impl FnMut(T) -> Result<()>,
 ) -> Result<usize> {
     if !fs::symlink_metadata(path)?.is_file() {
         return Err(format!("expected a regular journal: {}", path.display()).into());
     }
+    let mut reader = BufReader::new(File::open(path)?);
+    let mut line = String::new();
     let mut count = 0;
-    for line in BufReader::new(File::open(path)?).lines() {
+    loop {
+        line.clear();
+        if reader.read_line(&mut line)? == 0 {
+            break;
+        }
+        if !line.ends_with('\n') {
+            match tail {
+                JournalTail::Ignore => break,
+                JournalTail::RequireNewline => {
+                    return Err(format!(
+                        "{}:{}: incomplete journal record",
+                        path.display(),
+                        count + 1
+                    )
+                    .into());
+                }
+                JournalTail::Parse => {}
+            }
+        }
         count += 1;
-        let parsed = (|| observe(serde_json::from_str(&line?)?))();
+        let parsed = (|| observe(serde_json::from_str(&line)?))();
         parsed.map_err(|error| format!("{}:{count}: {error}", path.display()))?;
     }
     Ok(count)
@@ -254,14 +282,14 @@ fn replay<T: DeserializeOwned>(
 fn summarize(writer: &Path, reader: &Path, bounds: Bounds) -> Result<Value> {
     let timeline = Timeline::new(&bounds)?;
     let mut metrics: Vec<_> = timeline.marks.iter().map(|_| Phase::default()).collect();
-    replay(writer, |event: WriteEvent| {
+    replay(writer, JournalTail::Parse, |event: WriteEvent| {
         if event.stage == "ack" || event.stage == "ambiguous" {
             let phase = timeline.phase(&event.at)?;
             metrics[phase].write(event)?;
         }
         Ok(())
     })?;
-    let count = replay(reader, |event: ReadEvent| {
+    let count = replay(reader, JournalTail::Parse, |event: ReadEvent| {
         let phase = timeline.phase(&event.at)?;
         metrics[phase].read(event)
     })?;
@@ -287,8 +315,17 @@ fn summarize(writer: &Path, reader: &Path, bounds: Bounds) -> Result<Value> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if let [flag] = args.as_slice()
+        && flag == "--phase-protocol"
+    {
+        writeln!(io::stdout().lock(), "writer-reader-phase-report/1")?;
+        return Ok(());
+    }
     if let [flag, mode] = args.as_slice()
-        && (flag == "--operator-state" || flag == "--region-state" || flag == "--disruption-state")
+        && (flag == "--operator-state"
+            || flag == "--region-state"
+            || flag == "--disruption-state"
+            || flag == "--acknowledgements")
     {
         use std::io::Read;
         let mut body = Vec::new();
@@ -305,8 +342,10 @@ fn main() -> Result<()> {
             json!(operator::evaluate(mode, request)?)
         } else if flag == "--region-state" {
             region::evaluate(mode, request)?
-        } else {
+        } else if flag == "--disruption-state" {
             disruption::evaluate(mode, request)?
+        } else {
+            acknowledgements::evaluate(mode, request)?
         };
         let mut stdout = io::stdout().lock();
         serde_json::to_writer(&mut stdout, &result)?;

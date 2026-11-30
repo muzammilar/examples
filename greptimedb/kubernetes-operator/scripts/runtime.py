@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from operator_state import evaluate
+from operator_state import evaluate, request
 
 KUBE = ["kubectl", "--context", "kind-greptime-operator", "--namespace", "greptime-lab"]
 ROOT = Path("results")
@@ -40,19 +40,25 @@ def wait_progress(case, load, after=None, timeout=300):
     while time.monotonic() < end:
         if load.poll() is not None:
             raise RuntimeError("producer exited before recovery progress")
-        acks = [
-            r
-            for r in records(case)
-            if r["stage"] == "ack"
-            and (
-                after is None
-                or datetime.fromisoformat(r["at"].replace("Z", "+00:00")) > after
-            )
-        ]
+        acks = acknowledgement_state("after", case, at=after)
         if len(acks) >= 3:
+            if load.poll() is not None:
+                raise RuntimeError("producer exited before recovery progress")
             return acks
         time.sleep(1)
     raise RuntimeError("no three new acknowledged batches before recovery deadline")
+
+
+def acknowledgement_state(mode, case, *, at=None, **fields):
+    return request(
+        "--acknowledgements",
+        mode,
+        {
+            "journal": str(ROOT.absolute() / ("fault-" + case + ".jsonl")),
+            "at": None if at is None else at.isoformat(),
+            **fields,
+        },
+    )
 
 
 def now():

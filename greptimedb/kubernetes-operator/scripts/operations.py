@@ -1,6 +1,5 @@
 """Operator reconciliation, resizing, rolling maintenance and worker recovery."""
 
-from datetime import datetime
 import json
 import subprocess
 import sys
@@ -11,11 +10,11 @@ from live_observer import LiveObserver
 from runtime import (
     KUBE,
     ROOT,
+    acknowledgement_state,
     kubectl,
     now,
     pods,
     query,
-    records,
     wait_cluster,
     wait_progress,
 )
@@ -114,20 +113,15 @@ try:
             ["docker", "stop", "--timeout", "0", *wal_targets], check=True, timeout=60
         )
         stopped_at = now()
+        details["wal_stopped_at"] = stopped_at.isoformat()
         time.sleep(30)
         # Allow in-flight pre-fault completions ten seconds, then demand that a
         # minority cannot acknowledge new remote-WAL commits.
-        minority_acks = [
-            r
-            for r in records(case)
-            if r["stage"] == "ack"
-            and datetime.fromisoformat(r["at"].replace("Z", "+00:00")).timestamp()
-            > stopped_at.timestamp() + 10
-        ]
-        details["acknowledged_rows_after_10s_grace_with_two_brokers_down"] = sum(
-            r["count"] for r in minority_acks
+        minority_rows = acknowledgement_state("wal-minority", case, at=stopped_at)
+        details["acknowledged_rows_after_10s_grace_with_two_brokers_down"] = (
+            minority_rows
         )
-        if minority_acks:
+        if minority_rows:
             raise RuntimeError("minority WAL unexpectedly acknowledged writes")
         if load.poll() is not None:
             raise RuntimeError("producer exited during quorum loss")
@@ -374,25 +368,23 @@ try:
         "exec", "client", "--", "env", "FAULT_CASE=" + case, "client", "verify-fault"
     )
     kubectl("exec", "client", "--", "client", "verify")
-    acks = [r for r in records(case) if r["stage"] == "ack"]
+    reconciliation = json.loads(
+        (ROOT / ("fault-" + case + "-reconciliation.json")).read_text()
+    )
+    receipt = acknowledgement_state(
+        "final", case, at=injected, reconciliation=reconciliation
+    )
     details.update(
         case=case,
+        operation_started_at=injected.isoformat(),
         observations=observations,
         recovery_seconds=recovered,
         final_verified_seconds=time.monotonic() - begin,
-        acknowledged_rows=sum(r["count"] for r in acks),
-        first_ack_after_injection_seconds=next(
-            (now_ack - injected).total_seconds()
-            for r in acks
-            if (now_ack := datetime.fromisoformat(r["at"].replace("Z", "+00:00")))
-            >= injected
-        ),
-        reconciliation=json.loads(
-            (ROOT / ("fault-" + case + "-reconciliation.json")).read_text()
-        ),
+        reconciliation=reconciliation,
         regions=query(
             "SELECT table_name,region_id,peer_id,status FROM information_schema.region_peers"
         ),
+        **receipt,
     )
     (ROOT / (case + "-result.json")).write_text(json.dumps(details, indent=2) + "\n")
 except Exception as error:
