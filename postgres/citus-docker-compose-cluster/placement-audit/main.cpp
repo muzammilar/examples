@@ -160,9 +160,13 @@ void complete(const json &request) {
   auto check = [&](const std::string &node, int group) {
     need(copies.contains(node), "missing physical verification copy");
     const auto &copy = copies.at(node);
-    need(copy.at("expected_group").is_number_integer() &&
-             copy.at("expected_group") == group,
-         "physical verifier report belongs to another group");
+    const auto &observed = copy.at("expected_group");
+    const bool matches =
+        group < 0 ? observed.type() == json::value_t::number_integer &&
+                        observed.get<std::int64_t>() == group
+                  : observed.is_number_unsigned() &&
+                        observed.get<Id>() == static_cast<Id>(group);
+    need(matches, "physical verifier report belongs to another group");
     for (const auto *field :
          {"missing_acknowledged", "wrong_values", "wrong_shard",
           "unexpected_rows", "duplicate_ids", "partial_transactions"})

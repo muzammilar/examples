@@ -152,6 +152,7 @@ class PlacementEvidence(unittest.TestCase):
             "metadata",
             "missing-copy",
             "wrong-copy-group",
+            "unsigned-router-group",
             "wrong-shard",
             "ownership",
         ):
@@ -164,6 +165,8 @@ class PlacementEvidence(unittest.TestCase):
                 del report["copies"]["s1n2"]
             elif kind == "wrong-copy-group":
                 report["copies"]["s1n0"]["expected_group"] = 2
+            elif kind == "unsigned-router-group":
+                report["copies"]["router"]["expected_group"] = 2**64 - 1
             elif kind == "wrong-shard":
                 report["copies"]["s1n0"]["wrong_shard"] = 1
             else:
