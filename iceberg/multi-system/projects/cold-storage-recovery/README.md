@@ -80,9 +80,10 @@ source, actor and audit evidence, and rechecks every used hash before returning.
 Unrelated future archives are not read. The dedicated controls retain all eleven
 original prefault negative cases and test native bridge failures and unrelated files.
 
-Python continues to validate independent restored readback and full exported bodies,
-native versions and storage proofs, enforce fresh native fencing and publish
-preservation receipts. Original operational failures remain failed;
-passing this offline checker establishes neither recovery availability nor a new
-performance or durability result. The parent Make targets build the checker
-before history verification, compound archival or fixture teardown.
+The C++ verifier checks witness and export hashes, native engine versions,
+snapshot identity and storage measurements against the saved full-body proofs.
+The Python controller checks independent restored readback and fresh native
+fencing, then publishes preservation receipts. Replay matched nine qualifying
+verifications and all 184 of their artifact references. Four diagnostic
+verifications retained their rejection. The parent Make targets build the
+checker before history verification, compound archival or fixture teardown.

@@ -9,6 +9,7 @@
 namespace compound {
 std::string_view source_sha256();
 std::string_view preservation_source_sha256();
+std::string_view verification_source_sha256();
 void require_stopped_process(const nlohmann::json &record);
 nlohmann::json inventory(const std::filesystem::path &case_path,
                          std::string_view excluded = "compound-archives");
@@ -17,6 +18,10 @@ std::int64_t latest_operation(const std::filesystem::path &case_path,
                               std::int64_t initial);
 nlohmann::json failed_preservation(const std::filesystem::path &case_path,
                                    const nlohmann::json &request);
+nlohmann::json check_native_versions(const std::filesystem::path &case_path,
+                                     const nlohmann::json &request);
+nlohmann::json check_verification(const std::filesystem::path &case_path,
+                                  const nlohmann::json &request);
 nlohmann::json seal(const std::filesystem::path &case_path,
                     const std::string &relative, const std::string &checksum,
                     std::size_t count, const nlohmann::json &files,

@@ -6,7 +6,6 @@ import argparse
 import fcntl
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import re
@@ -220,21 +219,6 @@ def cases_by_volume():
     return groups
 
 
-def witness_names(config):
-    if config["writers"] != 2 or config["readers"] != 2:
-        raise RuntimeError("unexpected actor topology in fixture")
-    actors = [
-        f"{kind}-{number:03d}" for kind in ("writer", "reader") for number in range(2)
-    ]
-    journals = {
-        "bootstrap.jsonl",
-        "seed.jsonl",
-        "seed-checks.jsonl",
-        *(actor + ".jsonl" for actor in actors),
-    }
-    return actors, journals | {"config.json", "seed-complete.json"}
-
-
 def event_time(path):
     # Timestamp is a freshness bound, not the correctness oracle. Raw bytes also enter the fingerprint.
     try:
@@ -404,212 +388,42 @@ def check_clients(
         raise RuntimeError("missing original seed/verification client proof")
 
 
+def _checked_evidence(mode, case, manifest, **request):
+    from compound_archive import run_evidence_checker
+
+    result = run_evidence_checker([mode, str(Path(case).absolute())], request=request)
+    manifest.update(result["artifacts"])
+    return result
+
+
 def check_native_versions(directory, proof, storage, metadata, manifest, case):
-    reference = proof.get("native_versions")
-    if "native_versions" not in proof and "native_versions" not in storage:
-        if "duckdb_version" not in metadata:
-            return  # Historical proofs predate explicit native-version evidence.
-        raise RuntimeError("native version evidence is required")
-    if (
-        not isinstance(reference, dict)
-        or set(reference) != {"file", "sha256"}
-        or reference != storage.get("native_versions")
-        or reference["file"] != "native-versions.json"
-    ):
-        raise RuntimeError("native version references differ")
-    path = regular(directory / "native-versions.json", case)
-    if digest(path) != reference["sha256"]:
-        raise RuntimeError("native version evidence changed")
-    versions = load(path, case)
-    bindings = {"v2.0.1": "v2.20000.0", "v1.5.5": "v2.10505.0"}
-    engine, platform = versions.get("engine"), versions.get("platform")
+    def version_reference(record):
+        if "native_versions" in record:
+            return {"native_versions": record["native_versions"]}
+        return {}
 
-    def matches(value, pattern):
-        return isinstance(value, str) and re.fullmatch(pattern, value)
-
-    if (
-        not isinstance(engine, str)
-        or engine not in bindings
-        or versions.get("duckdb_go_version") != bindings[engine]
-        or not matches(platform, r"[a-z0-9_]+")
-        or not matches(versions.get("lab_binary_sha256"), r"[0-9a-f]{64}")
-    ):
-        raise RuntimeError("invalid native engine/binding identity")
-    extensions = versions.get("extensions")
-    if (
-        not isinstance(extensions, list)
-        or len(extensions) != 3
-        or any(not isinstance(item, dict) for item in extensions)
-        or any(
-            item.get("name") not in ("avro", "httpfs", "iceberg") for item in extensions
-        )
-        or sorted(item.get("name", "") for item in extensions)
-        != ["avro", "httpfs", "iceberg"]
-    ):
-        raise RuntimeError("invalid native extension set")
-    prefix = f"/opt/duckdb/extensions/{engine}/{platform}/"
-    for item in extensions:
-        if (
-            not matches(item.get("version"), r"[0-9a-f]+")
-            or not matches(item.get("sha256"), r"[0-9a-f]{64}")
-            or item.get("installed") is not True
-            or type(item.get("loaded")) is not bool
-            or item.get("install_path") != prefix + item["name"] + ".duckdb_extension"
-        ):
-            raise RuntimeError("invalid native extension identity/path")
-    add_artifact(manifest, path, case)
+    _checked_evidence(
+        "--check-native-versions",
+        case,
+        manifest,
+        directory=str(Path(directory).absolute().relative_to(Path(case).absolute())),
+        proof=version_reference(proof),
+        storage=version_reference(storage),
+        require_versions="duckdb_version" in metadata,
+    )
 
 
 def check_verification(case, reference, metadata, manifest, newest_ns):
-    workload = case / ("recovery-" + case.name)
-    identifier = valid_uuid(reference["verification_id"])
-    directory = regular(workload / "verifications" / identifier, case)
-    proof = load(directory / "verified.json", case)
-    if digest(directory / "verified.json") != reference["verification_sha256"]:
-        raise RuntimeError("verification evidence changed")
-    if (
-        not all(
-            proof[key] is True
-            for key in (
-                "passed",
-                "qualified",
-                "integrity_passed",
-                "actor_lifecycle_passed",
-                "strict_mutation_history_passed",
-                "reader_contract_passed",
-            )
-        )
-        or proof["diagnostic"]
-        or proof["qualification_issues"]
-    ):
-        raise RuntimeError(
-            "failed or diagnostic verification cannot authorize teardown"
-        )
-    config = load(workload / "config.json", case)
-    checksum = digest(workload / "config.json")
-    if (
-        config["version"] != 1
-        or config["run_id"] != case.name
-        or config["table"] != "recovery_" + uuid.UUID(case.name).hex
-        or proof["run_id"] != case.name
-        or proof["verification_id"] != identifier
-        or proof["config_sha256"] != checksum
-    ):
-        raise RuntimeError("verification/config identity mismatch")
-    actors, expected = witness_names(config)
-    actual = {path.name for path in workload.glob("*.jsonl")} | {
-        "config.json",
-        "seed-complete.json",
-    }
-    if actual != expected or set(proof["history_sha256"]) != expected:
-        raise RuntimeError("witness file set changed")
-    for name in expected:
-        path = workload / name
-        if digest(regular(path, case)) != proof["history_sha256"][name]:
-            raise RuntimeError("witness bytes changed: " + name)
-        add_artifact(manifest, path, case)
-    seed = load(workload / "seed-complete.json", case)
-    if (
-        seed["run_id"] != case.name
-        or seed["config_sha256"] != checksum
-        or seed["rows"] != config["seed_rows"]
-    ):
-        raise RuntimeError("seed completion identity differs")
-    if {path.name for path in workload.glob("*-ended.json")} != {
-        actor + "-ended.json" for actor in actors
-    }:
-        raise RuntimeError("actor completion file set changed")
-    for actor in actors:
-        path = workload / (actor + "-ended.json")
-        ended = load(path, case)
-        if (
-            ended["run_id"] != case.name
-            or ended["config_sha256"] != checksum
-            or ended["clean_shutdown"] is not True
-        ):
-            raise RuntimeError("actor completion identity/clean shutdown differs")
-        if actor.startswith("reader") and ended["engine"] != (
-            "duckdb" if actor == "reader-000" else "clickhouse"
-        ):
-            raise RuntimeError("reader completion engine differs")
-        add_artifact(manifest, path, case)
-    invocation = load(directory / "invocation.json", case)
-    if (
-        invocation["run_id"] != case.name
-        or invocation["verification_id"] != identifier
-        or invocation["config_sha256"] != checksum
-        or invocation["diagnostic"]
-    ):
-        raise RuntimeError("verification invocation identity differs")
-    if proof["utc_ns"] < newest_ns:
-        raise RuntimeError("stale verification predates latest fixture operation")
-    if set(proof["exports"]) != {"duckdb", "clickhouse"}:
-        raise RuntimeError("both engines require complete exports")
-    for engine, exported in proof["exports"].items():
-        if (
-            exported["run_id"] != case.name
-            or exported["verification_id"] != identifier
-            or exported["config_sha256"] != checksum
-            or exported["csv_file"] != engine + "-rows.csv"
-        ):
-            raise RuntimeError("export identity differs")
-        engine_proof = directory / (engine + "-proof.json")
-        if (
-            load(engine_proof, case) != exported
-            or digest(directory / exported["csv_file"]) != exported["csv_sha256"]
-        ):
-            raise RuntimeError("full-body CSV/proof changed")
-        add_artifact(manifest, engine_proof, case)
-        add_artifact(manifest, directory / exported["csv_file"], case)
-    if proof["exports"]["duckdb"]["proof"] != proof["exports"]["clickhouse"]["proof"]:
-        raise RuntimeError("full-engine body proofs differ")
-    storage_ref = proof["storage_metrics"]
-    storage_path = directory / "storage-metrics.json"
-    if (
-        storage_ref["file"] != storage_path.name
-        or storage_ref["snapshot"] != proof["snapshot"]
-        or digest(regular(storage_path, case)) != storage_ref["sha256"]
-    ):
-        raise RuntimeError("native storage measurement evidence changed")
-    storage = load(storage_path, case)
-    if (
-        storage["passed"] is not True
-        or storage["run_id"] != case.name
-        or storage["verification_id"] != identifier
-        or storage["config_sha256"] != checksum
-        or storage["snapshot"] != proof["snapshot"]
-    ):
-        raise RuntimeError("native storage measurement identity differs")
-    check_native_versions(directory, proof, storage, metadata, manifest, case)
-    totals = storage["totals"]
-    ratio = storage["encoded_parquet_chunk_compression_ratio"]
-    if (
-        any(
-            type(totals[key]) is not int or totals[key] <= 0
-            for key in (
-                "files",
-                "rows",
-                "file_bytes",
-                "column_chunks",
-                "compressed_chunk_bytes",
-                "uncompressed_chunk_bytes",
-            )
-        )
-        or totals["files"] != len(storage["files"])
-        or totals["rows"] != proof["exports"]["duckdb"]["proof"]["rows_verified"]
-        or not isinstance(ratio, (int, float))
-        or not math.isfinite(ratio)
-        or not math.isclose(
-            ratio,
-            totals["uncompressed_chunk_bytes"] / totals["compressed_chunk_bytes"],
-            rel_tol=1e-12,
-        )
-    ):
-        raise RuntimeError("invalid native storage measurement totals/ratio")
-    add_artifact(manifest, storage_path, case)
-    for path in (directory / "verified.json", directory / "invocation.json"):
-        add_artifact(manifest, path, case)
-    return proof
+    return _checked_evidence(
+        "--check-verification",
+        case,
+        manifest,
+        verification_id=valid_uuid(reference["verification_id"]),
+        verification_sha256=reference["verification_sha256"],
+        table="recovery_" + uuid.UUID(case.name).hex,
+        require_versions="duckdb_version" in metadata,
+        newest_ns=newest_ns,
+    )["proof"]
 
 
 def base_record(case):

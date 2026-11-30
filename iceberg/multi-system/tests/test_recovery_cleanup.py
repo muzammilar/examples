@@ -19,6 +19,12 @@ RUN = "8be792ce-d8dc-47d8-a65d-3ca3774d7c1e"
 OTHER = "e99e83e8-8646-428c-ae53-cfc6f940a333"
 THIRD = "79b27e0a-d690-489a-900d-d06917e0f5da"
 VERIFY = "af8047d7-861c-43af-9a72-f6ae18a4d228"
+ACTORS = ("writer-000", "writer-001", "reader-000", "reader-001")
+WITNESS_FILES = {
+    "bootstrap.jsonl", "seed.jsonl", "seed-checks.jsonl", "config.json",
+    "seed-complete.json", *(actor + ".jsonl" for actor in ACTORS),
+}
+
 
 
 def write(path, value):
@@ -32,11 +38,9 @@ def sha(path):
 
 def write_verification(case, identifier, utc):
     workload = case / ("recovery-" + case.name)
-    cfg = json.loads((workload / "config.json").read_text())
     checksum = sha(workload / "config.json")
     directory = workload / "verifications" / identifier
     directory.mkdir(parents=True)
-    _, names = cleanup.witness_names(cfg)
     body_proof = {
         "rows_verified": 10,
         "acknowledged_rows": 10,
@@ -87,7 +91,7 @@ def write_verification(case, identifier, utc):
         diagnostic=False,
         qualification_issues=[],
         utc_ns=utc,
-        history_sha256={name: sha(workload / name) for name in names},
+        history_sha256={name: sha(workload / name) for name in WITNESS_FILES},
         exports=exports,
         snapshot={"table_uuid": "native-" + case.name},
     )
@@ -169,8 +173,8 @@ def fixture(root, identifier=RUN, created=10):
     }
     write(workload / "config.json", cfg)
     checksum = sha(workload / "config.json")
-    actors, names = cleanup.witness_names(cfg)
-    for name in names:
+    actors = ACTORS
+    for name in WITNESS_FILES:
         if name.endswith(".jsonl"):
             (workload / name).write_text(
                 json.dumps({"run_id": identifier, "utc_ns": created + 2}) + "\n"
@@ -507,6 +511,31 @@ class EvidenceGates(unittest.TestCase):
             RuntimeError, "storage measurement evidence changed"
         ):
             cleanup.check_case(self.case, self.stamp)
+
+    def test_snapshot_identity_cannot_round_to_a_different_integer(self):
+        directory = self.case / ("recovery-" + RUN) / "verifications" / VERIFY
+        verified = directory / "verified.json"
+        stored = directory / "storage-metrics.json"
+        proof = json.loads(verified.read_text())
+        storage = json.loads(stored.read_text())
+        proof["qualification_issues"] = None
+        snapshot = {"snapshot_id": 9007199254740993}
+        proof["snapshot"] = snapshot
+        proof["storage_metrics"]["snapshot"] = snapshot
+
+        def reference():
+            write(stored, storage)
+            proof["storage_metrics"]["sha256"] = sha(stored)
+            write(verified, proof)
+            return {"verification_id": VERIFY, "verification_sha256": sha(verified)}
+
+        storage["snapshot"] = snapshot
+        cleanup.check_verification(self.case, reference(), self.metadata, {}, 0)
+        storage["snapshot"] = {"snapshot_id": float(snapshot["snapshot_id"])}
+        manifest = {}
+        with self.assertRaisesRegex(RuntimeError, "storage measurement identity differs"):
+            cleanup.check_verification(self.case, reference(), self.metadata, manifest, 0)
+        self.assertEqual(manifest, {})
 
     def test_stale_original_requires_new_receipt_after_later_fixture(self):
         newer = fixture(self.root, OTHER, created=2000)
