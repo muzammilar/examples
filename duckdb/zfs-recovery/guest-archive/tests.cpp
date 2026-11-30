@@ -1,4 +1,5 @@
 #include "archive.hpp"
+#include "source_receipt.hpp"
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
@@ -121,6 +122,28 @@ void verify_readonly_spill(const fs::path &root, const fs::path &source) {
 }
 
 int main(int argc, char **argv) {
+  if (argc == 2 && std::string_view(argv[1]) == "--source-receipt") {
+    const auto compiled_receipt = archive_guest::compiled_source_receipt();
+    if (compiled_receipt != archive_guest::source_sha256_json) {
+      std::cerr << "Archive test and library build inputs differ\n";
+      return 1;
+    }
+    const auto receipt = nlohmann::json::parse(compiled_receipt);
+    require(receipt.is_object() && receipt.size() == 4,
+            "Unexpected source roster");
+    for (const auto *name :
+         {"guest-archive/CMakeLists.txt", "guest-archive/archive.cpp",
+          "guest-archive/archive.hpp", "guest-archive/main.cpp"}) {
+      const auto digest = receipt.at(name).get<std::string>();
+      require(digest.size() == 64 &&
+                  digest.find_first_not_of("0123456789abcdef") ==
+                      std::string::npos,
+              "Invalid compiled source digest");
+    }
+    std::cout << receipt.dump() << '\n';
+    std::cout.flush();
+    return std::cout ? 0 : 1;
+  }
   fs::path root;
   try {
     if (argc == 3 && std::string_view(argv[1]) == "--unclean-write") {

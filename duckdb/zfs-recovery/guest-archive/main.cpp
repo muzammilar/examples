@@ -1,4 +1,5 @@
 #include "archive.hpp"
+#include "source_receipt.hpp"
 #include <algorithm>
 #include <chrono>
 #include <fstream>
@@ -10,6 +11,10 @@
 #include <sys/resource.h>
 int main(int argc, char **argv) {
   try {
+    const auto compiled_receipt = archive_guest::compiled_source_receipt();
+    if (compiled_receipt != archive_guest::source_sha256_json)
+      throw std::runtime_error(
+          "Archive executable and library build inputs differ");
     if (argc < 4)
       throw std::runtime_error(
           "Usage: ducklab-archive recover|export DATABASE OUTPUT [TABLE...]");
@@ -58,6 +63,7 @@ int main(int argc, char **argv) {
     };
     nlohmann::json observation{
         {"mode", mode},
+        {"source_sha256", nlohmann::json::parse(compiled_receipt)},
         {"duckdb_version", std::string(duckdb_library_version()).substr(1)},
         {"tables", tables},
         {"wall_ns", std::chrono::duration_cast<std::chrono::nanoseconds>(

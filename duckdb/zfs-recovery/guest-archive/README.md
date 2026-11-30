@@ -12,7 +12,8 @@ Build products and diagnostic logs belong in `../.build/guest-archive/`.
 
 On ARM64 Linux, `nix-build linux-build.nix` builds the helper, runs the native
 controls and packages the runtime closure with the official DuckDB 1.5.5 C
-library. The recipe pins the library checksum and LLVM 22 toolchain. [Release](https://github.com/duckdb/duckdb/releases/tag/v1.5.5)
+library. The recipe pins the library checksum and LLVM 22 toolchain.
+[DuckDB 1.5.5 release](https://github.com/duckdb/duckdb/releases/tag/v1.5.5)
 
 The staged guest CLI is:
 
@@ -46,6 +47,14 @@ verified an empty inventory, an exact two-row export, a refused duplicate output
 path and a nonzero exit when stdout could not accept its JSON receipt. The CLI
 measures process CPU and peak RSS after connection close. Linux converts RSS
 from KiB and includes guest-process `/proc/self/io`.
+
+The CLI reports SHA-256 digests of its four compiled production source files.
+It compares the executable and archive library receipts before opening any
+database. A host test relinked the executable with a library from a different
+build and verified that it exited without producing an observation. CMake
+recomputes the digests on configure. Build-only regeneration follows file
+timestamps, so a receiver must compare the emitted digests with its expected
+source manifest.
 
 Guest integration still needs the packaged runtime and source receipt wired into
 the ZFS clone, fencing and recovery paths. The read-only directory control used

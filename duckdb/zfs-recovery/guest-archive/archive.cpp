@@ -1,4 +1,5 @@
 #include "archive.hpp"
+#include "source_receipt.hpp"
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
@@ -31,6 +32,9 @@ std::string quote(const fs::path &path) {
   return out + "'";
 }
 } // namespace
+
+std::string_view compiled_source_receipt() { return source_sha256_json; }
+
 void validate_paths(const fs::path &database, const fs::path &output) {
   std::smatch match;
   const auto name = database.string();

@@ -2,11 +2,13 @@
 #include <duckdb.h>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 namespace archive_guest {
 namespace fs = std::filesystem;
 void validate_paths(const fs::path &database, const fs::path &output);
 void create_output(const fs::path &output);
+std::string_view compiled_source_receipt();
 class Database {
   duckdb_database database_{};
   duckdb_connection connection_{};
