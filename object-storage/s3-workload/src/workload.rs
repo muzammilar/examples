@@ -741,9 +741,21 @@ impl Store {
         let fixture: Vec<Record> = load(&self.root, "manifest")?.ok_or("missing manifest")?;
         require(!fixture.is_empty(), "empty churn fixture")?;
         let end = Instant::now() + Duration::from_secs(number("DURATION", 120, 30, 1800)? as u64);
+        for name in ["churn-run.json", "churn.json"] {
+            match fs::symlink_metadata(self.root.join(name)) {
+                Ok(_) => return Err(format!("churn evidence already exists: {name}").into()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let path = self.root.join("churn.jsonl");
+        // Claim the journal before publishing a run ID. A crash during setup
+        // may leave an empty journal, which still reserves this evidence root.
+        let mut journal = fs::File::create_new(&path)
+            .map_err(|error| format!("cannot create churn journal {}: {error}", path.display()))?;
+        journal.sync_all()?;
         let run_id = crate::evidence::unique_name();
         save(&self.root, "churn-run", &json!({"run_id":run_id}))?;
-        let mut journal = fs::File::create(self.root.join("churn.jsonl"))?;
         let mut count = 0u64;
         while Instant::now() < end && !self.root.join("stop-churn").exists() {
             let key = format!("churn/{run_id}/{count:08}");
@@ -1192,6 +1204,61 @@ mod tests {
                 .unwrap()
                 .starts_with("GET /lab-objects/churn/previous/1")
         );
+    }
+
+    #[tokio::test]
+    async fn churn_retry_preserves_evidence_without_requests() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let config = sdk_config("http://s3:9000")
+            .unwrap()
+            .to_builder()
+            .endpoint_url(format!("http://{}", listener.local_addr().unwrap()))
+            .build();
+        let store = Store {
+            s3: Client::from_conf(config),
+            root: history_root(),
+        };
+        save(&store.root, "manifest", &[record("data/key", b"body", 1)]).unwrap();
+        let stop = store.root.join("stop-churn");
+        fs::write(&stop, b"").unwrap();
+        assert_eq!(store.churn().await.unwrap()["attempted_objects"], 0);
+        fs::remove_file(stop).unwrap();
+
+        let names = ["churn.jsonl", "churn-run.json", "churn.json"];
+        let journal = store.root.join(names[0]);
+        fs::write(&journal, b"{\"stage\":\"ack\",\"key\":\"churn/prior/0\"}\n").unwrap();
+        let cases = [
+            ("all", names.as_slice()),
+            ("journal-only", &names[0..1]),
+            ("run-only", &names[1..2]),
+            ("report-only", &names[2..3]),
+        ];
+        for (case, retained) in cases {
+            let mut retry = store.clone();
+            retry.root = store.root.join(case);
+            save(&retry.root, "manifest", &[record("data/key", b"body", 1)]).unwrap();
+            for name in retained {
+                fs::copy(store.root.join(name), retry.root.join(name)).unwrap();
+            }
+            let error = tokio::time::timeout(Duration::from_secs(1), retry.churn())
+                .await
+                .expect("retry did not refuse before contacting S3")
+                .unwrap_err();
+            assert!(error.to_string().contains("churn"), "{error}");
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+            for name in names {
+                let bytes = fs::read(retry.root.join(name));
+                if retained.contains(&name) {
+                    assert_eq!(bytes.unwrap(), fs::read(store.root.join(name)).unwrap());
+                } else {
+                    assert_eq!(bytes.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+                }
+            }
+        }
     }
 
     #[tokio::test]

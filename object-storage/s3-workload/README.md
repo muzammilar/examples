@@ -117,3 +117,9 @@ Incomplete native publication phases intentionally block qualification. The
 inventory command preserves diagnostics; an automatic recovery/reconciliation
 command for closing these phases is not implemented. Do not edit a completion
 marker, discard history, or rerun writes to turn an incomplete phase into a pass.
+
+The staged `churn` command requires fresh evidence. It reserves `churn.jsonl`
+before publishing the run ID or sending S3 requests. A retry against existing
+churn artifacts fails and preserves their contents. An empty journal left by an
+interrupted setup still reserves the directory. This guard passed 42 offline
+Cargo controls across the crate, including a no-request retry regression.
