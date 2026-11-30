@@ -46,6 +46,34 @@ fn attempts_are_optional_acks_required() {
     assert_eq!(required.into_iter().collect::<Vec<_>>(), ["bench/ack"]);
 }
 #[test]
+fn conflicting_attempt_cannot_replace_required_witness() {
+    let acknowledged = record("bench/ack", b"ack", 0);
+    let conflicting = record(&acknowledged.key, b"bad", acknowledged.version);
+    for source in ["benchmark-attempts", "fault-history", "churn"] {
+        let Fixture(root) = Fixture::new();
+        save(&root, "benchmark-manifest", &[&acknowledged]).unwrap();
+        match source {
+            "benchmark-attempts" => save(&root, source, &[&conflicting]).unwrap(),
+            "fault-history" => save(
+                &root,
+                source,
+                &json!([{"object":conflicting,"acked":false}]),
+            )
+            .unwrap(),
+            _ => fs::write(
+                root.join("churn.jsonl"),
+                format!("{}\n", json!({"stage":"attempt", "object":conflicting})),
+            )
+            .unwrap(),
+        }
+        let error = expected(&root, source == "churn").unwrap_err();
+        assert!(
+            error.to_string().contains("conflicting evidence for key"),
+            "{source}: {error}"
+        );
+    }
+}
+#[test]
 fn merges_historical_and_current_faults() {
     let Fixture(root) = Fixture::new();
     let a = record("churn/old", b"old", 2);

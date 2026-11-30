@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
@@ -125,7 +125,21 @@ pub fn archive_oracles(root: &Path, extra: &[String]) -> Result<Option<PathBuf>>
     Ok(Some(archive))
 }
 
-/// Optional attempts remain optional even if they are present in the namespace.
+fn merge_record(entries: &mut BTreeMap<String, Record>, record: Record) -> Result<()> {
+    match entries.entry(record.key.clone()) {
+        Entry::Vacant(entry) => {
+            entry.insert(record);
+            Ok(())
+        }
+        Entry::Occupied(entry) if entry.get() == &record => Ok(()),
+        Entry::Occupied(entry) => {
+            Err(format!("conflicting evidence for key {:?}", entry.key()).into())
+        }
+    }
+}
+
+/// Optional attempts remain optional. A benchmark ACK may repeat an identical
+/// attempt, but conflicting records cannot provide a clean namespace oracle.
 pub fn expected(root: &Path, fault: bool) -> Result<(BTreeMap<String, Record>, BTreeSet<String>)> {
     let completed = crate::publication::require_complete(root)?;
     let mut entries = BTreeMap::new();
@@ -137,12 +151,12 @@ pub fn expected(root: &Path, fault: bool) -> Result<(BTreeMap<String, Record>, B
                     "manifest publication history is missing or incomplete",
                 )?;
             }
-            entries.insert(record.key.clone(), record);
+            merge_record(&mut entries, record)?;
         }
     }
     let mut required = entries.keys().cloned().collect::<BTreeSet<_>>();
     for record in load::<Vec<Record>>(root, "benchmark-attempts")?.unwrap_or_default() {
-        entries.insert(record.key.clone(), record);
+        merge_record(&mut entries, record)?;
     }
     #[derive(Deserialize)]
     struct History {
@@ -153,7 +167,7 @@ pub fn expected(root: &Path, fault: bool) -> Result<(BTreeMap<String, Record>, B
         if item.acked {
             required.insert(item.object.key.clone());
         }
-        entries.insert(item.object.key.clone(), item.object);
+        merge_record(&mut entries, item.object)?;
     }
     if fault {
         for line in fs::read_to_string(root.join("churn.jsonl"))?.lines() {
@@ -161,7 +175,7 @@ pub fn expected(root: &Path, fault: bool) -> Result<(BTreeMap<String, Record>, B
             match value["stage"].as_str() {
                 Some("attempt") => {
                     let record: Record = serde_json::from_value(value["object"].clone())?;
-                    entries.insert(record.key.clone(), record);
+                    merge_record(&mut entries, record)?;
                 }
                 Some("ack") => {
                     required.insert(value["key"].as_str().ok_or("ACK lacks key")?.to_owned());
