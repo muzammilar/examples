@@ -315,6 +315,12 @@ counter reset instead of three. Its total CPU time (26.382 core-s), aggregate pe
 memory (2,961,342,464 bytes) and disk I/O (0 bytes read, 479,444,992 bytes written)
 were unchanged. The saved report and raw journals retain their original contents.
 
+The Rust metadata audit binds each etcd endpoint, member ID, cluster, term
+and current revision to its HashKV reply. It reproduced 11 complete retained
+receipts. Seven older hash-only captures remain available as historical evidence.
+All 18 input hashes stayed unchanged. A fresh etcd recovery run with the native
+audit remains unrun.
+
 ## Previous recovery measurements (2026-11-15)
 
 2026-11-15, Apple M4 Pro; Docker Linux aarch64, 11 CPUs / 24.42 GiB RAM.

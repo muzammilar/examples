@@ -23,7 +23,7 @@ docker-up:
 build:
 	python3 scripts/prepare_build.py
 	$(COMPOSE) build tools
-up: build
+up: build-report-native build
 	printf '%s\n' 'fs.configure -locationPrefix=/buckets -replication=200 -fsync=true -apply' | $(COMPOSE) exec -T master0 weed shell -master=master0:9333,master1:9333,master2:9333 -filer=filer0:8888
 	python3 scripts/control.py up
 test:
@@ -65,7 +65,7 @@ replica-test:
 .PHONY: verify test-production unit-test
 verify:
 	python3 scripts/control.py verify
-unit-test: guard-report-build
+unit-test: build-report-native
 	$(RUN) unit
 	$(COMPOSE) run --rm --entrypoint python tools -m unittest -v test_traffic
 	python3 -m unittest -v test_control test_metadata test_native test_teardown
@@ -93,6 +93,7 @@ CARGO ?= cargo
 override REPORT_MANIFEST := scripts/report-curator/Cargo.toml
 override REPORT_TARGET := .build/report-curator
 .PHONY: guard-report-build build-report-native check-report-native
+verify failover disk-failure metadata-failure control-failure filer-failure gateway-failure cold-reopen multipart-failure replica-test: build-report-native
 guard-report-build:
 	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Refuse linked report build paths' >&2; exit 1; }
 	@test ! -L scripts && test ! -L scripts/report-curator && test ! -L scripts/report-curator/src || { echo 'Expected local report source ancestry' >&2; exit 1; }
@@ -105,10 +106,11 @@ guard-report-build:
 	fi
 build-report-native: guard-report-build
 	@$(CARGO) build --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
-check-report-native: guard-report-build
+check-report-native: build-report-native
 	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
+	python3 -m unittest -v test_metadata
 .PHONY: multipart-failure
 multipart-failure:
 	python3 scripts/multipart_control.py

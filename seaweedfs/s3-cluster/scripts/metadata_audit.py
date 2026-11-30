@@ -6,25 +6,35 @@ import subprocess
 from pathlib import Path
 
 
-def validate(hashes, revision):
-    if len(hashes) != 3 or len({v["HashKV"]["hash"] for v in hashes}) != 1:
-        raise RuntimeError("etcd replicas differ at the same revision")
-    values = [v["HashKV"] for v in hashes]
-    if (
-        any(
-            v["header"]["revision"] != revision or v["hash_revision"] != revision
-            for v in values
-        )
-        or len({v["header"]["member_id"] for v in values}) != 3
-        or len({v["header"]["cluster_id"] for v in values}) != 1
-        or len({v["header"]["raft_term"] for v in values}) != 1
-    ):
-        raise RuntimeError(
-            "matching historical hashes do not prove current metadata convergence"
-        )
+REPORTER = (
+    Path(__file__).absolute().parents[1]
+    / ".build/report-curator/debug/seaweedfs-saved-report"
+)
+
+
+def reporter():
+    if not REPORTER.is_file() or REPORTER.resolve() != REPORTER:
+        raise RuntimeError("Run make build-report-native before auditing metadata")
+    return REPORTER
+
+
+def evaluate(mode, evidence):
+    command = [str(reporter()), mode]
+    result = subprocess.run(
+        command,
+        input=json.dumps(evidence, allow_nan=False),
+        text=True,
+        capture_output=True,
+        timeout=30,
+        env={},
+    )
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Metadata audit failed")
+    return json.loads(result.stdout)
 
 
 def main():
+    reporter()
     endpoints = ",".join(f"http://etcd{i}:2379" for i in range(3))
     base = [
         "docker",
@@ -42,9 +52,7 @@ def main():
             base + ["endpoint", "status", "-w", "json"], text=True, timeout=30
         )
     )
-    if len(status) != 3:
-        raise RuntimeError("expected three metadata members")
-    revision = min(v["Status"]["header"]["revision"] for v in status)
+    revision = evaluate("metadata-revision", status)
     hashes = json.loads(
         subprocess.check_output(
             base + ["endpoint", "hashkv", "--rev=" + str(revision), "-w", "json"],
@@ -52,21 +60,10 @@ def main():
             timeout=30,
         )
     )
-    validate(hashes, revision)
+    proof = evaluate("metadata-proof", {"status": status, "native": hashes})
     root = Path(os.environ.get("RESULTS_DIR", "results/recovery"))
     (root / "metadata-audit.json").write_text(
-        json.dumps(
-            {
-                "revision": revision,
-                "members": 3,
-                "matching_hashes": True,
-                "current_revision_on_all_members": True,
-                "status": status,
-                "native": hashes,
-            },
-            indent=2,
-        )
-        + "\n"
+        json.dumps(proof, indent=2) + "\n"
     )
     print("Three etcd members match at current revision", revision, flush=True)
 
