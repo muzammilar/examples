@@ -13,8 +13,9 @@ Neither the single metadata server nor the single S3 gateway is highly available
 4. `make down` — reconcile retained witnesses, unmount and stop owned services.
 5. `make docker-down` — remove only this example's infrastructure and volumes.
 
-Requires native ARM64 Docker, Compose, Python 3.10+, `/dev/fuse` inside the Docker
-VM, and at least 5 GiB free Docker disk after builds. All 17 configured roles,
+Requires native ARM64 Docker, Compose, Rust 1.98+ with Cargo, Python 3.10+,
+`/dev/fuse` inside the Docker VM, and at least 5 GiB free Docker disk after builds.
+All 17 configured roles,
 including temporary tools, have combined limits of 5 CPUs / 6.9375 GiB; reserve
 another 2 GiB. Tested on an 11-CPU, 24.42-GiB ARM64 Docker VM, Linux 6.12.76.
 The mounts require SYS_ADMIN and an unconfined AppArmor profile inside that VM.
@@ -33,8 +34,8 @@ requires verified teardown; never delete witnesses to make a failed run pass.
   no sibling Makefile, generated state or host application toolchain is required.
 - `compose.yaml`, `deploy/`: pinned images, explicit lab-only endpoints/credentials,
   resource limits and the checked-in backend/client contract.
-- `scripts/`: Python lifecycle, independent byte oracle, resource observer and
-  native metadata/object checks. `scripts/report-curator/` is the Rust publisher.
+- `scripts/`: Python lifecycle, independent byte oracle and native metadata/object
+  checks. Rust builds the `resource-observer/` and `report-curator/` commands.
 - `tests/`: offline oracle and Docker identity regression tests.
 - `reports/QUALIFICATION.json`: curated successful and failed outcomes from both
   fixtures; raw logs, histories and logical archives remain ignored in `results/`.
@@ -82,9 +83,14 @@ atomically publishes `reports/QUALIFICATION.json` after parsing the evidence.
 `make check-report` runs the offline Rust controls. On copies of the 20 saved
 phases, the Make target matched the original Python and the committed report
 field for field, including all 17 passing and 3 failed phases. No lab ran for
-this comparison. Resource deltas use recorded container start epochs. The
-observer samples identity before reading counters, so a restart between those
-calls cannot be resolved from the saved samples.
+this comparison. Resource deltas use recorded container start epochs. Historical
+samples recorded identity before collecting counters. For new runs, the Rust
+observer pins the lifecycle command and all samples to one local Unix socket.
+It reads identity before and after counters and records unavailable samples when
+a restart or stale timestamp breaks that association. An interrupted or failed
+capture lets the active controller finish its recovery, then exits nonzero and
+records the observation failure. `make check-resource-observer` exercises the
+real CLI against a disposable Unix-socket fixture.
 
 ## Executed results — 2026-11-27, level 3
 

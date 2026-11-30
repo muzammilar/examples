@@ -14,6 +14,12 @@ fn failed_phase_is_published_with_separate_ambiguous_and_completed_events() -> i
     fs::create_dir(root.join("reports"))?;
     let status = json!({"name": "outage", "passed": false, "error": "warm mount"});
     save(&phase.join("status.json"), status.clone())?;
+    let observation =
+        json!({"complete": false, "error": "capture failed", "controller_exit_code": 1});
+    save(
+        &phase.join("resource-observation.json"),
+        observation.clone(),
+    )?;
     fs::write(
         phase.join("files-writer-attempt.log"),
         concat!(
@@ -30,6 +36,7 @@ fn failed_phase_is_published_with_separate_ambiguous_and_completed_events() -> i
     let row = &report["phases"][0];
     assert_eq!(row["passed"], false);
     assert_eq!(row["error"], "warm mount");
+    assert_eq!(row["resource_observation"], observation);
     assert_eq!(row["ambiguous_publications"].as_array().unwrap().len(), 1);
     assert_eq!(row["write_success"]["n"], 2);
     assert_eq!(row["write_success"]["mean_ms"], 2.0);

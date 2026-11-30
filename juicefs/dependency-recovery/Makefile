@@ -13,10 +13,10 @@ check: prepare
 	$(PYTHON) -m unittest discover -s tests
 	bash -n file-publication/mount.sh
 	docker compose --profile tools config --quiet
-docker-up: prepare
-	$(PYTHON) scripts/observe.py docker-up
-up test verify backup locks metadata-outage object-store-outage down docker-down:
-	$(PYTHON) scripts/observe.py $@
+docker-up: build-resource-observer prepare
+	"$(OBSERVER_TARGET)/debug/juicefs-resource-observer" "$(PYTHON)" $@
+up test verify backup locks metadata-outage object-store-outage down docker-down: build-resource-observer
+	"$(OBSERVER_TARGET)/debug/juicefs-resource-observer" "$(PYTHON)" $@
 test-production:
 	$(MAKE) locks
 	$(MAKE) metadata-outage
@@ -28,6 +28,24 @@ status:
 	docker compose ps --all
 
 CARGO ?= cargo
+override OBSERVER_MANIFEST := scripts/resource-observer/Cargo.toml
+override OBSERVER_TARGET := .build/resource-observer
+.PHONY: guard-observer-build build-resource-observer check-resource-observer
+guard-observer-build:
+	@test ! -L scripts && test ! -L scripts/resource-observer && test ! -L .build && test ! -L "$(OBSERVER_TARGET)" || { echo 'Observer source and build paths must be local directories' >&2; exit 1; }
+	@for directory in scripts/resource-observer "$(OBSERVER_TARGET)"; do \
+	  if test -d "$$directory"; then \
+	    links=$$(find "$$directory" -type l -print -quit) || exit 1; \
+	    test -z "$$links" || { echo 'Observer source and build files must be regular' >&2; exit 1; }; \
+	  fi; \
+	done
+build-resource-observer: guard-observer-build
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_TARGET)"
+check-resource-observer: build-resource-observer
+	$(CARGO) fmt --manifest-path "$(OBSERVER_MANIFEST)" -- --check
+	$(CARGO) clippy --locked --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_TARGET)" -- -D warnings
+	$(PYTHON) -m unittest discover -s tests -p test_resource_observer.py
+
 override REPORT_MANIFEST := scripts/report-curator/Cargo.toml
 override REPORT_TARGET := .build/report-curator
 .PHONY: guard-report-build check-report

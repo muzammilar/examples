@@ -1,0 +1,11 @@
+[package]
+name = "juicefs-resource-observer"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+signal-hook = "0.3"

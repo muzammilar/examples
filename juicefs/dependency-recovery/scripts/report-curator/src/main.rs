@@ -344,6 +344,12 @@ fn phase(folder: &Path) -> io::Result<Option<Value>> {
             row.insert(name.into(), receipt);
         }
     }
+    if let Some(observation) = evidence(&folder.join("resource-observation.json"))? {
+        if observation.get("complete").and_then(Value::as_bool) != Some(false) {
+            return Err(invalid("Invalid incomplete resource capture receipt"));
+        }
+        row.insert("resource_observation".into(), observation);
+    }
     if let Some(killed) = evidence(&folder.join("fault-killed.json"))? {
         row.insert("fault".into(), fault(folder, &killed)?);
     }
