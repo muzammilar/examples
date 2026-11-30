@@ -28,6 +28,7 @@
             llvmPackages_22.clang
             llvmPackages_22.clang-tools
             boost
+            lz4
             nlohmann_json
             openssl
             libarchive

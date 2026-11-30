@@ -9,7 +9,7 @@ import enrichment_lab as lab
 
 PROJECT = Path(__file__).resolve().parents[1]
 BINARY = PROJECT / ".build/retained-history/retained-history"
-INPUTS = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp", "health.cpp")
+INPUTS = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp", "health.cpp", "compression.cpp")
 
 
 def digest(path):
@@ -63,3 +63,7 @@ def check(mode, root, *, expected_sha=None, **facts):
 
 def health(mode, *, expected_sha=None, **facts):
     return _invoke(["--health"], dict(mode=mode, **facts), expected_sha, timeout=30)
+
+
+def compression(paths):
+    return _invoke(["--compression"], {"paths": [str(path) for path in paths]}, None)

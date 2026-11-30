@@ -31,7 +31,7 @@ demo: test
 .NOTPARALLEL:
 .PHONY: check-controls test-production chaos-broker chaos-connect chaos-processor chaos-postgres benchmark reconcile-prior inspect-compression
 check-controls: check-order-history-report
-	python3 -m unittest -v test_enrichment test_lifecycle
+	python3 -m unittest -v test_enrichment test_lifecycle test_compression
 
 test-production: check-controls
 	COUNT=$(COUNT) python3 scripts/enrichment_control.py test-production
@@ -54,8 +54,8 @@ benchmark: check-controls
 reconcile-prior: check-controls
 	CASE_ID=$(CASE_ID) python3 scripts/enrichment_control.py reconcile-prior
 
-inspect-compression:
-	uv run --script inspect_compression.py $(SEGMENTS)
+inspect-compression: build-retained-history
+	@python3 scripts/inspect_compression.py $(SEGMENTS)
 
 include order-history-report/build.mk
 
@@ -72,8 +72,8 @@ guard-retained-history:
 	  test -z "$$links" || { echo 'Refuse linked retained-history build contents'; exit 1; }; \
 	fi
 build-retained-history: guard-retained-history
-	$(CMAKE) -S retained-history -B "$(RETAINED_BUILD)"
-	$(CMAKE) --build "$(RETAINED_BUILD)" --parallel 1
+	@$(CMAKE) -S retained-history -B "$(RETAINED_BUILD)" >&2
+	@$(CMAKE) --build "$(RETAINED_BUILD)" --parallel 1 >&2
 check-retained-history: build-retained-history
 	python3 -m unittest -v test_retained_history
 check-controls: check-retained-history

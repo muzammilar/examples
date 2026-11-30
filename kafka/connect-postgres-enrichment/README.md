@@ -14,7 +14,7 @@ Kafka Connect connector plugins implement JVM APIs, so a Go program cannot run a
 
 Use Docker with Compose, Make and Python 3.11+. The application C++, Go, Rust
 and `protoc` toolchains run in Docker. The host history reporter uses CMake,
-a C++20 compiler, nlohmann JSON, zlib, Boost headers and OpenSSL 3 from
+a C++20 compiler, nlohmann JSON, zlib, liblz4, Boost headers and OpenSSL 3 from
 `nix develop`.
 
 Use `make status`, `make logs`, and `make cli` for inspection and database access. `make demo` reruns the producer/consumer flow without rebuilding the infrastructure.
@@ -425,3 +425,35 @@ Existing interrupted verdicts and the 12 retained SQL phase reductions were
 preserved, with simulated database responses for SQL reconciliation. Docker
 Compose configuration validation passed. A fresh workload, recovery run and
 benchmark remain unrun.
+
+### Offline copied-segment inspection
+
+`make inspect-compression SEGMENTS='results/<case>/compression-copies/<segment>.log ...'`
+builds the local source-bound C++20 retained-evidence tool and prints JSON to
+stdout. The Python `inspect(path)` entry point remains a thin adapter. This fixes
+the stale Make path to the moved script and removes the inspector's runtime
+`uv`, `google-crc32c` and Python `lz4` dependency. The native build additionally
+requires Boost headers and liblz4's CMake package (1.9+); the pinned `nix develop`
+environment supplies them. It uses Boost.CRC's CRC32C/Castagnoli implementation
+and liblz4's maintained frame decoder, including concatenated frames.
+
+Offline migration replay matched every original counter and codec-list order
+for **24 genuine copied segments / 179,014,625 bytes / 6,004,096 physical data
+records** across the retained current and archived cohorts. Both saved
+`compression.json` reports remain unchanged, including the archived path strings.
+The focused controls use small batches generated independently by the original
+Python parser: uncompressed/LZ4, mixed data/control and concatenated frames,
+plus corrupt CRC, incomplete frames, bad batch framing/magic/codec/count bounds.
+An ignored 128 MiB + 1 decoded-byte control also failed both implementations.
+`make check-controls` includes the focused inspector controls; the real-segment
+replay explicitly skips when its ignored original freeze is unavailable.
+
+Inputs must be explicit copied regular files with unlinked ancestry; duplicate
+paths, NUL-containing paths, invalid batches and more than 1,024 selected files
+are refused. Encoded and decoded batch budgets remain 128 MiB. A failed request
+emits no partial JSON. The tool checks its complete compiled source inventory
+before and after execution. It reads supplied files; it neither captures broker
+files nor changes storage or prior evidence. Use quiescent copies, as before.
+Record counts come from CRC-checked batch headers; this is not a complete Kafka
+record/protobuf decoder, ACK oracle, transaction classifier or a new benchmark.
+The historical aborted/extra physical records retain their original disposition.
