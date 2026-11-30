@@ -12,7 +12,9 @@ Kafka Connect connector plugins implement JVM APIs, so a Go program cannot run a
 4. `make down` — reconcile retained histories, then stop and remove the Go processor while keeping infrastructure and data.
 5. `make docker-down` — reconcile again, stop the stack, and remove its owned volumes and built workload images; preserve external evidence.
 
-Prerequisites: Docker with Compose, `make`, and Python 3.11+. C++, Go, Rust, and `protoc` toolchains run in the image builds.
+Use Docker with Compose, Make and Python 3.11+. The application C++, Go, Rust
+and `protoc` toolchains run in Docker. The host history reporter uses CMake,
+a C++20 compiler, nlohmann JSON and zlib from `nix develop`.
 
 Use `make status`, `make logs`, and `make cli` for inspection and database access. `make demo` reruns the producer/consumer flow without rebuilding the infrastructure.
 
@@ -293,7 +295,16 @@ The Go service rebuilds its in-memory lookup from the compacted CDC topic at sta
 | `connectors/postgres-customers.json` | Debezium PostgreSQL connector configuration |
 | `proto/order.proto` | Shared order, customer, and enriched-order protobuf contract |
 | `producer/`, `processor/`, `consumer/` | C++, Go, and Rust applications |
-| `orders-producer`, `enrichment-observer/`, `order_report.py` | Tracked repository links to the existing C++ witness producer and Rust/Python observation helpers; local enrichment-specific verification stays here |
+| `orders-producer`, `enrichment-observer/`, `scripts/order_report.py` | Tracked source links for the C++ witness producer and Rust/Python observation helpers |
+| `order-history-report/`, `scripts/order_history.py` | Tracked source links for the native journal reporter and its Python adapter, built into this example's ignored `.build/` |
+
+`make check-controls` builds and runs the native reporter controls before the
+Python checks. The source and enriched reports share the independent C++
+reconciliation, with destination offsets allowed for enriched records. The
+existing Python Postgres probes and wire-byte accounting use the same journal
+helpers. Offline replay reproduced every field in the saved source and enriched
+reports, each with **1,001,024 acknowledged orders and zero observed ACK loss**.
+Fresh Compose fault validation remains pending for this port.
 | `prepare_workload.py`, `.build/enrichment/` | Materialize linked source as regular hard links/copies for local Docker builds; `.build/` is ignored and regenerated |
 | `enrichment_lifecycle.py`, `enrichment_control.py`, `enrichment_probes.py`, `enrichment_metrics.py` | Example-owned lifecycle, fault controller, durable SQL probes and resource recorder |
 

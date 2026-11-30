@@ -129,10 +129,10 @@ verify-mirror:
 	$(KUBECTL) wait job/kafka-consumer --for=condition=complete --timeout=30m
 	$(KUBECTL) logs job/kafka-consumer
 
-check-controls:
+check-controls: check-order-history-report
 	PYTHONPYCACHEPREFIX=$(CURDIR)/results/pycache python3 -m unittest test_checkpoint_probe test_replication
 
-checkpoint-proof: images check-controls
+checkpoint-proof: check-controls images
 	python3 scripts/checkpoint_probe.py --topic "$(TOPIC)" --target-topic "$(TARGET_TOPIC)" --group "dr-$(RUN_ID)" --image "$(CONSUMER_IMAGE)"
 
 build-replication-images:
@@ -144,19 +144,19 @@ build-replication-images:
 replication-images: build-replication-images kind-up
 	$(KIND) load docker-image --name $(CLUSTER_NAME) --nodes $(CLUSTER_NAME)-control-plane kafka-mirror-witness-producer:dev kafka-mirror-replication-observer:dev
 
-test-live-mirror: replication-images
+test-live-mirror: check-controls replication-images
 	COUNT=$(COUNT) LIVE_RATE=$(LIVE_RATE) python3 scripts/replication_control.py correctness
 
-chaos-mm2-worker: replication-images
+chaos-mm2-worker: check-controls replication-images
 	COUNT=$(COUNT) LIVE_RATE=$(LIVE_RATE) python3 scripts/replication_control.py mm2-worker-crash
 
-chaos-target-broker: replication-images
+chaos-target-broker: check-controls replication-images
 	COUNT=$(COUNT) LIVE_RATE=$(LIVE_RATE) python3 scripts/replication_control.py west-broker-crash
 
-chaos-broker-disk-loss: replication-images
+chaos-broker-disk-loss: check-controls replication-images
 	COUNT=$(COUNT) LIVE_RATE=$(LIVE_RATE) python3 scripts/replication_control.py west-empty-disk
 
-test-production: replication-images
+test-production: check-controls replication-images
 	COUNT=$(COUNT) LIVE_RATE=$(LIVE_RATE) python3 scripts/replication_control.py test-production
 
 status:
@@ -177,3 +177,5 @@ down:
 
 kind-down:
 	python3 scripts/replication_control.py kind-down
+
+include order-history-report/build.mk

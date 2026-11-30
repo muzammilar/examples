@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 
 REPORT_SOURCES = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp")
+EXAMPLE = Path(__file__).absolute().parents[1]
 
 
 def events(path):
@@ -59,20 +60,23 @@ class Histogram:
         }
 
 
+def source_hashes():
+    source = EXAMPLE / "order-history-report"
+    return {
+        name: hashlib.sha256((source / name).read_bytes()).hexdigest()
+        for name in REPORT_SOURCES
+    }
+
+
 def require_reporter():
-    example = Path(__file__).absolute().parents[1]
-    binary = example / ".build/order-history-report/order-history-report"
+    binary = EXAMPLE / ".build/order-history-report/order-history-report"
     if (
         binary.resolve() != binary
         or not binary.is_file()
         or not os.access(binary, os.X_OK)
     ):
         raise RuntimeError("run make check-order-history-report in this example first")
-    sources = example / "order-history-report"
-    hashes = "".join(
-        hashlib.sha256((sources / name).read_bytes()).hexdigest()
-        for name in REPORT_SOURCES
-    )
+    hashes = "".join(source_hashes().values())
     source_sha = hashlib.sha256(hashes.encode("ascii")).hexdigest()
     compiled = subprocess.check_output(
         [str(binary), "--source-sha256"], text=True, env={}, timeout=10
@@ -81,8 +85,7 @@ def require_reporter():
         raise RuntimeError(
             "order history reporter is stale; run make check-order-history-report"
         )
-    with binary.open("rb") as stream:
-        return binary, hashlib.file_digest(stream, "sha256").hexdigest()
+    return binary, hashlib.sha256(binary.read_bytes()).hexdigest()
 
 
 def run_report(root, plan, phases, *, mode, expected_sha=None):

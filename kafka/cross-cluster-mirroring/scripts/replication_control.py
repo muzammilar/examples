@@ -391,6 +391,7 @@ class Experiment:
             raise ValueError(
                 "live fault qualification requires identity policy, two workers and three source tasks"
             )
+        _, self.reporter_sha = report.require_reporter()
         self.id = uuid.uuid4().hex
         self.root = lab.DATA / "cases" / self.id
         self.root.mkdir(parents=True)
@@ -431,6 +432,8 @@ class Experiment:
                 "operation": operation,
                 "topic": self.topic,
                 "time": time.time(),
+                "order_history_reporter_sha256": self.reporter_sha,
+                "order_history_source_sha256": report.source_hashes(),
             },
         )
         self.phase("setup")
@@ -1018,6 +1021,7 @@ class Experiment:
                 self.root / side,
                 json.loads((self.root / side / "case.json").read_text()),
                 self.phases,
+                expected_sha=self.reporter_sha,
             )
             for side in ("east", "west")
         }

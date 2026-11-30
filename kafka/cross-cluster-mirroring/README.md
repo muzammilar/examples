@@ -10,7 +10,9 @@ Two independent Strimzi-managed KRaft Kafka clusters run in one local kind clust
 4. `make down` — remove both Kafka clusters, MirrorMaker 2, the operator, and the namespace.
 5. `make kind-down` — delete kind and the example's local client images.
 
-Prerequisites: Docker, `make`, `kind`, `kubectl`, Helm, Python 3.9+, `envsubst`, and `grep`. Producer and consumer images build with Docker; host C++, protobuf, and Rust toolchains are not required.
+Use Docker, Make, kind, kubectl, Helm, Python 3.9+, `envsubst` and `grep`.
+Producer and consumer images build in Docker. The host history reporter uses
+CMake, a C++20 compiler, nlohmann JSON and zlib from `nix develop`.
 
 Every run uses a unique topic such as `orders-20261114070120` and run ID, so it does not need to erase existing topic data. Override `COUNT`, `TOPIC`, or `RUN_ID` with Make variables. `TOPIC` must match `^orders-[0-9]+$`, the configured MM2 filter; setup rejects excluded names before creating a topic or producing records. The C++ producer accepts counts up to 2,000,000. The default test validates 4,000,000 unique orders across the initial source batch and producer cutover batch, and also validates the mirrored copy of the initial batch.
 
@@ -217,6 +219,16 @@ The first retained readback remains failed: its one-run verifier encountered the
 second valid batch on west. The two-run implementation passed Docker's Rust
 format/Clippy/release checks and **5 Rust tests** before the successful replay;
 controller coverage is **15 Python tests** plus lint/format checks.
+
+Live history reconciliation uses the shared
+[C++ reporter](order-history-report/README.md) through this example's tracked
+source links. `make check-controls` builds it into the example's ignored
+`.build/order-history-report/` and runs both native and Python controls. It
+verifies matching source partitions and accepts a different destination offset
+only for the mirrored plan. Existing cluster checks still independently read
+the native topics. The reporter reproduced the two retained source and enriched
+journals from the Connect example field for field, each with **1,001,024 ACKs**.
+Fresh MirrorMaker cluster and fault validation remains pending for this port.
 
 Two earlier cutover attempts remain invalidated: an excluded custom topic
 (`orders-lifecycle-20261120`) produced no matching MM2 tasks, and its manual

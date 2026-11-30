@@ -218,6 +218,7 @@ class Experiment:
             "benchmark",
         }:
             raise ValueError("unknown experiment")
+        _, self.reporter_sha = order_report.require_reporter()
         self.id = uuid.uuid4().hex
         self.root = lab.STATE / "cases" / self.id
         self.root.mkdir(parents=True)
@@ -531,6 +532,8 @@ class Experiment:
                     p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                     for p in lab.ROOT.glob("*.py")
                 },
+                "order_history_reporter_sha256": self.reporter_sha,
+                "order_history_source_sha256": order_report.source_hashes(),
                 "environment": json.loads(
                     lab.call(
                         [
@@ -690,6 +693,7 @@ class Experiment:
                 self.root / side,
                 json.loads((self.root / side / "case.json").read_text()),
                 self.phases,
+                expected_sha=self.reporter_sha,
             )
             reports[side]["wire_bytes"] = sum(
                 e["wire_bytes"]

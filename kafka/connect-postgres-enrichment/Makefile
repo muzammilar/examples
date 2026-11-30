@@ -30,7 +30,7 @@ demo: test
 
 .NOTPARALLEL:
 .PHONY: check-controls test-production chaos-broker chaos-connect chaos-processor chaos-postgres benchmark reconcile-prior inspect-compression
-check-controls:
+check-controls: check-order-history-report
 	python3 -m unittest -v test_enrichment test_lifecycle
 
 test-production: check-controls
@@ -56,3 +56,5 @@ reconcile-prior: check-controls
 
 inspect-compression:
 	uv run --script inspect_compression.py $(SEGMENTS)
+
+include order-history-report/build.mk
