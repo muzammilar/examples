@@ -47,6 +47,29 @@ class TrafficEvidence(unittest.TestCase):
     def journal(self, name, *values):
         (self.case / name).write_text("".join(json.dumps(row) + "\n" for row in values))
 
+    def test_live_repair_prefix_seals_only_complete_records(self):
+        values = []
+        for index in range(5):
+            key = f"written-{index}"
+            values.extend(
+                (
+                    {"stage": "attempt", "object": {"key": key}},
+                    {"stage": "ack", "key": key},
+                )
+            )
+        self.journal("churn.jsonl", *values)
+        journal = self.case / "churn.jsonl"
+        complete = journal.read_bytes()
+        partial = b'{"stage":"attempt"'
+        with journal.open("ab") as stream:
+            stream.write(partial)
+        prefix = control.live_prefix(self.case, {})
+        self.assertEqual((prefix / "churn.jsonl").read_bytes(), complete)
+        self.assertEqual(
+            json.loads((prefix / "prefix.json").read_bytes())["ack_objects"], 5
+        )
+        self.assertEqual(journal.read_bytes(), complete + partial)
+
     def test_history_and_report_match_the_active_output_shape(self):
         self.journal(
             "phases.jsonl",

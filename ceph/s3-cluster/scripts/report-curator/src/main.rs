@@ -55,9 +55,12 @@ fn optional_metadata(path: &Path) -> io::Result<Option<Metadata>> {
     }
 }
 
+fn regular(path: &Path) -> io::Result<Metadata> {
+    optional_metadata(path)?.ok_or_else(|| invalid(format!("Missing evidence: {}", path.display())))
+}
+
 fn open(path: &Path) -> io::Result<File> {
-    optional_metadata(path)?
-        .ok_or_else(|| invalid(format!("Missing evidence: {}", path.display())))?;
+    regular(path)?;
     File::open(path)
 }
 
@@ -225,6 +228,19 @@ fn summarize(root: &Path) -> io::Result<Value> {
     }))
 }
 
+fn native_request() -> io::Result<Value> {
+    const LIMIT: u64 = 2 * 1024 * 1024;
+    let mut request = Vec::new();
+    io::stdin()
+        .lock()
+        .take(LIMIT + 1)
+        .read_to_end(&mut request)?;
+    if request.len() as u64 > LIMIT {
+        return Err(invalid("Native state request is oversized"));
+    }
+    serde_json::from_slice(&request).map_err(io::Error::other)
+}
+
 fn run() -> io::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let report = match args.as_slice() {
@@ -235,17 +251,11 @@ fn run() -> io::Result<()> {
         }
         [flag, root] if flag == "--traffic-history" => traffic::history(Path::new(root))?,
         [flag, root, case] if flag == "--traffic-report" => traffic::report(Path::new(root), case)?,
+        [flag, source, output] if flag == "--traffic-prefix" => {
+            traffic::prefix(Path::new(source), Path::new(output), &native_request()?)?
+        }
         [mode, operation] if mode == "--native-state" || mode == "--runtime-state" => {
-            const LIMIT: u64 = 2 * 1024 * 1024;
-            let mut request = Vec::new();
-            io::stdin()
-                .lock()
-                .take(LIMIT + 1)
-                .read_to_end(&mut request)?;
-            if request.len() as u64 > LIMIT {
-                return Err(invalid("Native state request is oversized"));
-            }
-            let request = serde_json::from_slice(&request).map_err(io::Error::other)?;
+            let request = native_request()?;
             let evaluate = if mode == "--runtime-state" {
                 runtime::evaluate
             } else {
@@ -261,7 +271,7 @@ fn run() -> io::Result<()> {
         [root] => summarize(Path::new(root))?,
         _ => {
             return Err(invalid(
-                "Usage: ceph-saved-report ROOT | --native-state OP | --runtime-state OP | --traffic-history ROOT | --traffic-report ROOT CASE",
+                "Usage: ceph-saved-report ROOT | --native-state OP | --runtime-state OP | --traffic-history ROOT | --traffic-report ROOT CASE | --traffic-prefix SOURCE OUTPUT",
             ));
         }
     };

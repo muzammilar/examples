@@ -539,3 +539,10 @@ Completed teardown now requires four explicitly empty arrays; null/string/boolea
 placeholders cannot authorize witness retirement. Existing failed histories and
 the shared archive implementation are preserved. This is host-only replay and
 admission testing, not a new live recovery or resumable archive qualification.
+
+The same Rust reporter seals the complete writer journal prefix before native
+repair. It excludes an unfinished final record, refuses captures over 64 MiB,
+and syncs both the journal and receipt. Replay matched **4** retained prefixes
+covering **4,766** ACKs and preserved all eight original files.
+`make check-report-native` checks the capture path offline. Fresh Ceph recovery
+remains unrun for this change.
