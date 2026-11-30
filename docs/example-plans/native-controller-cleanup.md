@@ -64,8 +64,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **21,394 original Python lines**, with **11,740 to
-Rust** and **9,654 to C++**. The ledger keeps the provisional owner allocation.
+Validated removed source totals **21,453 original Python lines**, with **11,740 to
+Rust** and **9,713 to C++**. The ledger keeps the provisional owner allocation.
 Actual C++ totals include 835 CephFS lines and 251 SeaweedFS filesystem lines.
 Pinot's migration retired its two shared-source aliases and the final 113 SlateDB
 helper lines they referenced.
@@ -112,6 +112,7 @@ only after the relevant original Python files can be removed.
 | Kafka Strimzi, MirrorMaker and Connect | C++ | 2,684 + 3,005 + 2,867 | The shared C++ reducer retired 409 original Python lines across the two canonical reporters. Each example builds locally. The active adapters matched stored source and enriched reports with 1,001,024 ACKs and zero loss apiece, including Connect wire-byte totals. The same-log policy rejected shifted destination offsets. Fresh live migration qualification remains unrun. |
 | Kafka Strimzi and MirrorMaker CRI | C++ | 2,684 + 3,005 | The shared C++ resource reducer retired 140 original Python lines. Both default adapters matched all 16 retained streams and 2,812 samples, including unavailable counters and per-container memory maxima. It rejects a decreasing counter or a container ID found on multiple nodes. |
 | Kafka MirrorMaker topology | C++ | 3,005 | The evaluator migrated 113 original parser and health-check lines. Replay matched 30 retained views, including two unhealthy views, and 138 native command outputs. Negative controls cover contradictory quorum, replica placement and duplicate workers. Fresh lab recovery remains pending. |
+| Kafka Strimzi JBOD topology | C++ | 2,684 | The shared topology evaluator retired 59 lines. All 65 retained native snapshots matched, including the unhealthy view. Malformed rosters, duplicate records and wrong worker placement reject qualification. Both Strimzi and MirrorMaker controller suites passed offline. |
 | Kafka Connect Docker metrics | C++ | 2,867 | The cgroup reducer retired 118 Python lines and matched 12 saved streams covering 9,070 samples. It separates container epochs, preserves unavailable counters and rejects counter regressions and role changes. All 16 Strimzi and MirrorMaker CRI replays remained exact. |
 | Kafka Connect retained histories | C++ | 2,867 | The C++ gate retired 130 Python lines. Replay validated 12 retained SQL histories across 24 compressed journals and 116 phase groups. All nine available failure artifacts stayed unchanged. Live SQL and broker checks remain in the controllers. |
 | JuiceFS dependency recovery | Rust | 1,716 | The curator retired 278 Python lines and matched all 20 saved phases, including three failures. The active observer retired another 147 lines. Nine Unix-socket controls exercised the Make path, exit propagation, missed counter epochs and recovery after capture interruption. A fresh Docker recovery run remains unrun. |

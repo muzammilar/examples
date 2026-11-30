@@ -33,7 +33,7 @@ iceberg/trino-minio,2,269,240,C++,planned,0
 juicefs/dependency-recovery,11,1716,1607,Rust,partial,425
 kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,248
 kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,417
-kafka/strimzi-jbod,6,2684,2530,C++,partial,245
+kafka/strimzi-jbod,6,2684,2530,C++,partial,304
 lancedb/versioned-product-search,9,2380,2206,Python,planned,0
 mysql/customer-sharding,4,1160,1078,Python,planned,0
 mysql/ndb-cluster-docker-compose-cluster,4,1204,1123,Python,planned,0
