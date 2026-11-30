@@ -43,7 +43,7 @@ observability/clickstack-multi-instance,9,1584,1477,Rust,partial,204
 observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,932
 observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,314
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,planned,0
-observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,285
+observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,373
 observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,planned,0
 observability/three-signal-incident/docker-compose,12,2010,1870,Rust,partial,275
 ozone/s3-recovery,12,1702,1579,Rust,complete,1702
@@ -72,10 +72,10 @@ rayforce/duckdb-comparison/projects/duckdb-recovery,4,1157,1100,C++,planned,0
 rayforce/duckdb-comparison/projects/ingestion,3,859,813,C++,planned,0
 rayforce/duckdb-comparison/projects/rayforce-aof,5,1182,1126,C++,planned,0
 rayforce/duckdb-comparison/projects/rayforce-journal,16,3663,3475,C++,partial,217
-rayforce/duckdb-comparison/projects/snapshots,3,516,493,C++,partial,103
+rayforce/duckdb-comparison/projects/snapshots,3,516,493,C++,partial,136
 rust/embedded-databases,2,202,179,Python,planned,0
 rustfs/s3-cluster,16,2346,2155,Rust,partial,205
-seaweedfs/filesystem-cluster,14,1985,1847,Rust,partial,251
+seaweedfs/filesystem-cluster,14,1985,1847,Rust,partial,287
 seaweedfs/s3-cluster,16,2072,1908,Rust,partial,236
 slatedb/kubernetes-application,12,2456,2253,Rust,complete,2456
 slatedb/single-node,4,239,216,C++,complete,239
