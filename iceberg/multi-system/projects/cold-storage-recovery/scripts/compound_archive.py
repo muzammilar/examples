@@ -63,6 +63,7 @@ NATIVE_INPUTS = (
     "preservation.cpp",
     "verification.cpp",
     "retirement.cpp",
+    "cold_cleanup.cpp",
 )
 
 

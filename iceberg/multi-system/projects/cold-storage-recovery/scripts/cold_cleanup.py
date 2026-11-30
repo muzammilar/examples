@@ -2,6 +2,7 @@
 
 import argparse
 import fcntl
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -18,29 +19,15 @@ LEGACY_PERMISSION_CASE = "710e92e7-1532-4081-b1fa-d1024e8d0a90"
 LEGACY_SOURCE = "7c88893da5b48558e32ef23f0d9997bbf7cbf1f357cb91228fc1ee41dd1f83b7"
 
 
-def fenced(record):
-    state = record["state"]
-    if (
-        state["Running"] is not False
-        or state["Pid"] != 0
-        or state.get("Paused")
-        or state.get("Restarting")
-        or state.get("Dead")
-        or not state.get("StartedAt", "").startswith("20")
-        or not state.get("FinishedAt", "").startswith("20")
-        or not re.fullmatch(r"[0-9a-f]{64}", record["id"])
-        or not re.fullmatch(r"sha256:[0-9a-f]{64}", record["image_id"])
-    ):
-        raise RuntimeError("positive stopped-process identity is required")
+def require_cleanup_evidence(path, kind, final, **fields):
+    from compound_archive import run_evidence_checker
 
-
-def identity(record):
-    return (
-        record["id"],
-        record["image_id"],
-        record["restart_count"],
-        record["state"]["StartedAt"],
+    result = run_evidence_checker(
+        ["--check-cold-cleanup", str(path)],
+        request={"kind": kind, "final": final, **fields},
     )
+    if result is not True:
+        raise RuntimeError("native cleanup gate did not admit the evidence")
 
 
 def owned(value):
@@ -83,17 +70,21 @@ def pinned_digest(reference):
 def plan(path, mode):
     path = owned(path)
     run_id = cleanup.valid_uuid(path.name)
-    invocation = cleanup.load(path / "invocation.json", path)
-    result = cleanup.load(path / "result.json", path)
     artifacts = {}
 
     def evidence(name):
-        file = cleanup.regular(path / name, path)
-        artifacts[name] = cleanup.digest(file)
-        return json.loads(file.read_text()) if file.suffix == ".json" else None
+        entry = cleanup.regular(path / name, path)
+        if entry.suffix != ".json":
+            artifacts[name] = cleanup.digest(entry)
+            return None
+        if not entry.is_file():
+            raise RuntimeError("missing/non-regular evidence file: " + str(entry))
+        body = entry.read_bytes()
+        artifacts[name] = hashlib.sha256(body).hexdigest()
+        return json.loads(body)
 
-    evidence("invocation.json")
-    evidence("result.json")
+    invocation = evidence("invocation.json")
+    result = evidence("result.json")
     specs = []
     query = network = None
     if mode == "readback":
@@ -118,10 +109,11 @@ def plan(path, mode):
         case_id = cleanup.valid_uuid(proof["run_id"])
         verification_id = cleanup.valid_uuid(proof["verification_id"])
         directory = path / ("recovery-" + case_id) / "verifications" / verification_id
-        if cleanup.load(directory / "verified.json", path) != proof:
+        verified = (directory / "verified.json").relative_to(path)
+        if evidence(str(verified)) != proof:
             raise RuntimeError("saved native verification differs from result")
         readback.verify_exports(directory, proof, path)
-        for file in (directory / "verified.json", *directory.glob("*-rows.csv")):
+        for file in directory.glob("*-rows.csv"):
             artifacts[str(file.relative_to(path))] = cleanup.digest(file)
         for name in (
             "resource-summary.json",
@@ -178,18 +170,17 @@ def plan(path, mode):
             earlier = evidence(
                 role + ("-ended.json" if role == "verifier" else "-started.json")
             )
-            fenced(final)
             expected_exit = (
                 (1 if proof["diagnostic"] else 0) if role == "verifier" else 0
             )
-            if (
-                identity(final) != identity(earlier)
-                or final["image_id"] != images[role]
-                or final["state"]["ExitCode"] != expected_exit
-                or final["state"]["OOMKilled"]
-                or final["state"].get("Error")
-            ):
-                raise RuntimeError("stopped readback identity/verdict differs")
+            require_cleanup_evidence(
+                path,
+                "readback",
+                final,
+                earlier=earlier,
+                image=images[role],
+                exit=expected_exit,
+            )
             specs.append(
                 {
                     "role": role,
@@ -224,14 +215,13 @@ def plan(path, mode):
             )
             evidence(role + "-console.log")
             evidence(role + "-resources.json")
-            fenced(final)
-            if (
-                created["id"] != final["id"]
-                or created["image_id"] != final["image_id"]
-                or created["restart_count"] != final["restart_count"]
-                or final["image_id"] != invocation["utility_image"]
-            ):
-                raise RuntimeError("utility creation/final image identity differs")
+            require_cleanup_evidence(
+                path,
+                "utility",
+                final,
+                earlier=created,
+                image=invocation["utility_image"],
+            )
             source = (
                 invocation["source_volume"]["Name"]
                 if role == "backup"
@@ -290,60 +280,53 @@ def plan(path, mode):
 
 
 def validate_container(raw, spec, selected):
-    final = spec["final"]
-    current = control.state(raw)
-    fenced(current)
-    labels, host = raw["Config"].get("Labels") or {}, raw["HostConfig"]
-    if (
-        identity(current) != identity(final)
-        or current["state"]["ExitCode"] != final["state"]["ExitCode"]
-        or current["state"]["OOMKilled"] != final["state"]["OOMKilled"]
-        or current["state"].get("Error") != final["state"].get("Error")
-        or current["state"]["FinishedAt"] != final["state"]["FinishedAt"]
-        or raw["Name"] != "/" + spec["name"]
-        or labels.get(selected["label"]) != selected["value"]
-    ):
-        raise RuntimeError("current container differs from fenced recorded identity")
-    actual = []
+    mounts = []
     for mount in raw["Mounts"]:
+        kind = mount["Type"]
+        if kind not in ("volume", "bind"):
+            raise RuntimeError("unexpected native mount type")
         source = (
             mount.get("Name")
-            if mount["Type"] == "volume"
+            if kind == "volume"
             else str(control.host_bind_source(mount["Source"]))
         )
-        actual.append((mount["Type"], source, mount["Destination"], mount["RW"]))
-    if sorted(actual) != sorted(spec["mounts"]):
-        raise RuntimeError("container mounts differ from the exact owned mounts")
+        mounts.append((kind, source, mount["Destination"], mount["RW"]))
+    role = spec["role"]
+    config = raw["Config"]
+    labels = config.get("Labels") or {}
     if selected["mode"] == "readback":
-        working_dir = labels.get("com.docker.compose.project.working_dir", "")
-        if (
-            labels.get("com.docker.compose.service") != spec["role"]
-            or not working_dir
-            or not Path(working_dir).is_absolute()
-            or Path(working_dir).resolve() != control.ROOT
-            or host["NetworkMode"] != selected["network"]
-            or set(raw["NetworkSettings"]["Networks"]) != {selected["network"]}
-        ):
-            raise RuntimeError("Compose working directory/service/network differs")
-        control.check_caps(
-            raw, "recovery-tools" if spec["role"] == "verifier" else spec["role"]
-        )
+        directory = Path(labels.get("com.docker.compose.project.working_dir", ""))
+        owned_dir = directory.is_absolute() and directory.resolve() == control.ROOT
+        cpus, memory = control.CAPS["recovery-tools" if role == "verifier" else role]
+        capabilities = []
     else:
-        caps = [] if spec["legacy"] else cold.capabilities(spec["role"])
-        cap_drop = {c.removeprefix("CAP_") for c in host.get("CapDrop") or []}
-        cap_add = {c.removeprefix("CAP_") for c in host.get("CapAdd") or []}
-        if (
-            host["NetworkMode"] != "none"
-            or host["NanoCpus"] != 1000000000
-            or host["Memory"] != 512 * 1024**2
-            or host["MemorySwap"] != 512 * 1024**2
-            or not host["ReadonlyRootfs"]
-            or raw["Config"]["User"] != "0:0"
-            or cap_drop != {"ALL"}
-            or cap_add != set(caps)
-            or "no-new-privileges:true" not in (host.get("SecurityOpt") or [])
-        ):
-            raise RuntimeError("utility isolation/capabilities differ")
+        owned_dir = False
+        cpus, memory = 1, 512 * 1024**2
+        capabilities = [] if spec["legacy"] else cold.capabilities(role)
+    runtime = {
+        key: raw[key]
+        for key in ("Id", "Image", "State", "RestartCount", "Name", "HostConfig")
+    }
+    runtime["Config"] = {"User": config.get("User"), "Labels": labels}
+    if selected["mode"] == "readback":
+        runtime["NetworkSettings"] = {"Networks": raw["NetworkSettings"]["Networks"]}
+    require_cleanup_evidence(
+        selected["path"],
+        "runtime",
+        spec["final"],
+        mode=selected["mode"],
+        runtime=runtime,
+        mounts=mounts,
+        expected_mounts=spec["mounts"],
+        role=role,
+        name=spec["name"],
+        label=selected["label"],
+        label_value=selected["value"],
+        network=selected["network"],
+        owned_working_dir=owned_dir,
+        limits={"nanocpus": cpus * 10**9, "memory": memory},
+        capabilities=capabilities,
+    )
 
 
 def listing(args):

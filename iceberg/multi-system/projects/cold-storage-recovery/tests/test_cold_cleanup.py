@@ -180,6 +180,7 @@ class CleanupSafety(unittest.TestCase):
             },
             "HostConfig": {
                 "NetworkMode": selected["network"],
+                "Privileged": False,
                 "NanoCpus": cpus * 10**9,
                 "Memory": memory,
                 "MemorySwap": memory,
@@ -246,6 +247,9 @@ class CleanupSafety(unittest.TestCase):
         mutations = [
             lambda r: r["State"].update(Running=True),
             lambda r: r["State"].update(Pid=77),
+            lambda r: r["State"].update(Pid=False),
+            lambda r: r["State"].update(OOMKilled=0),
+            lambda r: r.update(RestartCount=False),
             lambda r: r.update(Image="sha256:" + "b" * 64),
             lambda r: r["State"].update(StartedAt="2026-11-22T00:00:03Z"),
             lambda r: r["Config"]["Labels"].update({subject.PROJECT_LABEL: "foreign"}),
@@ -256,7 +260,9 @@ class CleanupSafety(unittest.TestCase):
                 "com.docker.compose.project.working_dir"
             ),
             lambda r: r["Mounts"][0].update(Source="/foreign"),
+            lambda r: r["Mounts"][0].update(RW=1),
             lambda r: r["HostConfig"].update(Memory=1),
+            lambda r: r["HostConfig"].update(Privileged=True),
         ]
         for mutate in mutations:
             changed = copy.deepcopy(raw)
@@ -533,6 +539,7 @@ class CleanupSafety(unittest.TestCase):
             "Config": {"Labels": {subject.cold.LABEL: path.name}, "User": "0:0"},
             "HostConfig": {
                 "NetworkMode": "none",
+                "Privileged": False,
                 "NanoCpus": 10**9,
                 "Memory": 512 * 1024**2,
                 "MemorySwap": 512 * 1024**2,
@@ -557,6 +564,7 @@ class CleanupSafety(unittest.TestCase):
             {"CapAdd": ["CAP_DAC_OVERRIDE", "CAP_SYS_ADMIN"]},
             {"NetworkMode": "bridge"},
             {"MemorySwap": -1},
+            {"Privileged": True},
         ):
             changed = copy.deepcopy(raw)
             changed["HostConfig"].update(changes)

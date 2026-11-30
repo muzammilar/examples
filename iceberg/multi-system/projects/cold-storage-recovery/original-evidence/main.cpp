@@ -9,6 +9,7 @@ int main(int argc, char **argv) {
         compound::preservation_source_sha256() != EVIDENCE_SOURCE_SHA256 ||
         compound::verification_source_sha256() != EVIDENCE_SOURCE_SHA256 ||
         compound::retirement_source_sha256() != EVIDENCE_SOURCE_SHA256 ||
+        compound::cold_cleanup_source_sha256() != EVIDENCE_SOURCE_SHA256 ||
         prefault::source_sha256() != EVIDENCE_SOURCE_SHA256)
       throw std::runtime_error("compiled checker objects differ");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
@@ -21,7 +22,8 @@ int main(int argc, char **argv) {
           "usage: compound-original-evidence CASE PROJECT | "
           "--failed-preservation CASE | --prefault-MODE CASE | "
           "--check-verification CASE | --check-native-versions CASE | "
-          "--check-clients CASE | --check-retirement-original CASE");
+          "--check-clients CASE | --check-retirement-original CASE | "
+          "--check-cold-cleanup CASE");
     nlohmann::json result;
     const std::string_view mode(argv[1]);
     if (mode == "--failed-preservation" || mode.starts_with("--prefault-") ||
@@ -29,6 +31,8 @@ int main(int argc, char **argv) {
       std::string body;
       char c;
       while (std::cin.get(c)) {
+        if (c == '\0')
+          throw std::runtime_error("NUL in evidence request");
         if (body.size() >= 4 * 1024 * 1024)
           throw std::runtime_error("evidence request exceeds 4 MiB");
         body += c;
@@ -46,6 +50,10 @@ int main(int argc, char **argv) {
         result = compound::check_clients(argv[2], request);
       else if (mode == "--check-retirement-original")
         result = compound::check_retirement_original(argv[2], request);
+      else if (mode == "--check-cold-cleanup") {
+        compound::require_cold_cleanup(request);
+        result = true;
+      }
       else if (mode.starts_with("--prefault-"))
         result = prefault::check(argv[2], mode.substr(11), request);
       else

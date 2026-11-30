@@ -11,6 +11,8 @@ std::string_view source_sha256();
 std::string_view preservation_source_sha256();
 std::string_view verification_source_sha256();
 std::string_view retirement_source_sha256();
+std::string_view cold_cleanup_source_sha256();
+void require_cold_cleanup(const nlohmann::json &request);
 void require_stopped_process(const nlohmann::json &record);
 nlohmann::json inventory(const std::filesystem::path &case_path,
                          std::string_view excluded = "compound-archives");

@@ -99,3 +99,16 @@ It verified 205 original artifact hashes and 193 at the retirement cutoff,
 including both complete exports covering 2,480,000 acknowledged rows. The native
 snapshot ID `2696719651453291395` survives as an integer. The retirement receipt
 remains `failed-but-archived`. No new fault or teardown ran for this change.
+
+## Cold cleanup checks
+
+`make check-original-evidence` also runs the cleanup controls. The C++ checker
+compares saved and current process identities, exit states, mounts and execution
+limits before the Python controller can remove temporary resources. A privileged
+helper fails the isolation check even when its configured capabilities match. The
+controller retains source and checkpoint volumes and owns all Docker calls.
+
+Offline replay matched 17 stopped native processes across nine saved cleanup
+before/after pairs, including the exit-123 backup utility from the failed
+checkpoint. All 117 checked input hashes stayed unchanged. No fresh teardown
+ran with this checker.
