@@ -34,3 +34,25 @@ are currently paused; these commands document the existing workflows.
 - [Header Corruption](docs/HEADER_CORRUPTION.md)
 - [Journal](docs/JOURNAL.md)
 - [Tail Recovery](docs/TAIL_RECOVERY.md)
+
+## Replay a saved journal run
+
+Run `make report-journal JOURNAL_RESULT=results/journal-live/<case>` from the
+comparison directory. It builds the C++20 publisher with CMake 3.25+, nlohmann
+JSON 3.12+ and OpenSSL 3. The publication adapter requires Python 3.11+.
+Use `JOURNAL_REPORT_OUTPUT` to select a fresh file or use the default
+`results/reports/<case>-journal.json`. A repeat with identical data preserves the
+existing file. Publication refuses a conflicting destination.
+
+The publisher verifies source and fixture hashes, effective resource budgets,
+server generations, cleanup, and the scenario's kill or lock proof. It checks
+all four actor roles, validates individual operation times, and attributes
+CPU intervals to a single phase and generation. Volume mode checks the saved
+export inventory against the retained file names and sizes. Missing I/O
+measurements stay unavailable.
+
+`make check-journal-report` ran 16 offline controls. Bind-mount crash,
+volume crash and volume lock fixtures matched the previous Python calculations.
+The native report records its own compiled source identity. Historical raw
+inputs were unavailable, so replay against those runs and fresh engine
+validation remain pending. All nine existing reports retain their results.

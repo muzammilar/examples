@@ -83,9 +83,10 @@ test-production-recovery: check-controls
 	JOURNAL_STORAGE=volume JOURNAL_SCENARIO=process-crash python3 scripts/production.py --profile recovery
 
 JOURNAL_RESULT ?=
+JOURNAL_REPORT_OUTPUT ?=
+export JOURNAL_RESULT JOURNAL_REPORT_OUTPUT
 report-journal:
-	@test -n "$(JOURNAL_RESULT)" || { echo 'Set JOURNAL_RESULT to an explicit journal-live result directory'; exit 1; }
-	python3 projects/rayforce-journal/scripts/write_journal_results.py "$(JOURNAL_RESULT)"
+	$(MAKE) -C projects/rayforce-journal report-native
 
 JOURNAL_SOURCE ?=
 .PHONY: test-journal-restore
