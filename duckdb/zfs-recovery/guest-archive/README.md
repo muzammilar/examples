@@ -10,6 +10,10 @@ native fixtures. Set `CMAKE_ARGS` to explicit `DUCKDB_INCLUDE_DIR`,
 `DUCKDB_LIBRARY` and `nlohmann_json_DIR` cache options if outside the dev shell.
 Build products and diagnostic logs belong in `../.build/guest-archive/`.
 
+On ARM64 Linux, `nix-build linux-build.nix` builds the helper, runs the native
+controls and packages the runtime closure with the official DuckDB 1.5.5 C
+library. The recipe pins the library checksum and LLVM 22 toolchain. [Release](https://github.com/duckdb/duckdb/releases/tag/v1.5.5)
+
 The staged guest CLI is:
 
 ```
@@ -23,21 +27,26 @@ Automatic extension installation and loading are disabled. Database and output
 paths require real directories. The caller owns ZFS clone identity, original
 writer fencing and teardown.
 The output token must match the clone token. Export reserves a fresh mode-0700
-directory and accepts only `events` and `live_<32hex>` tables. Native `COPY`
+directory and accepts only `events` and `live_<32hex>` tables, or an empty
+request for an empty database inventory. The private output directory holds
+DuckDB's `.spill`, with a 1 GB limit. Native `COPY`
 retains the legacy header, event ID order, default CSV quoting/null rules and
 explicit CRLF record separators. Files stage at exclusively reserved mode-0600
 paths, are fsynced, and publish using a no-replace hard link. Existing final or
 partial files are refused. Failures preserve the directory and partial bytes.
 
-On ARM64 macOS, the native fixture passed `CHECKPOINT`, exact CSV output for
+On ARM64 macOS and Linux, the native fixture passed `CHECKPOINT`, exact CSV output for
 quotes, embedded newlines, NULL, empty strings and UTF-8, read-only DB checks,
 and missing, linked or preexisting path rejection. It preserved an export that
 failed partway. A separate writer committed a fifth row and exited without
 closing DuckDB. The test observed a nonempty WAL, checkpointed it and verified
-exact CSV bytes for all five rows. The CLI measures process CPU and peak RSS
-after connection close. Linux converts RSS from KiB and includes guest-process
-`/proc/self/io`.
+exact CSV bytes for all five rows. Both hosts also forced a read-only export to
+spill and independently checked all **300,000 sorted CSV rows**. The Linux CLI
+verified an empty inventory, an exact two-row export, a refused duplicate output
+path and a nonzero exit when stdout could not accept its JSON receipt. The CLI
+measures process CPU and peak RSS after connection close. Linux converts RSS
+from KiB and includes guest-process `/proc/self/io`.
 
-Guest integration needs a Linux build, actual ZFS clone and outstanding-WAL
-recovery, an export that spills with the dataset read-only, and matching source
-and runtime receipts. DuckDB's default spill directory is beside the database.
+Guest integration still needs the packaged runtime and source receipt wired into
+the ZFS clone, fencing and recovery paths. The read-only directory control used
+regular filesystem permissions in an isolated ARM64 Linux container.

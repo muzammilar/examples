@@ -4,6 +4,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <nlohmann/json.hpp>
 #include <spawn.h>
 #include <string_view>
 #include <sys/stat.h>
@@ -60,11 +61,63 @@ void verify_outstanding_wal(const fs::path &binary, const fs::path &database,
   require(!fs::exists(wal) || fs::file_size(wal) == 0,
           "Checkpoint did not consume the WAL");
   archive_guest::create_output(output);
-  archive_guest::Database readonly(database, true);
+  const auto spill = output / ".spill";
+  archive_guest::Database readonly(database, true, spill);
+  readonly.execute("SELECT CASE WHEN current_setting('temp_directory') = '" +
+                   spill.string() +
+                   "' THEN true ELSE error('wrong spill path') END");
   readonly.export_table("events", output);
   require(read(output / "events.csv") ==
               std::string(baseline_csv) + "5,committed,wal\r\n",
           "Snapshot or committed WAL data changed during recovery and export");
+}
+
+void verify_readonly_spill(const fs::path &root, const fs::path &source) {
+  const auto clone = root / "readonly-clone";
+  fs::create_directory(clone);
+  const auto database = clone / "events.duckdb";
+  fs::copy_file(source, database);
+  {
+    archive_guest::Database writer(database, false);
+    writer.execute(
+        "CREATE OR REPLACE TABLE events AS SELECT 300000-i AS event_id,"
+        "lpad(CAST(i AS VARCHAR),64,'x') AS body FROM range(300000) t(i)");
+    writer.execute("CHECKPOINT");
+  }
+  fs::permissions(clone, fs::perms::owner_write, fs::perm_options::remove);
+
+  const auto output = root / "spilled-export";
+  archive_guest::create_output(output);
+  const auto profile = output / "profile.json";
+  {
+    archive_guest::Database reader(database, true, output / ".spill");
+    reader.execute("SET memory_limit='32MB'");
+    reader.execute("SET debug_force_external=true");
+    reader.execute("SET enable_profiling='json'");
+    reader.execute("SET profiling_output='" + profile.string() + "'");
+    reader.export_table("events", output);
+  }
+  std::ifstream profile_file(profile);
+  const auto peak =
+      nlohmann::json::parse(profile_file).at("system_peak_temp_dir_size");
+  require(peak.is_number_unsigned() && peak.get<std::uint64_t>() > 0,
+          "Read-only export did not spill to its private scratch");
+  require(!fs::exists(database.string() + ".tmp"),
+          "Spill directory appeared beside the clone");
+  std::ifstream body(output / "events.csv", std::ios::binary);
+  std::string line;
+  require(std::getline(body, line) && line == "event_id,body\r",
+          "Spill export header differs");
+  for (int id = 1; id <= 300000; ++id) {
+    const auto key = std::to_string(300000 - id);
+    const auto expected = std::to_string(id) + ',' +
+                          std::string(64 - key.size(), 'x') + key + '\r';
+    if (!std::getline(body, line) || line != expected)
+      throw std::runtime_error("Spill export row " + std::to_string(id) +
+                               " differs");
+  }
+  require(!std::getline(body, line) && body.eof(), "Unexpected export tail");
+  fs::permissions(clone, fs::perms::owner_write, fs::perm_options::add);
 }
 
 int main(int argc, char **argv) {
@@ -170,9 +223,10 @@ int main(int argc, char **argv) {
     require(!fs::exists(output / "child"), "Linked parent was followed");
     verify_outstanding_wal(fs::canonical(argv[0]), database,
                            root / "recovered");
+    verify_readonly_spill(root, database);
     fs::remove_all(root);
-    std::cout << "Exact native CSV, outstanding WAL, readonly, ownership and "
-                 "failed-evidence controls passed\n";
+    std::cout << "Exact native CSV, outstanding WAL, read-only spilling, "
+                 "ownership and failed-evidence controls passed\n";
   } catch (const std::exception &error) {
     std::cerr << error.what() << "; evidence: " << root << '\n';
     return 1;

@@ -12,7 +12,8 @@ class Database {
   duckdb_connection connection_{};
 
 public:
-  Database(const fs::path &path, bool readonly);
+  Database(const fs::path &path, bool readonly,
+           const fs::path &spill_directory = {});
   ~Database();
   Database(const Database &) = delete;
   Database &operator=(const Database &) = delete;

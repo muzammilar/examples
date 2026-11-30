@@ -617,9 +617,10 @@ Guest workloads and exports still use Python. The default guest boot uses the
 packaged C++ supervisor. The explicit legacy profile retains the Python boot
 file, and historical results retain their original source identities.
 
-The staged C++ guest exporter passed exact legacy CSV byte checks with native
-DuckDB 1.5.5 on ARM64 macOS, including a fifth committed row recovered from an
-outstanding WAL. Linux guest and ZFS clone qualification remain pending.
+The staged C++ guest exporter passed native DuckDB 1.5.5 checks on ARM64 macOS
+and Linux. It recovered a committed row from an outstanding WAL and verified
+300,000 sorted CSV rows during a forced read-only spill. The helper remains
+separate from the QEMU/ZFS lifecycle.
 [Guest exporter controls](guest-archive/README.md)
 
 ## Read-only fixture identity

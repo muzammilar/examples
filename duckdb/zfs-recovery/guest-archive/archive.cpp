@@ -52,7 +52,8 @@ void create_output(const fs::path &output) {
     throw std::runtime_error("Cannot reserve fresh export directory: " +
                              std::string(std::strerror(errno)));
 }
-Database::Database(const fs::path &path, bool readonly) {
+Database::Database(const fs::path &path, bool readonly,
+                   const fs::path &spill_directory) {
   require(std::string(duckdb_library_version()) == "v1.5.5",
           "Expected DuckDB v1.5.5");
   unlinked(path);
@@ -72,6 +73,12 @@ Database::Database(const fs::path &path, bool readonly) {
            {"autoload_known_extensions", "false"}}) {
     if (state == DuckDBSuccess)
       state = duckdb_set_config(config, key, value);
+  }
+  if (state == DuckDBSuccess && !spill_directory.empty()) {
+    state =
+        duckdb_set_config(config, "temp_directory", spill_directory.c_str());
+    if (state == DuckDBSuccess)
+      state = duckdb_set_config(config, "max_temp_directory_size", "1GB");
   }
   if (state == DuckDBSuccess)
     state = duckdb_open_ext(path.c_str(), &database_, config, &error);
