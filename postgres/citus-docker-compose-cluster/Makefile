@@ -17,7 +17,7 @@ docker-up:
 	$(COMPOSE) up --build -d --wait --wait-timeout 300
 images:
 	$(COMPOSE) build workload
-up: images
+up: build-placement-audit images
 	python3 scripts/control.py up
 test:
 	python3 scripts/control.py test
@@ -83,3 +83,21 @@ build-shard-observation-report: guard-shard-observation-report
 	$(CARGO) build --locked --jobs 1 --manifest-path "$(SHARD_REPORT_SOURCE)/Cargo.toml" --target-dir "$(SHARD_REPORT_BUILD)"
 check-shard-observation-report: build-shard-observation-report
 	python3 -m unittest discover -s tests -p 'test_report.py'
+
+CMAKE ?= cmake
+.PHONY: guard-placement-audit build-placement-audit check-placement-audit
+up test verify benchmark failover failover-coordinator chaos-replica-lag scale-out scale-in tenant-analytics status down unit-test test-placement-guard: build-placement-audit
+guard-placement-audit:
+	@test ! -L .build && test ! -L .build/placement-audit && test ! -L scripts || { echo 'Expected local placement audit ancestry' >&2; exit 1; }
+	@for source in scripts/control.py scripts/report.py scripts/placement_evidence.py scripts/placement_guard.py; do \
+	  test -f "$$source" && test ! -L "$$source" || { echo "Expected local placement controller: $$source" >&2; exit 1; }; \
+	done
+	@for directory in placement-audit .build/placement-audit; do \
+	  test ! -L "$$directory" && { test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; }; } || { echo 'Refuse linked placement audit contents' >&2; exit 1; }; \
+	done
+build-placement-audit: guard-placement-audit
+	$(CMAKE) -S placement-audit -B .build/placement-audit -DCMAKE_BUILD_TYPE=Release
+	$(CMAKE) --build .build/placement-audit --parallel 1
+check-placement-audit: build-placement-audit
+	python3 -m unittest discover -s tests -p 'test_control.py'
+	python3 -m unittest discover -s tests -p 'test_placement_evidence.py'

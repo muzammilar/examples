@@ -13,6 +13,7 @@ import uuid
 
 from report import observations, timestamp
 from shard_observations import require_reporter
+from placement_evidence import audit as placement_audit
 
 PROJECT = "postgres-citus-orders"
 ROOT = Path("results")
@@ -571,6 +572,7 @@ def setup():
 
 
 def placements():
+    placement_audit()
     query = """SELECT coalesce(json_agg(json_build_object('orders',s.shardid,'customers',c.shardid,'profiles',f.shardid,'group',p.groupid) ORDER BY s.shardid),'[]')
     FROM pg_dist_shard s JOIN pg_dist_placement p ON p.shardid=s.shardid AND p.shardstate=1
     JOIN pg_dist_shard c ON c.logicalrelid='customers'::regclass AND c.shardminvalue=s.shardminvalue AND c.shardmaxvalue=s.shardmaxvalue
@@ -584,16 +586,7 @@ def placements():
 
 
 def validate_placements(rows, workers):
-    if (
-        len(rows) != 30
-        or any(
-            len({r[t] for r in rows}) != 30 for t in ("orders", "customers", "profiles")
-        )
-        or {r["group"] for r in rows} != set(workers)
-    ):
-        raise RuntimeError(
-            "expected 30 unique colocated native shard placements across every worker group"
-        )
+    placement_audit().check("validate", placements=rows, workers=workers)
 
 
 def metadata_signature(node):
@@ -674,25 +667,11 @@ def wait_native(folder, deadline_seconds=180):
 
 
 def physical_queries(local):
-    queries = {"OWNED_SHARDS": json.dumps([r["orders"] for r in local])}
-    for variable, table, key, columns in (
-        ("ORDER_QUERY", "orders", "orders", "op_id,customer_id,amount"),
-        ("CUSTOMER_QUERY", "customers", "customers", "customer_id,name"),
-        (
-            "PROFILE_QUERY",
-            "customer_profiles",
-            "profiles",
-            "customer_id,version,display_name",
-        ),
-    ):
-        queries[variable] = " UNION ALL ".join(
-            f"SELECT {columns},{r['orders']}::bigint FROM public.{table}_{r[key]}"
-            for r in local
-        )
-    return queries
+    return placement_audit().check("physical", local=local)
 
 
 def verify(folder):
+    checker = placement_audit()
     native = wait_native(folder)
     mapping = placements()
     reports = {}
@@ -700,39 +679,31 @@ def verify(folder):
     case = check_directory(folder, "coordinator")
     tool(folder, case, "verify")
     reports["router"] = json.loads((case / "check.json").read_text())
-    reference = metadata_signature(primary(0))
     for replica in range(3):
         node = f"s0n{replica}"
         metadata[node] = metadata_signature(node)
-        if metadata[node] != reference:
-            raise RuntimeError("coordinator metadata copy differs: " + node)
     for group in groups()[1:]:
         local = [r for r in mapping if r["group"] == group]
-        expected = sorted(
-            f"{table}_{r[key]}"
-            for r in local
-            for table, key in (
-                ("orders", "orders"),
-                ("customers", "customers"),
-                ("customer_profiles", "profiles"),
-            )
-        )
         for replica in range(3):
             node = f"s{group}n{replica}"
+            case = check_directory(folder, node)
             actual = sql(
                 node,
                 "SET citus.show_shards_for_app_name_prefixes='psql'; SELECT relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND c.relname~'^(orders|customers|customer_profiles)_[0-9]+$' ORDER BY relname",
             ).splitlines()
-            if sorted(actual) != expected:
-                raise RuntimeError(
-                    "physical shard inventory differs, including orphan tables: " + node
-                )
-            queries = physical_queries(local)
-            case = check_directory(folder, node)
+            exclusive_save(
+                case / "physical-inventory.json",
+                {
+                    "node": node,
+                    "local": local,
+                    "actual": actual,
+                    "audit_pin": checker.pin,
+                },
+            )
+            queries = checker.check("inventory", local=local, node=node, actual=actual)
             tool(folder, case, "verify", node=node, shard=group, extra=queries)
             reports[node] = json.loads((case / "check.json").read_text())
-    if mapping != placements():
-        raise RuntimeError("ownership changed during full physical verification")
+    final_mapping = placements()
     result = {
         "at": now(),
         "native": native,
@@ -740,6 +711,11 @@ def verify(folder):
         "coordinator_metadata": metadata,
         "copies": reports,
     }
+    exclusive_save(
+        folder / "checks" / ("placement-audit-" + str(time.time_ns()) + ".json"),
+        {"report": result, "final_placements": final_mapping, "audit_pin": checker.pin},
+    )
+    checker.check("complete", report=result, final_placements=final_mapping)
     exclusive_save(
         folder / "checks" / ("full-" + str(time.time_ns()) + ".json"), result
     )
@@ -938,6 +914,7 @@ def analytics_case():
 
 
 def main():
+    placement_audit()
     os.chdir(Path(__file__).resolve().parents[1])
     ROOT.mkdir(exist_ok=True)
     with (ROOT / ".controller.lock").open("a") as lock:

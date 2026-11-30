@@ -10,7 +10,7 @@ Citus with **three worker groups plus a coordinator group**, each with **one pri
 4. `make down` — verify retained orders/profiles, then drop this example's tables.
 5. `make docker-down` — remove only this project's containers, volumes, network and built image tags, including scale-profile workers.
 
-Requires Docker Compose v2, Make and **Python 3.11+** (standard library only). Build tools, Go and PostgreSQL clients run in Docker. Allow at least 15 GiB Docker disk headroom; the expanded topology contains 18 PostgreSQL processes. SQL binds `127.0.0.1:5433`, overridable with `CITUS_PORT`. Credentials are local demonstration values. Compose project: `postgres-citus-orders`.
+Requires Docker Compose v2, Make and **Python 3.11+** (standard library only). Host checks also use Cargo, a C++20 compiler, CMake 3.25+ and nlohmann-json 3.12+ from the repository's pinned development shell. Go and PostgreSQL clients run in Docker. Allow at least 15 GiB Docker disk headroom; the expanded topology contains 18 PostgreSQL processes. SQL binds `127.0.0.1:5433`, overridable with `CITUS_PORT`. Credentials are local demonstration values. Compose project: `postgres-citus-orders`.
 
 `orders-workload/` contains the Go writer, independent reader, historical/body verifier and tenant workload, with its own Dockerfile and pinned dependencies. No sibling example or generated state is required. Repeated setup and tests retain data; **no test truncates or drops the previous case's orders**. `down` is the explicit cleanup boundary. Keep ignored `results/`, including unsuccessful attempts. An example-local lock rejects concurrent controllers.
 
@@ -246,10 +246,46 @@ a separately selected depth; this list does not restart paused experiments.
 
 - [`scripts/`](scripts/): lifecycle, fault and report controllers.
 - [`tests/`](tests/): offline controller tests.
+- [`placement-audit/`](placement-audit/): source-bound host C++ placement, physical inventory and completed-copy admission.
 - [`config/`](config/): contracts and configuration.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+## Placement and physical-copy admission
+
+The local `placement-audit/` executable checks the 30 colocated shard placements,
+physical SQL/table tags, each worker copy's exact inventory, and the completed
+placement/copy matrix. It accepts the declared three/five worker topologies,
+requires integer identifiers and group ownership, and rejects missing, duplicate,
+orphan or wrongly tagged copies. Coordinator metadata must match all 90 native
+placement triples. Known wrong-result counters must be zero; matching ambiguous
+commits and profile versions remain the Go oracle's responsibility.
+
+Python retains SQL collection, native role/WAL recovery, all mutations and the Go
+full-body/history verifier. `make up`, verification, observed cases, status and
+cleanup build the auditor locally before their controller runs; setup builds it
+before workload images. Infrastructure `docker-up`/`docker-down` and the SQL shell
+keep their existing requirements. Direct controllers preflight the source-bound
+binary before transport. `make check-placement-audit` runs the focused host checks.
+Generated binaries stay under `.build/placement-audit`; source/binary identity is
+pinned across each controller run. Requests are bounded to 8 MiB.
+
+Each fresh worker check preserves `physical-inventory.json` before admission. A
+`checks/placement-audit-*.json` captures the final input and auditor pin before
+publication; rejected snapshots remain evidence rather than a `full-*.json` pass.
+Existing historical reports and the original wrong-shard rejection/repair stay
+unchanged.
+
+Offline replay matched 48 genuine full verification receipts (44 three-worker and
+four five-worker layouts), including 456 worker-copy summaries, with 54 original
+hashes unchanged. SQL inventory/transport envelopes were projected from those
+saved placements because the old controller did not save raw catalog responses.
+The authentic negative receipt still reports `wrong_shard=1` and its repaired
+verification passes. A separately projected zero-exit transport carrying that
+failed body was admitted by the former controller and is rejected by the new
+completed-copy gate; this does not claim that the historical Go verifier exited
+zero. No live SQL, workload, fault or benchmark was rerun for this migration.
 
 ## Phase reports
 

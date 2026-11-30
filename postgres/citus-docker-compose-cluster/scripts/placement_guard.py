@@ -13,6 +13,7 @@ import control as lab
 
 
 def main():
+    lab.placement_audit()
     os.chdir(Path(__file__).resolve().parents[1])
     with (lab.ROOT / ".controller.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
