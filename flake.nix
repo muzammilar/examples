@@ -29,6 +29,7 @@
             llvmPackages_22.clang-tools
             boost
             nlohmann_json
+            openssl
             zlib
             pkg-config
 
