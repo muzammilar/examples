@@ -465,10 +465,11 @@ class RustDriverContracts(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     control.confirm_rust_absence()
 
-    def test_test_precheck_rejects_incomplete_publication_and_cleanup(self):
+    def test_rust_test_rejects_incomplete_seed_and_cleanup(self):
         intent = self.base / "drop-intent.json"
+        control.save(self.base / "fixture.json", {"id": "fixture", "s3_driver": "rust"})
         with patch.object(control.os, "chdir"), patch.object(
-            control.sys, "argv", ["control.py", "rust-test-check"]
+            control.sys, "argv", ["control.py", "rust-test"]
         ), patch.object(control, "fixture_check"), patch.object(
             control, "rust_receipt_paths", return_value=(intent, None)
         ), patch.object(
@@ -477,36 +478,193 @@ class RustDriverContracts(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "incomplete publication history"):
                 control.main()
             tool.assert_called_once_with(self.base, "verify-healthy")
+            self.assertFalse((self.base / control.RUST_TEST_RECEIPT).exists())
             tool.reset_mock()
             intent.touch()
             with self.assertRaisesRegex(RuntimeError, "cleanup already started"):
                 control.main()
             tool.assert_not_called()
 
-    def test_published_cases_without_correctness_report_are_not_replayed(self):
-        manifest = self.base / "cases-manifest.json"
-        manifest.write_text("published case manifest")
+    def rust_test_fixture(self):
+        control.save(self.base / "fixture.json", {"id": "fixture", "s3_driver": "rust"})
+        self.enterContext(patch.object(control, "fixture_check"))
+        self.enterContext(patch.object(
+            control, "rust_receipt_paths", return_value=(self.base / "drop-intent", None)
+        ))
+        self.enterContext(patch.object(control, "history"))
+        return self.enterContext(patch.object(control, "verify"))
+
+    def test_rust_api_cases_mutate_once_and_bind_correctness_to_the_case(self):
+        verify = self.rust_test_fixture()
+        receipt = self.base / control.RUST_TEST_RECEIPT
+        cases = self.base / "cases-manifest.json"
+        correctness = self.base / "correctness.json"
         publications = self.base / "publication-history"
         publications.mkdir()
-        journal = publications / "cases-test.jsonl"
-        journal.write_text("retained case journal")
+        (publications / "seed-test.jsonl").write_text("retained successful seed")
+
+        def tool(_directory, action, *_args, **_kwargs):
+            if action == "test":
+                self.assertEqual(json.loads(receipt.read_text()), {
+                    "fixture_id": "fixture", "stage": "started",
+                })
+                cases.write_text("case manifest")
+                correctness.write_text("complete correctness")
+
+        with patch.object(control, "tool", side_effect=tool) as run:
+            control.rust_test()
+            self.assertEqual(
+                [call.args[1] for call in run.call_args_list],
+                ["verify-healthy", "/app/workload.py", "test"],
+            )
+            self.assertEqual(run.call_args_list[1].args[2:], ("unit",))
+            self.assertEqual(run.call_args_list[1].kwargs, {"entrypoint": "python"})
+            first_receipt = receipt.read_bytes()
+            self.assertEqual(json.loads(first_receipt)["files"], {
+                p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in (cases, correctness)
+            })
+            verify.assert_called_once_with(self.base)
+            run.reset_mock()
+            verify.reset_mock()
+            control.rust_test()
+            self.assertEqual(receipt.read_bytes(), first_receipt)
+            run.assert_not_called()
+            verify.assert_called_once_with(self.base)
+            verify.reset_mock()
+            cases.write_text("later manifest with old correctness")
+            with self.assertRaisesRegex(RuntimeError, "receipt no longer matches"):
+                control.rust_test()
+            run.assert_not_called()
+            verify.assert_not_called()
+
+    def test_failed_full_readback_cannot_replay_mutations(self):
+        verify = self.rust_test_fixture()
+        verify.side_effect = RuntimeError("missing native copy")
+        cases = self.base / "cases-manifest.json"
+        correctness = self.base / "correctness.json"
+
+        def tool(_directory, action, *_args, **_kwargs):
+            if action == "test":
+                cases.write_text("case manifest")
+                correctness.write_text("only the API path finished")
+
+        with patch.object(control, "tool", side_effect=tool) as run:
+            with self.assertRaisesRegex(RuntimeError, "missing native copy"):
+                control.rust_test()
+            self.assertEqual(json.loads((self.base / control.RUST_TEST_RECEIPT).read_text())["stage"], "started")
+            run.reset_mock()
+            verify.reset_mock()
+            with self.assertRaisesRegex(RuntimeError, "did not complete.*make verify"):
+                control.rust_test()
+            run.assert_not_called()
+            verify.assert_not_called()
+
+    def test_drop_binding_checks_optional_reports_and_preserves_a_started_test(self):
+        fixture = {"id": "fixture"}
+        for name in (
+            "fixture.json", "manifest.json", "seed.json", "reconciliation.json",
+            "physical-baseline.json", "physical-recovery.json", "native-ring.json",
+        ):
+            (self.base / name).write_text("{}")
+        (self.base / "publication-history").mkdir()
+        correctness = self.base / "correctness.json"
+        correctness.symlink_to(self.base / "missing")
+        with self.assertRaisesRegex(RuntimeError, "linked Rust witness"):
+            control.rust_files(fixture)
+        correctness.unlink()
+
+        receipt = self.base / control.RUST_TEST_RECEIPT
+        control.seal_json(receipt, {"fixture_id": "fixture", "stage": "started"})
+        self.assertEqual(control.rust_files(fixture)[receipt.name], control.witness_digest(receipt))
+        control.save(receipt, {"fixture_id": "elsewhere", "stage": "passed", "files": {}})
+        with self.assertRaisesRegex(RuntimeError, "receipt no longer matches"):
+            control.rust_files(fixture)
+
+    def test_verify_and_repair_leave_pending_drop_witnesses_unchanged(self):
+        control.save(self.base / "fixture.json", {"id": "fixture", "s3_driver": "rust"})
+        receipt = self.base / "drop-intent.json"
+        receipt.write_text("sealed evidence")
         with (
             patch.object(control.os, "chdir"),
-            patch.object(control.sys, "argv", ["control.py", "rust-test-check"]),
             patch.object(control, "fixture_check"),
-            patch.object(
-                control, "rust_receipt_paths", return_value=(self.base / "drop-intent", None)
-            ),
-            patch.object(control, "tool") as tool,
+            patch.object(control, "python_project_check"),
+            patch.object(control, "rust_receipt_paths", return_value=(receipt, None)),
+            patch.object(control, "history") as history,
+            patch.object(control, "repair") as repair,
+            patch.object(control, "verify") as verify,
         ):
-            with self.assertRaisesRegex(RuntimeError, "published without .*make verify"):
-                control.main()
-            tool.assert_not_called()
-            (self.base / "correctness.json").write_text("previously qualified cases")
-            control.main()
-            tool.assert_called_once_with(self.base, "verify-healthy")
-        self.assertEqual(manifest.read_text(), "published case manifest")
-        self.assertEqual(journal.read_text(), "retained case journal")
+            for action in ("verify", "repair"):
+                with (
+                    self.subTest(action=action),
+                    patch.object(control.sys, "argv", ["control.py", action]),
+                    self.assertRaisesRegex(RuntimeError, "preserving bound evidence"),
+                ):
+                    control.main()
+            history.assert_not_called()
+            repair.assert_not_called()
+            verify.assert_not_called()
+        self.assertEqual(receipt.read_text(), "sealed evidence")
+
+    def test_historical_case_readback_preserves_reports_and_refuses_a_stale_one(self):
+        verify = self.rust_test_fixture()
+        cases = self.base / "cases-manifest.json"
+        correctness = self.base / "correctness.json"
+        cases.write_text("case manifest")
+        correctness.write_text("previously completed cases")
+        with patch.object(control, "tool") as run:
+            control.rust_test()
+            verify.assert_called_once_with(self.base)
+            self.assertFalse((self.base / control.RUST_TEST_RECEIPT).exists())
+            verify.reset_mock()
+            later = correctness.stat().st_mtime_ns + 1_000_000_000
+            os.utime(cases, ns=(later, later))
+            with self.assertRaisesRegex(RuntimeError, "did not complete.*make verify"):
+                control.rust_test()
+            run.assert_not_called()
+            verify.assert_not_called()
+        self.assertEqual(cases.read_text(), "case manifest")
+        self.assertEqual(correctness.read_text(), "previously completed cases")
+
+    def test_partial_historical_case_journal_or_manifest_is_not_replayed(self):
+        verify = self.rust_test_fixture()
+        publications = self.base / "publication-history"
+        publications.mkdir()
+        journal = publications / "cases-partial.jsonl"
+        journal.write_text("retained partial case journal")
+        with (
+            patch.object(control, "tool") as tool,
+            self.assertRaisesRegex(RuntimeError, "did not complete.*make verify"),
+        ):
+            control.rust_test()
+        cases = self.base / "cases-manifest.json"
+        cases.write_text("published cases without a report")
+        with (
+            patch.object(control, "tool") as retry,
+            self.assertRaisesRegex(RuntimeError, "did not complete.*make verify"),
+        ):
+            control.rust_test()
+        tool.assert_not_called()
+        retry.assert_not_called()
+        verify.assert_not_called()
+        self.assertEqual(cases.read_text(), "published cases without a report")
+        self.assertEqual(journal.read_text(), "retained partial case journal")
+
+    def test_historical_report_does_not_bypass_a_partial_later_journal(self):
+        verify = self.rust_test_fixture()
+        (self.base / "cases-manifest.json").write_text("historical case manifest")
+        (self.base / "correctness.json").write_text("historical correctness")
+        publications = self.base / "publication-history"
+        publications.mkdir()
+        (publications / "cases-partial.jsonl").write_text("later unfinished journal")
+        verify.side_effect = RuntimeError("incomplete publication history")
+        with (
+            patch.object(control, "tool") as run,
+            self.assertRaisesRegex(RuntimeError, "incomplete publication history"),
+        ):
+            control.rust_test()
+        verify.assert_called_once_with(self.base)
+        run.assert_not_called()
 
     def test_fault_action_refused_before_native_calls(self):
         with patch.object(control.os, "chdir"), patch.object(
@@ -1050,16 +1208,9 @@ class MakeDriverContracts(unittest.TestCase):
         self.assertNotIn("rust-lifecycle-workload", old.stdout)
         rust = self.make("rust", "test")
         self.assertEqual(rust.returncode, 0, rust.stderr)
-        self.assertIn(" tools unit", rust.stdout)
-        self.assertIn(" rust-lifecycle-workload test", rust.stdout)
-        self.assertLess(
-            rust.stdout.index("control.py rust-test-check"),
-            rust.stdout.index(" rust-lifecycle-workload test"),
-        )
-        self.assertLess(
-            rust.stdout.index(" rust-lifecycle-workload test"),
-            rust.stdout.index("control.py verify"),
-        )
+        self.assertIn("control.py rust-test\n", rust.stdout)
+        self.assertNotIn(" tools unit", rust.stdout)
+        self.assertNotIn(" rust-lifecycle-workload test", rust.stdout)
 
     def test_rust_down_verifies_before_drop(self):
         result = self.make("rust", "down")

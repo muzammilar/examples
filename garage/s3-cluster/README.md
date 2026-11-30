@@ -670,15 +670,19 @@ configuration, to `RESULTS_DIR.retired-<fixture-id>` before creating a new fixtu
 The Rust workload and its Python auditor use separate image tags and stay cached
 for the next build.
 
+Rust `make test` runs the mutating API suite once per fixture. It records a
+pass after exact S3 and native replica readback and binds the case manifest
+and correctness report to that pass. Repeating `make test` or testing a
+completed historical fixture verifies retained state without republishing cases.
+
 Interrupted publication, unreceipted infrastructure and partial removal require
-diagnosis with the original evidence intact. If the API cases published their
-manifest but the first test failed full readback, preserve the original failure
-and use `make verify` for a separate retained readback without replaying the
-mutations. If bucket deletion finished and only the bound receipt was interrupted,
-`make rust-finish-down` checks absence and seals the receipt. If all infrastructure
-was removed before its completion marker was
-written, `make docker-down` can finish from the recorded teardown intent and the
-observed absence of its resources.
+diagnosis with the original evidence intact. Use `make verify` for a separate
+readback of a failed retained run before starting cleanup. Once `make down`
+records the drop intent, verification and repair leave the bound files alone.
+If bucket deletion finished and the receipt was interrupted, `make rust-finish-down`
+checks absence and seals the receipt. If infrastructure removal finished before
+its completion marker was written, `make docker-down` can finish from the recorded
+teardown intent and the observed absence of its resources.
 
 ### Local validation · 2026-11-29
 
@@ -753,3 +757,8 @@ verified **702 exact bodies, 556 new write ACKs, 939 successful live GETs and
 The ambiguous PUT was absent at final verification. Bucket cleanup and repeated
 teardown passed, with the original API failure evidence preserved.
 [Disk replacement and failed API evidence](reports/RUST_DISK_REPLACEMENT.json)
+
+In a later fresh lifecycle, the first `make test` and the read-only repeat both
+verified 146 objects and 543 required block copies. The test receipt, case
+manifest, correctness report and both publication journal hashes were unchanged
+through repeated teardown. The first failed API result above is preserved.

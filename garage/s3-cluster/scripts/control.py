@@ -28,6 +28,8 @@ TARGETS = SERVICES
 USER = f"{os.getuid()}:{os.getgid()}"
 RUST_PROJECT_LABEL = "label=com.muzammilar.garage.s3-driver=rust"
 RUST_DRIVER_LABEL_KEY = "com.muzammilar.garage.s3-driver"
+RUST_TEST_RECEIPT = "rust-test.json"
+RUST_TEST_REPORTS = ("cases-manifest.json", "correctness.json")
 BOUND_ACTOR_IMAGES = {
     "rust-lifecycle-workload": "GARAGE_BOUND_RUST_IMAGE",
     "tools": "GARAGE_BOUND_TOOLS_IMAGE",
@@ -544,9 +546,14 @@ def rust_files(fixture):
         "physical-recovery.json",
         "native-ring.json",
     }
-    for optional in ["cases-manifest.json", "correctness.json", "fault-history.json"]:
-        if (BASE / optional).exists():
+    for optional in (
+        *RUST_TEST_REPORTS, "fault-history.json", RUST_TEST_RECEIPT,
+    ):
+        path = BASE / optional
+        if path.exists() or path.is_symlink():
             names.add(optional)
+    if RUST_TEST_RECEIPT in names:
+        rust_test_stage(fixture["id"])
     history = BASE / "publication-history"
     if not history.is_dir() or history.is_symlink():
         raise RuntimeError("Missing real Rust publication history")
@@ -1200,6 +1207,67 @@ def verify(directory, processes=None, *, refresh_pending=False):
     queues(directory, processes)
 
 
+def rust_test_stage(fixture_id):
+    receipt = BASE / RUST_TEST_RECEIPT
+    if receipt.is_symlink() or not receipt.is_file():
+        raise RuntimeError("Expected a regular Rust API test receipt")
+    previous = json.loads(receipt.read_text())
+    started = {"fixture_id": fixture_id, "stage": "started"}
+    if previous == started:
+        return "started"
+    if (
+        isinstance(previous, dict)
+        and previous.get("fixture_id") == fixture_id
+        and previous.get("stage") == "passed"
+    ):
+        hashes = {name: witness_digest(BASE / name) for name in RUST_TEST_REPORTS}
+        if previous == {"fixture_id": fixture_id, "stage": "passed", "files": hashes}:
+            return "passed"
+    raise RuntimeError("Rust API test receipt no longer matches its evidence")
+
+
+def rust_test():
+    fixture_check()
+    intent, _ = rust_receipt_paths()
+    if intent.exists() or intent.is_symlink():
+        raise RuntimeError("Rust cleanup already started; refusing test")
+    cases, correctness = (BASE / name for name in RUST_TEST_REPORTS)
+    receipt = BASE / RUST_TEST_RECEIPT
+    publications = BASE / "publication-history"
+    if any(path.is_symlink() for path in (cases, correctness, receipt, publications)):
+        raise RuntimeError("Rust API test evidence must not be linked")
+    files = (cases, correctness)
+    fixture = {"fixture_id": json.loads((BASE / "fixture.json").read_text())["id"]}
+    incomplete = (
+        "Rust API test did not complete. Preserve its journals and use make verify "
+        "for retained readback."
+    )
+    if receipt.exists():
+        if rust_test_stage(fixture["fixture_id"]) != "passed":
+            raise RuntimeError(incomplete)
+    elif any(path.exists() for path in files) or any(publications.glob("cases-*.jsonl")):
+        # Historical reports lack a receipt. Reject evidence of a newer case
+        # while retaining the read-only route for complete historical runs.
+        if (
+            not all(path.is_file() for path in files)
+            or correctness.stat().st_mtime_ns < cases.stat().st_mtime_ns
+        ):
+            raise RuntimeError(incomplete)
+    else:
+        tool(BASE, "verify-healthy")
+        tool(BASE, "/app/workload.py", "unit", entrypoint="python")
+        seal_json(receipt, fixture | {"stage": "started"})
+        tool(BASE, "test")
+        history()
+        verify(BASE)
+        hashes = {name: witness_digest(BASE / name) for name in RUST_TEST_REPORTS}
+        save(receipt, fixture | {"stage": "passed", "files": hashes})
+        sync_directory(BASE)
+        return
+    history()
+    verify(BASE)
+
+
 def diagnostics(directory, containers, label):
     out = directory / ("server-logs-" + label)
     out.mkdir(exist_ok=True)
@@ -1759,23 +1827,10 @@ def main():
         if stage == "infrastructure":
             subprocess.run([sys.argv[2], "prepare-runtime"], check=True)
         return
-    if action == "rust-test-check":
+    if action == "rust-test":
         if s3_driver() != "rust":
             raise RuntimeError("This action requires the Rust lifecycle")
-        fixture_check()
-        intent, _ = rust_receipt_paths()
-        if intent.exists() or intent.is_symlink():
-            raise RuntimeError("Rust cleanup already started; refusing test writes")
-        cases = BASE / "cases-manifest.json"
-        correctness = BASE / "correctness.json"
-        if cases.is_symlink() or correctness.is_symlink():
-            raise RuntimeError("Rust API test evidence must be kept in regular files")
-        if cases.exists() and not correctness.is_file():
-            raise RuntimeError(
-                "Rust API cases were published without a complete correctness report. "
-                "Preserve their journals and use make verify for retained readback."
-            )
-        tool(BASE, "verify-healthy")
+        rust_test()
         return
     if action == "rust-disk":
         if s3_driver() != "rust":
@@ -1851,14 +1906,15 @@ def main():
         if witness.get("stage") != "initializing":
             raise RuntimeError("only an interrupted bootstrap may use this action")
         finish_bootstrap()
-    elif action == "verify":
+    elif action in {"verify", "repair"}:
         fixture_check()
+        if s3_driver() == "rust":
+            intent, _ = rust_receipt_paths()
+            if intent.exists() or intent.is_symlink():
+                raise RuntimeError("Rust cleanup already started; preserving bound evidence")
         history()
-        verify(BASE)
-    elif action == "repair":
-        fixture_check()
-        history()
-        repair(BASE)
+        if action == "repair":
+            repair(BASE)
         verify(BASE)
     elif action in ["process", "disk"]:
         fault(action)

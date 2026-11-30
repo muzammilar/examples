@@ -81,12 +81,10 @@ prepare-runtime: config build
 	python3 scripts/runtime_config.py
 test: driver-check
 ifeq ($(S3_DRIVER),rust)
-	python3 scripts/control.py rust-test-check
-endif
+	python3 scripts/control.py rust-test
+else
 	$(PYTHON_RUN) unit
 	$(RUN) test
-ifeq ($(S3_DRIVER),rust)
-	python3 scripts/control.py verify
 endif
 benchmark: driver-check
 	python3 scripts/benchmark.py
