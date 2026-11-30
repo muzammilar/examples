@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -12,7 +11,14 @@ import uuid
 from contextlib import ExitStack
 from pathlib import Path
 
-from native_state import REPORTER, identities, require_reporter, run_report, survivors
+from native_state import (
+    REPORTER,
+    identities,
+    require_reporter,
+    run_report,
+    survivors,
+    runtime,
+)
 from witness import attempted_objects
 from witness_archive import archive_oracles
 
@@ -76,19 +82,11 @@ def tool(directory, *args, entrypoint=None, timeout=900):
 
 
 def identity(container):
-    return {key: container[key] for key in ["Id", "RestartCount"]} | {
-        "StartedAt": container["State"]["StartedAt"],
-        "Pid": container["State"]["Pid"],
-    }
+    return runtime("identity", container=container)
 
 
 def check_survivors(before, after, target):
-    for name in SERVICES - {target}:
-        if (
-            identity(before[name]) != identity(after[name])
-            or not after[name]["State"]["Running"]
-        ):
-            raise RuntimeError("survivor restarted or stopped: " + name)
+    runtime("survivors", before=before, after=after, target=target)
 
 
 def history():
@@ -169,48 +167,45 @@ def finish_fault(case, *, passed, errors, primary_error, writer_stopped=True):
 def fault_actor(name):
     output = run(
         [
-            "docker", "ps", "--all", "--no-trunc", "--filter", "name=" + name,
-            "--format", "{{.ID}} {{.Names}}",
+            "docker",
+            "ps",
+            "--all",
+            "--no-trunc",
+            "--filter",
+            "name=" + name,
+            "--format",
+            "{{.ID}} {{.Names}}",
         ],
         timeout=15,
     )
-    matches = []
-    for line in output.splitlines():
-        identifier, names = line.split()
-        if name in names.split(","):
-            matches.append(identifier)
-    if not matches:
+    identifier = runtime("actor-id", name=name, listing=output)
+    if identifier is None:
         return None
-    (identifier,) = matches
-    if not re.fullmatch(r"[0-9a-f]{64}", identifier):
-        raise RuntimeError("invalid full actor container ID")
-    (actor,) = json.loads(run(["docker", "container", "inspect", identifier], timeout=15))
-    labels = actor["Config"]["Labels"] or {}
-    if (
-        actor["Id"] != identifier
-        or actor["Name"] != "/" + name
-        or labels.get("com.docker.compose.project") != PROJECT
-        or labels.get("com.docker.compose.service") != "tools"
-        or labels.get("com.docker.compose.oneoff") != "True"
-    ):
-        raise RuntimeError("actor does not belong to this Compose project")
-    return actor
+    inspected = json.loads(
+        run(["docker", "container", "inspect", identifier], timeout=15)
+    )
+    return runtime(
+        "actor",
+        project=PROJECT,
+        root=str(ROOT),
+        name=name,
+        id=identifier,
+        inspected=inspected,
+    )
 
 
 def actor_stopped(actor):
-    if actor is None:
-        return True
-    state = actor["State"]
-    return (
-        state["Status"] in {"exited", "dead"}
-        and state["Running"] is False
-        and state["Pid"] == 0
-    )
+    return runtime("actor-stopped", actor=actor)
 
 
 def stop_fault_actor(case, role, process, name, errors):
     actor_errors = (
-        KeyError, OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError
+        KeyError,
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+        subprocess.SubprocessError,
     )
     status = process.poll()
     if status is None:
@@ -268,15 +263,7 @@ def retire_removed_fixture():
     value = json.loads(marker.read_text())
     fixture_path = BASE / "fixture.json"
     fixture = json.loads(fixture_path.read_text()) if fixture_path.exists() else None
-    expected_id = fixture["id"] if fixture else None
-    if (
-        value["fixture_id"] != expected_id
-        or value["project"] != PROJECT
-        or value.get("finished") is not True
-        or set(value["remaining"]) != {"containers", "volumes", "networks", "build_tag"}
-        or any(value["remaining"].values())
-    ):
-        raise RuntimeError("invalid teardown proof; preserving the old witness")
+    runtime("retirement", project=PROJECT, fixture=fixture, teardown=value)
     archive_oracles(
         BASE,
         extra={
@@ -323,33 +310,13 @@ def live_prefix(case, processes):
 def inventory():
     ids = compose("ps", "-aq").split()
     values = json.loads(run(["docker", "inspect", *ids])) if ids else []
-    found = {}
-    for value in values:
-        labels = value["Config"]["Labels"]
-        service = labels["com.docker.compose.service"]
-        if service not in SERVICES:
-            continue
-        if labels["com.docker.compose.project"] != PROJECT or service in found:
-            raise RuntimeError("foreign/duplicate infrastructure")
-        found[service] = value
-    if set(found) != SERVICES:
-        raise RuntimeError("incomplete infrastructure")
-    return found
+    return runtime("inventory", project=PROJECT, root=str(ROOT), containers=values)
 
 
 def volumes(values):
-    names = {
-        m["Name"] for v in values.values() for m in v["Mounts"] if m["Type"] == "volume"
-    }
-    if len(names) != 1:
-        raise RuntimeError("expected the one owned guest-state volume")
-    result = json.loads(run(["docker", "volume", "inspect", *names]))
-    if any(
-        (v.get("Labels") or {}).get("com.docker.compose.project") != PROJECT
-        for v in result
-    ):
-        raise RuntimeError("foreign guest disks")
-    return {v["Name"]: v["CreatedAt"] for v in result}
+    names = runtime("volume-names", project=PROJECT, containers=values)
+    inspected = json.loads(run(["docker", "volume", "inspect", *names]))
+    return runtime("volumes", project=PROJECT, containers=values, inspected=inspected)
 
 
 def job(directory, service, args, processes=None, timeout=1900):
@@ -396,14 +363,7 @@ def snapshot(directory, processes=None):
 def fixture_check():
     fixture = json.loads((BASE / "fixture.json").read_text())
     current = inventory()
-    if (
-        fixture["stage"] != "ready"
-        or fixture["project"] != PROJECT
-        or fixture["volumes"] != volumes(current)
-    ):
-        raise RuntimeError(
-            "fixture is unready or guest disks changed; preserve and diagnose"
-        )
+    runtime("fixture", project=PROJECT, fixture=fixture, volumes=volumes(current))
     if identities(snapshot(BASE)) != fixture["native_identity"]:
         raise RuntimeError(
             "native cluster/OSD identities changed outside a declared recovery"

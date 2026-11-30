@@ -514,3 +514,26 @@ All 20 checked input hashes stayed unchanged. Torn journals preserve the prior
 witness and produce a failed cleanup receipt with the original fault retained.
 All nine Rust controls and the same replay also passed on Linux ARM64 in a
 network-disabled container. A fresh Compose fault run remains unrun.
+
+## Offline runtime admission
+
+The same source-bound Rust executable now checks captured Compose ownership,
+full container IDs, guest-state mount/volume identity, survivor process tuples,
+exact one-off actor identity and stopped state, capacity floors, and completed
+teardown admission. Python retains observation collection, fault restoration,
+Ceph-native checks and all archive moves. `docker-up` builds the checker before
+boot admission; already-fenced `docker-down` remains independent of rebuilding it.
+`capacity.py measure` remains a standalone guest filesystem observation.
+
+Offline replay matched 33 frozen original decisions: six genuine two-role Docker
+snapshots, twelve process tuples, eleven fixture predicates, two teardown
+admissions, one stopped service and one capacity observation. The 21 original raw
+input hashes stayed unchanged. Volume equality in the fixture replay uses the
+saved fixture's volume map as a projected observation; retained volume-inspect
+responses and a one-off fault actor inspection were unavailable. Synthetic
+controls exercise complete volume inspection, wrong checkout/mount/actor,
+duplicate IDs, malformed integer counters and nonempty teardown resources.
+Completed teardown now requires four explicitly empty arrays; null/string/boolean
+placeholders cannot authorize witness retirement. Existing failed histories and
+the shared archive implementation are preserved. This is host-only replay and
+admission testing, not a new live recovery or resumable archive qualification.

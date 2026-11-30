@@ -18,6 +18,7 @@ INPUTS = (
     "src/audit.rs",
     "src/identity.rs",
     "src/traffic.rs",
+    "src/runtime.rs",
 )
 TRAFFIC_SOURCE = (
     ROOT.parents[1] / "rustfs/s3-cluster/scripts/report-curator/src/traffic.rs"
@@ -43,7 +44,11 @@ def identity():
 
 
 def require_reporter():
-    if REPORTER.is_symlink() or not REPORTER.is_file() or not os.access(REPORTER, os.X_OK):
+    if (
+        REPORTER.is_symlink()
+        or not REPORTER.is_file()
+        or not os.access(REPORTER, os.X_OK)
+    ):
         raise RuntimeError("Missing Ceph identity guard. Run make build-report-native")
     before = identity()
     compiled = subprocess.check_output(
@@ -84,9 +89,21 @@ def identities(value):
 def survivors(before, after, *, guest=None, replaced_osd=None):
     evaluate(
         "survivors",
-        {"before": before, "after": after, "guest": guest, "replaced_osd": replaced_osd},
+        {
+            "before": before,
+            "after": after,
+            "guest": guest,
+            "replaced_osd": replaced_osd,
+        },
     )
 
 
 def cold_reopen_check(before, after):
     evaluate("cold-reopen", {"before": before, "after": after})
+
+
+def runtime(mode, **request):
+    """Check captured host observations without performing lifecycle actions."""
+    return run_report(
+        ("--runtime-state", mode), body=json.dumps(request, allow_nan=False)
+    )

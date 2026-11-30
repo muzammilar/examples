@@ -1,6 +1,7 @@
 //! Reconcile saved RGW witnesses and native proofs without contacting the lab.
 mod audit;
 mod identity;
+mod runtime;
 mod traffic;
 
 use serde_json::{Value, json};
@@ -234,7 +235,7 @@ fn run() -> io::Result<()> {
         }
         [flag, root] if flag == "--traffic-history" => traffic::history(Path::new(root))?,
         [flag, root, case] if flag == "--traffic-report" => traffic::report(Path::new(root), case)?,
-        [mode, operation] if mode == "--native-state" => {
+        [mode, operation] if mode == "--native-state" || mode == "--runtime-state" => {
             const LIMIT: u64 = 2 * 1024 * 1024;
             let mut request = Vec::new();
             io::stdin()
@@ -245,7 +246,12 @@ fn run() -> io::Result<()> {
                 return Err(invalid("Native state request is oversized"));
             }
             let request = serde_json::from_slice(&request).map_err(io::Error::other)?;
-            identity::evaluate(
+            let evaluate = if mode == "--runtime-state" {
+                runtime::evaluate
+            } else {
+                identity::evaluate
+            };
+            evaluate(
                 operation
                     .to_str()
                     .ok_or_else(|| invalid("Invalid native state operation"))?,
@@ -255,7 +261,7 @@ fn run() -> io::Result<()> {
         [root] => summarize(Path::new(root))?,
         _ => {
             return Err(invalid(
-                "Usage: ceph-saved-report ROOT | --native-state OP | --traffic-history ROOT | --traffic-report ROOT CASE",
+                "Usage: ceph-saved-report ROOT | --native-state OP | --runtime-state OP | --traffic-history ROOT | --traffic-report ROOT CASE",
             ));
         }
     };

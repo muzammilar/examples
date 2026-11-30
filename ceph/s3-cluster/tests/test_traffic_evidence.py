@@ -12,20 +12,27 @@ import native_state
 
 
 def owned_actor(name, identifier, *, running=True):
-    return json.dumps([{
-        "Id": identifier,
-        "Name": "/" + name,
-        "Config": {"Labels": {
-            "com.docker.compose.project": control.PROJECT,
-            "com.docker.compose.service": "tools",
-            "com.docker.compose.oneoff": "True",
-        }},
-        "State": {
-            "Status": "running" if running else "exited",
-            "Running": running,
-            "Pid": 61 if running else 0,
-        },
-    }])
+    return json.dumps(
+        [
+            {
+                "Id": identifier,
+                "Name": "/" + name,
+                "Config": {
+                    "Labels": {
+                        "com.docker.compose.project": control.PROJECT,
+                        "com.docker.compose.service": "tools",
+                        "com.docker.compose.oneoff": "True",
+                        "com.docker.compose.project.working_dir": str(control.ROOT),
+                    }
+                },
+                "State": {
+                    "Status": "running" if running else "exited",
+                    "Running": running,
+                    "Pid": 61 if running else 0,
+                },
+            }
+        ]
+    )
 
 
 class TrafficEvidence(unittest.TestCase):
@@ -93,6 +100,13 @@ class TrafficEvidence(unittest.TestCase):
         touch = Path.touch
         identifier = "a" * 64
         listed = None
+        native_popen = subprocess.Popen
+        actors = iter([writer, reader])
+
+        def spawn(argv, *args, **kwargs):
+            if argv[0] == control.REPORTER:
+                return native_popen(argv, *args, **kwargs)
+            return next(actors)
 
         def write_stop_marker(path):
             if path.name == "stop-churn":
@@ -121,7 +135,7 @@ class TrafficEvidence(unittest.TestCase):
             patch.object(control, "history") as history,
             patch.object(control, "diagnostics"),
             patch.object(control, "progress", side_effect=failure),
-            patch.object(control.subprocess, "Popen", side_effect=[writer, reader]),
+            patch.object(control.subprocess, "Popen", side_effect=spawn),
             patch.object(control, "run", side_effect=docker) as calls,
             patch.object(Path, "touch", write_stop_marker),
             self.assertRaises(RuntimeError) as raised,

@@ -19,7 +19,7 @@ build:
 	@test "$$(docker info --format '{{.Architecture}}')" = aarch64 || { echo 'This pinned Ceph guest/package lab requires an ARM64 Docker engine.'; exit 1; }
 	python3 scripts/prepare_build.py
 	$(COMPOSE) build guests tools
-docker-up: build
+docker-up: build-report-native build
 	mkdir -p $(RESULTS_DIR)
 	python3 scripts/capacity.py
 	$(COMPOSE) up -d guests
@@ -82,7 +82,7 @@ check-report-native: build-report-native
 	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
-	python3 -m unittest -v test_traffic_evidence
+	python3 -m unittest -v test_traffic_evidence test_runtime_evidence test_capacity test_teardown
 repair:
 	python3 scripts/control.py repair
 recover-bootstrap:
@@ -106,5 +106,5 @@ test-production:
 unit-test: build-report-native
 	$(RUN) unit
 	$(COMPOSE) run --rm --entrypoint python tools -m unittest -v test_traffic test_reader
-	python3 -m unittest -v test_capacity test_teardown test_traffic_evidence
+	python3 -m unittest -v test_capacity test_teardown test_traffic_evidence test_runtime_evidence
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"

@@ -12,6 +12,7 @@ fn main() {
         "src/audit.rs",
         "src/identity.rs",
         "src/traffic.rs",
+        "src/runtime.rs",
     ] {
         let path = fs::canonicalize(root.join(name)).expect("report source path");
         println!("cargo:rerun-if-changed={}", path.display());

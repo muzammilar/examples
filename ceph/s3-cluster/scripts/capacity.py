@@ -19,20 +19,15 @@ def measure(path):
 
 
 def require_free(value, minimum):
-    if value["free_bytes"] < minimum:
-        raise RuntimeError(
-            f"Docker disk safety floor: {value['free_bytes']} < {minimum} bytes"
-        )
+    from native_state import runtime
+
+    runtime("free-space", space=value, minimum=minimum)
 
 
 def preflight(info, space):
-    if info["Architecture"] != "aarch64":
-        raise RuntimeError("the pinned Ceph guest/packages require ARM64")
-    if info["MemTotal"] < 22 * GIB or info["NCPU"] < 11:
-        raise RuntimeError(
-            "the independent-observer lab requires 11 CPUs / 22 GiB Docker RAM"
-        )
-    require_free(space, 25 * GIB)
+    from native_state import runtime
+
+    runtime("capacity", info=info, space=space)
 
 
 if __name__ == "__main__":
