@@ -1,4 +1,5 @@
 //! Reduce saved S3 witnesses and native proofs; never query or repair storage.
+mod recovery;
 mod resources;
 
 use serde_json::{Value, json};
@@ -6,7 +7,7 @@ use std::{
     collections::BTreeSet,
     env,
     fs::{self, File},
-    io::{self, BufRead, BufReader, Write},
+    io::{self, BufRead, BufReader, Read, Write},
     path::Path,
 };
 type Result<T> = io::Result<T>;
@@ -98,7 +99,16 @@ fn summarize(root: &Path) -> Result<Value> {
         }
     }
     let reconciliation = read(&root.join("reconciliation.json"))?;
-    let physical = read(&root.join("physical-recovery.json"))?;
+    // Older projections without a ring/copy inventory retain their original reader.
+    let placement = if recovery::has_placement(root)? {
+        Some(recovery::placement(root)?)
+    } else {
+        None
+    };
+    let physical = match &placement {
+        Some(proof) => proof["physical_report"].clone(),
+        None => read(&root.join("physical-recovery.json"))?,
+    };
     let verified = integer(field(&reconciliation, "objects_verified")?)?;
     if verified < required.len() as u64 {
         return Err(invalid("Stale reconciliation; run make verify"));
@@ -181,7 +191,7 @@ fn summarize(root: &Path) -> Result<Value> {
         }
         cases.push(value);
     }
-    Ok(json!({
+    let report = json!({
         "fixture":field(&read(&root.join("fixture.json"))?, "id")?,
         "cases":cases,
         "cumulative_ack_objects":acknowledged,
@@ -190,16 +200,35 @@ fn summarize(root: &Path) -> Result<Value> {
         "reconciliation":reconciliation,
         "native_final":physical,
         "scope":"saved external witnesses and native proofs; failed/assisted runs retain their labels; no fresh live query",
-    }))
+    });
+    if let Some(proof) = placement {
+        recovery::captures_unchanged(root, &proof)?;
+    }
+    Ok(report)
 }
 fn run() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let report = match args.as_slice() {
+        [mode] if mode == "--source-sha256" => {
+            println!("{}", env!("GARAGE_EVIDENCE_SOURCE_SHA256"));
+            return io::stdout().flush();
+        }
+        [mode] if mode == "recovery" => {
+            let mut raw = Vec::new();
+            io::stdin()
+                .take(32 * 1024 * 1024 + 1)
+                .read_to_end(&mut raw)?;
+            if raw.len() > 32 * 1024 * 1024 {
+                return Err(invalid("Oversized native recovery request"));
+            }
+            recovery::request(&serde_json::from_slice(&raw).map_err(|e| invalid(e.to_string()))?)?
+        }
+        [mode, root] if mode == "placement" => recovery::placement(Path::new(root))?,
         [root] => summarize(Path::new(root))?,
         [mode, path] if mode == "resources" => resources::report(Path::new(path))?,
         _ => {
             return Err(invalid(
-                "Usage: garage-saved-report RESULTS_DIR | resources WINDOW",
+                "Usage: garage-saved-report RESULTS_DIR | resources WINDOW | placement RESULTS_DIR | recovery < request.json | --source-sha256",
             ));
         }
     };

@@ -54,7 +54,7 @@ endif
 config:
 	python3 scripts/config.py
 ifeq ($(S3_DRIVER),rust)
-docker-up: rust-lifecycle-prepare
+docker-up: build-report-native rust-lifecycle-prepare
 	python3 scripts/control.py rust-docker-up
 else
 docker-up: config
@@ -66,10 +66,10 @@ ifeq ($(S3_DRIVER),rust)
 	$(COMPOSE) build rust-lifecycle-workload
 endif
 ifeq ($(S3_DRIVER),rust)
-up: rust-lifecycle-prepare
+up: build-report-native rust-lifecycle-prepare
 	python3 scripts/control.py rust-prepare-runtime "$(MAKE_COMMAND)"
 else
-up: driver-check prepare-runtime
+up: build-report-native driver-check prepare-runtime
 endif
 	python3 scripts/control.py up
 
@@ -78,7 +78,7 @@ prepare-runtime: config build
 	python3 scripts/bootstrap.py
 	$(MAKE) config
 	python3 scripts/runtime_config.py
-test: driver-check
+test: build-report-native driver-check
 ifeq ($(S3_DRIVER),rust)
 	python3 scripts/control.py rust-test
 else
@@ -87,13 +87,13 @@ else
 endif
 benchmark: driver-check
 	python3 scripts/benchmark.py
-failover:
+failover: build-report-native
 	python3 scripts/runtime_config.py
 	python3 scripts/control.py process
-disk-failure:
+disk-failure: build-report-native
 	python3 scripts/runtime_config.py
 	python3 scripts/control.py disk
-repair:
+repair: build-report-native
 	python3 scripts/control.py repair
 status:
 	$(COMPOSE) ps
@@ -115,11 +115,11 @@ ifneq ($(S3_DRIVER),rust)
 endif
 
 .PHONY: verify test-production unit-test gateway-failure
-verify:
+verify: build-report-native
 	python3 scripts/control.py verify
-gateway-failure:
+gateway-failure: build-report-native
 	FAULT_TARGET=s3 python3 scripts/control.py process
-unit-test: guard-report-build
+unit-test: build-report-native guard-report-build
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" resources::tests
 	$(PYTHON_RUN) unit
 	$(COMPOSE) run --rm --entrypoint python tools -m unittest -v test_traffic test_placement test_reader test_multipart
@@ -132,7 +132,7 @@ test-production:
 	$(MAKE) verify
 
 .PHONY: cold-reopen
-cold-reopen:
+cold-reopen: build-report-native
 	python3 scripts/cold_reopen.py
 
 .PHONY: report resource-report
@@ -144,11 +144,11 @@ resource-report: build-report-native
 	@"$(REPORT_TARGET)/debug/garage-saved-report" resources "$$REPORT_RESOURCE"
 
 .PHONY: recover-bootstrap
-recover-bootstrap:
+recover-bootstrap: build-report-native
 	python3 scripts/control.py recover-bootstrap
 
 .PHONY: multipart-failure
-multipart-failure:
+multipart-failure: build-report-native
 	python3 scripts/multipart_control.py
 
 .PHONY: rust-prepare rust-correctness
@@ -183,7 +183,7 @@ rust-finish-down: rust-lifecycle-prepare
 endif
 
 .PHONY: rust-disk-failure
-rust-disk-failure:
+rust-disk-failure: build-report-native
 	@test "$(S3_DRIVER)" = rust || { echo 'Use S3_DRIVER=rust'; exit 1; }
 	python3 scripts/control.py rust-disk
 ifeq ($(S3_DRIVER),rust)
@@ -215,6 +215,7 @@ override REPORT_MANIFEST := report-curator/Cargo.toml
 override REPORT_TARGET := .build/report-curator
 .PHONY: guard-report-build build-report-native check-report-native
 guard-report-build:
+	@links=$$(find report-curator -type l -print -quit) || exit 1; test -z "$$links" || { echo 'Refuse linked report source files' >&2; exit 1; }
 	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Refuse linked report build paths' >&2; exit 1; }
 	@test ! -L report-curator && test ! -L report-curator/src && test -d report-curator/src/resources && test ! -L report-curator/src/resources || { echo 'Expected the owned resource reducer directory' >&2; exit 1; }
 	@links=$$(find report-curator/src/resources -type l -print -quit) || exit 1; test -z "$$links" || { echo 'Refuse linked resource reducer files' >&2; exit 1; }
@@ -224,7 +225,15 @@ guard-report-build:
 	fi
 build-report-native: guard-report-build
 	@$(CARGO) build --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+	@python3 scripts/recovery_evidence.py
 check-report-native: guard-report-build
 	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
+
+# Pure host barriers must build before a live controller can mutate the lab.
+.PHONY: placement-report check-recovery-evidence
+placement-report: build-report-native
+	@"$(REPORT_TARGET)/debug/garage-saved-report" placement "$$RESULTS_DIR"
+check-recovery-evidence: build-report-native check-report-native
+	python3 -m unittest -v test_control test_teardown test_recovery_evidence

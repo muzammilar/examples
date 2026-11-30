@@ -15,6 +15,7 @@ from contextlib import ExitStack
 from itertools import pairwise
 from pathlib import Path
 
+import recovery_evidence
 from witness import attempted_objects, records
 from witness_archive import archive_oracles
 
@@ -871,14 +872,7 @@ def healthy(directory, processes=None):
             live(processes)
         values = {f"garage{i}": api(f"garage{i}", "GetClusterHealth") for i in range(9)}
         save(directory / "native-health.json", values)
-        if all(
-            v["status"] == "healthy"
-            and v["storageNodes"] == 9
-            and v["storageNodesUp"] == 9
-            and v["partitionsAllOk"] == 256
-            and v["partitionsQuorum"] == 256
-            for v in values.values()
-        ):
+        if recovery_evidence.check("health", values=values):
             return
         if time.monotonic() > deadline:
             raise RuntimeError("native membership/quorum did not recover")
@@ -886,51 +880,27 @@ def healthy(directory, processes=None):
 
 
 def metadata_idle(stats, workers, include_block_errors=True):
-    tables = stats["tableStats"]
-    if not tables:
-        raise RuntimeError("native table statistics unavailable")
-    indexed = {w["name"]: w for w in workers}
-    required = {
-        t["tableName"] + suffix
-        for t in tables
-        for suffix in [" sync", " Merkle", " queue"]
-    }
-    if not required <= set(indexed):
-        raise RuntimeError("native table-sync/index worker missing")
-    # Delayed GC is separate from live-body repair. Zero queued items alone is
-    # insufficient: a worker can already be applying a popped batch.
-    return (
-        (not include_block_errors or stats["blockManagerStats"]["resyncErrors"] == 0)
-        and all(t["merkleQueueLen"] == 0 and t["insertQueueLen"] == 0 for t in tables)
-        and all(
-            indexed[name]["state"] == "idle" and indexed[name]["consecutiveErrors"] == 0
-            for name in required
-        )
+    return recovery_evidence.check(
+        "idle", stats=stats, workers=workers, include_block_errors=include_block_errors
     )
 
 
 def queues(directory, processes=None, include_block_errors=True):
     deadline = time.monotonic() + 1200
-    peers = {
-        p.split("@")[0]
-        for p in json.loads((BASE / "fixture.json").read_text())["peers"]
-    }
+    peers = json.loads((BASE / "fixture.json").read_text())["peers"]
     while True:
         if processes:
             live(processes)
         value = api("garage0", "GetNodeStatistics", {"node": "*", "body": None})
         save(directory / "native-statistics.json", value)
-        if value["error"] or set(value["success"]) != peers:
-            raise RuntimeError("missing/failed native node statistics")
         workers = api("garage0", "ListWorkers", {"node": "*", "body": {}})
         save(directory / "native-workers.json", workers)
-        if workers["error"] or set(workers["success"]) != peers:
-            raise RuntimeError("missing/failed native worker inventory")
-        quiet = all(
-            metadata_idle(
-                value["success"][peer], workers["success"][peer], include_block_errors
-            )
-            for peer in peers
+        quiet = recovery_evidence.check(
+            "metadata",
+            peers=peers,
+            stats=value,
+            workers=workers,
+            include_block_errors=include_block_errors,
         )
         if quiet:
             return
@@ -942,20 +912,14 @@ def queues(directory, processes=None, include_block_errors=True):
 def refresh_metadata(directory, processes, number):
     live(processes)
     workers = api("garage0", "ListWorkers", {"node": "*", "body": {}})
-    peers = {
-        p.split("@")[0]
-        for p in json.loads((BASE / "fixture.json").read_text())["peers"]
-    }
-    if workers["error"] or set(workers["success"]) != peers:
-        raise RuntimeError("native repair worker inventory unavailable")
+    peers = json.loads((BASE / "fixture.json").read_text())["peers"]
     stats = api("garage0", "GetNodeStatistics", {"node": "*", "body": None})
-    if stats["error"] or set(stats["success"]) != peers:
-        raise RuntimeError("native metadata statistics unavailable")
-    if not all(
-        metadata_idle(
-            stats["success"][peer], workers["success"][peer], include_block_errors=False
-        )
-        for peer in peers
+    if not recovery_evidence.check(
+        "metadata",
+        peers=peers,
+        stats=stats,
+        workers=workers,
+        include_block_errors=False,
     ):
         return False
     started = time.time()
@@ -996,6 +960,8 @@ def refresh_metadata(directory, processes, number):
 
 
 def native(directory, mode, processes=None, refresh_pending=False):
+    source_sha, binary_sha = recovery_evidence.preflight()
+    before = recovery_evidence.begin_audit(directory, mode)
     name = PROJECT + "-audit-" + uuid.uuid4().hex[:12]
     command = COMPOSE + [
         "run",
@@ -1009,36 +975,68 @@ def native(directory, mode, processes=None, refresh_pending=False):
         mode,
     ]
     log_path = directory / f"native-{mode}-{uuid.uuid4().hex[:8]}.log"
-    with log_path.open("w") as log:
-        job = subprocess.Popen(
-            command, env=env_for(directory), stdout=log, stderr=subprocess.STDOUT
+    save(
+        log_path.with_suffix(".request.json"),
+        {
+            "mode": mode,
+            "container": name,
+            "before": before,
+            "checker_source_sha256": source_sha,
+            "checker_binary_sha256": binary_sha,
+        },
+    )
+    try:
+        with log_path.open("w") as log:
+            job = subprocess.Popen(
+                command, env=env_for(directory), stdout=log, stderr=subprocess.STDOUT
+            )
+            deadline = time.monotonic() + 1300
+            next_refresh = time.monotonic() + 30
+            sweeps = 0
+            try:
+                while job.poll() is None:
+                    if processes:
+                        live(processes)
+                    if refresh_pending and time.monotonic() >= next_refresh:
+                        if sweeps >= 8:
+                            raise RuntimeError(
+                                "eight metadata recovery sweeps did not restore the live ACK prefix"
+                            )
+                        if refresh_metadata(directory, processes or {}, sweeps + 1):
+                            sweeps += 1
+                        next_refresh = time.monotonic() + 30
+                    if time.monotonic() > deadline:
+                        raise RuntimeError("native physical audit deadline exceeded")
+                    time.sleep(0.25)
+                if job.returncode:
+                    print(log_path.read_text(), flush=True)
+                    raise RuntimeError("native physical audit failed")
+            finally:
+                try:
+                    if job.poll() is None:
+                        run(["docker", "stop", "--time", "5", name], timeout=30)
+                        job.wait(timeout=30)
+                finally:
+                    log.flush()
+                    os.fsync(log.fileno())
+        print(log_path.read_text(), end="", flush=True)
+        after = recovery_evidence.finish_audit(directory, before)
+        proof = recovery_evidence.placement(directory) if mode == "wait" else None
+        if recovery_evidence.finish_audit(directory, before) != after:
+            raise RuntimeError("Native audit output changed during host validation")
+        save(
+            log_path.with_suffix(".verified.json"),
+            {"mode": mode, "after": after, "placement": proof},
         )
-        deadline = time.monotonic() + 1300
-        next_refresh = time.monotonic() + 30
-        sweeps = 0
+    except BaseException as error:
         try:
-            while job.poll() is None:
-                if processes:
-                    live(processes)
-                if refresh_pending and time.monotonic() >= next_refresh:
-                    if sweeps >= 8:
-                        raise RuntimeError(
-                            "eight metadata recovery sweeps did not restore the live ACK prefix"
-                        )
-                    if refresh_metadata(directory, processes or {}, sweeps + 1):
-                        sweeps += 1
-                    next_refresh = time.monotonic() + 30
-                if time.monotonic() > deadline:
-                    raise RuntimeError("native physical audit deadline exceeded")
-                time.sleep(0.25)
-            if job.returncode:
-                print(log_path.read_text(), flush=True)
-                raise RuntimeError("native physical audit failed")
-        finally:
-            if job.poll() is None:
-                run(["docker", "stop", "--time", "5", name], timeout=30)
-                job.wait(timeout=30)
-    print(log_path.read_text(), end="", flush=True)
+            save(
+                log_path.with_suffix(".failure.json"),
+                {"mode": mode, "error": str(error)},
+            )
+        except Exception as evidence_error:
+            error.add_note("Could not preserve audit failure: " + str(evidence_error))
+        raise
 
 
 def require_rust_disk(volume, created_at):
@@ -1422,6 +1420,11 @@ def fault(mode):
                 run(["docker", "image", "inspect", tools_image()])
             )[0]["Id"]
         ),
+    }
+    source_sha, binary_sha = recovery_evidence.preflight()
+    case_info["recovery_evidence"] = {
+        "source_sha256": source_sha,
+        "binary_sha256": binary_sha,
     }
     if rust:
         case_info.update(

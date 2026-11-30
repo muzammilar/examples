@@ -808,3 +808,27 @@ In a later fresh lifecycle, the first `make test` and the read-only repeat both
 verified 146 objects and 543 required block copies. The test receipt, case
 manifest, correctness report and both publication journal hashes were unchanged
 through repeated teardown. The first failed API result above is preserved.
+
+## Offline native recovery evidence
+
+The host Rust checker validates all nine peers, table workers, repair queues and
+resync errors. It checks the saved 256-partition ring and the exact owner of
+each required block against the physical recovery report. The Python controller
+calls the native API and drives repair. The workload still hashes physical
+block bodies inside its own container.
+
+Each physical audit records its request and verdict beside the raw log.
+The host checks fixture and baseline file identities and requires fresh atomic
+publication of the ring and result files. A no-op auditor fails even when an
+earlier valid report is present. A fresh report may contain the same bytes.
+
+`make check-recovery-evidence` runs 14 Rust tests and 13 Python controls.
+`make placement-report RESULTS_DIR=results/...` verifies one saved placement.
+The normal report validates saved placement where the ring and block roster
+exist. Older report-only captures remain readable.
+
+Replay matched 39 placement captures, 29 health captures, 28 metadata
+inventories and 26 successful reports. All 13 earlier report failures and all
+353 input hashes were preserved. The host replay used saved JSON projections.
+The original MessagePack and block bytes were unavailable. A fresh Docker
+lifecycle remains unrun.
