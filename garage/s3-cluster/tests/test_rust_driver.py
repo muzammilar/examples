@@ -34,7 +34,10 @@ class RustDriverContracts(unittest.TestCase):
             "RESULTS_DIR": "results/case",
             "DOCKER_HOST": "unix:///fixture.sock",
             "DOCKER_CONFIG": str(self.root / ".build/rust-docker-config"),
-            "COMPOSE_FILE": str(self.root / "docker-compose.yml"),
+            "COMPOSE_FILE": os.pathsep.join(
+                str(self.root / name)
+                for name in ("docker-compose.yml", "docker-compose.rust.yml")
+            ),
             "COMPOSE_DISABLE_ENV_FILE": "1",
             "S3_ACCESS_KEY": "GK0123456789abcdef01234567",
             "S3_SECRET_KEY": "local-only-object-storage-secret-key",
@@ -69,6 +72,51 @@ class RustDriverContracts(unittest.TestCase):
             control.driver_check()
         with patch.dict(os.environ, S3_DRIVER="python"):
             control.driver_check()
+
+    def test_default_docker_down_refuses_each_rust_resource_kind(self):
+        with patch.dict(os.environ, S3_DRIVER="python"), patch.object(
+            control.os, "chdir"
+        ), patch.object(control.sys, "argv", ["control.py", "docker-down"]), patch.object(
+            control, "teardown"
+        ) as teardown:
+            for kind in range(3):
+                with self.subTest(kind=kind), patch.object(
+                    control, "run", side_effect=[""] * kind + ["owned-resource"]
+                ):
+                    with self.assertRaisesRegex(RuntimeError, "Rust owns the Garage project"):
+                        control.main()
+            teardown.assert_not_called()
+
+    def test_python_project_check_recognizes_older_rust_intent(self):
+        other = self.base.with_name("older-rust-fixture")
+        other.mkdir()
+        (other / "rust-infrastructure-intent.json").write_text(json.dumps({
+            "id": "legacy-fixture",
+            "project": control.PROJECT,
+            "root": str(self.root),
+            "daemon": {"id": "same-local-daemon"},
+        }))
+        with patch.dict(os.environ, S3_DRIVER="python"), patch.object(
+            control, "run", side_effect=["", "", "", "same-local-daemon\n"]
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Unfinished Rust Garage fixture"):
+                control.python_project_check()
+        teardown = other / "rust-teardown-intent.json"
+        teardown.write_text("{}")
+        marker = {"fixture_id": "legacy-fixture", "finished": True}
+        stale = other / "teardown.json"
+        stale.write_text(json.dumps(marker))
+        with patch.dict(os.environ, S3_DRIVER="python"), patch.object(
+            control, "run", side_effect=["", "", "", "same-local-daemon\n"]
+        ):
+            with self.assertRaisesRegex(RuntimeError, "Unfinished Rust Garage fixture"):
+                control.python_project_check()
+        marker["teardown_intent_sha256"] = hashlib.sha256(teardown.read_bytes()).hexdigest()
+        stale.write_text(json.dumps(marker))
+        with patch.dict(os.environ, S3_DRIVER="python"), patch.object(
+            control, "run", side_effect=["", "", ""]
+        ):
+            control.python_project_check()
 
     def test_driver_rejects_linked_generated_configuration(self):
         generated = self.root / "config/generated"

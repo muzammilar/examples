@@ -1,0 +1,38 @@
+x-rust-owner: &rust-owner
+  labels:
+    com.muzammilar.garage.s3-driver: rust
+
+services:
+  garage0: *rust-owner
+  garage1: *rust-owner
+  garage2: *rust-owner
+  garage3: *rust-owner
+  garage4: *rust-owner
+  garage5: *rust-owner
+  garage6: *rust-owner
+  garage7: *rust-owner
+  garage8: *rust-owner
+  s3: *rust-owner
+
+volumes:
+  meta0: *rust-owner
+  data0: *rust-owner
+  meta1: *rust-owner
+  data1: *rust-owner
+  meta2: *rust-owner
+  data2: *rust-owner
+  meta3: *rust-owner
+  data3: *rust-owner
+  meta4: *rust-owner
+  data4: *rust-owner
+  meta5: *rust-owner
+  data5: *rust-owner
+  meta6: *rust-owner
+  data6: *rust-owner
+  meta7: *rust-owner
+  data7: *rust-owner
+  meta8: *rust-owner
+  data8: *rust-owner
+
+networks:
+  default: *rust-owner

@@ -1,0 +1,44 @@
+{
+  "date": "2026-11-29",
+  "scope": "Rust lifecycle ownership on a disposable local Garage 2.6.0 ARM64 fixture",
+  "fixture_id": "bca04df0-9fe9-46aa-966e-39e6ebf0990c",
+  "owner_resources": {
+    "containers": 10,
+    "volumes": 18,
+    "networks": 1
+  },
+  "default_python_guard_with_other_results_path": "refused before mutation",
+  "host_controls_passed": 52,
+  "objects_verified_before_cleanup": 146,
+  "required_native_copies_verified": 543,
+  "initial_drop": {
+    "passed": false,
+    "error": "bucket still contains objects"
+  },
+  "diagnostic": {
+    "empty_listings_per_sweep": 10,
+    "sweeps": 2
+  },
+  "recovered_cleanup": {
+    "aborted_uploads": 0,
+    "bucket_deleted": true,
+    "deleted_objects": 0
+  },
+  "teardown": {
+    "fixture_id": "bca04df0-9fe9-46aa-966e-39e6ebf0990c",
+    "teardown_intent_sha256": "4c3573ac38b026ca96467532503783e06b3a69518a62f795a35b2324f92ff58c",
+    "finished": true
+  },
+  "default_python_guard_after_teardown": "passed",
+  "logs_sha256": {
+    "docker-up": "7584f88f9c89353d40954200ca49787d97a76614f8a6caca754e1318fa657bef",
+    "refusal": "194d6d6485ad4abeac02c0e93dfb290a9028bb5d5f51642a8d8b4bd665973d5e",
+    "up": "e2678db9f92a9dce4db45324da2fb6fe7440bca3dd9f773c6b89de4fd208a006",
+    "test": "8b66f46722e4657375395895e07c07feb1cf4d75b85a98b61771ba08ef876758",
+    "down": "edd7cd3e0f1a6d580f4ec9163aa810846aee97be1f6e9822004735d0079573ba",
+    "cleanup-readback": "30fd5f6883517dd32e800e483a492aa4f2283c7bed62995280a08d80a1d2ddac",
+    "recover": "434f71acccb2668760ada087bf5dfd02bb6a6866f284fe8b62207397f2913e20",
+    "docker-down": "0d59d1ab3d6d74caf8bd251e7aaa9572f2d3823e679c674b5b7184dbaa6f0963",
+    "released": "61a83775eb21c173cff61d8b82e0c2c6e67c03d5f92d544399901c27f3b3e098"
+  }
+}

@@ -25,6 +25,7 @@ COMPOSE = ["docker", "compose", "--project-name", PROJECT]
 SERVICES = {*[f"garage{i}" for i in range(9)], "s3"}
 TARGETS = SERVICES
 USER = f"{os.getuid()}:{os.getgid()}"
+RUST_PROJECT_LABEL = "label=com.muzammilar.garage.s3-driver=rust"
 
 
 def s3_driver():
@@ -51,8 +52,11 @@ def driver_check():
         if (
             Path(os.environ.get("DOCKER_CONFIG", "")).absolute()
             != ROOT / ".build/rust-docker-config"
-            or Path(os.environ.get("COMPOSE_FILE", "")).absolute()
-            != ROOT / "docker-compose.yml"
+            or os.environ.get("COMPOSE_FILE")
+            != os.pathsep.join(
+                str(ROOT / name)
+                for name in ("docker-compose.yml", "docker-compose.rust.yml")
+            )
         ):
             raise RuntimeError(
                 "Rust lifecycle requires its private Docker config and owned Compose file"
@@ -102,6 +106,46 @@ def driver_check():
         raise RuntimeError(
             "S3_DRIVER differs from the retained fixture; use its recorded driver"
         )
+
+
+def python_project_check():
+    if s3_driver() != "python" or PROJECT != "garage-s3-cluster":
+        return
+    project_label = "label=com.docker.compose.project=" + PROJECT
+    for command in (("ps", "-aq"), ("volume", "ls", "-q"), ("network", "ls", "-q")):
+        resources = run(
+            ["docker", *command, "--filter", project_label, "--filter", RUST_PROJECT_LABEL]
+        )
+        if resources.strip():
+            raise RuntimeError(
+                "Rust owns the Garage project; use its original driver and results directory"
+            )
+
+    # Fixtures created before the Compose ownership labels still have an intent.
+    # Their selected results path is independent of the caller's RESULTS_DIR.
+    results = ROOT / "results"
+    if results.is_symlink():
+        raise RuntimeError("Refusing linked Garage results during project ownership check")
+    daemon_id = None
+    for path in results.rglob("rust-infrastructure-intent.json"):
+        if path.is_symlink() or not path.is_file():
+            continue
+        intent = json.loads(path.read_text())
+        if intent.get("root") != str(ROOT) or intent.get("project") != PROJECT:
+            continue
+        marker = path.parent / "teardown.json"
+        teardown_intent = path.parent / "rust-teardown-intent.json"
+        if all(p.is_file() and not p.is_symlink() for p in (marker, teardown_intent)):
+            if json.loads(marker.read_text()) == {
+                "fixture_id": intent["id"],
+                "teardown_intent_sha256": hashlib.sha256(teardown_intent.read_bytes()).hexdigest(),
+                "finished": True,
+            }:
+                continue
+        if daemon_id is None:
+            daemon_id = run(["docker", "info", "--format", "{{.ID}}"]).strip()
+        if intent["daemon"]["id"] == daemon_id:
+            raise RuntimeError("Unfinished Rust Garage fixture at " + str(path.parent))
 
 
 def run(args, *, env=None, timeout=900, **kwargs):
@@ -1391,6 +1435,11 @@ def main():
     os.chdir(ROOT)
     action = sys.argv[1]
     driver_check()
+    if action == "python-project-check":
+        python_project_check()
+        return
+    if action in {"up", "docker-down", "repair", "process", "disk", "recover-bootstrap"}:
+        python_project_check()
     BASE.mkdir(parents=True, exist_ok=True)
     if s3_driver() == "rust" and action in {"process", "disk"}:
         raise RuntimeError(

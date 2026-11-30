@@ -1,5 +1,6 @@
 export PYTHONPATH := $(CURDIR)/scripts:$(CURDIR)/tests:$(CURDIR)/s3-workload
 SHELL := /bin/sh
+.DEFAULT_GOAL := config
 COMPOSE_PROJECT_NAME ?= garage-s3-cluster
 GARAGE_IMAGE ?= dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
 export GARAGE_IMAGE
@@ -30,7 +31,7 @@ S3_WORKLOAD_SERVICE := rust-lifecycle-workload
 RUST_DOCKER_HOST ?= unix:///var/run/docker.sock
 export DOCKER_HOST := $(RUST_DOCKER_HOST)
 export DOCKER_CONFIG := $(CURDIR)/.build/rust-docker-config
-export COMPOSE_FILE := $(CURDIR)/docker-compose.yml
+export COMPOSE_FILE := $(CURDIR)/docker-compose.yml:$(CURDIR)/docker-compose.rust.yml
 export COMPOSE_DISABLE_ENV_FILE := 1
 unexport DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_API_VERSION COMPOSE_ENV_FILES
 ifneq ($(filter benchmark failover disk-failure gateway-failure multipart-failure test-production,$(MAKECMDGOALS)),)
@@ -43,6 +44,12 @@ RUN := $(COMPOSE) run --rm --user $(shell id -u):$(shell id -g) $(S3_WORKLOAD_SE
 SERVICES := garage0 garage1 garage2 garage3 garage4 garage5 garage6 garage7 garage8 s3
 .NOTPARALLEL:
 .PHONY: config docker-up build up test benchmark failover disk-failure repair status cli down docker-down
+ifeq ($(S3_DRIVER),python)
+.PHONY: python-project-check
+python-project-check:
+	python3 scripts/control.py python-project-check
+config docker-up prepare-runtime test benchmark failover disk-failure cli down cold-reopen multipart-failure: python-project-check
+endif
 config:
 	python3 scripts/config.py
 ifeq ($(S3_DRIVER),rust)
@@ -149,7 +156,7 @@ rust-correctness:
 
 .PHONY: rust-check-controls
 rust-check-controls:
-	python3 -m unittest discover -s tests -p 'test_rust_preflight.py'
+	python3 -m unittest -v test_rust_preflight test_rust_driver
 
 .PHONY: driver-check rust-lifecycle-prepare
 driver-check:

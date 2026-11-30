@@ -627,6 +627,12 @@ uses a private Docker config, disables `.env` loading and uses lab-only credenti
 Python remains the default and provides the native physical auditor, fault tests,
 multipart fault injection and benchmarks.
 
+Rust infrastructure carries an ownership label on its containers, volumes and
+network. Python setup and cleanup check the live project even when `RESULTS_DIR`
+points elsewhere. Older unfinished Rust fixtures carry a same-daemon intent that
+provides the guard in this checkout. The guard runs before mutation, including
+configuration writes. Run the lifecycle serially.
+
 For retained cold reopen, run `make cold-reopen` with the same settings after
 `make test`. The controller stops and starts the recorded container IDs and
 rechecks the daemon, volumes, network, object bodies and required native block
@@ -667,3 +673,11 @@ mutations and 543 required native copies** before and after, with zero missing o
 corrupt data. The case took **18.619 s** including both verification passes.
 Retained `up`, bucket cleanup and repeated teardown passed. The final host suite
 passed 50 controls and the Rust image passed 41. [Cold-reopen report](reports/RUST_COLD_REOPEN.json)
+
+The ownership check passed against a fresh 10-container, 18-volume fixture.
+The Python path rejected a different results directory while the Rust fixture
+was live, then accepted it after teardown. Setup and API verification passed.
+The first bucket drop reported remaining objects. Two subsequent sweeps found
+zero keys on all nine nodes and the gateway. Cleanup resumed against the original
+bound receipt, verified bucket absence and removed the owned infrastructure.
+All 52 host controls passed. [Ownership and cleanup evidence](reports/RUST_PROJECT_OWNERSHIP.json)
