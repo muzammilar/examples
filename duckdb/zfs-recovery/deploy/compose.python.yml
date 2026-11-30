@@ -1,0 +1,12 @@
+services:
+  primary:
+    build:
+      target: !reset null
+    stop_grace_period: !reset null
+  standby:
+    build:
+      target: !reset null
+    stop_grace_period: !reset null
+networks:
+  default:
+    internal: !reset false

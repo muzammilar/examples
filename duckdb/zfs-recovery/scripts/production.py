@@ -297,6 +297,7 @@ def source_hashes():
         ROOT / "recovery-audit/CMakeLists.txt",
         ROOT / "Makefile",
         ROOT / "docker-compose.yml",
+        ROOT / "deploy/compose.python.yml",
         ROOT / "vm/Dockerfile",
         ROOT / "vm/boot.py",
         ROOT / "vm-boot/compose.native.yml",

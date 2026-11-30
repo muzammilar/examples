@@ -59,9 +59,9 @@ in flight to observe replication and failure; a tiny smoke test cannot establish
 that behavior. Successful batches are journaled and fsynced outside both guests.
 Failed requests have ambiguous outcomes and are recorded without blind retries.
 
-The [C++ VM boot draft](vm-boot/) passed four offline CTests each on ARM64 macOS
+The [C++ VM boot staging notes](vm-boot/) record four offline CTests each on ARM64 macOS
 and Linux, including process-group fencing and interruption handoff. The
-installed Linux binary also ran `--plan`. This lab still boots through Python.
+installed Linux binary also ran `--plan`.
 An opt-in Ubuntu layer passed a one-guest native smoke with fresh and retained
 boot, duplicate-owner rejection, four retained disk identities, and a synced
 guest marker. [One-guest runtime report](reports/NATIVE_VM_BOOT_RUNTIME_SMOKE.json)
@@ -74,21 +74,26 @@ deliberately left out of the final snapshot survived on the old primary and were
 absent on standby. Archive replay checked 1,034,000 rows across four exports.
 [Two-guest pilot, resource measurements and limits](reports/NATIVE_VM_TWO_GUEST_RECOVERY.json)
 
-### Packaged C++ boot profile
+### Default C++ boot and legacy fallback
 
-Set the Compose files in the same shell used for every lifecycle command.
+`make docker-up` builds the pinned C++20 VM supervisor, runs its four ARM64
+Linux CTests, and checks the packaged executable SHA-256. Both guests use the
+compiled supervisor, a 25-second stop grace and an internal network. The
+workload services use their existing Python entry points. The default Compose
+model matches the packaged profile that ran the recovery suite, including
+the tools services.
+
+For an existing Python-booted fixture, select the legacy Compose file in the
+same shell used for its lifecycle commands.
 
 ```sh
-export COMPOSE_FILE="$PWD/docker-compose.yml:$PWD/vm-boot/compose.native.yml"
+export COMPOSE_FILE="$PWD/docker-compose.yml:$PWD/deploy/compose.python.yml"
 export COMPOSE_DISABLE_ENV_FILE=1
 ```
 
-`make docker-up` builds the pinned ARM64 supervisor and runs its four CTests,
-then packages its runtime closure and checks the executable SHA-256. Both
-guests use the compiled supervisor and a 25-second stop timeout. The workload
-services still use the existing Python entry points. An existing guest with
-a different boot entry point blocks setup before keys, image builds or VM
-recreation. Start a fresh guarded lifecycle when changing profiles.
+Use a Compose release that supports `!reset` for the legacy override. A guest
+with a different boot entry point blocks setup and stateful test targets.
+Complete guarded cleanup of the old fixture before starting a fresh one.
 
 The packaged run preserved all 200,000 disk-test acknowledgements and all
 310,000 crash-test appends. Standby recovered 150,000 replicated rows and
@@ -151,7 +156,8 @@ zfs-recovery/
 ├── tests/test_production.py  # counter/reset and teardown registration controls
 ├── host-control/            # C++ process supervision and read-only fixture identity
 ├── recovery-audit/          # C++ all-history archive replay
-├── vm-boot/                 # opt-in C++ guest boot with Linux builder and offline controls
+├── vm-boot/                 # C++ guest boot with Linux builder and offline controls
+├── deploy/compose.python.yml # compatibility profile for an existing Python fixture
 ├── reports/                 # curated historical and current result summaries
 ├── vm/
 │   ├── Dockerfile           # pinned Linux image, offline ZFS and DuckDB runtime
@@ -606,9 +612,9 @@ checks, failed-suite retirement and volume-deletion guards. The replay must pass
 before the existing ownership, fencing and deletion authorizations continue.
 See [commands, offline evidence and build requirements](docs/archive-replay.md).
 
-Guest workloads, exports and the VM entry point still use Python. No whole
-Python file has been retired; historical live results retain their original
-sources and do not qualify the new host integration's complete live lifecycle.
+Guest workloads and exports still use Python. The default guest boot uses the
+packaged C++ supervisor. The explicit legacy profile retains the Python boot
+file, and historical results retain their original source identities.
 
 ## Read-only fixture identity
 

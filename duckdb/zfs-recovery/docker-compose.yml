@@ -5,11 +5,13 @@ x-vm: &vm
   build:
     context: .
     dockerfile: vm/Dockerfile
+    target: native-runtime
     args:
       LOCAL_UID: ${LOCAL_UID:-1000}
   mem_limit: 3g
   memswap_limit: 3g
   cpus: 2
+  stop_grace_period: 25s
   volumes:
     - ./state/ssh:/keys:ro
   healthcheck:
@@ -57,3 +59,6 @@ services:
 volumes:
   primary:
   standby:
+networks:
+  default:
+    internal: true

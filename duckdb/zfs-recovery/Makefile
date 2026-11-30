@@ -42,15 +42,15 @@ up: boot-profile-check
 test: boot-profile-check check-controls check-native-export check-native-fencing
 	python3 scripts/production.py full-test
 
-verify-archives:
+verify-archives: boot-profile-check
 	python3 scripts/production.py verify-archives
 
-disk-test:
+disk-test: boot-profile-check
 	@mkdir -p "$(RESULTS_DIR)"
 	python3 scripts/production.py register-fixture
 	$(RUN) disk-test
 
-crash-test:
+crash-test: boot-profile-check
 	@mkdir -p "$(RESULTS_DIR)"
 	python3 scripts/production.py crash
 
@@ -80,7 +80,7 @@ replica-test: boot-profile-check
 	$(COMPOSE) up -d --wait standby
 	$(RUN) replica-test
 
-benchmark:
+benchmark: boot-profile-check
 	@mkdir -p "$(RESULTS_DIR)"
 	python3 scripts/production.py register-fixture
 	$(RUN) benchmark
