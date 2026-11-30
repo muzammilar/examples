@@ -125,7 +125,7 @@ expected count to manufacture a pass. The bounded case passed on 2026-11-27; its
 `kernel_actors.py` manages only example-owned guest units. `mds_failure.py` keeps
 baseline, fault, live readback and library readback in separate evidence paths.
 The existing parent lifecycle still owns all infrastructure and teardown.
-`recovery_report.py CASE BEFORE AFTER OBSERVER NAMESPACE_VERIFY --output PATH`
+`report.py recovery CASE BEFORE AFTER OBSERVER NAMESPACE_VERIFY --output PATH`
 curates the recorded paths; raw data and inspection output remain ignored.
 The optional output selects a fresh replay file; identical existing reports are
 preserved and different existing content is refused.
@@ -228,12 +228,13 @@ and kernel/background work must remain visible in the resource report.
 
 ## Offline report entry points
 
-The parent now builds the shared native resource reducer before report commands.
-It preserves the existing resource JSON; kernel comparison/recovery scoring stays
-in Python. From the parent directory use `make report-kernel-comparison` with
+The parent builds the C++ resource and kernel report reducer before either
+command. From the parent directory use `make report-kernel-comparison` with
 `KERNEL_REPORT_CASE`, `KERNEL_REPORT_BEFORE`, `KERNEL_REPORT_AFTER`,
 `KERNEL_REPORT_OBSERVER`, `KERNEL_REPORT_MOUNTS` and `KERNEL_REPORT_REMOUNT`, or
 `make report-kernel-recovery` with the first four plus `KERNEL_REPORT_NAMESPACE`.
-Set `KERNEL_REPORT_OUTPUT` to a fresh ignored file for replay. These commands
-perform no guest or Docker operation. Direct publisher invocation first requires
-`make build-recovery-report` in the parent. Historical curated bytes are retained.
+Reports default to an ignored file under `results/reports/`. Use
+`KERNEL_REPORT_OUTPUT` to choose a different fresh file. Existing reports are
+preserved when their contents match. These commands perform no guest or Docker
+operation. Direct publisher invocation first requires `make build-recovery-report`
+in the parent.

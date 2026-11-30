@@ -199,6 +199,180 @@ class ResourceCounters(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("invalid diskstats integer", result.stderr)
 
+    def test_kernel_recovery_rejects_duplicate_ack_and_namespace_receipts(self):
+        case = self.root / "results/case"
+        namespace = self.root / "results/namespaces"
+
+        def save(path, value):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(value) + "\n")
+
+        def replay():
+            return subprocess.run(
+                [
+                    str(BINARY),
+                    "kernel-recovery",
+                    str(self.root),
+                    str(case),
+                    "results/before.json",
+                    "results/after.json",
+                    "results/window.jsonl",
+                    str(namespace),
+                ],
+                text=True,
+                capture_output=True,
+                timeout=15,
+            )
+
+        for stem, reads, stamp in (("before", 1, 1), ("after", 2, 10**9 + 1)):
+            guest = {
+                "boot_id": "retained",
+                "sample_monotonic_ns": stamp,
+                "kernel": "fixture",
+                "units": {
+                    unit: {"CPUUsageNSec": str(reads * 400)}
+                    for unit in ("ceph-mds@fs0.service", "ceph-osd@0.service")
+                },
+                "diskstats": "".join(
+                    f"8 {minor} {name} {reads} 0 {reads * 20} 3 4 0 5 {reads * 60} 0 7 8\n"
+                    for minor, name in enumerate(("sda", "sdb", "sdc", "sda1", "sdd"))
+                ),
+            }
+            save(
+                self.root / f"results/{stem}.json",
+                {
+                    "status": {"fsid": "fixture"},
+                    "guests": {str(node): guest for node in range(3)},
+                    **dict.fromkeys(
+                        (
+                            "df",
+                            "virtual_disks",
+                            "osd_perf",
+                            "data_pool_config",
+                            "metadata_pool_config",
+                        ),
+                        {},
+                    ),
+                },
+            )
+        fixtures = {
+            "status.json": {"passed": True},
+            "finalizer.json": {"errors": []},
+            "recovery.json": {"case": "live"},
+            "fault.json": {"name": "fs0", "kill_proven": True},
+            "provenance.json": {
+                "projects/kernel-client/posix-workload-source/main.cpp": "a" * 64,
+            },
+            "live-readback/result.json": {"acks": 512, "wrong": 0, "missing_ack": 0},
+            "old-kernel-readback/result.json": {
+                "acks": 1,
+                "wrong": 0,
+                "missing_ack": 0,
+            },
+            "library-readback/result.json": {},
+        }
+        for path, value in fixtures.items():
+            save(case / path, value)
+        reader = [{"event": "verified", "run": "baseline"}, {"event": "resources"}]
+        (case / "reader.log").write_text(
+            "".join(json.dumps(row) + "\n" for row in reader)
+        )
+        writer = [
+            {
+                "event": "ack",
+                "run": "live",
+                "sequence": n,
+                "utc_end_ms": n,
+                "duration_ms": 1.5,
+            }
+            for n in range(512)
+        ] + [{"event": "resources"}]
+        journal = case / "writer.log"
+        journal.write_text("".join(json.dumps(row) + "\n" for row in writer))
+        self.summarize(
+            [
+                {
+                    "type": "environment",
+                    "environment": {},
+                    "command": ["make", "kernel-mds-failure"],
+                }
+            ]
+        )
+        for run, files in (("live", 512), ("baseline", 1)):
+            for node in (1, 2):
+                save(
+                    namespace / run / f"guest-{node}-namespace.json",
+                    {
+                        "run": run,
+                        "node": node,
+                        "all_regular_files": True,
+                        "names": sorted(map(str, range(files))),
+                    },
+                )
+        valid = replay()
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        report = json.loads(valid.stdout)
+        self.assertEqual(report["writer"]["acks"], 512)
+        disks = report["virtual_osd_disks"]
+        self.assertEqual(
+            set(disks),
+            {f"{node}/{name}" for node in range(3) for name in ("sda", "sdb", "sdc")},
+        )
+        self.assertEqual(disks["0/sda"]["counter_deltas"]["read_bytes"], 20 * 512)
+        self.assertEqual(disks["0/sda"]["counter_deltas"]["write_ms"], 60)
+        daemons = report["native_daemons"]
+        self.assertIsNone(daemons["0/ceph-mds@fs0.service"]["cpu_core_s_delta"])
+        self.assertEqual(daemons["0/ceph-osd@0.service"]["cpu_core_s_delta"], 0.0000004)
+
+        observer = self.window.read_bytes()
+        self.window.write_bytes(
+            observer.replace(b"kernel-mds-failure", b"kernel-compare")
+        )
+        invalid = replay()
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("different kernel operation", invalid.stderr)
+        self.window.write_bytes(observer)
+
+        snapshot = self.root / "results/after.json"
+        body = snapshot.read_bytes()
+        reduced = json.loads(body)
+        reduced["guests"]["0"]["diskstats"] = reduced["guests"]["0"][
+            "diskstats"
+        ].splitlines()[0]
+        save(snapshot, reduced)
+        invalid = replay()
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn(
+            "Expected three complete native OSD-disk counters", invalid.stderr
+        )
+        snapshot.write_bytes(body)
+
+        duplicate = namespace / "live/guest-2-namespace.json"
+        body = duplicate.read_bytes()
+        duplicate.write_bytes((namespace / "live/guest-1-namespace.json").read_bytes())
+        invalid = replay()
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("duplicate kernel namespace receipt", invalid.stderr)
+        wrong_names = json.loads(body)
+        wrong_names["names"][-1] = wrong_names["names"][0]
+        save(duplicate, wrong_names)
+        invalid = replay()
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("Kernel namespace names differ from the corpus", invalid.stderr)
+        duplicate.write_bytes(body)
+
+        writer[1]["sequence"] = 0
+        journal.write_text("".join(json.dumps(row) + "\n" for row in writer))
+        invalid = replay()
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("duplicate kernel writer acknowledgement", invalid.stderr)
+
+        writer[1]["sequence"] = 512
+        journal.write_text("".join(json.dumps(row) + "\n" for row in writer))
+        invalid = replay()
+        self.assertNotEqual(invalid.returncode, 0)
+        self.assertIn("out-of-range", invalid.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

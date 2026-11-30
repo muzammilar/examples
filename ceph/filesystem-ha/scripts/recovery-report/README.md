@@ -1,10 +1,9 @@
 # Offline resource and fault reports
 
-One C++20 library owns the former shared 128-line resource reducer and complete
-196-line base fault publisher. `resource_report.py` retains its one-path command
-and JSON output for the fault, backup and two kernel publishers. The kernel
-publishers keep their original scoring; their only changes are an optional
-`--output` and atomic preservation of existing reports.
+One C++20 library handles the shared resource reducer, base fault report and both
+kernel-client reports. `resource_report.py` retains its one-path command and JSON
+output for standalone and backup uses. The kernel publisher uses Python for
+argument parsing and atomic file publication.
 
 Run `make check-recovery-report` for counter/reset/timestamp and identity controls.
 `make resource-report REPORT_RESOURCE=...` prints one resource summary.
@@ -39,13 +38,21 @@ this rejection. The earlier curated application-source hashes also refer to thei
 historical source, whereas the current publisher hashes the current checkout;
 replay cannot establish new provenance for those failed recurations.
 
-The six explicit native production inputs form one compiled identity. Main,
-resource and fault translation units each carry it and reject mixed objects
+Both kernel Make targets reproduced the prior reports field for field. The
+paired comparison retained its six trials. MDS recovery retained 512 writer
+acknowledgements and four exact namespace checks. Replay verified 89 retained
+input hashes and left repeated output byte-identical. The native checks reject
+an observer from the other workload, incomplete disk inventories, duplicate
+or out-of-range acknowledgements and incomplete namespace coverage.
+
+The seven native production inputs form one compiled identity. Main, resource,
+fault and kernel translation units each carry it and reject mixed objects
 before a source receipt or input read. Content-named build inputs prevent coarse
 Make timestamps from reusing a prior compiled unit after explicit configure;
 normal Make always explicitly configures. Python checks current native source
-and executable hashes across execution. CMake 3.25+, nlohmann JSON 3.12+, OpenSSL 3
-and host Python 3.11+ are required; use `CMAKE_PREFIX_PATH` for nonstandard prefixes.
+and executable hashes across execution. CMake 3.25+, nlohmann JSON 3.12+, Boost 1.87+
+headers, OpenSSL 3 and Python 3.11+ are required. Use `CMAKE_PREFIX_PATH` for
+nonstandard prefixes.
 
 The publishers reuse this example's existing `backup_report.publish`: identical
 existing JSON is preserved byte-for-byte, different content is refused, and fresh

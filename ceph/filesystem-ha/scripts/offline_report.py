@@ -15,6 +15,7 @@ INPUTS = (
     "fault.cpp",
     "report.hpp",
     "evidence.hpp",
+    "kernel.cpp",
 )
 
 

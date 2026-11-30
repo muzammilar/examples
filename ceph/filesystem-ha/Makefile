@@ -60,7 +60,7 @@ docker-down:
 	$(PYTHON) scripts/cleanup.py docker-down
 
 .PHONY: unit-test
-unit-test:
+unit-test: build-recovery-report
 	$(PYTHON) -m unittest discover -s tests -v
 
 .PHONY: recover-keyrings
@@ -145,6 +145,9 @@ REPORT_OUTPUT ?=
 .PHONY: guard-recovery-report-build build-recovery-report check-recovery-report resource-report report-fault
 guard-recovery-report-build:
 	@test ! -L .build && test ! -L "$(RECOVERY_REPORT_BUILD)" || { echo 'Refuse linked recovery-report build ancestry'; exit 1; }
+	@test ! -L scripts && test ! -L scripts/recovery-report || { echo 'Refuse linked recovery-report source ancestry'; exit 1; }
+	@links=$$(find scripts/recovery-report -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Refuse linked recovery-report source contents'; exit 1; }
 	@if test -d "$(RECOVERY_REPORT_BUILD)"; then \
 	  links=$$(find "$(RECOVERY_REPORT_BUILD)" -type l -print -quit) || exit 1; \
 	  test -z "$$links" || { echo 'Refuse linked recovery-report build contents'; exit 1; }; \
@@ -161,18 +164,16 @@ report-fault: build-recovery-report
 	@test -n "$(REPORT_CASE)" && test -n "$(REPORT_RESOURCE)" && test -n "$(REPORT_NATIVE)" || { echo 'Set REPORT_CASE, REPORT_RESOURCE and REPORT_NATIVE'; exit 1; }
 	$(PYTHON) scripts/report.py "$(REPORT_CASE)" "$(REPORT_RESOURCE)" "$(REPORT_NATIVE)" $(if $(REPORT_OUTPUT),--output "$(REPORT_OUTPUT)",)
 
-KERNEL_REPORT_CASE ?=
-KERNEL_REPORT_BEFORE ?=
-KERNEL_REPORT_AFTER ?=
-KERNEL_REPORT_OBSERVER ?=
-KERNEL_REPORT_MOUNTS ?=
-KERNEL_REPORT_REMOUNT ?=
-KERNEL_REPORT_NAMESPACE ?=
-KERNEL_REPORT_OUTPUT ?=
+export KERNEL_REPORT_CASE KERNEL_REPORT_BEFORE KERNEL_REPORT_AFTER KERNEL_REPORT_OBSERVER
+export KERNEL_REPORT_MOUNTS KERNEL_REPORT_REMOUNT KERNEL_REPORT_NAMESPACE KERNEL_REPORT_OUTPUT
 .PHONY: report-kernel-comparison report-kernel-recovery
 report-kernel-comparison: build-recovery-report
-	@test -n "$(KERNEL_REPORT_CASE)" && test -n "$(KERNEL_REPORT_BEFORE)" && test -n "$(KERNEL_REPORT_AFTER)" && test -n "$(KERNEL_REPORT_OBSERVER)" && test -n "$(KERNEL_REPORT_MOUNTS)" && test -n "$(KERNEL_REPORT_REMOUNT)" || { echo 'Set KERNEL_REPORT_CASE/BEFORE/AFTER/OBSERVER/MOUNTS/REMOUNT'; exit 1; }
-	$(PYTHON) projects/kernel-client/report.py "$(KERNEL_REPORT_CASE)" "$(KERNEL_REPORT_BEFORE)" "$(KERNEL_REPORT_AFTER)" "$(KERNEL_REPORT_OBSERVER)" "$(KERNEL_REPORT_MOUNTS)" "$(KERNEL_REPORT_REMOUNT)" $(if $(KERNEL_REPORT_OUTPUT),--output "$(KERNEL_REPORT_OUTPUT)",)
+	@set -- comparison "$${KERNEL_REPORT_CASE:?}" "$${KERNEL_REPORT_BEFORE:?}" "$${KERNEL_REPORT_AFTER:?}" \
+	  "$${KERNEL_REPORT_OBSERVER:?}" "$${KERNEL_REPORT_MOUNTS:?}" "$${KERNEL_REPORT_REMOUNT:?}"; \
+	  if test -n "$${KERNEL_REPORT_OUTPUT:-}"; then set -- "$$@" --output "$$KERNEL_REPORT_OUTPUT"; fi; \
+	  $(PYTHON) projects/kernel-client/report.py "$$@"
 report-kernel-recovery: build-recovery-report
-	@test -n "$(KERNEL_REPORT_CASE)" && test -n "$(KERNEL_REPORT_BEFORE)" && test -n "$(KERNEL_REPORT_AFTER)" && test -n "$(KERNEL_REPORT_OBSERVER)" && test -n "$(KERNEL_REPORT_NAMESPACE)" || { echo 'Set KERNEL_REPORT_CASE/BEFORE/AFTER/OBSERVER/NAMESPACE'; exit 1; }
-	$(PYTHON) projects/kernel-client/recovery_report.py "$(KERNEL_REPORT_CASE)" "$(KERNEL_REPORT_BEFORE)" "$(KERNEL_REPORT_AFTER)" "$(KERNEL_REPORT_OBSERVER)" "$(KERNEL_REPORT_NAMESPACE)" $(if $(KERNEL_REPORT_OUTPUT),--output "$(KERNEL_REPORT_OUTPUT)",)
+	@set -- recovery "$${KERNEL_REPORT_CASE:?}" "$${KERNEL_REPORT_BEFORE:?}" "$${KERNEL_REPORT_AFTER:?}" \
+	  "$${KERNEL_REPORT_OBSERVER:?}" "$${KERNEL_REPORT_NAMESPACE:?}"; \
+	  if test -n "$${KERNEL_REPORT_OUTPUT:-}"; then set -- "$$@" --output "$$KERNEL_REPORT_OUTPUT"; fi; \
+	  $(PYTHON) projects/kernel-client/report.py "$$@"

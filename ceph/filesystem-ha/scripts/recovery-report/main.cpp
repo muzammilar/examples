@@ -4,7 +4,8 @@
 int main(int argc, char **argv) {
   try {
     if (recovery_report::resource_source_sha256() != REPORT_SOURCE_SHA256 ||
-        recovery_report::fault_source_sha256() != REPORT_SOURCE_SHA256)
+        recovery_report::fault_source_sha256() != REPORT_SOURCE_SHA256 ||
+        recovery_report::kernel_source_sha256() != REPORT_SOURCE_SHA256)
       throw std::runtime_error(
           "compiled report objects have different source identities");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
@@ -17,9 +18,18 @@ int main(int argc, char **argv) {
       result = recovery_report::resources(argv[2], argv[3]);
     else if (argc == 6 && std::string_view(argv[1]) == "fault")
       result = recovery_report::fault(argv[2], argv[3], argv[4], argv[5]);
+    else if (argc == 9 && std::string_view(argv[1]) == "kernel-comparison")
+      result =
+          recovery_report::kernel_comparison(argv[2], {argv + 3, argv + argc});
+    else if (argc == 8 && std::string_view(argv[1]) == "kernel-recovery")
+      result =
+          recovery_report::kernel_recovery(argv[2], {argv + 3, argv + argc});
     else
-      throw std::runtime_error("usage: recovery-report resources ROOT WINDOW | "
-                               "fault ROOT CASE WINDOW NATIVE");
+      throw std::runtime_error(
+          "usage: recovery-report resources ROOT WINDOW | "
+          "fault ROOT CASE WINDOW NATIVE | "
+          "kernel-comparison ROOT CASE BEFORE AFTER WINDOW MOUNTS REMOUNT | "
+          "kernel-recovery ROOT CASE BEFORE AFTER WINDOW NAMESPACE");
     if (!(std::cout << result.dump(2) << '\n' << std::flush))
       throw std::runtime_error("report write failed");
     return 0;
