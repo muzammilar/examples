@@ -32,7 +32,7 @@ iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,77
 iceberg/trino-minio,2,269,240,C++,planned,0
 juicefs/dependency-recovery,11,1716,1607,Rust,partial,526
 kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,305
-kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,446
+kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,475
 kafka/strimzi-jbod,6,2684,2530,C++,partial,331
 lancedb/versioned-product-search,9,2380,2206,Python,planned,0
 mysql/customer-sharding,4,1160,1078,Python,planned,0
@@ -89,4 +89,4 @@ starrocks/single-node,4,344,331,Python,planned,0
 tools,1,121,118,Python,planned,0
 typesense/product-search,13,2996,2759,Python,planned,0
 vespa/phased-product-search,13,3163,2955,Python,planned,0
-zfs/storage-lab,13,2581,2374,Rust,partial,503
+zfs/storage-lab,13,2581,2374,Rust,partial,684
