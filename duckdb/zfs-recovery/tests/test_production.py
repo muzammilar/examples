@@ -598,11 +598,20 @@ class NativeLiveCaseTests(unittest.TestCase):
                     text=True,
                 )
 
+            def publication():
+                return subprocess.run(
+                    [binary, "live-publication", owner, case],
+                    input=json.dumps({"source_sha256": config["source_sha256"]}),
+                    capture_output=True,
+                    text=True,
+                )
+
             saved = {"passed": True, "proof": proof}
             save_result(saved)
             passed = replay()
             self.assertEqual(passed.returncode, 0, passed.stderr)
             self.assertEqual(json.loads(passed.stdout)["rows_verified"], 2)
+            self.assertIn("at least one million seed rows", publication().stderr)
             config_path.write_text(
                 json.dumps(dict(config, source_sha256={"other.py": "c" * 64}))
             )
@@ -613,9 +622,11 @@ class NativeLiveCaseTests(unittest.TestCase):
             drift = case / "configuration-drift.json"
             drift.write_text('{"passed":false,"functional_proof_preserved":true}\n')
             self.assertTrue(json.loads(replay().stdout)["configuration_drift"])
+            self.assertIn("configuration drift blocks publication", publication().stderr)
             drift.unlink()
             result.write_bytes(result.read_bytes() + b" ")
             self.assertIn("controller result changed", replay().stderr)
+            self.assertIn("controller result changed", publication().stderr)
 
             save_result(dict(saved, passed=False))
             self.assertIn("failed live case", replay().stderr)
@@ -626,6 +637,43 @@ class NativeLiveCaseTests(unittest.TestCase):
             save_result(saved)
             (case / "reader.jsonl").write_bytes(b'{"kind":"fail"}\0invalid\n')
             self.assertIn("invalid history record bytes", replay().stderr)
+
+
+class NativePublicationTests(unittest.TestCase):
+    def test_source_change_during_qualification_refuses_to_write(self):
+        case = production.ROOT / "results/manual/live" / ("a" * 32)
+        sources = {"scripts/production.py": "a" * 64}
+        changed = {"scripts/production.py": "b" * 64}
+        with (
+            patch.object(production, "source_hashes", side_effect=[sources, changed]),
+            patch.object(production, "reduce_audit", return_value={"passed": True}) as verify,
+            patch.object(production.history, "save") as write,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "tested sources changed"):
+                production.publish(case)
+        verify.assert_called_once_with(
+            "live-publication", {"source_sha256": sources},
+            paths=(production.ROOT, case), timeout=900,
+        )
+        write.assert_not_called()
+
+    def test_failed_replacement_preserves_the_previous_report(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            reports = root / "reports"
+            reports.mkdir()
+            previous = reports / "LIVE_RECOVERY_RESULTS.json"
+            previous.write_text('{"historical":true}\n')
+            with (
+                patch.object(production, "ROOT", root),
+                patch.object(production, "source_hashes", return_value={}),
+                patch.object(production, "reduce_audit", return_value={"passed": True}),
+                patch.object(Path, "replace", side_effect=OSError("interrupted")),
+            ):
+                with self.assertRaisesRegex(OSError, "interrupted"):
+                    production.publish(root / "results/case")
+            self.assertEqual(previous.read_text(), '{"historical":true}\n')
+            self.assertEqual(list(reports.iterdir()), [previous])
 
 
 class NativeArchiveReplayTests(unittest.TestCase):

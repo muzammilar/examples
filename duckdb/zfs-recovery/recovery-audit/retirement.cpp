@@ -2,9 +2,11 @@
 #include <algorithm>
 #include <array>
 #include <fstream>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 
@@ -440,5 +442,129 @@ json verify_live_case(const fs::path &owner, const fs::path &requested) {
       {"prior_cases_verified", seen.size()},
       {"configuration_drift",
        fs::exists(fs::symlink_status(directory / "configuration-drift.json"))}};
+}
+
+namespace {
+json fields(const json &value, std::initializer_list<const char *> names) {
+  auto result = json::object();
+  for (const auto name : names)
+    result[name] = value.at(name);
+  return result;
+}
+
+json dataset_storage(const json &value) {
+  json properties = json::object();
+  std::istringstream rows(value.at("storage").get<std::string>());
+  constexpr std::string_view dataset = "ducklab/data\t";
+  for (std::string line; std::getline(rows, line);) {
+    std::string_view values = line;
+    if (!values.starts_with(dataset))
+      continue;
+    values.remove_prefix(dataset.size());
+    if (values.ends_with('\r'))
+      values.remove_suffix(1);
+    const auto split = values.find('\t');
+    if (split != values.npos && values.find('\t', split + 1) == values.npos)
+      properties[std::string(values.substr(0, split))] =
+          values.substr(split + 1);
+  }
+  return properties;
+}
+} // namespace
+
+json live_publication(const fs::path &owner, const fs::path &requested,
+                      const json &request) {
+  const auto proof = verify_live_case(owner, requested);
+  require(proof.at("configuration_drift") == false,
+          "configuration drift blocks publication");
+  const Evidence evidence(owner);
+  const auto directory = evidence.directory(requested);
+  const auto config = evidence.document(
+      directory / "config.json", proof.at("config_sha256").get<std::string>());
+  const auto result = evidence.document(
+      directory / "result.json", proof.at("result_sha256").get<std::string>());
+  const auto &count = config.at("rows");
+  require(config.at("source_sha256") == request.at("source_sha256") &&
+              count.is_number_integer() && count >= 1000000,
+          "require tested sources and at least one million seed rows");
+  const auto resources = evidence.document(directory / "resource-summary.json");
+  for (const auto role : {"primary", "controller"}) {
+    const auto &record = resources.at(role);
+    require(!record.at("observed_cpu_core_seconds").is_null() &&
+                !record.at("memory_sampled_max_bytes").is_null(),
+            "missing active-role CPU/memory observations");
+  }
+  const auto before = evidence.document(directory / "before.json");
+  const auto recovered = evidence.document(directory / "recovered.json");
+  const auto settled = evidence.document(directory / "settled.json");
+  require(before.at("boot_id") != recovered.at("boot_id") &&
+              before.at("pool").at("health") == "ONLINE" &&
+              settled.at("pool").at("health") == "ONLINE",
+          "native crash/recovery proof differs");
+
+  const auto native = evidence.document(directory / "environment.json");
+  auto environment = fields(native, {"cpu_model", "host_architecture",
+                                     "host_kernel", "vms", "co_tenancy"});
+  environment["docker"] = fields(
+      native.at("docker"), {"ServerVersion", "KernelVersion", "Architecture",
+                            "NCPU", "MemTotal", "Driver", "CgroupVersion"});
+  for (auto &vm : environment.at("vms"))
+    vm["state"] = fields(vm.at("state"),
+                         {"Running", "ExitCode", "StartedAt", "FinishedAt"});
+
+  std::set<fs::path> writer_journals;
+  auto actor_resources = json::object();
+  for (const auto &entry : fs::directory_iterator(directory)) {
+    const auto path = entry.path();
+    const auto name = path.filename().string();
+    if (name.starts_with("writer-") && name.ends_with(".jsonl"))
+      writer_journals.insert(evidence.file(path));
+    if (name.ends_with("-resources.json"))
+      actor_resources[path.stem().string()] = evidence.document(path);
+  }
+  auto writer = json::array();
+  for (const auto &path : writer_journals)
+    for (auto &row : events(path))
+      writer.push_back(std::move(row));
+  const auto seen = availability(
+      {{"phases", events(evidence.file(directory / "phases.jsonl"))},
+       {"writer", std::move(writer)},
+       {"reader", events(evidence.file(directory / "reader.jsonl"))}});
+  const auto rows = count.get<std::uint64_t>();
+  const std::string run_size =
+      rows == 2000000 ? "One functional2m-row"
+                      : "One functional " + std::to_string(rows) + "-row";
+  return {
+      {"passed", true},
+      {"case", directory.filename().string()},
+      {"raw_directory", evidence.relative(directory)},
+      {"config", config},
+      {"proof", result.at("proof")},
+      {"prior_case_native_rechecks",
+       result.value("prior_cases", json::array())},
+      {"availability", seen},
+      {"phases", result.at("phases")},
+      {"resources", resources},
+      {"actors", result.at("actors")},
+      {"controller_process_resources", result.at("controller")},
+      {"actor_resources", actor_resources},
+      {"native_artifacts",
+       evidence.document(directory / "native-artifacts.json")},
+      {"settings", evidence.document(directory / "settings.json")},
+      {"workload_settings",
+       evidence.document(directory / "workload-settings.json")},
+      {"environment", environment},
+      {"native_storage",
+       {{"after_seed", dataset_storage(before)},
+        {"after_reopen_actors_live", dataset_storage(recovered)},
+        {"after_actors_stopped", dataset_storage(settled)}}},
+      {"scope",
+       run_size + " retained-disk QEMU/TCG crash observation; not "
+       "native capacity, independent-host durability or HA. Standby inactive. "
+       "Failed setup and all raw histories remain preserved. Successful/error "
+       "latencies separate; p99 from small phase counts is near a maximum, not "
+       "an established production tail. Cold-cache, physical disk loss, "
+       "partitions, pressure, repeated recovery-performance comparisons and "
+       "remaining deployment matrices are unrun."}};
 }
 } // namespace ducklab

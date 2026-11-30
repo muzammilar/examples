@@ -614,6 +614,17 @@ checks, failed-suite retirement and volume-deletion guards. The replay must pass
 before the existing ownership, fencing and deletion authorizations continue.
 See [commands, offline evidence and build requirements](docs/archive-replay.md).
 
+`make report-production LIVE_CASE=results/<run>/live/<case>` uses the same C++
+checker to qualify and assemble the live crash report. It reuses full-body and
+prior-history verification, then checks tested sources, the seed minimum,
+active-role resource evidence and the native boot/pool transition. Python supplies
+and rechecks the current source hashes before writing the report. An offline
+comparison using archived source hashes emits JSON without authorizing publication.
+Replay matched four complete archived reports, including one preserved copy of
+the same case. It reproduced two configuration-drift refusals and two cases below
+the one-million-seed-row threshold. The original report and 186 raw artifacts
+kept their SHA-256 hashes. No live workload ran for this check.
+
 Guest workloads and default exports use Python. The default guest boot uses the
 packaged C++ supervisor. The legacy boot profile retains the Python supervisor,
 and historical results retain their original source identities.

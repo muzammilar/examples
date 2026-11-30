@@ -1103,100 +1103,23 @@ def publish(root):
     root = root.absolute()
     if not root.is_relative_to(ROOT / "results"):
         raise RuntimeError("select an example-owned result directory")
-
-    def load(name):
-        return json.loads((root / name).read_text())
-
-    evidence = verify_live_case(root)
-    if evidence["configuration_drift"]:
-        raise RuntimeError("configuration drift blocks publication")
-    config_data = (root / "config.json").read_bytes()
-    result_data = (root / "result.json").read_bytes()
-    if (
-        hashlib.sha256(config_data).hexdigest() != evidence["config_sha256"]
-        or hashlib.sha256(result_data).hexdigest() != evidence["result_sha256"]
-    ):
-        raise RuntimeError("live metadata changed after body verification")
-    config, result = json.loads(config_data), json.loads(result_data)
-    if config["source_sha256"] != source_hashes() or config["rows"] < 1000000:
-        raise RuntimeError("require tested sources and at least one million seed rows")
-    env = load("environment.json")
-    resources = load("resource-summary.json")
-    for role in ("primary", "controller"):
-        if (
-            resources[role]["observed_cpu_core_seconds"] is None
-            or resources[role]["memory_sampled_max_bytes"] is None
-        ):
-            raise RuntimeError("missing active-role CPU/memory observations")
-    source = load("before.json")
-    reopened, settled = load("recovered.json"), load("settled.json")
-    if (
-        source["boot_id"] == reopened["boot_id"]
-        or source["pool"]["health"] != "ONLINE"
-        or settled["pool"]["health"] != "ONLINE"
-    ):
-        raise RuntimeError("native crash/recovery proof differs")
-
-    def storage(value):
-        return {
-            parts[1]: parts[2]
-            for line in value["storage"].splitlines()
-            if len(parts := line.split("\t")) == 3 and parts[0] == "ducklab/data"
-        }
-
-    report = {
-        "passed": True,
-        "case": root.name,
-        "raw_directory": str(root.relative_to(ROOT)),
-        "date_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "config": config,
-        "proof": result["proof"],
-        "prior_case_native_rechecks": result.get("prior_cases", []),
-        "availability": availability(root),
-        "phases": result["phases"],
-        "resources": resources,
-        "actors": result["actors"],
-        "controller_process_resources": result["controller"],
-        "actor_resources": {
-            p.stem: json.loads(p.read_text()) for p in root.glob("*-resources.json")
-        },
-        "native_artifacts": load("native-artifacts.json"),
-        "settings": load("settings.json"),
-        "workload_settings": load("workload-settings.json"),
-        "environment": {
-            "cpu_model": env["cpu_model"],
-            "host_architecture": env["host_architecture"],
-            "host_kernel": env["host_kernel"],
-            "docker": {
-                key: env["docker"][key]
-                for key in (
-                    "ServerVersion",
-                    "KernelVersion",
-                    "Architecture",
-                    "NCPU",
-                    "MemTotal",
-                    "Driver",
-                    "CgroupVersion",
-                )
-            },
-            "vms": env["vms"],
-            "co_tenancy": env["co_tenancy"],
-        },
-        "native_storage": {
-            "after_seed": storage(source),
-            "after_reopen_actors_live": storage(reopened),
-            "after_actors_stopped": storage(settled),
-        },
-        "scope": "One functional2m-row retained-disk QEMU/TCG crash observation; not native capacity, independent-host durability or HA. Standby inactive. Failed setup and all raw histories remain preserved. Successful/error latencies separate; p99 from small phase counts is near a maximum, not an established production tail. Cold-cache, physical disk loss, partitions, pressure, repeated recovery-performance comparisons and remaining deployment matrices are unrun.",
-    }
-    # Published summaries are selected fields; full runtime inspections stay ignored.
-    for value in report["environment"]["vms"].values():
-        value["state"] = {
-            key: value["state"][key]
-            for key in ("Running", "ExitCode", "StartedAt", "FinishedAt")
-        }
+    sources = source_hashes()
+    report = reduce_audit(
+        "live-publication",
+        {"source_sha256": sources},
+        paths=(ROOT, root),
+        timeout=900,
+    )
+    if source_hashes() != sources:
+        raise RuntimeError("tested sources changed during report qualification")
+    report["date_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     path = ROOT / "reports/LIVE_RECOVERY_RESULTS.json"
-    path.write_text(json.dumps(report, indent=2) + "\n")
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        history.save(temporary, report)
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
     print(path.name)
     return report
 

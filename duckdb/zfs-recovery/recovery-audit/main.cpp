@@ -17,8 +17,9 @@ int main(int argc, char **argv) {
         throw std::runtime_error("source receipt write failed");
       return 0;
     }
-    if (argc == 2 &&
-        (action == "resource-summary" || action == "availability")) {
+    const bool publication = action == "live-publication" && argc == 4;
+    if (publication || (argc == 2 && (action == "resource-summary" ||
+                                      action == "availability"))) {
       std::string body;
       std::array<char, 65536> block{};
       while (std::cin.read(block.data(), block.size()) || std::cin.gcount()) {
@@ -27,11 +28,14 @@ int main(int argc, char **argv) {
           throw std::runtime_error("audit input exceeds 64 MiB");
         body.append(block.data(), static_cast<std::size_t>(std::cin.gcount()));
       }
-      if (!std::cin.eof() || std::cin.bad())
+      if (!std::cin.eof() || std::cin.bad() || body.find('\0') != body.npos)
         throw std::runtime_error("audit input read failed");
-      const auto records = ducklab::json::parse(body);
-      result = action == "availability" ? ducklab::availability(records)
-                                        : ducklab::resource_summary(records);
+      const auto request = ducklab::json::parse(body);
+      if (publication)
+        result = ducklab::live_publication(argv[2], argv[3], request);
+      else
+        result = action == "availability" ? ducklab::availability(request)
+                                          : ducklab::resource_summary(request);
     } else if (action == "reconcile" && argc == 5)
       result = ducklab::reconcile(argv[2], argv[3], ducklab::load(argv[4]));
     else if (action == "legacy" && argc == 5)
@@ -54,6 +58,7 @@ int main(int argc, char **argv) {
           "HISTORY OPTIONS | witness-hashes ROOT | replay-archive ARCHIVE | "
           "prepare-retirement OWNER SUITE | validate-retirement OWNER SUITE | "
           "verify-live-case OWNER CASE | "
+          "live-publication OWNER CASE < OBJECT | "
           "resource-summary < ARRAY | availability < OBJECT | source-sha256");
     if (!(std::cout << result.dump(2) << '\n' << std::flush))
       throw std::runtime_error("audit output failed");

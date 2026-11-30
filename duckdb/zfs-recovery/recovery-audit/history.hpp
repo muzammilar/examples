@@ -28,6 +28,8 @@ json replay_archive(const fs::path &root);
 json prepare_retirement(const fs::path &owner, const fs::path &suite);
 json validate_retirement(const fs::path &owner, const fs::path &suite);
 json verify_live_case(const fs::path &owner, const fs::path &directory);
+json live_publication(const fs::path &owner, const fs::path &directory,
+                      const json &request);
 std::int64_t verify_arc(const std::string &memory, std::int64_t effective,
                         std::int64_t expected);
 } // namespace ducklab
