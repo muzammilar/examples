@@ -8,7 +8,7 @@ clickhouse/iceberg,4,1543,1410,Python,planned,0
 clickhouse/s3-tiered-storage,4,702,645,Python,planned,0
 datasets/esci,7,1372,1262,Python,planned,0
 doris/docker-compose-cluster,4,340,307,Python,partial,50
-doris/kubernetes-operator,12,1185,1106,Python,planned,0
+doris/kubernetes-operator,12,1185,1106,Python,partial,83
 doris/single-node,1,63,59,Python,planned,0
 duckdb/zfs-recovery,13,4260,4006,C++,partial,398
 flink/docker-compose-cluster,4,212,193,Python,planned,0
@@ -21,8 +21,8 @@ greptimedb/single-node,2,105,97,Rust,complete,105
 greptimedb/wal-bootstrap-reproducer,1,194,182,Rust,partial,0
 hadoop/metadata-ha,10,1212,1127,Python,partial,51
 hadoop/single-node,3,120,113,Python,planned,0
-iceberg/multi-system,16,7803,7318,C++,partial,1323
-iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,partial,603
+iceberg/multi-system,16,7803,7318,C++,partial,1365
+iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,partial,657
 iceberg/multi-system/projects/compactor-recovery,4,2109,2005,C++,partial,596
 iceberg/multi-system/projects/duckdb-clickhouse,1,414,373,C++,partial,39
 iceberg/multi-system/projects/duckdb-clickhouse/clickhouse-scanner,9,2776,2623,C++,partial,99
@@ -33,7 +33,7 @@ iceberg/trino-minio,2,269,240,C++,planned,0
 juicefs/dependency-recovery,11,1716,1607,Rust,partial,565
 kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,407
 kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,685
-kafka/strimzi-jbod,6,2684,2530,C++,partial,582
+kafka/strimzi-jbod,6,2684,2530,C++,partial,620
 lancedb/versioned-product-search,9,2380,2206,Python,partial,62
 mysql/customer-sharding,4,1160,1078,Python,partial,87
 mysql/ndb-cluster-docker-compose-cluster,4,1204,1123,Python,partial,87
@@ -58,7 +58,7 @@ pipelines/orders-cdc-analytics/projects/clickhouse-control,5,1222,1161,Python,pl
 pipelines/orders-cdc-analytics/projects/historical-replay,5,595,560,Python,planned,0
 pipelines/orders-lakehouse,14,2118,1954,Python,planned,0
 pipelines/postgres-cdc-clickhouse,10,1484,1384,Python,partial,116
-postgres/citus-docker-compose-cluster,5,1298,1210,Python,partial,88
+postgres/citus-docker-compose-cluster,5,1298,1210,Python,partial,133
 postgres/customer-sharding,5,1045,971,Python,partial,87
 postgres/neon/branching-recovery,8,669,619,Python,partial,106
 postgres/neon/kubernetes-statefulset,16,2311,2188,Python,partial,125
@@ -83,10 +83,10 @@ slatedb/writer-fencing,2,303,278,Rust,complete,303
 spark/docker-compose-cluster,5,339,314,Python,planned,0
 spark/kubernetes-operator,9,756,672,Python,planned,0
 spark/single-node,5,325,294,Python,planned,0
-starrocks/docker-compose-cluster,8,1020,964,Python,partial,92
-starrocks/kubernetes-operator,7,1325,1245,Python,partial,92
-starrocks/single-node,4,344,331,Python,planned,0
+starrocks/docker-compose-cluster,8,1020,964,Python,partial,197
+starrocks/kubernetes-operator,7,1325,1245,Python,partial,146
+starrocks/single-node,4,344,331,Python,partial,105
 tools,1,121,118,Python,planned,0
-typesense/product-search,13,2996,2759,Python,partial,310
+typesense/product-search,13,2996,2759,Python,partial,423
 vespa/phased-product-search,13,3163,2955,Python,planned,0
 zfs/storage-lab,13,2581,2374,Rust,partial,768
