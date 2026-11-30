@@ -22,9 +22,12 @@ const std::vector<std::string> state_files{
 [[noreturn]] void failed(const char *operation) {
   throw std::system_error(errno, std::generic_category(), operation);
 }
-void no_symlink_ancestors(const fs::path &path) {
+void validate_path(const fs::path &path) {
   if (!path.is_absolute() || path.lexically_normal() != path)
-    throw std::invalid_argument("absolute normalized owned path required");
+    throw std::invalid_argument("absolute normalized path required");
+}
+void no_symlink_ancestors(const fs::path &path) {
+  validate_path(path);
   fs::path current;
   for (const auto &component : path) {
     current /= component;
@@ -131,7 +134,7 @@ void validate(const Configuration &config) {
     throw std::invalid_argument("DISK_GIB must be 8..64");
   for (const auto &path :
        {config.state, config.base, config.firmware, config.public_key}) {
-    no_symlink_ancestors(path);
+    validate_path(path);
     if (path.string().find_first_of(",\r\n") != std::string::npos)
       throw std::invalid_argument("QEMU path delimiter rejected");
   }
@@ -306,6 +309,8 @@ int run(const Configuration &config) {
   if (!fs::create_directory(evidence))
     throw std::runtime_error("fresh native boot evidence required");
   try {
+    no_symlink_ancestors(config.base);
+    no_symlink_ancestors(config.firmware);
     regular_file(config.base, false);
     regular_file(config.firmware, false);
     const auto before = inventory(config);
@@ -324,12 +329,12 @@ int run(const Configuration &config) {
       return directory;
     };
     if (before.at("fresh") == true) {
+      const auto cloud = cloud_config(config, key_text(config));
       const auto commands = disk_commands(config);
       for (std::size_t index = 0; index < commands.size(); ++index)
         invoke(commands[index], "create-" + std::to_string(index));
       exclusive_text(config.state / "user-data",
-                     "#cloud-config\n" +
-                         cloud_config(config, key_text(config)).dump() + "\n");
+                     "#cloud-config\n" + cloud.dump() + "\n");
       exclusive_text(config.state / "meta-data",
                      metadata(config).dump() + "\n");
       invoke({"cloud-localds", (config.state / "seed.img").string(),

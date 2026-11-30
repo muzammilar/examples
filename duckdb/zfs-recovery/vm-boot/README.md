@@ -1,9 +1,9 @@
 # Staged native VM boot controller
 
 This component ports `../vm/boot.py` to C++20. The active Dockerfile and Python
-entry point remain unchanged. No QEMU, Docker image or VM has been started for
-this component; its runtime is **unqualified** and earns zero retired Python
-lines. The original boot script's frozen size is 127 lines.
+entry point remain unchanged. The compiled Linux binary has passed offline
+checks and `--plan`. QEMU boot and recovery remain unqualified. The original
+127-line Python boot script remains active.
 
 From the repository root:
 
@@ -21,7 +21,8 @@ owned helper processes. Generated files stay under this example's `.build/`.
 | `boot_test.cpp` | Invalid config/path/retained-state tests, lock contention and local helper shutdown fencing |
 | `CMakeLists.txt` | CMake target and CTest; reuse the same example's frozen host process/journal libraries |
 | `linux-build.nix` | Pinned LLVM 22 ARM64 Linux package definition, limited source inventory |
-| `docker-build.md` | Future integration into the existing Dockerfile; runtime closure and qualification gates |
+| `linux-check.sh` | Disposable Docker builder, targeted CTest run and binary provenance |
+| `docker-build.md` | Build usage and remaining runtime integration |
 
 ## Behavior and ownership
 
@@ -41,8 +42,9 @@ QEMU process lifetime; the lock descriptor closes in the spawned QEMU child.
 This avoids relying on QEMU preserving an unrelated inherited lock descriptor.
 
 Named disks, seed and metadata must be nonempty regular files owned by the
-runtime uid, without extra hard links. Symlinks, including parent symlinks,
-are rejected. Native image-info verification requires qcow2, the declared
+runtime uid, without extra hard links. The runtime rejects symlinks, including
+parent symlinks. The argument-only `--plan` validates path syntax without
+opening or inspecting the target files. Native image-info verification requires qcow2, the declared
 virtual sizes, the expected OS backing file/format and no data backing chains.
 It never uses `qemu-img -U`, repair, resize, convert, destructive cleanup, host
 devices or privileged operations. [QEMU documents that image tools must not modify
@@ -76,8 +78,8 @@ exclusive lock contention and reacquisition. A generated local helper's growing
 heartbeat proves it ran; termination proves its ignoring descendant stops even
 when the leader exits first. Original QEMU and create argv parity also passes.
 
-These are local ownership/configuration controls. Linux package construction,
-qemu-img output compatibility, actual sparse allocation, cloud-localds output,
+These are local ownership/configuration controls. qemu-img output compatibility,
+actual sparse allocation, cloud-localds output,
 fresh/retained boots, repeated setup, container PID1/signal/QMP behavior and
 real cross-process disk fencing are unrun. An old Python/QEMU owner does not
 participate in the new advisory lock; native locking alone cannot fence it.
@@ -85,18 +87,23 @@ Integration must preserve Compose ownership checks and independently stop/verify
 that owner before migration. QEMU native image locking also needs live proof;
 this component never bypasses it.
 
-The staged Linux `--run` branch has compiled as C++ source but has not executed.
-macOS binaries refuse `--run` before inspecting state. Source hashes, binary and
-runtime closure provenance, CPU/memory/I/O observations and the original complete
-recovery/archive/teardown tests are required before changing the live entry point.
+The Linux suite exercises the `--run` implementation's invalid-key rejection
+before disk creation. The command-line path that starts QEMU remains unrun.
+macOS binaries refuse `--run` before inspecting state. Before switching the live
+entry point, exercise runtime deployment, measure CPU, memory and I/O, and rerun
+the full recovery, archive and teardown tests.
 No benchmark, recovery pass, data-loss guarantee or Python retirement is claimed.
 
 The opt-in host check now includes normal/nonzero leader exits with live ignoring
 descendants, SIGINT/SIGTERM shutdown and preparation-to-console interruption
 handoff. Each signal control runs in its own subprocess because the shared
-controller interruption flag intentionally cannot be cleared. Linux packaging
-still disables tests; a separate Linux builder check must configure with
-`-DBUILD_TESTING=ON` and run CTest before any runtime integration.
+controller interruption flag intentionally cannot be cleared.
+
+The pinned ARM64 Linux builder recorded four passing CTests and an ELF64 AArch64
+binary with eight runtime closure paths, including the binary's package. The
+first run failed one test when argument planning checked the builder's `/usr/share`
+symlink. The rerun separates argument planning from runtime filesystem checks and
+confirms invalid keys are rejected before disk creation. [Build instructions](docker-build.md) · [Validation report](../reports/NATIVE_VM_BOOT_LINUX.json)
 
 Boot preparation uses `GroupStop::required` for bounded qemu-img/cloud-localds
 execution: a timeout still terminates the command, but return and exception

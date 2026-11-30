@@ -16,24 +16,35 @@ pkgs.llvmPackages_22.stdenv.mkDerivation {
   pname = "ducklab-vm-boot";
   version = "0.1.0";
   src = exampleSource;
-  nativeBuildInputs = [ pkgs.cmake ];
+  nativeBuildInputs = [ pkgs.cmake pkgs.binutils ];
   buildInputs = [ pkgs.nlohmann_json pkgs.openssl ];
   configurePhase = ''
     runHook preConfigure
-    cmake -S vm-boot -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+    cmake -S vm-boot -B .build/vm-boot -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
     runHook postConfigure
   '';
   buildPhase = ''
     runHook preBuild
-    cmake --build build --target ducklab-vm-boot --parallel 1
+    cmake --build .build/vm-boot --parallel 1
     runHook postBuild
+  '';
+  checkPhase = ''
+    runHook preCheck
+    ctest --test-dir .build/vm-boot --output-on-failure --no-tests=error
+    runHook postCheck
   '';
   installPhase = ''
     runHook preInstall
     mkdir -p "$out/bin"
-    cp build/ducklab-vm-boot "$out/bin/ducklab-vm-boot"
+    cp .build/vm-boot/ducklab-vm-boot "$out/bin/ducklab-vm-boot"
     runHook postInstall
   '';
-  doCheck = false; # Linux VM execution and runtime qualification are separate gates.
+  postFixup = ''
+    LC_ALL=C readelf -h -l -d "$out/bin/ducklab-vm-boot" > elf-inspection.txt
+    grep -Eq 'Class:[[:space:]]+ELF64$' elf-inspection.txt
+    grep -Eq 'Machine:[[:space:]]+AArch64$' elf-inspection.txt
+    cat elf-inspection.txt
+  '';
+  doCheck = true;
   meta.platforms = [ "aarch64-linux" ];
 }

@@ -1,0 +1,62 @@
+{
+  "date": "2026-11-29",
+  "scope": "ARM64 Linux offline package, process controls and argument planning",
+  "builder": "nixos/nix:2.34.9-arm64@sha256:70f0c963e96e9ea584c0bc29584c6daacd0d1f762a2e36a00bab5a8ddb146aff",
+  "compiler": "Clang 22.1.8",
+  "nixpkgs_revision": "a7868a727837f3c09cee2ce0ca671c76b1589fed",
+  "initial_linux": {
+    "tests_passed": 3,
+    "failed_test": "vm-boot-controls",
+    "diagnostic": "symlinked path rejected: /usr/share",
+    "cause": "Argument planning inspected the builder filesystem."
+  },
+  "final_checks": {
+    "linux": [
+      "vm-boot-controls",
+      "fixture-identity-controls",
+      "host-process-controls",
+      "history-oracle"
+    ],
+    "macos": [
+      "vm-boot-controls",
+      "fixture-identity-controls",
+      "host-process-controls",
+      "history-oracle"
+    ],
+    "linux_invalid_public_key": "Invalid public key rejected before disk creation, with failure evidence.",
+    "plan": {
+      "node": "ducklab-primary",
+      "disk_gib": 16,
+      "disk_create_commands": 4
+    }
+  },
+  "package": {
+    "output": "/nix/store/65kdi6mvqpiga64qvmky2pp2piz6c0hy-ducklab-vm-boot-0.1.0",
+    "derivation": "/nix/store/w3b7j8ahpbgzjh2gxaa8b8ilaq4mm4rj-ducklab-vm-boot-0.1.0.drv",
+    "binary_sha256": "9378883252e19aea868cfcf217afe1aa4d18eaf36575b2b3d0c9019d11cde15d",
+    "elf_class": "ELF64",
+    "machine": "AArch64",
+    "interpreter": "/nix/store/hx9wvdx2l59iahwf9nmrx7rwkm6cymgs-glibc-2.44-25/lib/ld-linux-aarch64.so.1",
+    "runtime_closure": [
+      "/nix/store/ficwc08a9q1rigvr4jv9l3xsvmx3yfqn-xgcc-16.2.0-libgcc",
+      "/nix/store/d3xvwgga6f7mchrbvc77g3gap2yw1pd4-libunistring-1.4.2",
+      "/nix/store/gxljc46qyjqzvhrnf5wk5ypyg73qv84n-libidn2-2.3.8",
+      "/nix/store/hx9wvdx2l59iahwf9nmrx7rwkm6cymgs-glibc-2.44-25",
+      "/nix/store/db07pw9avlwysb3v68cfp9cijg2mmfns-openssl-3.5.8",
+      "/nix/store/bylbi6s4mq0gxrw4fwawbhw3ffzhpllf-gcc-16.2.0-libgcc",
+      "/nix/store/na9inwswsrgxxqpqrz3ms78qn7pyxg44-gcc-16.2.0-lib",
+      "/nix/store/65kdi6mvqpiga64qvmky2pp2piz6c0hy-ducklab-vm-boot-0.1.0"
+    ]
+  },
+  "log_sha256": {
+    "initial_linux": "34993cc4f134cdc94829dd5de3eaf9c55cc1bf39dcb3c1571841b8b6299bb7ba",
+    "corrected_linux": "0a1964ab45f0a76679df3c55e3150cd8db41d3ed42c6cdc3cc0d8b1e07751610",
+    "final_linux": "96a78dfc6c884d156010863fdc40e578bd5814bf518dcde969a63b359a6418d6",
+    "final_macos": "ec2a2370dd346605435b9a28d216914f1526e486b5412b6a6ff0518f1b59b21f"
+  },
+  "unrun": [
+    "Ubuntu runtime image integration",
+    "fresh and retained QEMU boot",
+    "live failover and recovery"
+  ]
+}

@@ -221,11 +221,41 @@ int main(int argc, char **argv) {
       fs::remove(f.config.state / "data0.qcow2");
       fs::create_symlink("/dev/null", f.config.state / "data0.qcow2");
       rejects([&] { boot::inventory(f.config); });
+      fs::remove(f.config.state / "data0.qcow2");
+      f.write("data0.qcow2", "fixture-artifact");
+      require(boot::inventory(f.config)["fresh"] == false,
+              "fixture must be valid before testing alias rejection");
       fs::create_directory_symlink(f.config.state, f.config.state / "alias");
       auto aliased = f.config;
       aliased.state = f.config.state / "alias";
+      require(boot::disk_commands(aliased).at(0).at(8) ==
+                  (aliased.state / "os.qcow2").string(),
+              "planning should leave the configured path unchanged");
       rejects([&] { boot::inventory(aliased); });
     }
+#ifdef __linux__
+    {
+      Fixture f;
+      f.write("public-key", "invalid key\n");
+      rejects([&] { boot::run(f.config); });
+      require(!fs::exists(f.config.state / "os.qcow2"),
+              "VM disk creation preceded public-key validation");
+      bool key_failure = false;
+      for (const auto &entry : fs::directory_iterator(f.config.state)) {
+        if (!entry.path().filename().string().starts_with("native-boot-"))
+          continue;
+        const auto failure_path = entry.path() / "failure.json";
+        const auto failure = load(failure_path);
+        key_failure = failure.at("error") == "expected one Ed25519 public key";
+        require(!fs::exists(entry.path() / "create-0"),
+                "invalid VM public key launched disk creation");
+        fs::remove(failure_path);
+        fs::remove(entry.path() / "before.json");
+        fs::remove(entry.path());
+      }
+      require(key_failure, "invalid VM public key left no failure evidence");
+    }
+#endif
     {
       Fixture f;
       const auto image = json{{"format", "qcow2"},

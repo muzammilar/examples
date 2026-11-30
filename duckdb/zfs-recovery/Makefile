@@ -142,3 +142,7 @@ native-boot-check:
 	cmake -S vm-boot -B .build/vm-boot -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
 	cmake --build .build/vm-boot --parallel 1
 	ctest --test-dir .build/vm-boot --output-on-failure
+
+.PHONY: native-boot-linux-check
+native-boot-linux-check:
+	sh vm-boot/linux-check.sh
