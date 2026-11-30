@@ -1,6 +1,7 @@
 //! Reduce saved S3 witnesses and native proofs; never query or repair storage.
 mod recovery;
 mod resources;
+mod runtime;
 
 use serde_json::{Value, json};
 use std::{
@@ -213,7 +214,7 @@ fn run() -> Result<()> {
             println!("{}", env!("GARAGE_EVIDENCE_SOURCE_SHA256"));
             return io::stdout().flush();
         }
-        [mode] if mode == "recovery" => {
+        [mode] if mode == "recovery" || mode == "runtime" => {
             let mut raw = Vec::new();
             io::stdin()
                 .take(32 * 1024 * 1024 + 1)
@@ -221,7 +222,12 @@ fn run() -> Result<()> {
             if raw.len() > 32 * 1024 * 1024 {
                 return Err(invalid("Oversized native recovery request"));
             }
-            recovery::request(&serde_json::from_slice(&raw).map_err(|e| invalid(e.to_string()))?)?
+            let request = serde_json::from_slice(&raw).map_err(|e| invalid(e.to_string()))?;
+            if mode == "runtime" {
+                runtime::request(&request)?
+            } else {
+                recovery::request(&request)?
+            }
         }
         [mode, root] if mode == "placement" => recovery::placement(Path::new(root))?,
         [root] => summarize(Path::new(root))?,

@@ -14,6 +14,7 @@ SOURCES = (
     "build.rs",
     "src/main.rs",
     "src/recovery.rs",
+    "src/runtime.rs",
     "src/resources/mod.rs",
 )
 
@@ -67,6 +68,10 @@ def invoke(arguments, request=None):
 
 def check(mode, **request):
     return invoke(["recovery"], {"mode": mode, **request})
+
+
+def runtime(mode, **request):
+    return invoke(["runtime"], {"mode": mode, **request})
 
 
 def placement(directory):

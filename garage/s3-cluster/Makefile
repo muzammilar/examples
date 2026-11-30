@@ -100,7 +100,7 @@ status:
 	$(COMPOSE) exec -T garage0 /garage status
 cli:
 	$(COMPOSE) run --rm --entrypoint /bin/sh tools
-down: driver-check
+down: build-report-native driver-check
 ifeq ($(S3_DRIVER),rust)
 	python3 scripts/control.py prepare-rust-drop
 endif
@@ -108,7 +108,7 @@ endif
 ifeq ($(S3_DRIVER),rust)
 	python3 scripts/control.py record-rust-cleanup
 endif
-docker-down:
+docker-down: build-report-native
 	python3 scripts/control.py docker-down
 ifneq ($(S3_DRIVER),rust)
 	rm -rf config/generated
@@ -175,7 +175,7 @@ config build test down docker-down verify repair status cli recover-bootstrap co
 endif
 
 .PHONY: rust-finish-down
-rust-finish-down:
+rust-finish-down: build-report-native
 	@test "$(S3_DRIVER)" = rust || { echo 'Use S3_DRIVER=rust'; exit 1; }
 	python3 scripts/control.py record-rust-cleanup
 ifeq ($(S3_DRIVER),rust)
@@ -236,4 +236,7 @@ check-report-native: guard-report-build
 placement-report: build-report-native
 	@"$(REPORT_TARGET)/debug/garage-saved-report" placement "$$RESULTS_DIR"
 check-recovery-evidence: build-report-native check-report-native
-	python3 -m unittest -v test_control test_teardown test_recovery_evidence
+	python3 -m unittest -v test_control test_teardown test_recovery_evidence test_runtime_evidence test_rust_driver test_rust_preflight
+
+.PHONY: check-runtime-evidence
+check-runtime-evidence: check-recovery-evidence

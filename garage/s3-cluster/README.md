@@ -832,3 +832,49 @@ inventories and 26 successful reports. All 13 earlier report failures and all
 353 input hashes were preserved. The host replay used saved JSON projections.
 The original MessagePack and block bytes were unavailable. A fresh Docker
 lifecycle remains unrun.
+
+## Captured runtime admission
+
+The existing source-bound host checker in `report-curator/src/runtime.rs` now
+validates the infrastructure role inventory, named storage, process identity,
+fixture readiness, Rust resource roster, disk replacement and cold-reopen stages.
+Python retains Docker collection and commands, daemon/file receipts, SDK
+verification, recovery polling and publication. No workload image or build-context
+layout changed. `make check-runtime-evidence` builds the same tool and runs its
+14 Rust tests and 86 host Python controls without Docker; `make down`,
+`make docker-down` and Rust cleanup completion also build it before dispatch.
+
+Inventory must identify exactly `garage0` through `garage8` and `s3`, with unique
+full Docker IDs and the expected Compose project/service labels and exact checkout
+working-directory label. A missing label or another checkout is refused before
+Python or Rust can adopt that infrastructure. Each storage
+role must mount its declared, separate `metaN` and `dataN` volumes read-write at
+`/meta` and `/data`; the router has no persistent volume. A swapped or hidden
+named mount is refused even if the flat volume-name set is unchanged. Volume
+inspections must cover exactly those mounted names. Both lifecycle drivers need
+an explicit matching working-directory label. Survivor checks retain container ID, main PID,
+restart count, start time and running state. The native helper evaluates supplied
+JSON and does not itself invoke Docker, contact S3 or alter files/resources.
+
+Offline comparison matched **1,548 original Python decisions** over **52 complete
+Docker snapshots**, **14 stopped targets**, **12 survivor transitions**, five cold
+cases and the original Rust disk intent/completion. Raw container labels, mounts,
+process fields and resource receipts were retained inputs. Original volume-inspect
+responses were not saved: their project/driver labels and enumeration envelopes
+were explicitly mocked around the retained volume names and creation-time maps.
+These mocked fields are not evidence of historical native volume-label readback.
+All **1,613** original raw/curated file hashes remained unchanged. Existing saved
+report publication was also checked: 26 earlier reports stayed exact, 13 earlier
+rejections stayed rejected, and fresh replays of the preserved original Python
+publisher matched all four current retained report roots.
+
+Cold-reopen stage checks return only the retained-container count. They cannot
+publish the overall case verdict: all S3/native verification must still finish.
+The three original cold passes and **both failures** remain unchanged. One failed
+case has a passing restart-stage snapshot followed by failed qualification; the
+other lacks its after snapshot and receives no retrospective restart verdict.
+New negative controls reject malformed/stopped processes, changed survivors,
+missing/duplicate roles or volumes, wrong storage destinations, unrelated resource
+replacement, mismatched daemon/network receipts and stale native tooling.
+No fresh Docker shutdown, disk replacement, SDK workload or performance trial was
+run for this port; the existing live collection/deletion policy remains Python.

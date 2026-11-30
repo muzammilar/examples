@@ -391,42 +391,28 @@ def tool(directory, *args, entrypoint=None, timeout=900):
 
 
 def inventory():
+    recovery_evidence.preflight()
     ids = compose("ps", "-aq").split()
     if not ids:
         raise RuntimeError("no owned infrastructure")
-    containers = json.loads(run(["docker", "inspect", *ids]))
-    found = {}
-    for container in containers:
-        labels = container["Config"]["Labels"]
-        name = labels["com.docker.compose.service"]
-        if name not in SERVICES:
-            continue
-        if labels["com.docker.compose.project"] != PROJECT or name in found:
-            raise RuntimeError("foreign or duplicate service: " + name)
-        found[name] = container
-    if set(found) != SERVICES:
-        raise RuntimeError("incomplete infrastructure inventory")
-    return found
+    return recovery_evidence.runtime(
+        "inventory",
+        project=PROJECT,
+        root=str(ROOT),
+        containers=json.loads(run(["docker", "inspect", *ids])),
+    )
 
 
 def rust_resources(containers=None):
     current = inventory() if containers is None else containers
-    for value in current.values():
-        labels = value["Config"]["Labels"]
-        if (
-            Path(labels.get("com.docker.compose.project.working_dir", "")).resolve()
-            != ROOT
-        ):
-            raise RuntimeError("Rust resource belongs to another checkout")
+    # Bind the checkout before inspecting any further project resources.
+    recovery_evidence.runtime(
+        "rust-checkout", root=str(ROOT), project=PROJECT, containers=current
+    )
     label = "label=com.docker.compose.project=" + PROJECT
     ids = run(["docker", "ps", "-aq", "--no-trunc", "--filter", label]).split()
-    expected_ids = sorted(c["Id"] for c in current.values())
-    if sorted(ids) != expected_ids:
-        raise RuntimeError("Unreceipted same-project container")
     disks = volumes(current)
     names = run(["docker", "volume", "ls", "-q", "--filter", label]).split()
-    if set(names) != set(disks):
-        raise RuntimeError("Unreceipted same-project volume")
     networks = run(
         ["docker", "network", "ls", "--no-trunc", "-q", "--filter", label]
     ).split()
@@ -441,14 +427,18 @@ def rust_resources(containers=None):
             "name=^" + PROJECT + "_default$",
         ]
     ).split()
-    if len(networks) != 1 or networks != named:
-        raise RuntimeError("Unreceipted or ambiguous project network")
-    return {
-        "containers": expected_ids,
-        "volumes": disks,
-        "networks": networks,
-        "daemon": rust_daemon(),
-    }
+    return recovery_evidence.runtime(
+        "rust-roster",
+        root=str(ROOT),
+        project=PROJECT,
+        containers=current,
+        listed_containers=ids,
+        volumes=disks,
+        listed_volumes=names,
+        networks=networks,
+        named_networks=named,
+        daemon=rust_daemon(),
+    )
 
 
 def rust_daemon():
@@ -693,47 +683,25 @@ def record_rust_cleanup():
 
 
 def identity(container):
-    return {key: container[key] for key in ["Id", "RestartCount"]} | {
-        "StartedAt": container["State"]["StartedAt"],
-        "Pid": container["State"]["Pid"],
-    }
+    return recovery_evidence.runtime("identity", container=container)
 
 
 def check_survivors(before, after, target):
-    for name in SERVICES - {target}:
-        if (
-            identity(before[name]) != identity(after[name])
-            or not after[name]["State"]["Running"]
-        ):
-            raise RuntimeError("survivor restarted or stopped: " + name)
+    recovery_evidence.runtime("survivors", before=before, after=after, target=target)
 
 
 def volumes(containers):
-    names = sorted(
-        {
-            m["Name"]
-            for c in containers.values()
-            for m in c["Mounts"]
-            if m["Type"] == "volume"
-        }
-    )
+    names = recovery_evidence.runtime("volume-names", containers=containers)
     values = json.loads(run(["docker", "volume", "inspect", *names]))
-    if any(
-        (v.get("Labels") or {}).get("com.docker.compose.project") != PROJECT
-        for v in values
-    ):
-        raise RuntimeError("foreign volume")
-    return {v["Name"]: v["CreatedAt"] for v in values}
+    return recovery_evidence.runtime(
+        "volumes", project=PROJECT, containers=containers, inspected=values
+    )
 
 
 def mounted_volume(container, destination):
-    mounts = [
-        m["Name"] for m in container["Mounts"]
-        if m["Type"] == "volume" and m["Destination"] == destination
-    ]
-    if len(mounts) != 1:
-        raise RuntimeError("Expected one owned volume at " + destination)
-    return mounts[0]
+    return recovery_evidence.runtime(
+        "mounted", container=container, destination=destination
+    )
 
 
 def rust_disk_preflight():
@@ -772,33 +740,14 @@ def rust_disk_intent(case, before, target):
 
 
 def rust_disk_transition(intent, before, after):
-    target = intent["target"]
-    check_survivors(before, after, target)
-    new = after[target]
-    old = before[target]
-    if (
-        new["Id"] == old["Id"]
-        or new["Image"] != old["Image"]
-        or new["Config"]["Labels"].get(RUST_DRIVER_LABEL_KEY) != "rust"
-        or mounted_volume(new, "/data") != intent["data"]
-        or mounted_volume(new, "/meta") != intent["metadata"]
-    ):
-        raise RuntimeError("Rust replacement changed the bound target identity or mount mapping")
-    prior, current = intent["resources"], rust_resources(after)
-    expected_ids = sorted((set(prior["containers"]) - {old["Id"]}) | {new["Id"]})
+    current = recovery_evidence.runtime(
+        "disk-transition",
+        intent=intent,
+        before=before,
+        after=after,
+        resources=rust_resources(after),
+    )
     data = intent["data"]
-    if (
-        current["containers"] != expected_ids
-        or current["networks"] != prior["networks"]
-        or current["daemon"] != prior["daemon"]
-        or set(current["volumes"]) != set(prior["volumes"])
-        or {
-            name
-            for name in prior["volumes"]
-            if prior["volumes"][name] != current["volumes"][name]
-        } != {data}
-    ):
-        raise RuntimeError("Rust disk replacement changed unrelated fixture resources")
     require_rust_disk(data, current["volumes"][data])
     return current
 
@@ -806,27 +755,23 @@ def rust_disk_transition(intent, before, after):
 def fixture_check(*, allow_initializing=False):
     driver_check()
     value = json.loads((BASE / "fixture.json").read_text())
+    recovery_evidence.runtime(
+        "stage", fixture=value, allow_initializing=allow_initializing
+    )
     current = inventory()
-    if value.get("stage") != "ready" and not (
-        allow_initializing and value.get("stage") == "initializing"
-    ):
-        raise RuntimeError(
-            "interrupted bootstrap requires diagnosis; no seed or oracle is overwritten"
-        )
     if s3_driver() == "rust":
         completed_rust_disks(value)
         if value.get("rust_resources") != rust_resources(current):
-            raise RuntimeError("Rust fixture resource identity changed or is unreceipted")
-    if value["project"] != PROJECT or value["volumes"] != volumes(current):
-        raise RuntimeError(
-            "fixture storage changed; preserve evidence and diagnose before proceeding"
-        )
-    if any(
-        not c["State"]["Running"]
-        or c["State"].get("Health", {}).get("Status") != "healthy"
-        for c in current.values()
-    ):
-        raise RuntimeError("fixture has stopped members")
+            raise RuntimeError(
+                "Rust fixture resource identity changed or is unreceipted"
+            )
+    recovery_evidence.runtime(
+        "fixture",
+        fixture=value,
+        project=PROJECT,
+        containers=current,
+        volumes=volumes(current),
+    )
     return current
 
 
@@ -1040,16 +985,14 @@ def native(directory, mode, processes=None, refresh_pending=False):
 
 
 def require_rust_disk(volume, created_at):
-    info = json.loads(run(["docker", "volume", "inspect", volume]))[0]
-    labels = info.get("Labels") or {}
-    if (
-        info["Name"] != volume
-        or info["CreatedAt"] != created_at
-        or labels.get("com.docker.compose.project") != PROJECT
-        or labels.get(RUST_DRIVER_LABEL_KEY) != "rust"
-    ):
-        raise RuntimeError("Volume differs from the Rust disk receipt: " + volume)
-    return info
+    values = json.loads(run(["docker", "volume", "inspect", volume]))
+    return recovery_evidence.runtime(
+        "rust-volume",
+        inspected=values,
+        name=volume,
+        created=created_at,
+        project=PROJECT,
+    )
 
 
 def prepare_disk(directory, target, rust_intent=None):
@@ -1804,6 +1747,8 @@ def main():
     os.chdir(ROOT)
     action = sys.argv[1]
     driver_check()
+    if action not in {"driver-check", "python-project-check"}:
+        recovery_evidence.preflight()
     if action == "python-project-check":
         python_project_check()
         return

@@ -400,6 +400,9 @@ class RustDriverContracts(unittest.TestCase):
                 control.sys, "argv", ["control.py", "rust-prepare-runtime", "make"]
             ), patch.object(
                 control, "rust_resources", return_value=resources
+            ), patch.object(
+                # This dispatch-only test mocks subprocess.run, including native executions.
+                control.recovery_evidence, "preflight"
             ), patch.object(control.subprocess, "run") as run:
                 if stage == "initializing":
                     with self.assertRaisesRegex(RuntimeError, "Interrupted Rust"):

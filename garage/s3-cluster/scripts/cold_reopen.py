@@ -32,11 +32,7 @@ def restart(retained):
     deadline = time.monotonic() + 300
     while True:
         current = c.inventory()
-        if all(
-            v["State"]["Running"]
-            and v["State"].get("Health", {}).get("Status") == "healthy"
-            for v in current.values()
-        ):
+        if c.recovery_evidence.runtime("healthy", containers=current):
             require_rust_witness(current, retained)
             return
         if time.monotonic() >= deadline:
@@ -91,22 +87,15 @@ def main():
         offline = c.inventory()
         if retained is not None:
             require_rust_witness(offline, retained)
-        if any(v["State"]["Running"] for v in offline.values()):
-            raise RuntimeError("full shutdown did not stop every owned process")
+        c.recovery_evidence.runtime("offline", before=before, after=offline)
         c.save(case / "offline.json", offline)
         restart(retained)
         after = c.fixture_check()
-        for name in c.SERVICES:
-            if (
-                after[name]["Id"] != before[name]["Id"]
-                or after[name]["State"]["StartedAt"]
-                == before[name]["State"]["StartedAt"]
-            ):
-                raise RuntimeError(
-                    "expected retained container with a restarted process: " + name
-                )
+        transition = c.recovery_evidence.runtime(
+            "restarted", before=before, after=after
+        )
         restart_verified = True
-        result["retained_containers"] = len(after)
+        result["retained_containers"] = transition["retained_containers"]
         c.save(case / "after.json", after)
         c.verify(c.BASE)
         if retained is not None:
