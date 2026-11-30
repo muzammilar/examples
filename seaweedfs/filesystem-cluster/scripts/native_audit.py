@@ -1,9 +1,10 @@
-"""Independent payload oracle and direct reads of three native zone copies."""
+"""Read three native zone copies against the host's bound journal proof."""
 
 import hashlib
 import json
 import os
 from pathlib import Path
+import sys
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import urlopen
@@ -14,8 +15,53 @@ def get(url):
         return response.read()
 
 
-def main():
-    fixture = json.loads(Path("/results/fixture.json").read_text())
+def verify_inputs(root, proof):
+    hashes = proof["inputs_sha256"]
+    http = root / "native-http/fixture.json"
+    if (
+        http.parent.is_symlink()
+        or http.is_symlink()
+        or http.exists() != ("native-http/fixture.json" in hashes)
+    ):
+        raise RuntimeError("HTTP fixture changed after journal proof")
+
+    def open_input(name):
+        path = root / name
+        if (
+            not path.is_relative_to(root)
+            or path.resolve() != path
+            or not path.is_file()
+        ):
+            raise RuntimeError("Missing or linked journal proof input: " + name)
+        return path.open("rb")
+
+    fixture_names = ["fixture.json"]
+    if http.exists():
+        fixture_names.append("native-http/fixture.json")
+    expected = set(fixture_names)
+    roster = []
+    for name in fixture_names:
+        with open_input(name) as stream:
+            data = stream.read()
+        if hashlib.sha256(data).hexdigest() != hashes.get(name):
+            raise RuntimeError("Journal proof input changed: " + name)
+        prefix = name.removesuffix("fixture.json")
+        roster.extend((prefix, run) for run in json.loads(data)["runs"])
+    if roster != [(c["prefix"], c["run"]) for c in proof["corpora"]]:
+        raise RuntimeError("Journal proof run roster differs from fixture")
+    expected.update(prefix + "journals/" + run + ".jsonl" for prefix, run in roster)
+    if set(hashes) != expected:
+        raise RuntimeError("Journal proof input roster differs from fixture")
+    for name in sorted(expected - set(fixture_names)):
+        with open_input(name) as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != hashes[name]:
+                raise RuntimeError("Journal proof input changed: " + name)
+
+
+def main(proof=None, root=Path("/results")):
+    if proof is None:
+        proof = json.load(sys.stdin)
+    verify_inputs(root, proof)
     locations = {}
     for node in range(3):
         status = json.loads(get(f"http://volume{node}:8080/status?pretty=y"))
@@ -30,71 +76,22 @@ def main():
         "ambiguous_present": 0,
         "ambiguous_absent": 0,
     }
-    corpora = [
-        (run, Path("/results/journals") / (run + ".jsonl"), "")
-        for run in fixture["runs"]
-    ]
-    http_path = Path("/results/native-http/fixture.json")
-    if http_path.exists():
-        http = json.loads(http_path.read_text())
-        if http["parent_fixture"] != fixture["id"]:
-            raise RuntimeError("HTTP corpus belongs to another lab fixture")
-        corpora.extend(
-            (
-                run,
-                Path("/results/native-http/journals") / (run + ".jsonl"),
-                "native-http/",
-            )
-            for run in http["runs"]
-        )
-    for run, path, prefix in corpora:
-        raw = path.read_bytes()
-        if not raw or not raw.endswith(b"\n"):
-            raise RuntimeError("Incomplete external journal")
-        attempts, outcomes, acks = {}, {}, {}
-        for row in map(json.loads, raw.splitlines()):
-            seq = row["sequence"]
-            if (
-                type(seq) is not int
-                or seq < 0
-                or row["run"] != run
-                or not 1 <= row["bytes"] <= 1048576
-            ):
-                raise RuntimeError("Invalid witness identity/size")
-            expected = hashlib.sha256(
-                hashlib.shake_256(f"95513:{run}:{seq}".encode()).digest(row["bytes"])
-            ).hexdigest()
-            if row["sha256"] != expected:
-                raise RuntimeError("Witness differs from independent payload oracle")
-            if row["event"] == "attempt" and seq not in attempts:
-                attempts[seq] = row
-            elif (
-                row["event"] in ("ack", "ambiguous")
-                and seq in attempts
-                and seq not in outcomes
-            ):
-                if any(row[k] != attempts[seq][k] for k in ("sha256", "bytes", "run")):
-                    raise RuntimeError("ACK differs from intent")
-                outcomes[seq] = row["event"]
-                if row["event"] == "ack":
-                    acks[seq] = row
-            else:
-                raise RuntimeError(
-                    "Duplicate or misordered outcome; preserve and reconcile manually"
-                )
-        if not acks:
-            raise RuntimeError("No acknowledged progress in this run")
-        counts["acks"] += len(acks)
-        for seq, row in attempts.items():
-            observation = Path("/results/observed-publications") / (
-                prefix.replace("/", "-") + run + "-" + str(seq) + ".json"
+    for corpus in proof["corpora"]:
+        run, prefix = corpus["run"], corpus["prefix"]
+        counts["acks"] += corpus["acks"]
+        for row in corpus["attempts"]:
+            seq, acknowledged = row["sequence"], row["outcome"] == "ack"
+            observation = (
+                root
+                / "observed-publications"
+                / (prefix.replace("/", "-") + run + "-" + str(seq) + ".json")
             )
             try:
                 metadata = json.loads(
                     get(f"http://filer0:8888/{prefix}{run}/{seq}?metadata=true")
                 )
             except HTTPError as error:
-                if error.code != 404 or seq in acks or observation.exists():
+                if error.code != 404 or acknowledged or observation.exists():
                     raise
                 try:
                     metadata = json.loads(
@@ -142,7 +139,7 @@ def main():
                 raise RuntimeError("Native replica body mismatch")
             counts["files"] += 1
             counts["logical_bytes"] += row["bytes"]
-            if seq not in acks:
+            if not acknowledged:
                 counts["ambiguous_present"] += 1
                 expected = {k: row[k] for k in ("run", "sequence", "bytes", "sha256")}
                 if observation.exists():
@@ -154,6 +151,7 @@ def main():
                         stream.write(json.dumps(expected) + "\n")
                         stream.flush()
                         os.fsync(stream.fileno())
+    verify_inputs(root, proof)
     print(json.dumps(counts))
 
 

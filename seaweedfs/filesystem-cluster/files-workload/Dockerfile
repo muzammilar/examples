@@ -10,5 +10,4 @@ RUN apt-get update && apt-get install -y --no-install-recommends libssl3t64 fuse
 COPY --from=seaweed /usr/bin/weed /usr/bin/weed
 COPY --from=build /build/files-workload /usr/local/bin/files-workload
 COPY files-workload/mount.sh /usr/local/bin/mount-lab
-COPY scripts/native_audit.py /opt/lab/native_audit.py
 ENTRYPOINT ["/bin/bash", "/usr/local/bin/mount-lab"]

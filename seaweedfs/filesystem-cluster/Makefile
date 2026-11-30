@@ -15,17 +15,17 @@ build:
 	$(COMPOSE) build files-writer
 docker-up: build
 	$(PYTHON) scripts/control.py docker-up
-up: build
+up: build-qualification-report build
 	$(PYTHON) scripts/control.py up
 	@if [ "$(NATIVE_HTTP)" = 1 ]; then $(MAKE) api-up; fi
-test:
+test: build-qualification-report
 	$(PYTHON) scripts/control.py test
 	@if [ "$(NATIVE_HTTP)" = 1 ]; then $(MAKE) api-test; fi
-verify:
+verify: build-qualification-report
 	$(PYTHON) scripts/control.py verify
 status:
 	$(COMPOSE) ps
-down:
+down: build-qualification-report
 	$(PYTHON) scripts/control.py down
 docker-down:
 	$(PYTHON) scripts/control.py docker-down
@@ -33,7 +33,7 @@ docker-down:
 .PHONY: locks filer-failure test-production
 locks:
 	$(PYTHON) scripts/production.py locks
-filer-failure:
+filer-failure: build-qualification-report
 	$(PYTHON) scripts/production.py filer-failure
 test-production:
 	$(MAKE) verify
@@ -50,23 +50,23 @@ cli:
 	$(COMPOSE) exec master0 weed shell -master=master0:9333
 
 .PHONY: unit-test
-unit-test:
+unit-test: build-qualification-report
 	$(PYTHON) -m unittest discover -s tests -v
 
 .PHONY: api-up api-test api-verify
 api-up:
 	$(PYTHON) projects/native-http/http_project.py up
-api-test:
+api-test: build-qualification-report
 	$(PYTHON) projects/native-http/http_project.py test
 api-verify:
 	$(PYTHON) projects/native-http/http_project.py verify
 
 .PHONY: api-compare
-api-compare:
+api-compare: build-qualification-report
 	$(PYTHON) projects/native-http/compare.py
 
 .PHONY: api-filer-failure api-test-production
-api-filer-failure:
+api-filer-failure: build-qualification-report
 	$(PYTHON) projects/native-http/filer_failure.py
 api-test-production:
 	$(MAKE) api-verify
@@ -74,10 +74,10 @@ api-test-production:
 	$(MAKE) api-verify
 
 .PHONY: publication-stalls
-publication-stalls:
+publication-stalls: build-qualification-report
 	$(PYTHON) projects/fuse-publication-stalls/diagnose.py
 
-# Offline qualification publisher: retained inputs only, no live lab calls.
+# Qualification and journal proof read local inputs only.
 CMAKE ?= cmake
 override QUALIFICATION_BUILD := .build/qualification-report
 QUALIFICATION_CASE ?=
@@ -90,6 +90,9 @@ export QUALIFICATION_RESOURCES
 guard-qualification-build:
 	@test ! -L .build && test ! -L "$(QUALIFICATION_BUILD)" || { echo 'Refuse linked qualification build ancestry'; exit 1; }
 	@test ! -L scripts && test ! -L scripts/qualification-report || { echo 'Refuse linked qualification source ancestry'; exit 1; }
+	@for name in CMakeLists.txt main.cpp report.cpp report.hpp tests.cpp; do \
+	  test ! -L "scripts/qualification-report/$$name" || { echo 'Refuse linked qualification source'; exit 1; }; \
+	done
 	@test -L scripts/qualification-report/docker-counter-source && \
 	  test "$$(readlink scripts/qualification-report/docker-counter-source)" = ../../../../ceph/filesystem-ha/scripts/recovery-report && \
 	  test "$$(cd scripts/qualification-report/docker-counter-source && pwd -P)" = "$$(cd ../.. && pwd -P)/ceph/filesystem-ha/scripts/recovery-report" || \

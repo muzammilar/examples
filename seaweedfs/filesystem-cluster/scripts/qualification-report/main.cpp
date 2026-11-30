@@ -20,10 +20,17 @@ int main(int argc, char **argv) {
         throw std::runtime_error("resource report write failed");
       return 0;
     }
+    if (argc == 3 && std::string_view(argv[1]) == "--journal-proof") {
+      if (!(std::cout << qualification::journal_proof(argv[2]).dump()
+                      << '\n' << std::flush))
+        throw std::runtime_error("journal proof write failed");
+      return 0;
+    }
     if (argc != 6)
       throw std::runtime_error(
           "usage: seaweedfs-qualification-report ROOT "
-          "CASE RESOURCES NATIVE LOCKS | --resources ROOT WINDOW");
+          "CASE RESOURCES NATIVE LOCKS | --resources ROOT WINDOW | "
+          "--journal-proof ROOT");
     std::string body;
     char c;
     while (std::cin.get(c)) {

@@ -127,6 +127,23 @@ def resource_window(window):
     return json.loads(result)
 
 
+def journal_proof(root):
+    identity = reporter_identity()
+    result = subprocess.run(
+        [str(BINARY), "--journal-proof", str(root)],
+        cwd=c.ROOT,
+        text=True,
+        capture_output=True,
+        env={},
+        timeout=300,
+    )
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Native journal proof failed")
+    if reporter_identity() != identity:
+        raise RuntimeError("Report tooling changed while verifying journals")
+    return json.loads(result.stdout)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("case", "resources", "native", "locks"):

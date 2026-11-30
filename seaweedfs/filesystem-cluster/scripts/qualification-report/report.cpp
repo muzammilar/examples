@@ -6,6 +6,7 @@
 #include <fstream>
 #include <functional>
 #include <iomanip>
+#include <map>
 #include <memory>
 #include <openssl/evp.h>
 #include <regex>
@@ -150,7 +151,134 @@ struct Operations {
 std::string relative_name(const fs::path &path, const fs::path &root) {
   return path.lexically_relative(root).generic_string();
 }
+std::string hash(const void *data, std::size_t size) {
+  std::array<unsigned char, EVP_MAX_MD_SIZE> bytes{};
+  unsigned length = 0;
+  require(
+      EVP_Digest(data, size, bytes.data(), &length, EVP_sha256(), nullptr) == 1,
+      "Witness SHA256 failed");
+  std::ostringstream out;
+  out << std::hex << std::setfill('0');
+  for (unsigned i = 0; i < length; ++i)
+    out << std::setw(2) << static_cast<unsigned>(bytes[i]);
+  return out.str();
+}
+
+std::string proof_input(const fs::path &root, const fs::path &relative,
+                        json &hashes) {
+  const auto path = owned(root / relative, root);
+  const auto length = fs::file_size(path);
+  require(length <= 16 * 1024 * 1024, "Journal proof input exceeds 16 MiB");
+  std::string data(length, '\0');
+  std::ifstream input(path, std::ios::binary);
+  input.read(data.data(), static_cast<std::streamsize>(data.size()));
+  require(input && input.peek() == std::char_traits<char>::eof() &&
+              !input.bad(),
+          "Journal proof input changed or could not be read");
+  const auto name = relative.generic_string();
+  require(!hashes.contains(name), "Duplicate witness input");
+  hashes[name] = hash(data.data(), data.size());
+  return data;
+}
+
+std::string proof_payload(std::string_view run, std::uint64_t sequence,
+                          std::vector<unsigned char> &body) {
+  const auto seed =
+      "95513:" + std::string(run) + ":" + std::to_string(sequence);
+  using Context = std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)>;
+  Context context(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+  require(context &&
+              EVP_DigestInit_ex(context.get(), EVP_shake256(), nullptr) == 1 &&
+              EVP_DigestUpdate(context.get(), seed.data(), seed.size()) == 1 &&
+              EVP_DigestFinalXOF(context.get(), body.data(), body.size()) == 1,
+          "Independent SHAKE256 payload generation failed");
+  return hash(body.data(), body.size());
+}
+
+json verify_witness(std::string_view raw, const std::string &run) {
+  require(!raw.empty() && raw.ends_with('\n'), "Incomplete external journal");
+  json attempts = json::array();
+  std::map<std::uint64_t, std::size_t> indices;
+  std::vector<unsigned char> body;
+  std::uint64_t acknowledgements = 0;
+  while (!raw.empty()) {
+    const auto end = raw.find_first_of("\r\n");
+    const auto row = json::parse(raw.begin(), raw.begin() + end);
+    raw.remove_prefix(end + (raw.substr(end, 2) == "\r\n" ? 2 : 1));
+    const auto &seq = row.at("sequence"), &length = row.at("bytes");
+    require(seq.is_number_integer() &&
+                (seq.is_number_unsigned() || seq.get<int64_t>() >= 0) &&
+                length.is_number_integer() && row.at("run") == run,
+            "Invalid witness identity/size");
+    const auto sequence = count(seq), bytes = count(length);
+    require(bytes > 0 && bytes <= 1048576, "Invalid witness identity/size");
+    body.resize(static_cast<std::size_t>(bytes));
+    const auto sha = proof_payload(run, sequence, body);
+    require(row.at("sha256") == sha,
+            "Witness differs from independent payload oracle");
+    const auto event = row.at("event").get<std::string>();
+    const auto existing = indices.find(sequence);
+    if (event == "attempt" && existing == indices.end()) {
+      indices.emplace(sequence, attempts.size());
+      attempts.push_back({{"run", run},
+                          {"sequence", sequence},
+                          {"bytes", bytes},
+                          {"sha256", sha},
+                          {"outcome", nullptr}});
+    } else if ((event == "ack" || event == "ambiguous") &&
+               existing != indices.end() &&
+               attempts.at(existing->second).at("outcome").is_null()) {
+      auto &attempt = attempts.at(existing->second);
+      require(attempt.at("sha256") == sha && attempt.at("bytes") == bytes,
+              "ACK differs from intent");
+      attempt["outcome"] = event;
+      if (event == "ack")
+        ++acknowledgements;
+    } else {
+      throw std::runtime_error(
+          "Duplicate or misordered outcome; preserve and reconcile manually");
+    }
+  }
+  require(acknowledgements > 0, "No acknowledged progress in this run");
+  return {{"run", run}, {"acks", acknowledgements}, {"attempts", attempts}};
+}
 } // namespace
+
+json journal_proof(const fs::path &lab) {
+  const auto results = fs::absolute(lab) / "results";
+  const auto root = owned(results, results, true);
+  json hashes = json::object(), corpora = json::array();
+  const auto fixture = json::parse(proof_input(root, "fixture.json", hashes));
+  require(!fixture.at("runs").empty(), "Fixture lacks a seed journal");
+  const auto add = [&](const json &runs, const std::string &prefix) {
+    require(runs.is_array(), "Invalid witness run inventory");
+    for (const auto &run_id : runs) {
+      const auto run = run_id.get<std::string>();
+      require(run.size() == 32 &&
+                  run.find_first_not_of("0123456789abcdef") == run.npos,
+              "Invalid witness run identity");
+      auto proof = verify_witness(
+          proof_input(root, prefix + "journals/" + run + ".jsonl", hashes),
+          run);
+      proof["prefix"] = prefix;
+      corpora.push_back(std::move(proof));
+    }
+  };
+  add(fixture.at("runs"), "");
+  const fs::path http_fixture = "native-http/fixture.json";
+  require(
+      !fs::is_symlink(fs::symlink_status(root / http_fixture.parent_path())),
+      "symlinked HTTP fixture directory");
+  if (fs::symlink_status(root / http_fixture).type() !=
+      fs::file_type::not_found) {
+    const auto http = json::parse(proof_input(root, http_fixture, hashes));
+    require(http.at("parent_fixture") == fixture.at("id"),
+            "HTTP corpus belongs to another lab fixture");
+    add(http.at("runs"), "native-http/");
+  }
+  return {{"inputs_sha256", hashes}, {"corpora", corpora}};
+}
+
 json operation_summary(const fs::path &path, std::string_view success) {
   Operations summary;
   rows(path, [&](const json &row) { summary.add(row, success); });

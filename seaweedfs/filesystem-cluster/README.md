@@ -13,8 +13,9 @@ tests the filesystem interface separately from the [S3 example](../s3-cluster/).
 4. `make down` — verify/export retained ACKs and remove the two application services.
 5. `make docker-down` — remove this example's infrastructure, volumes and image tag.
 
-Requires Docker Compose, Python 3.9+, at least 8 Docker CPUs / 8 GiB RAM, and a
-Docker-engine `/dev/fuse`. The two application services require `SYS_ADMIN` and
+Requires Docker Compose, Python 3.11+, CMake 3.25+, a C++20 compiler, nlohmann
+JSON 3.12+, OpenSSL 3, at least 8 Docker CPUs / 8 GiB RAM, and a Docker-engine
+`/dev/fuse`. The two application services require `SYS_ADMIN` and
 an unrestricted AppArmor mount profile inside their own containers; no privileged
 container, host filesystem mount or external credentials are used. The upstream
 SeaweedFS entrypoint also needs its user-switch/ownership capabilities. All runtime
@@ -51,7 +52,7 @@ limited to 512 files / 180 seconds and stops cooperatively after recovery.
 | `make test-production` | Serial verify → locks → filer failure → verify |
 | `python3 scripts/observe.py test-production` | Add sampled Docker CPU, memory, disk and network measurements |
 | `make resources` | Read only owned-volume sizes and native cgroup lifetime counters |
-| `make unit-test` | Seven offline oracle controls, including corrupt-replica, missing-ACK and HTTP fixture-ownership rejection |
+| `make unit-test` | Offline journal, replica and qualification controls, including corrupt bodies, missing ACKs and stale fixtures |
 | `make api-up` / `make api-test` | Build/start the local HTTP application and verify its baseline |
 | `make api-filer-failure` | Live HTTP writer/reader during proven simultaneous filer loss |
 | `make publication-stalls` | [Bounded syscall-stage diagnosis](projects/fuse-publication-stalls/) of the preserved FUSE publication stalls |
@@ -76,9 +77,12 @@ with independent metadata-store verification before claiming small-file coverage
 
 For each 256-KiB deterministic SHAKE256 body: fsynced external intent → exclusive
 staging create/write → file fsync/close → rename → directory fsync → fsynced ACK.
-The host independently verifies the payload hash. Mutation errors remain ambiguous;
-the application never replays them. It continues with new IDs, then reconciles the
-original final paths. Once an unacknowledged publication is independently observed,
+The host C++ oracle independently verifies the payload hash and journal ordering.
+It sends the frozen fixture and journal hashes, body digests and outcomes to
+the reader. The reader checks those hashes against its mounted results before and
+after reading every required native copy. The application leaves mutation errors
+ambiguous, continues with new IDs, then reconciles the original final paths.
+Once an unacknowledged publication is independently observed,
 its retained observation becomes required in later audits.
 
 Live reads revisit the 128 historical files; fresh C++ processes check all newer
@@ -87,6 +91,13 @@ all three owning volume endpoints check exact lengths/hashes with forwarding
 disabled. The workload does not decode SeaweedFS needle files or infer replication
 from a row count. All three zones share one host; hardware failure tolerance and
 physical power-loss durability are unproven.
+
+Offline journal replay matched three original fixture rosters and all 16 retained
+FUSE and HTTP journals. It verified 3,071 intents, 3,038 ACKs, 32 ambiguous
+outcomes and one unfinished intent. The original HTTP reservation whose journal
+was never created still fails the gate. The timed-out trial retains its recorded
+failure. Synthetic volume reads exercised the proof handoff. A fresh Compose
+lifecycle with this change remains unrun.
 
 `writebackCache=false`, metadata-cache TTL 1 second, `dlm=true`, 16-MiB read cache,
 16-MiB write buffer and 256-MiB Go memory target are pinned in the mount entrypoint.

@@ -19,9 +19,14 @@ STORAGE = [
 ]
 
 
-def command(*args, timeout=300):
+def command(*args, timeout=300, stdin=None):
     result = subprocess.run(
-        [*COMPOSE, *args], cwd=ROOT, text=True, capture_output=True, timeout=timeout
+        [*COMPOSE, *args],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        input=stdin,
     )
     if result.returncode:
         raise RuntimeError(result.stdout + "\n" + result.stderr)
@@ -54,6 +59,9 @@ def execute(role, *args):
 
 
 def audit(directory):
+    from report import journal_proof
+
+    proof = journal_proof(ROOT)
     fixture = json.loads((ROOT / "results/fixture.json").read_text())
     for run in fixture["runs"]:
         for role in ("writer", "reader"):
@@ -67,7 +75,15 @@ def audit(directory):
         spec.loader.exec_module(project)
         project.audit(directory)
     native = json.loads(
-        command("exec", "-T", "files-reader", "python3", "/opt/lab/native_audit.py")
+        command(
+            "exec",
+            "-T",
+            "files-reader",
+            "python3",
+            "-c",
+            (ROOT / "scripts/native_audit.py").read_text(),
+            stdin=json.dumps(proof),
+        )
     )
     save(directory / "native-audit.json", native)
     return native
