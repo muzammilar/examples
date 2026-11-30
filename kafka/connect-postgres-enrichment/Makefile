@@ -75,9 +75,9 @@ build-retained-history: guard-retained-history
 	@$(CMAKE) -S retained-history -B "$(RETAINED_BUILD)" >&2
 	@$(CMAKE) --build "$(RETAINED_BUILD)" --parallel 1 >&2
 check-retained-history: build-retained-history
-	python3 -m unittest -v test_retained_history
+	python3 -m unittest -v test_retained_history test_custody
 check-controls: check-retained-history
-down docker-down verify-history: build-retained-history
+docker-up down docker-down verify-history: build-retained-history
 
 # Readiness collection stays Python; typed topology/CDC policy is read-only C++.
 up status: build-retained-history check-order-history-report

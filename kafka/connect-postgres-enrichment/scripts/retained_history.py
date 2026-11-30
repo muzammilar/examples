@@ -17,6 +17,7 @@ INPUTS = (
     "health.cpp",
     "compression.cpp",
     "shutdown.cpp",
+    "custody.cpp",
 )
 
 
@@ -75,3 +76,12 @@ def health(mode, *, expected_sha=None, **facts):
 
 def compression(paths):
     return _invoke(["--compression"], {"paths": [str(path) for path in paths]}, None)
+
+
+def custody(mode, **facts):
+    return _invoke(
+        ["--custody"],
+        dict(mode=mode, project=lab.PROJECT, root=str(lab.ROOT), **facts),
+        None,
+        timeout=30,
+    )

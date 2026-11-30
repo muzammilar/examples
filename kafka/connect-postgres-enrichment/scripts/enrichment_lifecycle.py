@@ -41,36 +41,87 @@ def inventory():
     return {"containers": containers, "volumes": volumes, "networks": networks}
 
 
+def evidence_digest(value):
+    return hashlib.sha256(
+        json.dumps(
+            value, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode()
+    ).hexdigest()
+
+
+def custody_rows(rows):
+    # Only policy fields cross the native boundary. Opaque hashes retain exact
+    # foreign metadata comparisons without forwarding environment/health values.
+    result = []
+    for row in rows:
+        item = {key: row[key] for key in ("Id", "Image") if key in row}
+        labels = row.get("Config", {}).get("Labels") or {}
+        item["Config"] = {
+            "Labels": {
+                key: labels[key]
+                for key in (
+                    "com.docker.compose.project",
+                    "com.docker.compose.project.working_dir",
+                    "com.docker.compose.service",
+                )
+                if key in labels
+            }
+        }
+        if "Mounts" in row:
+            item["Mounts"] = [
+                {key: mount[key] for key in ("Type", "Name") if key in mount}
+                for mount in row["Mounts"]
+            ]
+        if "State" in row:
+            item["State"] = {"Running": row["State"].get("Running")}
+            item["state_sha256"] = evidence_digest(row["State"])
+        result.append(item)
+    return result
+
+
+def custody_snapshot(snapshot):
+    return {
+        "containers": custody_rows(snapshot["containers"]),
+        "volumes": [
+            {
+                "Name": row["Name"],
+                "Labels": {
+                    "com.docker.compose.project": (row.get("Labels") or {}).get(
+                        "com.docker.compose.project"
+                    )
+                },
+                "metadata_sha256": evidence_digest(row),
+            }
+            for row in snapshot.get("volumes", [])
+        ],
+        "networks": [
+            {
+                "Labels": {
+                    "com.docker.compose.project": (row.get("Labels") or {}).get(
+                        "com.docker.compose.project"
+                    )
+                }
+            }
+            for row in snapshot.get("networks", [])
+        ],
+    }
+
+
 def owned(snapshot):
-    rows = []
-    for row in snapshot["containers"]:
-        labels = row["Config"].get("Labels", {})
-        if labels.get("com.docker.compose.project") == lab.PROJECT:
-            if labels.get("com.docker.compose.project.working_dir") != str(lab.ROOT):
-                raise RuntimeError("same Compose project belongs to another checkout")
-            rows.append(row)
-    return rows
+    indices = retained_history.custody("owned", snapshot=custody_snapshot(snapshot))
+    return [snapshot["containers"][index] for index in indices]
 
 
 def mounted_volumes(rows):
-    return {m["Name"] for row in rows for m in row["Mounts"] if m["Type"] == "volume"}
+    return set(retained_history.custody("mounted", rows=custody_rows(rows)))
 
 
 def assert_absent(snapshot, names=()):
-    if (
-        owned(snapshot)
-        or any(
-            v["Name"] in names
-            or v["Name"].startswith(lab.PROJECT + "_")
-            or (v.get("Labels") or {}).get("com.docker.compose.project") == lab.PROJECT
-            for v in snapshot["volumes"]
-        )
-        or any(
-            (n.get("Labels") or {}).get("com.docker.compose.project") == lab.PROJECT
-            for n in snapshot.get("networks", [])
-        )
-    ):
-        raise RuntimeError("owned resources remain; refusing a fresh fixture")
+    retained_history.custody(
+        "absent",
+        snapshot=custody_snapshot(snapshot),
+        names=list(names),
+    )
 
 
 def archive_closed(snapshot):
@@ -104,6 +155,7 @@ def initialize():
         receipt = lab.owner()
         if receipt.get("root") != str(lab.ROOT):
             raise RuntimeError("ownership receipt does not match this checkout")
+        owned(snapshot)
         return
     assert_absent(snapshot)
     if any(p.name not in {"archives", "experiment.lock"} for p in lab.STATE.iterdir()):
@@ -134,21 +186,17 @@ def initialize():
 
 def remember_resources():
     snapshot = inventory()
-    rows = owned(snapshot)
     path = lab.STATE / "resources.json"
     previous = json.loads(path.read_text()) if path.exists() else {"volumes": []}
-    names = mounted_volumes(rows) | set(previous["volumes"])
-    if names & set(lab.owner()["initial_volumes"]):
-        raise RuntimeError("owned service mounted a pre-existing foreign volume")
-    lab.save(
-        path,
-        {
-            "owner": lab.owner()["owner"],
-            "volumes": sorted(names),
-            "containers": [r["Id"] for r in rows],
-        },
-        replace=True,
+    receipt = lab.owner()
+    result = retained_history.custody(
+        "remember",
+        snapshot=custody_snapshot(snapshot),
+        previous=previous["volumes"],
+        initial=receipt["initial_volumes"],
+        owner=receipt["owner"],
     )
+    lab.save(path, result, replace=True)
     return snapshot
 
 
@@ -441,10 +489,10 @@ def stop_application():
 
 def remove_unreferenced(names):
     snapshot = inventory()
-    if mounted_volumes(snapshot["containers"]) & set(names):
-        raise RuntimeError("a container still references a volume; refusing deletion")
-    existing = {v["Name"] for v in snapshot["volumes"]}
-    for name in sorted(set(names) & existing):
+    selected = retained_history.custody(
+        "unreferenced", snapshot=custody_snapshot(snapshot), names=list(names)
+    )
+    for name in selected:
         lab.call(["docker", "volume", "rm", name])
 
 
@@ -465,24 +513,32 @@ def remove_workload_images():
         if reference not in available:
             continue
         (image,) = json.loads(lab.call(["docker", "image", "inspect", reference]))
-        if (image["Config"].get("Labels") or {}).get(
-            "lab.example.system"
-        ) != lab.PROJECT:
-            raise RuntimeError("workload image lacks the owned build label")
-        if any(r["Image"] == image["Id"] for r in inventory()["containers"]):
-            raise RuntimeError("workload image is still used by a container")
+        result = retained_history.custody(
+            "image",
+            image={
+                "Id": image["Id"],
+                "Config": {
+                    "Labels": {
+                        "lab.example.system": (image["Config"].get("Labels") or {}).get(
+                            "lab.example.system"
+                        )
+                    }
+                },
+            },
+            reference=reference,
+            containers=custody_rows(inventory()["containers"]),
+        )
+        # Authority covers this named tag, never another alias for its image.
+        (current,) = json.loads(lab.call(["docker", "image", "inspect", reference]))
+        if current["Id"] != result["id"]:
+            raise RuntimeError("workload image tag changed before removal")
         lab.call(["docker", "image", "rm", reference])
-        removed.append({"reference": reference, "id": image["Id"]})
+        removed.append(result)
     return removed
 
 
 def assert_no_live_workloads(rows):
-    if any(
-        r["State"]["Running"]
-        and r["Config"]["Labels"]["com.docker.compose.service"] not in lab.BASE
-        for r in rows
-    ):
-        raise RuntimeError("a workload is still running; diagnose before teardown")
+    retained_history.custody("no-live", rows=custody_rows(rows), base=lab.BASE)
 
 
 def teardown():
@@ -528,18 +584,12 @@ def teardown():
     removed_images = remove_workload_images()
     after = inventory()
     assert_absent(after, resources["volumes"])
-    foreign_before = {
-        r["Id"]: r["State"] for r in before["containers"] if r not in rows
-    }
-    foreign_after = {r["Id"]: r["State"] for r in after["containers"]}
-    if any(foreign_after.get(k) != v for k, v in foreign_before.items()):
-        raise RuntimeError("foreign container identity/state changed during teardown")
-    foreign_volumes = {
-        v["Name"]: v for v in before["volumes"] if v["Name"] not in resources["volumes"]
-    }
-    remaining = {v["Name"]: v for v in after["volumes"]}
-    if any(remaining.get(k) != v for k, v in foreign_volumes.items()):
-        raise RuntimeError("foreign volume metadata changed during teardown")
+    preserved = retained_history.custody(
+        "preserved",
+        before=custody_snapshot(before),
+        after=custody_snapshot(after),
+        names=resources["volumes"],
+    )
     lab.save(
         lab.STATE / "CLOSED.json",
         {
@@ -547,14 +597,16 @@ def teardown():
             "owner": lab.owner(),
             "deleted_volumes": resources["volumes"],
             "removed_workload_images": removed_images,
-            "foreign_containers": len(foreign_before),
-            "foreign_volumes": len(foreign_volumes),
+            "foreign_containers": preserved["foreign_containers"],
+            "foreign_volumes": preserved["foreign_volumes"],
             "histories_preserved": True,
         },
     )
 
 
 def main():
+    if sys.argv[1] in {"docker-up", "up", "down", "docker-down"}:
+        retained_history.require_reporter()
     lab.STATE.mkdir(exist_ok=True)
     with (lab.STATE / "experiment.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

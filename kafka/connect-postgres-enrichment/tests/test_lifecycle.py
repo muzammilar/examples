@@ -179,11 +179,14 @@ class LifecycleTests(unittest.TestCase):
 
     def test_image_cleanup_refuses_unowned_tag(self):
         image = {"Id": "image-id", "Config": {"Labels": {}}}
-        with patch.object(
-            lab,
-            "call",
-            side_effect=["kafka-enrichment-observer:dev\n", json.dumps([image])],
-        ) as call:
+        with (
+            patch.object(lifecycle, "inventory", return_value={"containers": []}),
+            patch.object(
+                lab,
+                "call",
+                side_effect=["kafka-enrichment-observer:dev\n", json.dumps([image])],
+            ) as call,
+        ):
             with self.assertRaisesRegex(RuntimeError, "owned build label"):
                 lifecycle.remove_workload_images()
             self.assertEqual(call.call_count, 2)

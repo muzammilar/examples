@@ -437,6 +437,35 @@ preserved, with simulated database responses for SQL reconciliation. Docker
 Compose configuration validation passed. A fresh workload, recovery run and
 benchmark remain unrun.
 
+## Native lifecycle resource custody
+
+The same local C++ tool now selects checkout-owned containers, checks named,
+labelled and recorded resource absence, records mounted volumes, rejects foreign
+references before volume removal, admits unused workload images, and verifies
+foreign container state and volume metadata after cleanup. Docker collection and
+mutation, archive movement and receipt publication remain Python. The adapter
+sends only the policy's labels, identities, mount names and running flag; complete
+foreign metadata is compared through deterministic SHA-256 digests. It does not
+send environment, health-log, volume-option or unrelated label values.
+
+`make docker-up`, `make up`, `make down` and `make docker-down` build and validate
+the source-bound tool before changing state. Direct lifecycle entry points refuse
+missing/stale tooling first. Read-only logs/CLI and explicit workload image builds
+retain their existing paths. Cleanup still tolerates already absent recorded
+volumes. Workload image removal rechecks the tag's exact image ID immediately before
+removing that named tag without force; it never removes by image ID or removes
+unrelated aliases. The example lock serializes its own commands. Concurrent
+external retagging is outside that lock; the final check/removal is not atomic.
+
+`make check-retained-history` includes the focused custody controls; `make
+check-controls` remains the normal complete offline check. Migration replay matched
+15 genuine retained lab container snapshots (60 decisions) and preserved the
+original lifecycle failures and curated reports. Global volume/network inventories,
+image-removal calls and foreign resource transitions were reconstructed offline;
+those tests do not establish a fresh Docker cleanup or crash-interrupted archive
+qualification. Existing Docker volume receipts identify volumes by name, as before.
+No new live workload, recovery experiment or performance trial ran.
+
 ### Offline copied-segment inspection
 
 `make inspect-compression SEGMENTS='results/<case>/compression-copies/<segment>.log ...'`
