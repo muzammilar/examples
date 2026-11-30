@@ -5,6 +5,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import subprocess
 import time
 import uuid
@@ -105,32 +106,28 @@ def run(identifier):
     sampler.bind("storage", storage["Id"], "/data")
     sampler.bind("clickhouse", query["Id"], "/var/lib/clickhouse")
     sampler.start()
-    failure, result = None, None
+    failure, result, container_id = None, None, None
+    creation_attempted = False
 
-    def planned():
-        ids = control.call(
-            [
-                "docker",
-                "ps",
-                "--all",
-                "--no-trunc",
-                "-q",
-                "--filter",
-                "name=^/" + name + "$",
-            ]
-        ).split()
-        if not ids:
-            return None
-        if len(ids) != 1:
-            raise RuntimeError("ambiguous probe owner")
-        value = control.owned(ids[0], "recovery-compactor")
-        if value["Name"] != "/" + name or value["Image"] != image["Id"]:
+    def created():
+        if container_id is None:
+            return duckdb_maintenance.record_unsealed_launch(root, name)
+        value = control.owned(container_id, "recovery-compactor")
+        if (
+            value["Id"] != container_id
+            or value["Name"] != "/" + name
+            or value["Image"] != image["Id"]
+        ):
             raise RuntimeError("maintenance probe identity differs")
         return value
 
     try:
-        if planned() is not None:
+        if duckdb_maintenance.planned_cli_ids(name):
             raise RuntimeError("probe name already exists")
+        control.save(
+            root / "planned.json",
+            {"name": name, "project": control.PROJECT, "service": "recovery-compactor"},
+        )
         env = control.DOCKER_ENV | {"RESULTS_DIR": str(root.relative_to(control.ROOT))}
         command = control.COMPOSE + [
             "run",
@@ -148,10 +145,12 @@ def run(identifier):
             "-c",
             "while ! test -f /results/release; do sleep .1; done; exec /opt/spark/bin/spark-submit --master local[2] --driver-memory 1g --conf spark.jars.ivy=/tmp/ivy --conf spark.driver.extraJavaOptions=-Duser.home=/tmp /results/spark_fixture_probe.py",
         ]
-        actual = control.call(command, env=env).strip()
-        value = planned()
-        if value is None or value["Id"] != actual:
-            raise RuntimeError("created probe cannot be identified")
+        creation_attempted = True
+        returned_id = control.call(command, env=env).strip()
+        if not re.fullmatch(r"[0-9a-f]{64}", returned_id):
+            raise RuntimeError("invalid maintenance probe container ID")
+        container_id = returned_id
+        value = created()
         control.check_caps(value, "recovery-compactor")
         control.check_mounts(value, root)
         control.check_networks(
@@ -162,22 +161,22 @@ def run(identifier):
             value, "recovery-compactor", {"source_sha256": frozen}
         )
         control.save(root / "started.json", control.state(value))
-        sampler.bind("spark-probe", actual, "/results")
+        sampler.bind("spark-probe", container_id, "/results")
         control.wait_coverage(
             sampler, ["storage", "clickhouse", "spark-probe"], time.time_ns()
         )
         control.save_text(root / "release", "release\n")
         deadline = time.monotonic() + 120
-        while planned()["State"]["Running"]:
+        while created()["State"]["Running"]:
             if time.monotonic() >= deadline:
                 raise TimeoutError(
                     "read-only native maintenance probe exceeded deadline"
                 )
             time.sleep(0.2)
-        value = planned()
+        value = created()
         control.save(root / "ended.json", control.state(value))
         logs = subprocess.run(
-            ["docker", "logs", actual],
+            ["docker", "logs", container_id],
             env=control.DOCKER_ENV,
             text=True,
             capture_output=True,
@@ -199,7 +198,13 @@ def run(identifier):
     except BaseException as error:
         failure = error
     finally:
-        errors = duckdb_maintenance.finish_cli(root, planned, sampler, (storage, query))
+        errors = duckdb_maintenance.finish_cli(
+            root,
+            created,
+            sampler,
+            (storage, query),
+            creation_attempted=creation_attempted,
+        )
         if errors:
             failure = failure or RuntimeError(repr(errors))
         control.save(

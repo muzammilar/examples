@@ -331,6 +331,106 @@ class CompactorSourceControls(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "bounded native IDs"):
                     compactor_probe.source(identifier)
 
+    def test_only_the_id_returned_by_compose_can_authorize_probe_cleanup(self):
+        control = compactor_probe.control
+        discovered_id, returned_id = "a" * 64, "b" * 64
+        storage, query = {"Id": "storage"}, {"Id": "clickhouse"}
+        image = {
+            "Id": "probe-image",
+            "Config": {"Labels": {"org.examples.owner": control.OWNER}},
+        }
+        fixture = {"table": "example", "table_uuid": "table-uuid", "snapshot_id": 1}
+        catalog = {"metadata": {"table-uuid": "table-uuid", "current-snapshot-id": 1}}
+        for case, error, message in [
+            ("collision", RuntimeError, "already exists"),
+            ("lost", TimeoutError, "response lost"),
+            ("invalid", RuntimeError, "invalid maintenance probe container ID"),
+            ("sealed", RuntimeError, "unexpected resources"),
+        ]:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory).resolve()
+                job = (
+                    root / "projects/duckdb-clickhouse/clickhouse-scanner/scripts/"
+                    "connector_compactor_job.py"
+                )
+                job.parent.mkdir(parents=True)
+                job.write_text("# isolated placeholder\n")
+                launch_name, stopped = None, []
+
+                def call(command, **_kwargs):
+                    nonlocal launch_name
+                    if command[:3] == ["docker", "image", "inspect"]:
+                        return json.dumps([image])
+                    if command[:2] == ["docker", "ps"]:
+                        return (
+                            discovered_id if launch_name or case == "collision" else ""
+                        )
+                    if command[:2] == ["docker", "stop"]:
+                        stopped.append(command[-1])
+                        return ""
+                    self.assertIn("-d", command)
+                    launch_name = command[command.index("--name") + 1]
+                    if case == "lost":
+                        raise TimeoutError("response lost")
+                    return returned_id if case == "sealed" else "truncated"
+
+                def owned(identifier, service=None):
+                    if service is None:
+                        self.assertIn(identifier, {"storage", "clickhouse"})
+                        return {"Id": identifier}
+                    self.assertEqual(service, "recovery-compactor")
+                    self.assertEqual(identifier, returned_id)
+                    return {
+                        "Id": identifier,
+                        "Image": image["Id"],
+                        "Name": "/" + launch_name,
+                        "RestartCount": 0,
+                        "State": {"Running": not stopped, "Pid": 0 if stopped else 42},
+                    }
+
+                sampler = mock.Mock()
+                sampler.close.return_value = (None, {})
+                with (
+                    mock.patch.object(control.lab, "PROFILE", "current"),
+                    mock.patch.object(
+                        compactor_probe, "ResourceSampler", return_value=sampler
+                    ),
+                    mock.patch.object(compactor_probe, "source", return_value=fixture),
+                    mock.patch.object(compactor_probe.cold_readback, "original_plane"),
+                    mock.patch.object(
+                        compactor_probe.cleanup, "results_root", return_value=root
+                    ),
+                    mock.patch.object(dependencies, "catalog", return_value=catalog),
+                    mock.patch.multiple(
+                        control,
+                        ROOT=root,
+                        DOCKER_ENV={},
+                        call=call,
+                        owned=owned,
+                        service=mock.Mock(side_effect=[storage, query]),
+                        sources=mock.Mock(return_value={}),
+                        local_docker=mock.Mock(return_value="local"),
+                        live_identity=lambda value: value["Id"],
+                        check_caps=mock.Mock(
+                            side_effect=RuntimeError("unexpected resources")
+                        ),
+                    ),
+                    mock.patch("builtins.print"),
+                    self.assertRaisesRegex(error, message),
+                ):
+                    compactor_probe.run("example")
+                (evidence,) = (root / "connector-compactor-probes").iterdir()
+                self.assertFalse((evidence / "release").exists())
+                self.assertFalse(json.loads((evidence / "result.json").read_text())["passed"])
+                self.assertEqual(stopped, [returned_id] if case == "sealed" else [])
+                if case in {"lost", "invalid"}:
+                    unsealed = json.loads((evidence / "unsealed-launch.json").read_text())
+                    self.assertEqual(
+                        unsealed, {"name": launch_name, "observed_ids": [discovered_id]}
+                    )
+                else:
+                    self.assertFalse((evidence / "unsealed-launch.json").exists())
+
 
 class ConcurrentControls(unittest.TestCase):
     def test_other_visible_rows_cannot_mask_a_missing_acknowledged_batch(self):
