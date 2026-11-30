@@ -13,6 +13,8 @@ int main(int argc, char **argv) {
     return 2;
   }
   try {
+    if (recovery::source_sha256() != RECOVERY_REPORT_SOURCE_SHA256)
+      throw std::runtime_error("reporter library source identity differs");
     if (std::string_view(argv[1]) == "--source-sha256") {
       if (!(std::cout << RECOVERY_REPORT_SOURCE_SHA256 << '\n' << std::flush))
         throw std::runtime_error("Could not write the source digest");

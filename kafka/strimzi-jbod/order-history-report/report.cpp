@@ -164,6 +164,8 @@ struct Entry {
 };
 static_assert(sizeof(Entry) == 48);
 } // namespace
+std::string_view source_sha256() noexcept { return ORDER_REPORT_SOURCE_SHA256; }
+
 json reconcile(const std::filesystem::path &root, const json &plan,
                const json &phases, bool replication) {
   const auto minimum = integer(plan.at("minimum_messages"));

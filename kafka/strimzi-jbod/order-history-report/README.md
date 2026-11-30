@@ -10,6 +10,9 @@ are outside the toolchain's search path. The fixed `.build/order-history-report`
 directory contains generated build files and controls only.
 `--source-sha256` prints the compiled source identifier. The controller checks
 it and records the executable hash before starting a live workload.
+Both the executable and its library embed that identifier. A same-size source
+edit with the original modification time rebuilt both. A deliberately mixed
+build rejected the stale library before reading any journals.
 
 `order-history-report` reads one JSON request of up to 1 MiB from stdin.
 

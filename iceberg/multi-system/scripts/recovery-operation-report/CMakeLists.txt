@@ -7,14 +7,6 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(nlohmann_json 3.12 REQUIRED)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 
-add_library(recovery_summary report.cpp)
-target_link_libraries(recovery_summary PUBLIC nlohmann_json::nlohmann_json PRIVATE OpenSSL::Crypto)
-target_compile_options(recovery_summary PRIVATE -Wall -Wextra -Wpedantic -Werror)
-
-add_executable(recovery-operation-report main.cpp)
-target_link_libraries(recovery-operation-report PRIVATE recovery_summary)
-target_compile_options(recovery-operation-report PRIVATE -Wall -Wextra -Wpedantic -Werror)
-
 set(report_inputs CMakeLists.txt main.cpp report.cpp report.hpp)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${report_inputs})
 set(input_hashes "")
@@ -23,8 +15,22 @@ foreach(source IN LISTS report_inputs)
   string(APPEND input_hashes "${source_hash}")
 endforeach()
 string(SHA256 report_source_sha256 "${input_hashes}")
-target_compile_definitions(recovery-operation-report PRIVATE
-  RECOVERY_REPORT_SOURCE_SHA256="${report_source_sha256}")
+
+# Changing the digest changes both object paths even on coarse timestamps.
+set(compiled_sources "${CMAKE_CURRENT_BINARY_DIR}/sources-${report_source_sha256}")
+foreach(source IN ITEMS main.cpp report.cpp report.hpp)
+  configure_file("${source}" "${compiled_sources}/${source}" COPYONLY)
+endforeach()
+add_library(recovery_summary "${compiled_sources}/report.cpp")
+target_link_libraries(recovery_summary PUBLIC nlohmann_json::nlohmann_json PRIVATE OpenSSL::Crypto)
+target_compile_options(recovery_summary PRIVATE -Wall -Wextra -Wpedantic -Werror)
+add_executable(recovery-operation-report "${compiled_sources}/main.cpp")
+target_link_libraries(recovery-operation-report PRIVATE recovery_summary)
+target_compile_options(recovery-operation-report PRIVATE -Wall -Wextra -Wpedantic -Werror)
+foreach(target IN ITEMS recovery_summary recovery-operation-report)
+  target_compile_definitions(${target} PRIVATE
+    RECOVERY_REPORT_SOURCE_SHA256="${report_source_sha256}")
+endforeach()
 
 include(CTest)
 if(BUILD_TESTING)

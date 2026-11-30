@@ -30,6 +30,9 @@ controller starts. For direct controller invocation, first run
 embedded build-input digest before contacting Docker. New cases record that digest
 and the executable's SHA-256. Attribution uses the source and executable observed
 before the fault; finalization checks those pins again before publishing.
+The executable and library each embed the source digest. A same-size edit with
+the original modification time rebuilt both objects. The executable rejected a
+stale linked library before it read a case or printed a source digest.
 
 The controllers still stop and join the resource sampler before collecting the
 operation summary. If the reporter rejects evidence, resource results and the

@@ -352,4 +352,8 @@ json operation_summary(const fs::path &requested) {
                          "or allocated storage.")}}}};
 }
 
+std::string_view source_sha256() noexcept {
+  return RECOVERY_REPORT_SOURCE_SHA256;
+}
+
 } // namespace recovery

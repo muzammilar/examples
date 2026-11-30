@@ -5,6 +5,8 @@
 #include <string_view>
 int main(int argc, char **argv) {
   try {
+    if (orders::source_sha256() != ORDER_REPORT_SOURCE_SHA256)
+      throw std::runtime_error("reporter library source identity differs");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
       if (!(std::cout << ORDER_REPORT_SOURCE_SHA256 << '\n' << std::flush))
         throw std::runtime_error("source identity write failed");
