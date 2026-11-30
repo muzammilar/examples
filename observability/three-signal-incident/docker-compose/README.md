@@ -115,8 +115,12 @@ results live in the [separate lab](../../greptime-victoria/).
 
 The observer records every running owned role at approximately 1 Hz, including
 CPU utilization/core-seconds, cache-inclusive memory, network and available disk
-read/write bytes. `scripts/resource_report.py results/resources-<id>.jsonl
-live-publish:<backend>` selects the actual live phase. Native pre-exit cgroup
+read/write bytes. `make resource-report WINDOW=results/resources-<id>.jsonl
+PHASE_PREFIX=live-publish:<backend>` selects the actual live phase. Cargo builds
+the shared Rust reducer through the tracked `scripts/resource-reducer` link into
+this example's ignored `.build/` directory. Offline replay matched 24 summaries
+from 16 retained windows, including each observed live-publish filter and the
+combined filters. Native pre-exit cgroup
 counters supplement short-lived actors. Disk snapshots run every 30 seconds and
 before/after publication; they are sampled allocation, not an exact transient
 peak. Missing device IOPS/latency/queue or native codec counters remain unavailable.

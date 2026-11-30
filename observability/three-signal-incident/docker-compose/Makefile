@@ -82,7 +82,11 @@ report: guard-report-build
 CARGO ?= cargo
 override REPORT_MANIFEST := scripts/case-report/Cargo.toml
 override REPORT_TARGET := .build/case-report
-.PHONY: guard-report-build check-report
+override RESOURCE_MANIFEST := scripts/resource-reducer/Cargo.toml
+override RESOURCE_TARGET := .build/resource-reducer
+override RESOURCE_FILTER_DEFINED := $(if $(filter undefined,$(origin PHASE_PREFIX)),no,yes)
+export WINDOW PHASE_PREFIX
+.PHONY: guard-report-build check-report guard-resource-build resource-report
 guard-report-build:
 	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
 	@if test -d "$(REPORT_TARGET)"; then \
@@ -93,6 +97,21 @@ check-report: guard-report-build
 	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
+
+guard-resource-build:
+	@test ! -L .build && test ! -L "$(RESOURCE_TARGET)" || { echo 'Resource build paths must be real directories' >&2; exit 1; }
+	@test ! -L scripts && test -L scripts/resource-reducer && test "$$(readlink scripts/resource-reducer)" = ../../../incident-platforms/docker-compose/scripts/resource-reducer || { echo 'Expected the tracked resource reducer link' >&2; exit 1; }
+	@test "$$(cd scripts/resource-reducer && pwd -P)" = "$$(cd ../.. && pwd -P)/incident-platforms/docker-compose/scripts/resource-reducer" || { echo 'Resource reducer source escaped its tracked path' >&2; exit 1; }
+	@links=$$(find -H scripts/resource-reducer -type l -print -quit) || exit 1; test -z "$$links" || { echo 'Refuse linked resource reducer files' >&2; exit 1; }
+	@if test -d "$(RESOURCE_TARGET)"; then \
+	  links=$$(find "$(RESOURCE_TARGET)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Resource build contains a linked path' >&2; exit 1; }; \
+	fi
+
+resource-report: guard-resource-build
+	@test -n "$$WINDOW" || { echo 'Set WINDOW to a retained Docker resource journal' >&2; exit 1; }
+	@set -- "$$WINDOW"; if test "$(RESOURCE_FILTER_DEFINED)" = yes; then set -- "$$@" "$$PHASE_PREFIX"; fi; \
+	$(CARGO) run --quiet --locked --offline --jobs 1 --manifest-path "$(RESOURCE_MANIFEST)" --target-dir "$(RESOURCE_TARGET)" -- "$$@"
 
 .PHONY: preserve-stop
 preserve-stop:
