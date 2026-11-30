@@ -156,6 +156,51 @@ void restored_proof(const json &request) {
               binary.find_first_not_of("0123456789abcdef") == binary.npos,
           "missing built workload identity");
 }
+
+void restored_volume(const json &request) {
+  const auto &actual = request.at("actual");
+  const auto &expected = request.at("expected");
+  require(volume(actual) == volume(expected) &&
+              actual.value("Labels", json(nullptr)) ==
+                  expected.value("Labels", json(nullptr)) &&
+              actual.value("Driver", json(nullptr)) == "local" &&
+              !truth(actual.value("Options", json(nullptr))),
+          "restore volume identity or local ownership differs");
+}
+
+json storage_selection(const fs::path &path, const json &request) {
+  const auto baseline = string(
+      request.at("invocation").at("services").at("storage").at("image_id"));
+  const auto &image = request.at("image");
+  const auto &transition = request.at("transition");
+  const auto marker = owned(path / "storage-image-transition.json", path);
+  if (!fs::exists(marker)) {
+    require(image.is_null() && transition.is_null(),
+            "storage upgrade has no registered transition");
+    return {{"image", baseline}, {"intent", nullptr}};
+  }
+  const auto raw = bytes(marker, path);
+  const auto intent = parse(raw);
+  constexpr auto mismatch = "restore is reserved for 4.54; refuse implicit "
+                            "downgrade or unknown transition";
+  require(intent.at("checkpoint_id") == path.filename().string() &&
+              request.at("source_image") == baseline &&
+              volume(intent.at("restore_volume")) ==
+                  volume(request.at("restored")) &&
+              intent.at("source_image") == baseline &&
+              intent.at("target_image") == request.at("target_image") &&
+              intent.at("target_version") == "4.54" &&
+              image == intent.at("target_image"),
+          mismatch);
+  const auto transition_id = string(intent.at("transition_id"));
+  uuid_hex(transition_id);
+  require(transition == transition_id, mismatch);
+  return {{"image", image},
+          {"intent",
+           {{"file", marker.filename().string()},
+            {"sha256", hash(raw)},
+            {"transition_id", transition_id}}}};
+}
 } // namespace
 
 nlohmann::json check_cold_readback(const std::filesystem::path &input,
@@ -165,11 +210,17 @@ nlohmann::json check_cold_readback(const std::filesystem::path &input,
     restored_proof(request);
     return true;
   }
+  if (operation == "restored-volume") {
+    restored_volume(request);
+    return true;
+  }
   const auto path = evidence_files::owned(input, input);
   if (operation == "checkpoint")
     return checkpoint(path, evidence_files::string(request.at("label")));
   if (operation == "baseline")
     return baseline(path, request);
+  if (operation == "storage-selection")
+    return storage_selection(path, request);
   throw std::runtime_error("unknown cold readback evidence mode");
 }
 } // namespace compound

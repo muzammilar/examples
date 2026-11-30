@@ -73,13 +73,7 @@ def fixture(case, verification, source_volume):
 
 
 def validate_restore_volume(actual, expected):
-    if (
-        cleanup.volume_key(actual) != cleanup.volume_key(expected)
-        or actual.get("Labels") != expected.get("Labels")
-        or actual.get("Driver") != "local"
-        or actual.get("Options")
-    ):
-        raise RuntimeError("restore volume identity or local ownership differs")
+    check_readback("restored-volume", control.ROOT, actual=actual, expected=expected)
 
 
 def original_plane():
@@ -220,31 +214,17 @@ def validate_proof(proof, baseline, run_id, verification, binary_sha):
 
 
 def storage_selection(parent, invocation, restored, image=None, transition=None):
-    baseline = invocation["services"]["storage"]["image_id"]
-    marker = cleanup.regular(parent / "storage-image-transition.json", parent)
-    if not marker.exists():
-        if image is not None or transition is not None:
-            raise RuntimeError("storage upgrade has no registered transition")
-        return baseline, None
-    intent = cleanup.load(marker, parent)
-    if (
-        intent["checkpoint_id"] != parent.name
-        or baseline != BASELINE_453_IMAGE
-        or cleanup.volume_key(intent["restore_volume"]) != cleanup.volume_key(restored)
-        or intent["source_image"] != baseline
-        or intent["target_image"] != UPGRADE_454_IMAGE
-        or intent["target_version"] != "4.54"
-        or image != intent["target_image"]
-        or transition != cleanup.valid_uuid(intent["transition_id"])
-    ):
-        raise RuntimeError(
-            "restore is reserved for 4.54; refuse implicit downgrade or unknown transition"
-        )
-    return image, {
-        "file": marker.name,
-        "sha256": cleanup.digest(marker),
-        "transition_id": transition,
-    }
+    selection = check_readback(
+        "storage-selection",
+        parent,
+        invocation=invocation,
+        restored=restored,
+        image=image,
+        transition=transition,
+        source_image=BASELINE_453_IMAGE,
+        target_image=UPGRADE_454_IMAGE,
+    )
+    return selection["image"], selection["intent"]
 
 
 def restore_files(storage_image):

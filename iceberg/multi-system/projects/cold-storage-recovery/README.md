@@ -165,3 +165,8 @@ replay matched three checkpoints, five baselines and seven restored proofs,
 including two diagnostic baselines whose qualification remains failed. All 159
 selected input hashes stayed unchanged. The checks used saved artifacts without
 starting a new restore.
+
+The storage selection check uses the exact transition marker bytes and the
+recorded restored volume identity. All five admitted image selections matched
+offline, and three requests against a reserved historical checkpoint still
+refused an implicit downgrade or unknown transition.
