@@ -14,7 +14,7 @@ SOURCES = tuple(SOURCE / name for name in ("CMakeLists.txt", "main.cpp"))
 
 
 def regular_file(path):
-    metadata = path.stat(follow_symlinks=False)
+    metadata = path.lstat()
     if not stat.S_ISREG(metadata.st_mode) or any(
         parent.is_symlink() for parent in path.absolute().parents
     ):

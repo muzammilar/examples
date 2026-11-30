@@ -211,6 +211,29 @@ smoke passed, including RF3/ISR, point routing and owned teardown. Both fixtures
 were verified before their owned containers, volumes and network were removed. These differences remain visible in native
 configuration evidence rather than being retrospectively applied to old trials.
 
+## Offline resource reports
+
+`make report` builds the host C++20 resource reducer before curation. Use CMake
+3.25+, nlohmann-json 3.12+ and the repository's pinned compiler shell;
+`make check-resource-evidence` builds with one job and runs isolated controls.
+The tracked `resource-evidence` link exposes the MySQL/Flink pipeline's maintained
+source, and `scripts/resource_evidence.py` links its source-bound host bridge.
+This example owns its executable under `.build/resource-evidence`; no sibling
+Make target, executable, results or running deployment is required. Lifecycle,
+fault collection and Docker images are unchanged.
+
+The local `scripts/resource_report.py` facade retains this example's historical
+report shape. It removes only the shared reducer's aggregate-memory mean and
+last-sample lifetime counters, which the original Orders report did not publish.
+Counter resets, missing-counter windows, CPU intervals, actor order and original
+measurement limits remain unchanged. The bridge checks compiled source and binary
+identity and refuses a changed stream, linked input, foreign source or stale binary.
+
+Offline replay matched all 29 retained streams with exact JSON values and types:
+2,334 snapshots and 38,072 actor observations. Both resource windows in the tracked
+qualification match, and its bytes and original failures are preserved. This is
+saved-evidence qualification; no Docker workload, fault or benchmark was rerun.
+
 ## Limits and future work
 
 This scope covers one live worker failure, not Kafka broker/controller loss,

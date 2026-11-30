@@ -64,5 +64,25 @@ repair-connect-topics:
 	$(PYTHON) scripts/connect_replication.py
 
 .PHONY: report
-report:
+report: build-resource-evidence
 	$(PYTHON) scripts/curate.py
+
+# Shared tracked sources; every example owns its generated executable and state.
+override RESOURCE_SOURCE := resource-evidence
+override RESOURCE_BUILD := .build/resource-evidence
+override RESOURCE_SOURCE_LINK := ../mysql-flink-clickhouse-airflow/resource-evidence
+override RESOURCE_BRIDGE_LINK := ../../mysql-flink-clickhouse-airflow/scripts/resource_report.py
+.PHONY: guard-resource-evidence build-resource-evidence check-resource-evidence
+guard-resource-evidence:
+	@test ! -L scripts && test -f scripts/curate.py && test ! -L scripts/curate.py && test -f scripts/resource_report.py && test ! -L scripts/resource_report.py || { echo 'Expected real local resource controller files' >&2; exit 1; }
+	@test "$$(readlink "$(RESOURCE_SOURCE)")" = "$(RESOURCE_SOURCE_LINK)" && test "$$(readlink scripts/resource_evidence.py)" = "$(RESOURCE_BRIDGE_LINK)" || { echo 'Expected the tracked resource reducer links' >&2; exit 1; }
+	@test ! -L .build && test ! -L "$(RESOURCE_BUILD)" || { echo 'Resource reducer build paths must be real directories' >&2; exit 1; }
+	@source=$$(cd "$(RESOURCE_SOURCE)" && pwd -P) && test "$$source" = "$$(cd .. && pwd -P)/mysql-flink-clickhouse-airflow/resource-evidence" || { echo 'Resource reducer source escaped the checkout' >&2; exit 1; }
+	@for directory in "$(RESOURCE_SOURCE)/" "$(RESOURCE_BUILD)"; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo "Refuse linked reducer contents in $$directory" >&2; exit 1; }; \
+	done
+build-resource-evidence: guard-resource-evidence
+	cmake -S "$(RESOURCE_SOURCE)" -B "$(RESOURCE_BUILD)" -DCMAKE_BUILD_TYPE=Release
+	cmake --build "$(RESOURCE_BUILD)" --parallel 1
+check-resource-evidence: build-resource-evidence
+	CDC_CHECK_RESOURCE_EVIDENCE=1 $(PYTHON) -m unittest discover -s tests -p test_resource_report.py

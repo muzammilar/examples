@@ -155,7 +155,14 @@ def main():
     }
     sources = {
         str(path.relative_to(lab.ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
-        for directory in ("scripts", "sql", "docker", "orders-workload", "config")
+        for directory in (
+            "scripts",
+            "sql",
+            "docker",
+            "orders-workload",
+            "config",
+            "resource-evidence",
+        )
         for path in sorted((lab.ROOT / directory).glob("*"))
         if path.is_file()
     }

@@ -1,0 +1,1 @@
+../../mysql-flink-clickhouse-airflow/scripts/resource_report.py
