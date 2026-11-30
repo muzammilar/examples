@@ -28,6 +28,20 @@ examples still need review.
 The final correctness pass withdrew a suspected DuckDB restart-name finding after
 following the caller to Compose's container IDs.
 
+## November 30 follow-up
+
+These findings came from targeted offline reviews of the active migration. The
+replays preserved historical verdicts and used projected runtime responses where
+the original tool output was unavailable.
+
+| Finding | Fix and verification |
+|---|---|
+| Typesense checkout ownership | A matching Compose project and server roster could accept containers from another checkout. The Rust admission checks the exact working directory label. All 29 saved inventories still pass. The reviewer verified 58 missing- or wrong-label refusals. |
+| Strimzi incomplete ownership and Make overrides | A partial owner record skipped worker checks. CLI overrides could also redirect Make commands after the Python ownership guard passed. The C++ guard requires all four node IDs and Make pins the physical checkout and private context. Fifty controller controls passed. |
+| Doris operator publication | The active publisher could overwrite the tracked result and Python optimization could disable recovery assertions. The new target publishes to an ignored file atomically. Fourteen controls passed and the tracked result hash stayed unchanged. |
+| Iceberg storage command | Scanning for required strings could accept protected flags after `--` or a positional argument, or accept a conflicting duplicate. The C++ check requires an explicit `weed mini` argument list. Four retained settings reports still match and malformed arguments reject. |
+| Citus router group | The JSON comparison treated the largest unsigned integer as the router's signed `-1` group. The checker now compares signed and unsigned groups explicitly. All 48 retained reports still match and the overflow control rejects. |
+
 ## Performance bounds and measurement
 
 These are source-derived bounds and evidence investigations. The review ran no new
