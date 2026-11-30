@@ -10,8 +10,7 @@ COMPOSE := docker compose -f docker-compose.json
 RUN := $(COMPOSE) run --rm client
 .NOTPARALLEL:
 .PHONY: docker-up up test benchmark down status docker-down failover disk-failure chaos-fe-leader comparison-failover comparison-disk-failure chaos-keeper-leader test-production
-docker-up:
-	python3 scripts/lifecycle.py $(COMPOSE_PROJECT_NAME)
+docker-up: archive-completed-lifecycle
 	$(MAKE) prepare-rust
 	python3 scripts/config.py
 	$(COMPOSE) build sr-fe-0 sr-be-0 client
@@ -68,7 +67,7 @@ override OBSERVATION_LINK := ../../../greptimedb/docker-compose-cluster/scripts/
 override OBSERVATION_BRIDGE := ../../../postgres/neon/kubernetes-statefulset/scripts/production_observations.py
 
 .PHONY: guard-observation-build build-observation-report check-observation-report
-failover disk-failure chaos-fe-leader comparison-failover comparison-disk-failure chaos-keeper-leader: build-observation-report
+failover disk-failure chaos-fe-leader comparison-failover comparison-disk-failure chaos-keeper-leader: guard-archive-state build-observation-report
 guard-observation-build:
 	@test ! -L scripts && test -f scripts/fault.py && test ! -L scripts/fault.py || { echo 'Expected the local fault controller' >&2; exit 1; }
 	@test "$$(readlink "$(OBSERVATION_SOURCE)")" = "$(OBSERVATION_LINK)" && test "$$(readlink scripts/production_observations.py)" = "$(OBSERVATION_BRIDGE)" || { echo 'Expected the tracked observation reporter links' >&2; exit 1; }
@@ -102,3 +101,5 @@ check-prepare-rust: guard-prepare-build
 	$(CARGO) fmt --manifest-path "$(CONTEXT_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --all-targets -- -D warnings
+
+include ../compose-archive.mk

@@ -33,6 +33,14 @@ builds. Rust 1.98+ and Cargo are host build prerequisites; no sibling example
 needs to build first. Materialized files are never committed. The workload is a Compose service, with separate live writer/reader
 services for fault tests. No sibling example needs to be run first.
 
+Before building images, `make docker-up` uses the tracked `lifecycle-archive/`
+source link to build a local Rust archiver. It archives a completed run after
+reading its cleanup receipt and confirming the Compose project has no remaining
+state. Resume an interrupted archive with `make archive-completed-lifecycle`.
+`make check-lifecycle-archive` runs the archiver controls without contacting
+Docker. Offline replay preserved all **9** saved files under an empty runtime
+view and left them in place under three blocked or failed runtime views.
+
 ## Workload and correctness
 
 The Go application uses the maintained MySQL driver for StarRocks SQL and standard

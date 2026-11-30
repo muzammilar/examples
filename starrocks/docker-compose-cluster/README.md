@@ -31,6 +31,14 @@ aggregate budget, not nine StarRocks data nodes.
 
 ## Source and build
 
+Before building images, `make docker-up` uses the tracked `lifecycle-archive/`
+source link to build a local Rust archiver. It archives a completed run after
+reading its cleanup receipt and confirming the Compose project has no remaining
+state. Resume an interrupted archive with `make archive-completed-lifecycle`.
+`make check-lifecycle-archive` runs the archiver controls without contacting
+Docker. Offline replay preserved all **226** saved files under an empty runtime
+view and left them in place under three blocked or failed runtime views.
+
 `mutable-orders/` and `docker/` are tracked source symlinks. `make prepare-rust`
 uses the tracked `context-preparer/` link to the StarRocks Rust source, builds it
 under this example’s `.build/context-preparer`, and materializes regular hard

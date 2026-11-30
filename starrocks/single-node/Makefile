@@ -9,8 +9,7 @@ COMPOSE := docker compose -f docker-compose.json
 RUN := $(COMPOSE) run --rm workload
 .NOTPARALLEL:
 .PHONY: docker-up up test benchmark status down docker-down
-docker-up:
-	python3 scripts/lifecycle.py $(COMPOSE_PROJECT_NAME)
+docker-up: archive-completed-lifecycle
 	$(MAKE) prepare-rust
 	python3 scripts/config.py
 	$(COMPOSE) build sr-fe-0 sr-be-0 workload
@@ -56,3 +55,5 @@ check-prepare-rust: guard-prepare-build
 	$(CARGO) fmt --manifest-path "$(CONTEXT_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --all-targets -- -D warnings
+
+include ../compose-archive.mk
