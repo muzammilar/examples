@@ -64,7 +64,7 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **13,497 original Python lines**, with **7,804 to
+Validated removed source totals **13,623 original Python lines**, with **7,930 to
 Rust** and **5,693 to C++**. The ledger records partial owners separately from
 their original line counts. Pinot's migration retired its two shared-source
 aliases and the final 113 SlateDB helper lines they referenced.
@@ -95,6 +95,7 @@ only after the relevant original Python files can be removed.
 | Garage and shared S3 workload | Rust | 2,710 + 1,800 | Partial. Rust retired 139 Python lines from context preparation and saved reporting. It reproduced all 22 Docker inputs and all report fields across four retained fixtures. The tools image passed 26 offline checks. The [disk replacement diagnostic](../../garage/s3-cluster/reports/RUST_DISK_REPLACEMENT.json) verified 556 new write ACKs and 2,211 required copies. An earlier API suite failed when LIST returned an acknowledged deleted key. Python supplies the default workload, independent reader, physical audit, fault controller and benchmarks. |
 | Ceph S3 cluster | Rust | 2,699 | The default saved report retired 189 original Python lines, including its freshness test. It reproduced both retained fixtures and tightened PG count, scrub and OSD placement checks. The Rust report reuses the live controller's Python identity validator. |
 | RustFS S3 cluster | Rust | 2,346 | The default saved report retired 122 original Python lines and matched three retained fixtures. It preserved two failures in the eight-fault archive and verifies witness freshness and physical deployment identity. The Rust report reuses the live Python heal and membership checks. |
+| SeaweedFS S3 cluster | Rust | 2,072 | The default saved report retired 126 Python lines and reproduced five retained fixtures. It preserves the failed production fault and the multipart publication without a client ACK. New guards reject stale journals, invalid crash evidence and incomplete reader proof. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,

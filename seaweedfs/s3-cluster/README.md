@@ -287,6 +287,25 @@ Raw evidence is under `results/production-20261116/` and
 `results/lifecycle-20261116/` (ignored). `make report RESULTS_DIR=...` reads the
 preserved evidence after cleanup and rejects stale final verification.
 
+### Saved report replay
+
+`make report RESULTS_DIR=results/<fixture>` uses Cargo/Rust 1.98+ to
+reduce saved evidence to JSON on stdout. `make check-report-native` runs the
+offline controls, Rustfmt and Clippy with cached locked crates. `make unit-test`
+includes the Rust controls. Replay checks the
+saved complete-body and replica-byte proofs. It also checks that the aggregate
+ACK history is newer than the source write journals and that each passing fault
+has a stopped non-OOM exit-137 observation and successful reader evidence.
+
+The Rust output matched the previous Python command for five retained fixtures.
+The production fixture verified **36,893 objects and 5,991 client ACKs** across
+**seven passing faults** and retained **one failure**. The lifecycle fixture
+verified **12,250 objects** across **two passing faults**. The multipart fixture
+verified **1,431 objects** in **one passing fault** and reported **one native
+publication without a client ACK**. The two no-fault fixtures each verified
+**10,133 objects**. Earlier saved report files retain the schema and proof data
+from their own publication dates.
+
 ## Previous recovery measurements (2026-11-15)
 
 2026-11-15, Apple M4 Pro; Docker Linux aarch64, 11 CPUs / 24.42 GiB RAM.
@@ -399,7 +418,7 @@ s3-cluster/
   traffic.py                # independent writer and reader
   cold_reopen.py            # retained-storage full-shutdown persistence
   witness.py                # strict attempt/outcome journal parsing
-  report.py                 # summarize saved evidence without Docker
+  scripts/report-curator/   # Rust saved evidence replay
   test_control.py
   test_traffic.py
   test_native.py

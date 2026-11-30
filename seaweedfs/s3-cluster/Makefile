@@ -65,10 +65,11 @@ replica-test:
 .PHONY: verify test-production unit-test
 verify:
 	python3 scripts/control.py verify
-unit-test:
+unit-test: guard-report-build
 	$(RUN) unit
 	$(COMPOSE) run --rm --entrypoint python tools -m unittest -v test_traffic
 	python3 -m unittest -v test_control test_metadata test_native test_teardown
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 test-production:
 	$(MAKE) test
 	$(MAKE) failover
@@ -81,9 +82,25 @@ cold-reopen:
 	python3 scripts/cold_reopen.py
 
 .PHONY: report
-report:
-	python3 scripts/report.py
+report: build-report-native
+	@"$(REPORT_TARGET)/debug/seaweedfs-saved-report" "$$RESULTS_DIR"
 
+CARGO ?= cargo
+override REPORT_MANIFEST := scripts/report-curator/Cargo.toml
+override REPORT_TARGET := .build/report-curator
+.PHONY: guard-report-build build-report-native check-report-native
+guard-report-build:
+	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Refuse linked report build paths' >&2; exit 1; }
+	@if test -d "$(REPORT_TARGET)"; then \
+	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Refuse linked report build contents' >&2; exit 1; }; \
+	fi
+build-report-native: guard-report-build
+	@$(CARGO) build --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+check-report-native: guard-report-build
+	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
 .PHONY: multipart-failure
 multipart-failure:
 	python3 scripts/multipart_control.py
