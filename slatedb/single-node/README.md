@@ -106,11 +106,19 @@ readback claim. All source witnesses, verification results and per-invocation
 native resource captures remain under `results/retired/`. Native command captures
 remain in `results/process-evidence/`.
 
-The final report is replaced atomically and fsynced before cleanup completion is
-sealed. An identical-byte retry still completes publication durability. Repeating
+The full cleanup intent is now fsynced before archive creation or owner
+publication; retries resume the same reservation at either cutpoint. Evidence,
+locks and captures reject symlinked ancestors, including a linked archive parent,
+and Make checks build ancestry before CMake writes. The cutpoint and foreign
+sentinel controls passed. A fresh local lifecycle and retained `make up` verified
+all **100 keys**. Repeated cleanup passed and preserved the tracked report hash.
+
+The generated `results/SMOKE.json` report is replaced atomically and fsynced before
+cleanup completion is sealed; the tracked historical `reports/SMOKE.json` stays
+unchanged. An identical-byte retry still completes publication durability. Repeating
 completed cleanup validates retained source and absence of owned resources; a new
 lifecycle preserves the prior archive. Raw results and materialized contexts stay
-ignored. The historical `reports/SMOKE.json` is retained until live revalidation.
+ignored.
 
 ## Resource coverage
 

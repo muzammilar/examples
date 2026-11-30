@@ -190,8 +190,52 @@ int main(int argc, char **argv) {
     auto wrong = observed;
     wrong["missing_ack_sample"] = Json::array({"missing"});
     rejects([&] { exact(wrong); });
-    auto root = fs::temp_directory_path() / ("slate-controller-" + unique());
+    auto root = fs::canonical(fs::temp_directory_path()) /
+                ("slate-controller-" + unique());
     require(fs::create_directory(root), "Temporary fixture already exists");
+    auto foreign = root / "foreign";
+    fs::create_directory(foreign);
+    seal(foreign / "sentinel", "preserve");
+    auto linked = root / "linked";
+    fs::create_directory_symlink(foreign, linked);
+    rejects([&] { Lock escaped(linked / "results"); });
+    rejects([&] { seal(linked / "receipt", "new"); });
+    rejects([&] { replace(linked / "report", "new"); });
+    rejects([&] { read(linked / "sentinel"); });
+    require(std::distance(fs::directory_iterator(foreign),
+                          fs::directory_iterator{}) == 1 &&
+                read(foreign / "sentinel") == "preserve",
+            "Linked ancestor changed foreign state");
+    for (int cutpoint = 0; cutpoint != 4; ++cutpoint) {
+      auto results = root / ("reservation-" + std::to_string(cutpoint));
+      fs::create_directory(results);
+      Json intent = {{"archive", "1-2-3"}, {"proof", "original"}};
+      auto archive = results / "retired/1-2-3";
+      if (cutpoint >= 1)
+        seal_json(results / "teardown.json", intent);
+      if (cutpoint >= 2)
+        fs::create_directories(archive);
+      if (cutpoint >= 3)
+        seal_json(archive / "archive-owner.json", intent);
+      reserve_cleanup(results, intent);
+      reserve_cleanup(results, intent);
+      require(
+          load(results / "teardown.json") == intent &&
+              load(archive / "archive-owner.json") == intent,
+          "Cleanup reservation cutpoint did not resume the original intent");
+    }
+    auto reservation_collision = root / "reservation-collision";
+    fs::create_directories(reservation_collision / "retired/1-2-3");
+    Json reserved = {{"archive", "1-2-3"}, {"proof", "original"}};
+    rejects([&] { reserve_cleanup(reservation_collision, reserved); });
+    require(!fs::exists(reservation_collision / "teardown.json"),
+            "Unowned archive collision acquired a cleanup intent");
+    fs::remove_all(reservation_collision / "retired");
+    fs::create_directory_symlink(foreign, reservation_collision / "retired");
+    rejects([&] { reserve_cleanup(reservation_collision, reserved); });
+    require(!fs::exists(foreign / "1-2-3") &&
+                !fs::exists(reservation_collision / "teardown.json"),
+            "Linked archive parent acquired external state");
     {
       Lock first(root);
       rejects([&] { Lock second(root); });
@@ -215,6 +259,12 @@ int main(int argc, char **argv) {
     replace(corpus / "a.jsonl", "ACK changed");
     require(witness(corpus) != proof, "Changed ACK witness accepted");
     Process process(root);
+    auto guard = fs::path(__FILE__).parent_path().parent_path() /
+                 "scripts/build-guard.sh";
+    require(process.run({"sh", guard.string(), (linked / "build").string()},
+                        std::chrono::seconds(2))
+                    .code != 0,
+            "Build guard accepted a linked ancestor");
     auto output =
         process.run({"sh", "-c", "printf out; printf err >&2; exit 7"},
                     std::chrono::seconds(2));
@@ -545,6 +595,7 @@ int main(int argc, char **argv) {
     seal_json(retry_archive / "archive-owner.json", retry_intent);
     seal_json(network_root / "results/teardown.json", retry_intent);
     fs::create_directory(network_root / "reports");
+    seal(network_root / "reports/SMOKE.json", "historical measured report");
     seal(retry_archive / ".controller-123-456-0",
          "partial private publisher bytes");
     replace(network_fake, "#!/bin/sh\nexec \"" +
@@ -595,10 +646,13 @@ int main(int argc, char **argv) {
     require(read(retry_archive / ".controller-123-456-0") ==
                 "partial private publisher bytes",
             "Retry consumed private partial bytes");
-    require(load(network_root / "reports/SMOKE.json").at("source_sha256") ==
+    require(load(network_root / "results/SMOKE.json").at("source_sha256") ==
                     native_proof &&
                 !fs::exists(network_root / "results/teardown.json"),
             "Publication retry did not finish verified cleanup");
+    require(read(network_root / "reports/SMOKE.json") ==
+                "historical measured report",
+            "Repeated cleanup replaced tracked historical measurements");
     for (int signal : {SIGINT, SIGTERM}) {
       auto dir = root / ("signal-" + std::to_string(signal));
       require(fs::create_directory(dir), "Signal fixture collision");

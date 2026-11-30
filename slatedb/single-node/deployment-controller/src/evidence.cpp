@@ -13,7 +13,25 @@ void require(bool condition, const std::string &message) {
   if (!condition)
     throw std::runtime_error(message);
 }
+void real_path(const fs::path &path, bool allow_missing) {
+  fs::path current;
+  for (const auto &component : path) {
+    current /= component;
+    std::error_code error;
+    auto kind = fs::symlink_status(current, error);
+    if (error == std::errc::no_such_file_or_directory ||
+        (!error && kind.type() == fs::file_type::not_found)) {
+      require(allow_missing, "Missing owned path " + current.string());
+      continue;
+    }
+    require(!error && !fs::is_symlink(kind),
+            "Linked or unreadable owned path " + current.string());
+    require(current == path || fs::is_directory(kind),
+            "Non-directory owned ancestor " + current.string());
+  }
+}
 std::string read(const fs::path &path) {
+  real_path(path);
   std::ifstream stream(path, std::ios::binary);
   require(bool(stream), "Cannot read " + path.string());
   return {std::istreambuf_iterator<char>(stream), {}};
@@ -41,6 +59,7 @@ std::string unique() {
          "-" + std::to_string(getpid()) + "-" + std::to_string(sequence++);
 }
 void sync_directory(const fs::path &path) {
+  real_path(path);
   int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
   require(fd >= 0, "Cannot open directory " + path.string());
   int code = ::fsync(fd);
@@ -49,6 +68,7 @@ void sync_directory(const fs::path &path) {
 }
 static fs::path durable_temporary(const fs::path &path,
                                   const std::string &bytes) {
+  real_path(path, true);
   auto temporary = path.parent_path() / (".controller-" + unique());
   int fd =
       ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
@@ -70,6 +90,7 @@ static fs::path durable_temporary(const fs::path &path,
   return temporary;
 }
 void seal(const fs::path &path, const std::string &bytes) {
+  real_path(path, true);
   auto kind = fs::symlink_status(path);
   if (kind.type() != fs::file_type::not_found) {
     require(fs::is_regular_file(kind) && read(path) == bytes,
@@ -100,6 +121,7 @@ void replace(const fs::path &path, const std::string &bytes) {
   sync_directory(path.parent_path());
 }
 Lock::Lock(const fs::path &results) {
+  real_path(results, true);
   fs::create_directories(results);
   require(!fs::exists(results / "controller-lock"),
           "Legacy controller lock exists; inspect it manually");

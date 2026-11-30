@@ -83,6 +83,7 @@ Result Process::run(const Args &args, std::chrono::milliseconds timeout,
   require(!args.empty() && !interrupted,
           "Controller interrupted; no further command will start");
   auto dir = root / "results/process-evidence";
+  real_path(dir, true);
   fs::create_directories(dir);
   auto base = dir / unique();
   auto out = base.string() + ".stdout", err = base.string() + ".stderr",

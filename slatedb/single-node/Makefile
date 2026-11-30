@@ -7,6 +7,7 @@ BUILD := .build/deployment-controller
 docker-up up test down docker-down status project: controller
 	$(BUILD)/slatedb-controller $@
 controller:
+	sh deployment-controller/scripts/build-guard.sh "$(abspath $(BUILD))"
 	$(CMAKE) -S deployment-controller -B $(BUILD) -DBUILD_TESTING=ON
 	$(CMAKE) --build $(BUILD) -j2
 check: controller

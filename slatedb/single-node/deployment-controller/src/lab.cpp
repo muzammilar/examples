@@ -4,6 +4,7 @@
 #include <regex>
 #include <set>
 #include <sstream>
+#include <sys/stat.h>
 #include <unistd.h>
 namespace slate {
 static const std::string backend_image =
@@ -11,6 +12,7 @@ static const std::string backend_image =
     "seaweedfs:4.55@sha256:"
     "7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9";
 static bool real_source(const fs::path &path, const std::string &name) {
+  real_path(path.parent_path(), true);
   auto kind = fs::symlink_status(path);
   if (kind.type() == fs::file_type::not_found)
     return false;
@@ -383,6 +385,7 @@ static fs::path archive_source(const fs::path &results, const Json &intent,
   return active_present ? current : archived;
 }
 static void validate_archive_entries(const fs::path &archive) {
+  real_path(archive);
   static const std::regex staging(R"(^\.controller-[0-9]+-[0-9]+-[0-9]+$)");
   for (const auto &entry : fs::directory_iterator(archive)) {
     auto name = entry.path().filename().string();
@@ -457,6 +460,30 @@ void archive_files(const fs::path &results, const Json &intent) {
     }
   }
 }
+void reserve_cleanup(const fs::path &results, const Json &intent) {
+  auto name = intent.at("archive").get<std::string>();
+  require(!name.empty() &&
+              name.find_first_not_of("0123456789-") == std::string::npos,
+          "Invalid archive identity");
+  auto pending = results / "teardown.json";
+  auto archive = results / "retired" / name;
+  real_path(archive, true);
+  if (!fs::exists(pending))
+    require(!fs::exists(archive), "Archive collision before cleanup intent");
+  // The full reservation must survive before either archive mkdir or owner
+  // publication, so every later cutpoint can resume the same identity.
+  seal_json(pending, intent);
+  fs::create_directories(archive.parent_path());
+  if (!fs::exists(archive)) {
+    require(::mkdir(archive.c_str(), 0700) == 0,
+            "Cannot reserve private archive");
+    sync_directory(archive.parent_path());
+  }
+  require(fs::is_directory(fs::symlink_status(archive)),
+          "Invalid archive type");
+  validate_archive_entries(archive);
+  seal_json(archive / "archive-owner.json", intent);
+}
 void Lab::finish(const Json &intent) {
   validate_intent(intent);
   auto archive = results_ / "retired" / intent.at("archive").get<std::string>();
@@ -494,7 +521,7 @@ void Lab::finish(const Json &intent) {
        "Minimal 100-key migration verification, not a performance campaign; "
        "configured limits and Lz4 settings are not measurements"}};
   seal_json(archive / "report.json", report);
-  replace(root_ / "reports/SMOKE.json", report.dump(2) + "\n");
+  replace(results_ / "SMOKE.json", report.dump(2) + "\n");
   replace(results_ / "cleanup-complete.json", intent.dump(2) + "\n");
   if (fs::exists(results_ / "teardown.json")) {
     fs::remove(results_ / "teardown.json");
@@ -529,13 +556,8 @@ void Lab::destroy() {
                file_hash(results_ / "workload-source.sha256")},
               {"case_files", tree_hashes(results_ / "cases")},
               {"workload_image", load(results_ / "workload-image.json")}};
-    fs::create_directories(results_ / "retired");
-    auto archive = results_ / "retired" / intent["archive"].get<std::string>();
-    require(fs::create_directory(archive), "Archive collision");
-    seal_json(archive / "archive-owner.json", intent);
-    sync_directory(results_ / "retired");
-    seal_json(pending, intent);
   }
+  reserve_cleanup(results_, intent);
   validate_intent(intent);
   auto owned = intent.at("ownership");
   check_inventory(owned, true);

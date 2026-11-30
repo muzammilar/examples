@@ -11,6 +11,7 @@ namespace fs = std::filesystem;
 using Json = nlohmann::json;
 using Args = std::vector<std::string>;
 void require(bool condition, const std::string &message);
+void real_path(const fs::path &path, bool allow_missing = false);
 std::string read(const fs::path &path);
 Json load(const fs::path &path);
 std::string sha256(const std::string &bytes);
@@ -28,6 +29,7 @@ void run_name(const std::string &run);
 std::string witness(const fs::path &directory);
 Json tree_hashes(const fs::path &directory);
 void archive_files(const fs::path &results, const Json &intent);
+void reserve_cleanup(const fs::path &results, const Json &intent);
 std::string immutable_image(const Json &receipt);
 Json resource_summary(const fs::path &cases, const std::string &run,
                       const Json &frozen_files);
