@@ -8,7 +8,6 @@ import fcntl
 import hashlib
 import json
 import os
-import re
 from pathlib import Path
 import shutil
 import signal
@@ -438,6 +437,14 @@ def check_mounts(value, case=None):
         raise RuntimeError("workload must bind only its owned witness directory")
 
 
+def runtime_proof(mode, **fields):
+    from compound_archive import run_evidence_checker
+
+    return run_evidence_checker(
+        ["--check-runtime-proof", str(ROOT)], request={"mode": mode, **fields}
+    )
+
+
 def current_settings(storage, query):
     def get(port, path):
         return call(
@@ -475,29 +482,18 @@ def current_settings(storage, query):
         ]
     ).strip()
     metrics, topology = get(9327, "metrics"), json.loads(get(9333, "dir/status"))
-    memory = re.findall(r"^go_gc_gomemlimit_bytes ([^\n]+)", metrics, re.MULTILINE)
-    required = {
-        "-volume.max=16",
-        "-master.volumeSizeLimitMB=256",
-        "-s3.readerCacheSizeMB=256",
-        "-s3.cacheCapacityMB=0",
-    }
-    if (
-        not re.search(r"\b4\.54\b", version)
-        or "5ef99c1d8" not in version
-        or query_version != "26.10.10.3"
-        or len(memory) != 1
-        or float(memory[0]) != 629145600
-        or topology.get("Topology", {}).get("Max") != 16
-        or not required <= set(storage["Config"]["Cmd"])
-    ):
-        raise RuntimeError("current native versions or bounded storage settings differ")
+    effective = runtime_proof(
+        "storage-settings",
+        storage_version=version,
+        clickhouse_version=query_version,
+        metrics=metrics,
+        topology=topology,
+        command=storage["Config"]["Cmd"],
+    )
     return {
         "storage_version": version.strip(),
         "clickhouse_version": query_version,
-        "effective_go_memory_limit_bytes": 629145600,
-        "native_volume_slots": 16,
-        "reader_budget_MiB": 256,
+        **effective,
         "reader_budget_scope": "Explicit native argv; no independent runtime getter",
         "metrics": metrics,
         "topology": topology,
@@ -657,19 +653,7 @@ def inspect_client(client):
 
 
 def built_source_proof(value):
-    expected = {
-        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in [
-            *sorted((ROOT / "app").glob("*.go")),
-            ROOT / "app/go.mod",
-            ROOT / "app/go.sum",
-            ROOT / "app/Dockerfile",
-            ROOT / "app/Dockerfile.duckdb2",
-            ROOT / "app/go.duckdb2.mod",
-            ROOT / "app/go.duckdb2.sum",
-        ]
-    }
-    text = call(
+    sources = call(
         [
             "docker",
             "exec",
@@ -678,19 +662,10 @@ def built_source_proof(value):
             "/usr/local/share/iceberg-lab/sources.sha256",
         ]
     )
-    actual = {}
-    for line in text.splitlines():
-        checksum, name = line.split(maxsplit=1)
-        actual[name.removeprefix("*")] = checksum
-    if actual != expected:
-        raise RuntimeError("built workload sources differ from current app source")
     binary = call(
         ["docker", "exec", value["Id"], "sha256sum", "/usr/local/bin/lab"]
-    ).split()
-    if len(binary) != 2 or binary[1] != "/usr/local/bin/lab" or len(binary[0]) != 64:
-        raise RuntimeError("invalid native workload binary hash")
-    int(binary[0], 16)
-    return {"sources": actual, "binary_sha256": binary[0]}
+    )
+    return runtime_proof("built-sources", sources=sources, binary=binary)
 
 
 def start_client(case, role, service_name, command, extra, clients, sampler, plan):

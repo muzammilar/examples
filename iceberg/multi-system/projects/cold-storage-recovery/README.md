@@ -70,6 +70,14 @@ rows** and all **391** retained hashes. The earlier failed preservation attempt
 still rejects. The recorded reader abort and storage OOM remain a failed live
 experiment. This check ran without a new fault or teardown.
 
+The shared recovery controller also uses the checker to verify the running
+workload's source manifest and pinned storage settings. It refuses duplicate
+manifest entries, malformed binary hashes and conflicting cache settings.
+Offline replay reproduced **4** saved settings reports and **81** build-proof
+decisions against the current checkout. Fourteen matched and 67 identified an
+older source build. All **85** original receipts retained their hashes. Docker
+command output for the hash manifests was reconstructed from the saved receipts.
+
 The separate prefault mode replaces the original prefault seal, actor-registry and
 audit-artifact reduction while retaining the Python `archived_base`, `evidence`,
 `clients` and `audit_artifacts` interfaces. Replay the already archived baseline with:

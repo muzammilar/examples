@@ -1,6 +1,8 @@
 #include "evidence.hpp"
 #include "files.hpp"
 #include <cmath>
+#include <map>
+#include <regex>
 #include <set>
 #include <sstream>
 #include <utility>
@@ -97,6 +99,103 @@ bool alphabet(const json &value, std::string_view characters,
          text.find_first_not_of(characters) == std::string::npos;
 }
 
+constexpr std::string_view lowercase_hex = "0123456789abcdef";
+
+json built_sources(const fs::path &lab, const json &request) {
+  const auto app = owned(lab / "app", lab);
+  auto names = filenames(app, ".go");
+  require(!names.empty(), "no local Go workload sources");
+  names.insert({"go.mod", "go.sum", "Dockerfile", "Dockerfile.duckdb2",
+                "go.duckdb2.mod", "go.duckdb2.sum"});
+
+  json actual = json::object();
+  std::istringstream sources(string(request.at("sources")));
+  for (std::string line; std::getline(sources, line);) {
+    std::istringstream row(line);
+    std::string checksum, filename;
+    row >> checksum >> std::ws;
+    std::getline(row, filename);
+    if (filename.starts_with('*'))
+      filename.erase(0, 1);
+    require(alphabet(checksum, lowercase_hex, 64) && names.erase(filename) == 1,
+            "built workload sources differ: invalid or duplicate entry");
+    require(digest(app / filename, app) == checksum,
+            "built workload sources differ from current app source");
+    actual[filename] = checksum;
+  }
+  require(names.empty(), "built workload sources differ: missing entry");
+
+  std::istringstream binary(string(request.at("binary")));
+  std::string checksum, filename, trailing;
+  require(bool(binary >> checksum >> filename) && !(binary >> trailing) &&
+              alphabet(checksum, lowercase_hex, 64) &&
+              filename == "/usr/local/bin/lab",
+          "invalid native workload binary hash");
+  return {{"sources", actual}, {"binary_sha256", checksum}};
+}
+
+json storage_settings(const json &request) {
+  static const std::regex storage_release(R"(\b4\.54\b)");
+  const auto version = string(request.at("storage_version"));
+  constexpr std::int64_t memory_limit = 629145600;
+  constexpr std::int64_t slots = 16;
+  require(std::regex_search(version, storage_release) &&
+              version.find("5ef99c1d8") != version.npos &&
+              request.at("clickhouse_version") == "26.10.10.3" &&
+              integer(request.at("topology").at("Topology").at("Max")) == slots,
+          "current native versions or bounded storage settings differ");
+
+  constexpr std::string_view metric = "go_gc_gomemlimit_bytes ";
+  std::istringstream metrics(string(request.at("metrics")));
+  bool seen = false;
+  for (std::string line; std::getline(metrics, line);) {
+    if (!line.starts_with(metric))
+      continue;
+    std::istringstream fields(line.substr(metric.size()));
+    std::string sample, trailing;
+    require(!seen && bool(fields >> sample) && !(fields >> trailing),
+            "expected one native Go memory limit");
+    double value = 0;
+    std::istringstream number(sample);
+    require(bool(number >> value) && number.eof() &&
+                value == static_cast<double>(memory_limit),
+            "current native storage settings differ: Go memory limit");
+    seen = true;
+  }
+  require(seen, "expected one native Go memory limit");
+
+  const auto &args = request.at("command");
+  require(args.is_array() && !args.empty() && args.front() == "mini",
+          "native storage command must launch weed mini");
+  std::map<std::string, std::string> options;
+  for (std::size_t i = 1; i < args.size(); ++i) {
+    const auto arg = string(args.at(i));
+    const auto equals = arg.find('=');
+    const auto prefix = arg.starts_with("--") ? 2U : 1U;
+    require(arg.starts_with('-') && equals != arg.npos && equals > prefix &&
+                arg[prefix] != '-',
+            "native storage command requires explicit name=value flags");
+    require(options
+                .emplace(arg.substr(prefix, equals - prefix),
+                         arg.substr(equals + 1))
+                .second,
+            "duplicate native storage command setting");
+  }
+  const std::map<std::string, std::string> required = {
+      {"volume.max", "16"},
+      {"master.volumeSizeLimitMB", "256"},
+      {"s3.readerCacheSizeMB", "256"},
+      {"s3.cacheCapacityMB", "0"}};
+  for (const auto &[name, expected] : required) {
+    const auto found = options.find(name);
+    require(found != options.end() && found->second == expected,
+            "native storage command setting differs");
+  }
+  return {{"effective_go_memory_limit_bytes", memory_limit},
+          {"native_volume_slots", slots},
+          {"reader_budget_MiB", 256}};
+}
+
 void native_versions(ProofFiles &files, const fs::path &directory,
                      const json &proof, const json &storage,
                      bool require_versions) {
@@ -185,6 +284,14 @@ void verify_storage(ProofFiles &files, const fs::path &directory,
           "invalid native storage measurement totals/ratio");
 }
 } // namespace
+
+json check_runtime_proof(const fs::path &lab, const json &request) {
+  const auto mode = string(request.at("mode"));
+  if (mode == "built-sources")
+    return built_sources(lab, request);
+  require(mode == "storage-settings", "unknown runtime proof mode");
+  return storage_settings(request);
+}
 
 json check_clients(const fs::path &case_path, const json &request) {
   ProofFiles files(case_path);

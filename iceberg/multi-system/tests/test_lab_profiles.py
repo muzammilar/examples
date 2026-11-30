@@ -1,5 +1,6 @@
 """Each fixed lane must own disjoint resources and history before Docker runs."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -188,6 +189,87 @@ class EffectiveSettings(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(RuntimeError, "settings differ"):
                         control.current_settings(storage, {"Id": "query"})
+
+    def test_duplicate_flags_and_argument_termination_are_rejected(self):
+        command = [
+            "mini",
+            "-volume.max=16",
+            "-master.volumeSizeLimitMB=256",
+            "-s3.readerCacheSizeMB=256",
+            "-s3.cacheCapacityMB=0",
+        ]
+        controls = [
+            (command + ["-s3.readerCacheSizeMB=0"], "duplicate"),
+            (command + ["--s3.readerCacheSizeMB=0"], "duplicate"),
+            (command[:1] + ["--"] + command[1:], "explicit name=value flags"),
+            (command[:1] + ["extra"] + command[1:], "explicit name=value flags"),
+        ]
+        for args, diagnostic in controls:
+            outputs = [
+                "version 4.54 5ef99c1d8 linux arm64",
+                "26.10.10.3",
+                "go_gc_gomemlimit_bytes 6.291456e+08\n",
+                '{"Topology":{"Max":16}}',
+            ]
+            storage = {"Id": "storage", "Config": {"Cmd": args}}
+            with (
+                self.subTest(args=args),
+                patch.object(control, "call", side_effect=outputs),
+                self.assertRaisesRegex(RuntimeError, diagnostic),
+            ):
+                control.current_settings(storage, {"Id": "query"})
+
+
+class BuiltSourceProof(unittest.TestCase):
+    def test_manifest_requires_each_checkout_file_once_and_exact_binary_hash(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            app = root / "app"
+            app.mkdir()
+            names = [
+                "main.go",
+                "go.mod",
+                "go.sum",
+                "Dockerfile",
+                "Dockerfile.duckdb2",
+                "go.duckdb2.mod",
+                "go.duckdb2.sum",
+            ]
+            checksums = {}
+            for name in names:
+                file = app / name
+                file.write_text(name)
+                checksums[name] = hashlib.sha256(name.encode()).hexdigest()
+            rows = [f"{digest}  {name}\n" for name, digest in checksums.items()]
+            binary = "a" * 64
+            with patch.object(control, "ROOT", root):
+                with patch.object(
+                    control,
+                    "call",
+                    side_effect=["".join(rows), f"{binary}  /usr/local/bin/lab\n"],
+                ):
+                    self.assertEqual(
+                        control.built_source_proof({"Id": "owned"}),
+                        {"sources": checksums, "binary_sha256": binary},
+                    )
+                for source_rows, binary_hash, diagnostic in (
+                    (rows + rows[:1], binary, "duplicate entry"),
+                    (rows[1:], binary, "missing entry"),
+                    (rows, "+" + binary[1:], "binary hash"),
+                ):
+                    with (
+                        self.subTest(diagnostic=diagnostic),
+                        patch.object(
+                            control,
+                            "call",
+                            side_effect=[
+                                "".join(source_rows),
+                                f"{binary_hash}  /usr/local/bin/lab\n",
+                            ],
+                        ),
+                        self.assertRaisesRegex(RuntimeError, diagnostic),
+                    ):
+                        control.built_source_proof({"Id": "owned"})
 
 
 if __name__ == "__main__":

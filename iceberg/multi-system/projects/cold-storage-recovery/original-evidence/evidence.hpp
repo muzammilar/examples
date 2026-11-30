@@ -36,6 +36,8 @@ nlohmann::json failed_preservation(const std::filesystem::path &case_path,
                                    const nlohmann::json &request);
 nlohmann::json check_compound_receipt(const std::filesystem::path &case_path,
                                       const nlohmann::json &request);
+nlohmann::json check_runtime_proof(const std::filesystem::path &lab,
+                                   const nlohmann::json &request);
 nlohmann::json check_native_versions(const std::filesystem::path &case_path,
                                      const nlohmann::json &request);
 nlohmann::json check_verification(const std::filesystem::path &case_path,

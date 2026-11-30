@@ -30,7 +30,7 @@ int main(int argc, char **argv) {
           "--check-retirement-readonly CASE | "
           "--check-cold-cleanup CASE | --check-cold-cleanup-plan CASE | "
           "--check-fixture-registry LAB | --check-lifecycle LAB | "
-          "--check-cold-readback CASE");
+          "--check-cold-readback CASE | --check-runtime-proof LAB");
     nlohmann::json result;
     const std::string_view mode(argv[1]);
     if (mode == "--failed-preservation" || mode.starts_with("--prefault-") ||
@@ -51,6 +51,8 @@ int main(int argc, char **argv) {
         result = compound::failed_preservation(argv[2], request);
       else if (mode == "--check-compound-receipt")
         result = compound::check_compound_receipt(argv[2], request);
+      else if (mode == "--check-runtime-proof")
+        result = compound::check_runtime_proof(argv[2], request);
       else if (mode == "--check-verification")
         result = compound::check_verification(argv[2], request);
       else if (mode == "--check-native-versions")
