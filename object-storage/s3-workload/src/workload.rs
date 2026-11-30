@@ -15,8 +15,6 @@ use sha2::{Digest, Sha256};
 use sha3::digest::{ExtendableOutput, Update, XofReader};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
-    io::Write,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -150,16 +148,18 @@ async fn read_object(
     deadline: Duration,
 ) -> Result<u64> {
     if let Some(length) = response.content_length() {
-        require(
+        verify_object(
             u64::try_from(length).ok() == Some(expected.size),
-            format!("body size/checksum mismatch: {}", expected.key),
+            expected,
+            "body size/checksum mismatch",
         )?;
     }
     let metadata = response.metadata().cloned().unwrap_or_default();
-    require(
+    verify_object(
         metadata.get("sha256") == Some(&expected.sha256)
             && metadata.get("version") == Some(&expected.version.to_string()),
-        format!("metadata/version mismatch: {}", expected.key),
+        expected,
+        "metadata/version mismatch",
     )?;
     let expires = tokio::time::Instant::now() + deadline;
     tokio::time::timeout_at(expires, async {
@@ -174,9 +174,10 @@ async fn read_object(
             let next = size
                 .checked_add(chunk.len() as u64)
                 .ok_or("object size overflow")?;
-            require(
+            verify_object(
                 next <= expected.size,
-                format!("body exceeds witnessed size: {}", expected.key),
+                expected,
+                "body exceeds witnessed size",
             )?;
             Digest::update(&mut digest, &chunk);
             size = next;
@@ -185,15 +186,43 @@ async fn read_object(
             tokio::time::Instant::now() < expires,
             "GET total body deadline exceeded",
         )?;
-        require(
+        verify_object(
             size == expected.size && format!("{:x}", digest.finalize()) == expected.sha256,
-            format!("body size/checksum mismatch: {}", expected.key),
+            expected,
+            "body size/checksum mismatch",
         )?;
         Ok(size)
     })
     .await
     .map_err(|_| "GET total body deadline exceeded")?
 }
+
+#[derive(Debug)]
+pub(crate) struct ObjectMismatch {
+    problem: &'static str,
+    key: String,
+}
+
+impl std::fmt::Display for ObjectMismatch {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(output, "{}: {}", self.problem, self.key)
+    }
+}
+
+impl std::error::Error for ObjectMismatch {}
+
+fn verify_object(matches: bool, expected: &Record, problem: &'static str) -> Result<()> {
+    if matches {
+        Ok(())
+    } else {
+        Err(ObjectMismatch {
+            problem,
+            key: expected.key.clone(),
+        }
+        .into())
+    }
+}
+
 #[derive(Clone)]
 pub struct Store {
     pub s3: Client,
@@ -737,74 +766,6 @@ impl Store {
         save(&self.root, "cleanup", &report)?;
         Ok(report)
     }
-    pub async fn churn(&self) -> Result<Value> {
-        let fixture: Vec<Record> = load(&self.root, "manifest")?.ok_or("missing manifest")?;
-        require(!fixture.is_empty(), "empty churn fixture")?;
-        let end = Instant::now() + Duration::from_secs(number("DURATION", 120, 30, 1800)? as u64);
-        for name in ["churn-run.json", "churn.json"] {
-            match fs::symlink_metadata(self.root.join(name)) {
-                Ok(_) => return Err(format!("churn evidence already exists: {name}").into()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
-                Err(error) => return Err(error.into()),
-            }
-        }
-        let path = self.root.join("churn.jsonl");
-        // Claim the journal before publishing a run ID. A crash during setup
-        // may leave an empty journal, which still reserves this evidence root.
-        let mut journal = fs::File::create_new(&path)
-            .map_err(|error| format!("cannot create churn journal {}: {error}", path.display()))?;
-        journal.sync_all()?;
-        let run_id = crate::evidence::unique_name();
-        save(&self.root, "churn-run", &json!({"run_id":run_id}))?;
-        let mut count = 0u64;
-        while Instant::now() < end && !self.root.join("stop-churn").exists() {
-            let key = format!("churn/{run_id}/{count:08}");
-            let data = body(&key, 32768, count + 1);
-            let value = record(&key, &data, count + 1);
-            append(
-                &mut journal,
-                &json!({"stage":"attempt", "time":monotonic()?, "object": value}),
-            )?;
-            let event = match self.put(&key, data, count + 1).await {
-                Ok(_) => json!({"stage":"ack", "time":monotonic()?, "key":key}),
-                Err(error) => {
-                    json!({"stage":"ambiguous", "time":monotonic()?, "error":error.to_string().chars().take(500).collect::<String>()})
-                }
-            };
-            append(&mut journal, &event)?;
-            let event = match self.get(&fixture[count as usize % fixture.len()]).await {
-                Ok(_) => json!({"stage":"get", "time":monotonic()?}),
-                Err(error) => {
-                    json!({"stage":"get_error", "time":monotonic()?, "error":error.to_string().chars().take(500).collect::<String>()})
-                }
-            };
-            append(&mut journal, &event)?;
-            count += 1;
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        let report = json!({"attempted_objects":count});
-        save(&self.root, "churn", &report)?;
-        Ok(report)
-    }
-}
-fn append(file: &mut fs::File, value: &Value) -> Result<()> {
-    serde_json::to_writer(&mut *file, value)?;
-    file.write_all(b"\n")?;
-    file.sync_all()?;
-    Ok(())
-}
-/// Same CLOCK_MONOTONIC epoch as Python time.monotonic in the Linux lab.
-fn monotonic() -> Result<f64> {
-    let mut time = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    // SAFETY: valid writable timespec pointer and the platform's monotonic clock.
-    require(
-        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut time) } == 0,
-        "clock_gettime failed",
-    )?;
-    Ok(time.tv_sec as f64 + time.tv_nsec as f64 / 1e9)
 }
 
 pub fn timing(values: &[f64]) -> Result<Value> {
@@ -962,14 +923,24 @@ fn rates(mut report: Value, count: usize, size: usize, wall: f64) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{Read, Write};
+    use std::{
+        fs,
+        io::{Read, Write},
+    };
     /// A loopback-only HTTP fixture; bypasses the production endpoint allowlist
     /// solely in this test module. Never reads an external credential provider.
     fn fixture(responses: Vec<String>) -> (Store, std::thread::JoinHandle<Vec<String>>) {
+        fixture_with_stop(responses, None)
+    }
+    fn fixture_with_stop(
+        responses: Vec<String>,
+        stop: Option<PathBuf>,
+    ) -> (Store, std::thread::JoinHandle<Vec<String>>) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let thread = std::thread::spawn(move || {
             let mut requests = Vec::new();
+            let count = responses.len();
             for response in responses {
                 let (mut socket, _) = listener.accept().unwrap();
                 socket
@@ -992,6 +963,11 @@ mod tests {
                 let mut body = vec![0; length];
                 socket.read_exact(&mut body).unwrap();
                 requests.push(request);
+                if requests.len() == count
+                    && let Some(path) = &stop
+                {
+                    fs::File::create_new(path).unwrap();
+                }
                 socket.write_all(response.as_bytes()).unwrap();
             }
             requests
@@ -1259,6 +1235,85 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[tokio::test]
+    async fn standalone_churn_writer_records_ack_and_ambiguity_for_an_independent_reader() {
+        let root = history_root();
+        let id = "aabbccddeeff00112233445566778899";
+        save(&root, "case", &json!({"id":id})).unwrap();
+        let (mut store, server) = fixture_with_stop(
+            vec![
+                "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(),
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(),
+            ],
+            Some(root.join("stop-churn")),
+        );
+        store.root = root.clone();
+        let wall_start = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64();
+        let report = store.churn_writer().await.unwrap();
+        assert_eq!(report, json!({"attempts":2,"stopped_by_controller":true}));
+        let requests = server.join().unwrap();
+        for (sequence, request) in requests.iter().enumerate() {
+            let mut request_line = request.lines().next().unwrap().split_whitespace();
+            assert_eq!(request_line.next(), Some("PUT"));
+            let path = request_line.next().unwrap().split('?').next().unwrap();
+            assert_eq!(path, format!("/lab-objects/churn/{id}/{sequence:08}"));
+        }
+        let events = fs::read_to_string(root.join("churn.jsonl")).unwrap();
+        let records = events
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(records.len(), 4);
+        for (sequence, (pair, stage)) in records
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(["ack", "ambiguous"])
+            .enumerate()
+        {
+            let key = format!("churn/{id}/{sequence:08}");
+            assert_eq!(pair[0]["stage"], "attempt");
+            assert_eq!(pair[0]["object"]["key"], key);
+            assert_eq!(pair[1]["stage"], stage);
+            assert_eq!(pair[1]["key"], key);
+            assert!(pair[1]["time"].as_f64().unwrap() >= wall_start);
+            assert!(pair[1]["seconds"].as_f64().unwrap() >= 0.);
+        }
+        let (objects, required) = expected(&root, true).unwrap();
+        assert_eq!(objects.len(), 2);
+        assert_eq!(required, BTreeSet::from([format!("churn/{id}/00000000")]));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn combined_churn_preserves_wrong_read_as_a_failed_trial() {
+        let root = history_root();
+        let old = record("data/prior", b"correct", 3);
+        save(&root, "manifest", &[&old]).unwrap();
+        let (mut store, server) = fixture(vec![
+            "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".into(),
+            response("changed", "3"),
+        ]);
+        store.root = root.clone();
+        let error = store.churn().await.unwrap_err();
+        assert!(error.is::<ObjectMismatch>());
+        assert!(server.join().unwrap()[1].starts_with("GET /lab-objects/data/prior"));
+        let events = fs::read_to_string(root.join("churn.jsonl")).unwrap();
+        let records = events
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(records.len(), 3);
+        assert_eq!(records[1]["stage"], "ack");
+        assert_eq!(records[2]["stage"], "wrong");
+        assert_eq!(records[2]["key"], old.key);
+        assert!(!root.join("churn.json").exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[tokio::test]

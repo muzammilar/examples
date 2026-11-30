@@ -1,4 +1,5 @@
 //! Byte-integrity workloads and native audits for isolated S3 labs.
+mod churn;
 mod correctness;
 mod evidence;
 mod physical;

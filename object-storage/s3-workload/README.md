@@ -25,6 +25,7 @@ packages is a separate preparation step if the local registry cache is empty.
 |---|---|
 | `correctness-smoke` | Opt-in Garage 140-small/one-large API/readback and evidence-preserving cleanup; requires explicit fixture settings |
 | `create`, `probe`, `seed`, `test`, `verify`, `benchmark`, `churn`, `drop` | `client/workload.py`, JSON manifests, complete body SHA-256 and metadata/version oracle |
+| `churn-writer` | Independent PUT actor for Garage fault tests, with the existing reader's JSONL and stop-file contract |
 | `verify-healthy`, `confirm-absent` | Healthy manifests including complete publication journals; read-only HEAD requires exactly 404 to prove bucket absence |
 | `archive`, `expected` | `client/run_state.py`, retained histories and optional unacknowledged attempts |
 | `garage-audit snapshot\|wait` | `client/garage_audit.py`, three-zone raw block hashes |
@@ -58,7 +59,12 @@ command launches Docker or owns a database deployment.
   connections per host; workload concurrency remains bounded separately.
 - A PUT error is ambiguous; attempted bytes and successful ACKs are separate.
   Mutations are not blindly replayed. Churn uses the Linux monotonic clock shared
-  with existing fault controllers and fsyncs each history record.
+  with existing fault controllers and fsyncs each history record. A successful
+  GET with incorrect body or metadata is recorded as wrong and fails the run.
+- The standalone fault writer takes the case ID from `case.json`, claims
+  `churn.jsonl` exclusively and writes one attempt plus one keyed outcome.
+  It records Unix completion timestamps for Garage phase boundaries and
+  monotonic durations per PUT. It leaves all GETs to the independent reader.
 - Seed/case mutations fsync an exclusive per-run `publication-history/*.jsonl`
   attempt before sending and an ACK/outcome immediately after the SDK result.
   Multipart IDs/ETags, overwrite versions, copy, delete, abort and expected MD5

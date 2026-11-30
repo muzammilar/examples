@@ -30,6 +30,7 @@ enum Workload {
     Verify { fault: bool },
     Benchmark,
     Churn,
+    ChurnWriter,
     Drop,
     ConfirmAbsent,
 }
@@ -49,6 +50,7 @@ const COMMANDS: &[(&str, Command)] = &[
     ),
     ("benchmark", Command::Workload(Workload::Benchmark)),
     ("churn", Command::Workload(Workload::Churn)),
+    ("churn-writer", Command::Workload(Workload::ChurnWriter)),
     ("drop", Command::Workload(Workload::Drop)),
     (
         "verify-healthy",
@@ -157,6 +159,7 @@ async fn run_workload(root: &Path, action: Workload) -> Result<Value> {
         }
         Workload::Benchmark => store.benchmark().await,
         Workload::Churn => store.churn().await,
+        Workload::ChurnWriter => store.churn_writer().await,
         Workload::Drop => store.drop_bucket().await,
         Workload::ConfirmAbsent => store.confirm_absent().await,
     }

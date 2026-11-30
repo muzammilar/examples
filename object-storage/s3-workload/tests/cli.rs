@@ -26,6 +26,7 @@ fn fallback_lists_each_supported_command_once() {
             "archive",
             "benchmark",
             "churn",
+            "churn-writer",
             "confirm-absent",
             "correctness-smoke",
             "create",
