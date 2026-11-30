@@ -157,6 +157,7 @@ zfs-recovery/
 ├── host-control/            # C++ process supervision and read-only fixture identity
 ├── recovery-audit/          # C++ all-history archive replay
 ├── vm-boot/                 # C++ guest boot with Linux builder and offline controls
+├── guest-archive/           # staged C++ clone replay and CSV export controls
 ├── deploy/compose.python.yml # compatibility profile for an existing Python fixture
 ├── reports/                 # curated historical and current result summaries
 ├── vm/
@@ -615,6 +616,11 @@ See [commands, offline evidence and build requirements](docs/archive-replay.md).
 Guest workloads and exports still use Python. The default guest boot uses the
 packaged C++ supervisor. The explicit legacy profile retains the Python boot
 file, and historical results retain their original source identities.
+
+The staged C++ guest exporter passed exact legacy CSV byte checks with native
+DuckDB 1.5.5 on ARM64 macOS, including a fifth committed row recovered from an
+outstanding WAL. Linux guest and ZFS clone qualification remain pending.
+[Guest exporter controls](guest-archive/README.md)
 
 ## Read-only fixture identity
 
