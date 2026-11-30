@@ -1,0 +1,62 @@
+{
+  "date": "2026-11-29",
+  "scope": "full retained shutdown, no live workload during the shutdown",
+  "garage_version": "2.6.0",
+  "docker_engine": "29.5.3",
+  "architecture": "aarch64",
+  "fixture_id": "5d462e34-c297-41c3-9d18-64bdd028d6e3",
+  "evidence": "results/rust-cold-reopen-audit/reopen-bd311f61d7434fc7be41fbfb599bb89f",
+  "fixture": {
+    "small_objects": 140,
+    "small_object_bytes": 4096,
+    "large_objects": 1,
+    "large_object_bytes": 1048576,
+    "seed_workers": 4
+  },
+  "host_controls_passed": 50,
+  "rust_controls_passed": 41,
+  "whole_case_elapsed_seconds": 18.618589499994414,
+  "retained_and_restarted_containers": 10,
+  "retained_volumes": 18,
+  "readback_before_and_after": {
+    "bytes_verified": 37277696,
+    "corrupt_objects": 0,
+    "extra_or_duplicate_keys": 0,
+    "missing_acknowledged_keys": 0,
+    "objects_verified": 146,
+    "stale_versions": 0
+  },
+  "publication": {
+    "acknowledged": 159,
+    "expected_rejections": 1,
+    "ambiguous": 0
+  },
+  "physical_before_and_after": {
+    "baseline_blocks": 181,
+    "required_native_copies_verified": 543,
+    "missing_native_replicas": 0,
+    "misplaced_live_blocks": 0,
+    "corrupt_blocks": 0,
+    "native_partitions": 256,
+    "ring_sha256": "6c8774d7550a9a2cd9bf4cdeafd9094811a1ee0e59c4d1041bca637afa6cb8f8"
+  },
+  "cleanup": {
+    "bucket_objects_deleted": 146,
+    "teardown": {
+      "fixture_id": "5d462e34-c297-41c3-9d18-64bdd028d6e3",
+      "teardown_intent_sha256": "193bfb0a39fabbf5c9c9892bbb4db053233c68541ca76049aebd648c5959f4d6",
+      "finished": true
+    },
+    "repeat_verified": true
+  },
+  "command_log_sha256": {
+    "docker-up-docker-up": "8d1091399032802b9929f902899e645fb1c6a8fc4428d200956e082a7ef6fcb4",
+    "up-up": "edecf36c58fbf0bdd0eeeda51fae2f835da7ce7399d21c3e7c42e74fddbdb971",
+    "test-test": "52263125b7071d4a7045ccccc45bb5396734b05c6fc0d0a80dbde6ca90ea7a09",
+    "cold-reopen-cold-reopen": "ba977fb57640d27c1b5029e3175f929544c47e8074c46a365e831100fc0ad427",
+    "up-retained": "96100b359b2bd722549efd793405606f4f4226ca0409cd9d049b2dcf1444c4e7",
+    "down-down": "3bb57ad7b136f290a71bd666ceb59a8869a922c52e787db49df4710a8d7d306c",
+    "docker-down-docker-down": "e257c2e34352178ad0f0d73750d52f845655a7771cff5bd76d5b4c91793cf5ca",
+    "docker-down-repeat": "c0ad493834ee079a73249c85d2e0061ad3a943dcaa24b8458e8b0c550d9a4f0c"
+  }
+}

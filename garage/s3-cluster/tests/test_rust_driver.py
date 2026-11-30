@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import cold_reopen
 import control
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -443,6 +444,156 @@ class RustDriverContracts(unittest.TestCase):
             fault.assert_not_called()
             compose.assert_not_called()
 
+    def cold_reopen_fixture(self):
+        """Model the same bound runtime through healthy, stopped and restarted."""
+
+        def containers(running, started):
+            return {
+                name: {
+                    "Id": "bound-" + name,
+                    "State": {
+                        "Running": running,
+                        "StartedAt": started,
+                        "Health": {"Status": "healthy"},
+                    },
+                }
+                for name in sorted(control.SERVICES)
+            }
+
+        before, offline, after = (
+            containers(True, "original"),
+            containers(False, "original"),
+            containers(True, "restarted"),
+        )
+        state = before
+        events = []
+
+        def run(args, **kwargs):
+            nonlocal state
+            events.append(args)
+            state = offline if args[1] == "stop" else after
+
+        def resources(current):
+            return {"containers": [entry["Id"] for entry in current.values()]}
+
+        def binding(identity):
+            if identity != resources(before):
+                raise RuntimeError("replaced fixture")
+            return {"resources": identity, "files": {"physical-recovery.json": "timed"}}
+
+        for name in (
+            "fixture",
+            "reconciliation",
+            "physical-baseline",
+            "physical-recovery",
+            "native-ring",
+            "native-health",
+            "native-statistics",
+            "native-workers",
+        ):
+            (self.base / (name + ".json")).write_text("{}")
+        self.enterContext(patch.object(control, "inventory", side_effect=lambda: state))
+        self.enterContext(
+            patch.object(control, "fixture_check", side_effect=lambda: state)
+        )
+        self.enterContext(
+            patch.object(control, "rust_resources", side_effect=resources)
+        )
+        self.enterContext(patch.object(control, "rust_binding", side_effect=binding))
+        self.enterContext(
+            patch.object(
+                control, "rust_receipt_paths", return_value=(self.base / "drop", None)
+            )
+        )
+        verify = self.enterContext(
+            patch.object(
+                control, "verify", side_effect=lambda _: events.append("verified")
+            )
+        )
+        command = self.enterContext(patch.object(control, "run", side_effect=run))
+        compose = self.enterContext(patch.object(control, "compose"))
+        return before, after, events, verify, command, compose
+
+    def cold_reopen_result(self):
+        (case,) = self.base.glob("reopen-*")
+        return json.loads((case / "result.json").read_text())
+
+    def test_cold_reopen_only_touches_bound_ids_and_verifies_before_and_after(self):
+        before, after, events, _, _, compose = self.cold_reopen_fixture()
+        ids = [entry["Id"] for entry in before.values()]
+        cold_reopen.main()
+        self.assertEqual(
+            events,
+            [
+                "verified",
+                ["docker", "stop", "--time", "30", *ids],
+                ["docker", "start", *ids],
+                "verified",
+            ],
+        )
+        compose.assert_not_called()
+        (case,) = self.base.glob("reopen-*")
+        self.assertEqual(json.loads((case / "after.json").read_text()), after)
+        self.assertTrue(self.cold_reopen_result()["passed"])
+
+    def test_cold_reopen_refuses_linked_cleanup_intent_without_mutation(self):
+        _, _, events, _, command, compose = self.cold_reopen_fixture()
+        (self.base / "drop").symlink_to("missing")
+        with self.assertRaisesRegex(RuntimeError, "cleanup already started"):
+            cold_reopen.main()
+        self.assertEqual(events, [])
+        command.assert_not_called()
+        compose.assert_not_called()
+
+    def test_cold_reopen_preserves_both_original_and_restart_errors(self):
+        _, _, _, _, command, compose = self.cold_reopen_fixture()
+        real_run = command.side_effect
+
+        def fail(args, **kwargs):
+            if args[1] == "stop":
+                real_run(args, **kwargs)
+                raise RuntimeError("stop response lost")
+            raise RuntimeError("restart rejected")
+
+        command.side_effect = fail
+        with self.assertRaisesRegex(RuntimeError, "stop response lost"):
+            cold_reopen.main()
+        result = self.cold_reopen_result()
+        self.assertFalse(result["passed"])
+        self.assertIn("stop response lost", result["error"])
+        self.assertIn("restart rejected", result["restart_error"])
+        compose.assert_not_called()
+
+    def test_cold_reopen_never_accepts_failed_native_readback(self):
+        _, _, _, verify, command, _ = self.cold_reopen_fixture()
+        verify.side_effect = [None, RuntimeError("missing native block")]
+        with self.assertRaisesRegex(RuntimeError, "missing native block"):
+            cold_reopen.main()
+        self.assertEqual(command.call_count, 2)
+        self.assertFalse(self.cold_reopen_result()["passed"])
+        (case,) = self.base.glob("reopen-*")
+        self.assertTrue((case / "after.json").is_file())
+        self.assertEqual((case / "prior-physical-recovery.json").read_text(), "{}")
+
+    def test_cold_reopen_rejects_foreign_replacement_before_any_start(self):
+        before, _, _, _, command, compose = self.cold_reopen_fixture()
+        replaced = before | {"s3": {"Id": "unbound-replacement"}}
+        control.inventory.side_effect = lambda: replaced if command.called else before
+        with self.assertRaisesRegex(RuntimeError, "replaced fixture"):
+            cold_reopen.main()
+        command.assert_called_once()
+        self.assertEqual(command.call_args.args[0][1], "stop")
+        self.assertIn("replaced fixture", self.cold_reopen_result()["restart_error"])
+        compose.assert_not_called()
+
+    def test_cold_reopen_rejects_other_running_project_workers(self):
+        _, _, _, _, command, compose = self.cold_reopen_fixture()
+        control.rust_resources.side_effect = RuntimeError("Unreceipted project worker")
+        with self.assertRaisesRegex(RuntimeError, "Unreceipted project worker"):
+            cold_reopen.main()
+        command.assert_not_called()
+        compose.assert_not_called()
+
 
 class MakeDriverContracts(unittest.TestCase):
     def make(self, driver, action):
@@ -495,6 +646,17 @@ class MakeDriverContracts(unittest.TestCase):
         self.assertIn("control.py up", result.stdout)
         self.assertNotIn("scripts/config.py", result.stdout)
 
+    def test_cold_reopen_make_routes_remain_separate(self):
+        python = self.make("python", "cold-reopen")
+        rust = self.make("rust", "cold-reopen")
+        self.assertEqual(python.returncode, 0, python.stderr)
+        self.assertEqual(rust.returncode, 0, rust.stderr)
+        self.assertNotIn("prepare_rust_workload.sh", python.stdout)
+        self.assertLess(
+            rust.stdout.index("prepare_rust_workload.sh"),
+            rust.stdout.index("cold_reopen.py"),
+        )
+
     def test_unqualified_workflows_and_unknown_driver_fail_during_make_parsing(self):
         for action in [
             "benchmark",
@@ -502,7 +664,6 @@ class MakeDriverContracts(unittest.TestCase):
             "disk-failure",
             "gateway-failure",
             "multipart-failure",
-            "cold-reopen",
             "test-production",
         ]:
             with self.subTest(action=action):

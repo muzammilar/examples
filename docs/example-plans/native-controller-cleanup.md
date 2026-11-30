@@ -84,7 +84,7 @@ only after the relevant original Python files can be removed.
 | SlateDB Kubernetes | Rust | 2,456 | 88 offline tests, three independent reviews, 115,736 exact ACK keys, native fencing and PVC/PV-bound restart, retained setup and repeated cleanup. The last shared helpers were removed with the Pinot port. |
 | Pinot Kubernetes | Rust | 2,112 | Three independent reviews, 83 offline tests, native lifecycle and repeated cleanup. 40,000 control ACKs and 400,000 fault-case ACKs with exact latest-state reconciliation. Three live queries timed out during the worker pause. Historical trials replayed separately. |
 | DuckDB/ZFS recovery | C++ | 4,260 | Partial. The active host archive checker replays 7,453,000 retained bodies. The [native boot draft](../../duckdb/zfs-recovery/vm-boot/) passes ARM64 Linux CTests and read-only plan output. Ubuntu packaging, fresh and retained guest boots, and live recovery remain open. Python still owns boot and guest operations. Zero lines retired. |
-| Garage and shared S3 workload | Rust | 2,710 + 1,800 | Partial. The opt-in Garage fixture passed healthy API and full-body readback. Default lifecycle, fault, benchmark and other backend consumers still use Python. Zero lines retired. |
+| Garage and shared S3 workload | Rust | 2,710 + 1,800 | Partial. The opt-in Garage path passed healthy API, full-body readback and [retained cold reopen](../../garage/s3-cluster/reports/RUST_COLD_REOPEN.json). Python still supplies the default workload, exact native placement audit, fault injection and benchmarks. Other backend consumers remain on Python. Zero lines retired. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,

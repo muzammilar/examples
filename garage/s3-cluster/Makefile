@@ -33,8 +33,8 @@ export DOCKER_CONFIG := $(CURDIR)/.build/rust-docker-config
 export COMPOSE_FILE := $(CURDIR)/docker-compose.yml
 export COMPOSE_DISABLE_ENV_FILE := 1
 unexport DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_API_VERSION COMPOSE_ENV_FILES
-ifneq ($(filter benchmark failover disk-failure gateway-failure multipart-failure cold-reopen test-production,$(MAKECMDGOALS)),)
-$(error S3_DRIVER=rust currently supports the healthy lifecycle only; fault/benchmark parity is unqualified)
+ifneq ($(filter benchmark failover disk-failure gateway-failure multipart-failure test-production,$(MAKECMDGOALS)),)
+$(error S3_DRIVER=rust fault/benchmark parity is unqualified)
 endif
 endif
 COMPOSE := docker compose --project-name $(COMPOSE_PROJECT_NAME)
@@ -161,7 +161,7 @@ endif
 ifeq ($(S3_DRIVER),rust)
 rust-lifecycle-prepare: driver-check
 	sh scripts/prepare_rust_workload.sh
-config build test down docker-down verify repair status cli recover-bootstrap: rust-lifecycle-prepare
+config build test down docker-down verify repair status cli recover-bootstrap cold-reopen: rust-lifecycle-prepare
 endif
 
 .PHONY: rust-finish-down

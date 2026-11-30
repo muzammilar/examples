@@ -625,7 +625,12 @@ engine uses another Unix socket. Use these separate commands.
 Every command uses the same driver, Docker daemon and results directory. Compose
 uses a private Docker config, disables `.env` loading and uses lab-only credentials.
 Python remains the default and provides the native physical auditor, fault tests,
-multipart fault injection, cold reopen and benchmarks.
+multipart fault injection and benchmarks.
+
+For retained cold reopen, run `make cold-reopen` with the same settings after
+`make test`. The controller stops and starts the recorded container IDs and
+rechecks the daemon, volumes, network, object bodies and required native block
+copies. Start with a dedicated fixture and run lifecycle commands serially.
 
 On a retained Rust fixture, `docker-up` checks the recorded infrastructure and
 `up` rechecks existing data and placement. After teardown, repeat `docker-down`
@@ -655,3 +660,10 @@ Retained `up`, repeated `docker-down`, and a new fixture on the same results pat
 passed. Both teardown receipts still match the preserved witnesses. The final
 host suite passed 43 controls and the Rust suite passed 41. These are correctness
 and cleanup results. [Validation report](reports/RUST_LIFECYCLE_VALIDATION.json)
+
+The separate cold-reopen run stopped and restarted the same ten containers on
+18 retained volumes. It verified **146 objects, 37,277,696 bytes, 159 acknowledged
+mutations and 543 required native copies** before and after, with zero missing or
+corrupt data. The case took **18.619 s** including both verification passes.
+Retained `up`, bucket cleanup and repeated teardown passed. The final host suite
+passed 50 controls and the Rust image passed 41. [Cold-reopen report](reports/RUST_COLD_REOPEN.json)
