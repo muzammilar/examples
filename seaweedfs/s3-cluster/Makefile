@@ -24,7 +24,6 @@ build:
 	python3 scripts/prepare_build.py
 	$(COMPOSE) build tools
 up: build-report-native build
-	printf '%s\n' 'fs.configure -locationPrefix=/buckets -replication=200 -fsync=true -apply' | $(COMPOSE) exec -T master0 weed shell -master=master0:9333,master1:9333,master2:9333 -filer=filer0:8888
 	python3 scripts/control.py up
 test:
 	$(RUN) unit
@@ -110,7 +109,7 @@ check-report-native: build-report-native
 	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
-	python3 -m unittest -v test_metadata
+	python3 -m unittest -v test_control test_metadata
 .PHONY: multipart-failure
 multipart-failure:
 	python3 scripts/multipart_control.py

@@ -18,14 +18,6 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = Path(os.environ.get("RESULTS_DIR", "results/recovery")).resolve()
 PROJECT = os.environ.get("COMPOSE_PROJECT_NAME", "seaweedfs-s3-cluster")
 COMPOSE = ["docker", "compose", "--project-name", PROJECT]
-SERVICES = {
-    *[f"master{i}" for i in range(3)],
-    *[f"etcd{i}" for i in range(3)],
-    *[f"volume{i}" for i in range(9)],
-    *[f"filer{i}" for i in range(3)],
-    *[f"s3api{i}" for i in range(3)],
-    "s3",
-}
 TARGETS = {
     *[f"volume{i}" for i in range(9)],
     "filer0",
@@ -86,78 +78,61 @@ def tool(directory, *args, entrypoint=None, timeout=900):
     return output
 
 
+def topology(check, **evidence):
+    return evaluate(
+        "topology", {"project": PROJECT, "checkout": str(ROOT), "check": check, **evidence}
+    )
+
+
 def inventory():
     ids = compose("ps", "-aq").split()
     if not ids:
         raise RuntimeError("no owned infrastructure")
-    containers = json.loads(run(["docker", "inspect", *ids]))
-    found = {}
-    for container in containers:
-        labels = container["Config"]["Labels"]
-        name = labels["com.docker.compose.service"]
-        if name not in SERVICES:
-            continue
-        if labels["com.docker.compose.project"] != PROJECT or name in found:
-            raise RuntimeError("foreign or duplicate service: " + name)
-        found[name] = container
-    if set(found) != SERVICES:
-        raise RuntimeError("incomplete infrastructure inventory")
-    return found
-
-
-def identity(container):
-    return {key: container[key] for key in ["Id", "RestartCount"]} | {
-        "StartedAt": container["State"]["StartedAt"],
-        "Pid": container["State"]["Pid"],
-    }
+    return topology("inventory", containers=json.loads(run(["docker", "inspect", *ids])))
 
 
 def check_survivors(before, after, target):
-    for name in SERVICES - {target}:
-        if (
-            identity(before[name]) != identity(after[name])
-            or not after[name]["State"]["Running"]
-        ):
-            raise RuntimeError("survivor restarted or stopped: " + name)
+    topology("survivors", before=before, after=after, target=target)
 
 
 def volumes(containers):
-    names = sorted(
-        {
-            m["Name"]
-            for c in containers.values()
-            for m in c["Mounts"]
-            if m["Type"] == "volume"
-        }
-    )
-    values = json.loads(run(["docker", "volume", "inspect", *names]))
-    # The upstream image declares /data even on stateless filers/gateways.
-    # Those anonymous mounts are proven by their exact owned-container mounts;
-    # they have Docker's anonymous marker, not Compose project labels.
-    for volume in values:
-        labels = volume.get("Labels") or {}
-        if (
-            labels.get("com.docker.compose.project") != PROJECT
-            and "com.docker.volume.anonymous" not in labels
-        ):
-            raise RuntimeError("foreign volume")
-    return {v["Name"]: v["CreatedAt"] for v in values}
+    names = topology("volume-names", containers=containers)
+    inspection = json.loads(run(["docker", "volume", "inspect", *names]))
+    return topology("births", containers=containers, inspection=inspection)
 
 
 def fixture_check():
     value = json.loads((BASE / "fixture.json").read_text())
     current = inventory()
-    if value["project"] != PROJECT or value["volumes"] != volumes(current):
-        raise RuntimeError(
-            "fixture storage changed; preserve evidence and diagnose before proceeding"
-        )
-    if any(
-        not c["State"]["Running"]
-        or c["State"].get("Health", {}).get("Status") != "healthy"
-        for c in current.values()
-    ):
-        raise RuntimeError("fixture has stopped members")
+    topology("fixture", containers=current, fixture=value, births=volumes(current))
     return current
+
+
+def configure_storage():
+    output = compose(
+        "exec",
+        "-T",
+        "master0",
+        "weed",
+        "shell",
+        "-master=master0:9333,master1:9333,master2:9333",
+        "-filer=filer0:8888",
+        input="fs.configure -locationPrefix=/buckets -replication=200 -fsync=true -apply\n",
+    )
+    print(output, end="", flush=True)
+
+
+def stop_target(directory, before, target):
+    # Both fault controllers supply an admitted fixture inventory.
+    container = before[target]["Id"]
+    run(["docker", "kill", "--signal", "SIGKILL", container])
+    observed = run(["docker", "inspect", container])
+    (directory / "stopped-inspection.json").write_text(observed)
+    stopped = topology(
+        "stopped", before=before, target=target, observation=json.loads(observed)
+    )
+    save(directory / "stopped.json", stopped)
+    return stopped
 
 
 def history():
@@ -410,33 +385,27 @@ def fault(mode):
                 save(case / "affected-volumes.json", owned)
             phase(case, "injection")
             injected = True
-            compose("kill", "-s", "SIGKILL", target_name)
-            stopped = json.loads(run(["docker", "inspect", before[target_name]["Id"]]))[
-                0
-            ]
-            if stopped["State"]["Running"] or stopped["State"]["ExitCode"] != 137:
-                raise RuntimeError(
-                    "SIGKILL did not stop the exact target with exit 137"
-                )
-            save(case / "stopped.json", stopped)
+            stopped = stop_target(case, before, target_name)
             if mode == "disk":
-                volume = next(
-                    m["Name"]
-                    for m in stopped["Mounts"]
-                    if m["Type"] == "volume" and m["Destination"] == "/data"
-                )
-                original = json.loads(run(["docker", "volume", "inspect", volume]))[0]
-                if original["Labels"]["com.docker.compose.project"] != PROJECT:
-                    raise RuntimeError("refusing foreign disk")
-                compose("rm", "-f", target_name)
-                # Metadata may be absent after rm, so use a healthy runtime listing
-                # to prove fencing; inspection failure is never interpreted as exit.
+                volume = f"{PROJECT}_{target_name}"
+                witness = json.loads((case / "fixture.json").read_text())
+                run(["docker", "rm", stopped["Id"]])
+                # Check a healthy runtime listing instead of inferring exit from
+                # a failed inspection after the container has been removed.
                 remaining = run(["docker", "ps", "-aq", "--no-trunc"]).split()
-                if stopped["Id"] in remaining:
-                    raise RuntimeError("old disk owner still registered")
+                inspection = json.loads(run(["docker", "volume", "inspect", volume]))
+                topology(
+                    "disk-remove",
+                    before=before,
+                    target=target_name,
+                    stopped=stopped,
+                    inspection=inspection,
+                    fixture=witness,
+                    ids=remaining,
+                )
                 run(["docker", "volume", "rm", volume])
                 disk_removed = True
-                save(case / "removed-disk.json", original)
+                save(case / "removed-disk.json", inspection[0])
             phase(case, "outage")
             time.sleep(30)
             live(processes)
@@ -474,20 +443,30 @@ def fault(mode):
             if processes["reader"].wait(timeout=30):
                 raise RuntimeError("reader failed")
             after = inventory()
-            check_survivors(before, after, target_name)
             save(case / "after.json", after)
             if mode == "disk":
-                new_volumes = volumes(after)
-                if new_volumes[volume] == original["CreatedAt"]:
-                    raise RuntimeError("disk was not recreated")
-                witness = json.loads((BASE / "fixture.json").read_text())
-                witness["volumes"] = new_volumes
-                save(BASE / "fixture.json", witness)
+                births = volumes(after)
+                topology(
+                    "disk-replaced",
+                    before=before,
+                    after=after,
+                    target=target_name,
+                    stopped=stopped,
+                    fixture=witness,
+                    births=births,
+                )
+                if json.loads((BASE / "fixture.json").read_text()) != witness:
+                    raise RuntimeError("fixture changed during the disk fault")
+                save(BASE / "fixture.json", witness | {"volumes": births})
+            else:
+                topology(
+                    "recovered", before=before, after=after, target=target_name, stopped=stopped
+                )
             result = report(case) | {
                 "mode": mode,
                 "target": target_name,
                 "ready_seconds": ready_seconds,
-                "survivors_unchanged": len(SERVICES) - 1,
+                "survivors_unchanged": len(before) - 1,
             }
             save(case / "result.json", result)
             print(json.dumps(result, indent=2), flush=True)
@@ -612,6 +591,7 @@ def main():
         retire_removed_fixture()
         if (BASE / "fixture.json").exists():
             fixture_check()
+            configure_storage()
             history()
             verify(BASE)
             return
@@ -621,6 +601,7 @@ def main():
             )
         before = inventory()
         storage = volumes(before)
+        configure_storage()
         save(BASE / "bootstrap.json", {"containers": before, "volumes": storage})
         tool(BASE, "create")
         tool(BASE, "seed")

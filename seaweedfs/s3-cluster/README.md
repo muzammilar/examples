@@ -13,7 +13,8 @@ trial does not update those performance numbers.
 4. `make down` — delete the workload bucket and objects; keep infrastructure running.
 5. `make docker-down` — remove owned containers, volumes, network and client image.
 
-Requires Docker Compose and Python 3.11+. Use a Docker VM with at least 20 GiB RAM
+Requires Docker Compose, Python 3.11+ and Rust 1.98+ for the host checker. Use
+a Docker VM with at least 20 GiB RAM
 and 12 GiB free disk for this example alone. Fixture credentials are scoped to a
 local private Docker network; production TLS, secret management and redundant
 gateways are deployment work. No host block devices or privileged containers.
@@ -332,6 +333,27 @@ journals before publishing. Offline replay matched **51 phase windows** in
 **10 cases**, including **8,433 write ACKs**, **4 ambiguous writes** and
 **15,357 successful GETs**. Python still owns the cumulative history, workload
 lifecycle and independent readback. A fresh Compose fault run remains unrun.
+
+The Rust topology checker binds the complete 22-role Compose roster to this
+checkout and project. It checks fixture volume creation times against the exact
+`/data` mounts, including the six anonymous mounts on the filers and S3
+gateways. Setup applies `fs.configure` after these checks. The controller uses
+the full container ID for SIGKILL and saves the raw stopped inspection first.
+Exit 137 must belong to the original process and be free of an OOM flag. Disk
+replacement requires the old container to leave the
+runtime listing, the other 21 members to retain their identities and only the
+selected named volume to gain a new creation time. Full-stack reopen requires
+the same containers and mounts, with each process restarted after its saved stop.
+[Docker SIGKILL behavior](https://docs.docker.com/reference/cli/docker/container/kill/)
+
+Offline replay matched **23** complete inventories, **10** stopped receipts,
+**9** survivor observations, **7** process reopens, **2** disk replacements and
+**1** full-stack reopen. The **80** original file hashes, including the failed
+case, stayed unchanged. The bulk volume-inspect envelopes and post-removal
+container listings were reconstructed from saved mount and fixture evidence.
+The two selected named-volume inspection rows and replacement birth maps are
+original. Run `make check-report-native` for the offline controls. No fresh
+Compose fault or restart ran for this migration.
 
 ## Previous recovery measurements (2026-11-15)
 

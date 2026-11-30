@@ -112,14 +112,8 @@ def main():
                     "Held request does not identify an incomplete body at the owned endpoint"
                 )
             c.phase(case, "injection")
-            c.compose("kill", "-s", "SIGKILL", "s3api0")
             injected = True
-            stopped = json.loads(c.run(["docker", "inspect", before["s3api0"]["Id"]]))[
-                0
-            ]
-            if stopped["State"]["Running"] or stopped["State"]["ExitCode"] != 137:
-                raise RuntimeError("Target did not die with exit 137")
-            c.save(case / "stopped.json", stopped)
+            stopped = c.stop_target(case, before, "s3api0")
             c.phase(case, "outage")
             time.sleep(3)
             c.save(case / "release-request", {})
@@ -143,7 +137,9 @@ def main():
                 raise RuntimeError(
                     "Multipart application failed; inspect multipart.log"
                 )
-            c.check_survivors(before, c.inventory(), "s3api0")
+            c.topology(
+                "recovered", before=before, after=c.inventory(), target="s3api0", stopped=stopped
+            )
             old = (
                 json.loads((case / "fault-history.json").read_text())
                 if (case / "fault-history.json").exists()
@@ -196,7 +192,7 @@ def main():
                 "target": "s3api0",
                 "live_prefix": {"bounded_ack_prefix": True},
                 "ready_seconds": ready_seconds,
-                "survivors_unchanged": len(c.SERVICES) - 1,
+                "survivors_unchanged": len(before) - 1,
                 "live_prefix_recovery": json.loads(
                     (prefix / "physical-recovery.json").read_text()
                 ),

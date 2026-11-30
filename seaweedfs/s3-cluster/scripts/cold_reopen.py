@@ -22,22 +22,13 @@ def main():
     started = time.monotonic()
     try:
         stopped = True
-        c.compose("stop", "--timeout", "30", *sorted(c.SERVICES), timeout=180)
+        c.compose("stop", "--timeout", "30", *sorted(before), timeout=180)
         offline = c.inventory()
-        if any(v["State"]["Running"] for v in offline.values()):
-            raise RuntimeError("full shutdown did not stop every owned process")
+        c.topology("offline", before=before, offline=offline)
         c.save(case / "offline.json", offline)
         c.compose("up", "-d", "--wait", "--wait-timeout", "300", timeout=360)
         after = c.fixture_check()
-        for name in c.SERVICES:
-            if (
-                after[name]["Id"] != before[name]["Id"]
-                or after[name]["State"]["StartedAt"]
-                == before[name]["State"]["StartedAt"]
-            ):
-                raise RuntimeError(
-                    "expected retained container with a restarted process: " + name
-                )
+        c.topology("reopened", before=before, offline=offline, after=after)
         c.verify(c.BASE)
         c.save(case / "after.json", after)
         for name in [
@@ -57,7 +48,7 @@ def main():
             {
                 "passed": success,
                 "seconds": time.monotonic() - started,
-                "retained_containers": len(c.SERVICES),
+                "retained_containers": len(before),
                 "scope": "full shutdown; no workload or availability claim",
             },
         )

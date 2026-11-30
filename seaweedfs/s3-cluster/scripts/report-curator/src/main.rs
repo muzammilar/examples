@@ -3,6 +3,7 @@ mod fault;
 mod metadata;
 mod placement;
 mod resources;
+mod topology;
 
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -225,16 +226,19 @@ fn run() -> io::Result<()> {
         [mode]
             if mode == "metadata-revision"
                 || mode == "metadata-proof"
-                || mode == "fault-target" =>
+                || mode == "fault-target"
+                || mode == "topology" =>
         {
             const LIMIT: u64 = 4 * 1024 * 1024;
             let mut input = Vec::new();
             io::stdin().lock().take(LIMIT + 1).read_to_end(&mut input)?;
             if input.len() as u64 > LIMIT {
-                return Err(invalid("Metadata evidence exceeds 4 MiB"));
+                return Err(invalid("Runtime evidence exceeds 4 MiB"));
             }
             let request = serde_json::from_slice(&input).map_err(io::Error::other)?;
-            if mode == "fault-target" {
+            if mode == "topology" {
+                topology::evaluate(request)?
+            } else if mode == "fault-target" {
                 placement::target(request)?
             } else if mode == "metadata-revision" {
                 metadata::revision(request)?
@@ -247,7 +251,7 @@ fn run() -> io::Result<()> {
         [mode, path] if mode == "fault-observations" => fault::observations(Path::new(path))?,
         _ => {
             return Err(invalid(
-                "Usage: seaweedfs-saved-report RESULTS_DIR | resources WINDOW | fault-observations CASE_DIR | fault-target | metadata-revision | metadata-proof",
+                "Usage: seaweedfs-saved-report RESULTS_DIR | resources WINDOW | fault-observations CASE_DIR | fault-target | metadata-revision | metadata-proof | topology",
             ));
         }
     };
