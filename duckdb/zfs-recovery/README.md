@@ -74,6 +74,30 @@ deliberately left out of the final snapshot survived on the old primary and were
 absent on standby. Archive replay checked 1,034,000 rows across four exports.
 [Two-guest pilot, resource measurements and limits](reports/NATIVE_VM_TWO_GUEST_RECOVERY.json)
 
+### Packaged C++ boot profile
+
+Set the Compose files in the same shell used for every lifecycle command.
+
+```sh
+export COMPOSE_FILE="$PWD/docker-compose.yml:$PWD/vm-boot/compose.native.yml"
+export COMPOSE_DISABLE_ENV_FILE=1
+```
+
+`make docker-up` builds the pinned ARM64 supervisor and runs its four CTests,
+then packages its runtime closure and checks the executable SHA-256. Both
+guests use the compiled supervisor and a 25-second stop timeout. The workload
+services still use the existing Python entry points. An existing guest with
+a different boot entry point blocks setup before keys, image builds or VM
+recreation. Start a fresh guarded lifecycle when changing profiles.
+
+The packaged run preserved all 200,000 disk-test acknowledgements and all
+310,000 crash-test appends. Standby recovered 150,000 replicated rows and
+accepted 20,000 new rows. The 8,000 acknowledged writes omitted from the last
+snapshot survived on the former primary. Archive replay checked 1,038,000
+rows across four exports. The first standby setup failed at pool creation.
+Normal setup retry passed on the same VM containers and disks, and a separate
+retained setup passed before testing. [Packaged recovery evidence](reports/NATIVE_VM_PACKAGED_RECOVERY.json)
+
 ## Topology and ownership
 
 ```text

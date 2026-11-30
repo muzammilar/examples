@@ -1,4 +1,21 @@
-FROM ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289
+FROM nixos/nix:2.34.9-arm64@sha256:70f0c963e96e9ea584c0bc29584c6daacd0d1f762a2e36a00bab5a8ddb146aff AS boot-builder
+COPY vm-boot /source/vm-boot
+COPY host-control /source/host-control
+COPY recovery-audit /source/recovery-audit
+RUN set -eu; \
+    output=$(nix-build /source/vm-boot/linux-build.nix --no-out-link \
+        --option sandbox false --max-jobs 1 --option cores 1); \
+    mkdir -p /runtime/nix/store /runtime/opt/lab; \
+    closure=/runtime/opt/lab/native-boot-closure.txt; \
+    nix-store --query --requisites "$output" > "$closure"; \
+    while IFS= read -r path; do \
+        case "$path" in /nix/store/*) cp -a "$path" /runtime/nix/store/ ;; *) exit 1 ;; esac; \
+    done < "$closure"; \
+    ln -s "$output/bin/ducklab-vm-boot" /runtime/opt/lab/ducklab-vm-boot; \
+    sha256sum "$output/bin/ducklab-vm-boot" > /runtime/opt/lab/native-boot.sha256; \
+    nix-store --gc
+
+FROM ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289 AS python-runtime
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     qemu-system-arm qemu-efi-aarch64 qemu-utils cloud-image-utils openssh-client \
@@ -24,3 +41,11 @@ RUN printf '%s  %s\n' \
 COPY vm/boot.py /opt/lab/boot.py
 COPY app /opt/lab/app
 ENTRYPOINT ["python3", "/opt/lab/boot.py"]
+
+FROM python-runtime AS native-runtime
+COPY --from=boot-builder /runtime/ /
+RUN sha256sum --check /opt/lab/native-boot.sha256 \
+ && NODE=ducklab-primary DISK_GIB=8 /opt/lab/ducklab-vm-boot --plan > /dev/null
+ENTRYPOINT ["/opt/lab/ducklab-vm-boot", "--run"]
+
+FROM python-runtime AS default

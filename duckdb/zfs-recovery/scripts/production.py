@@ -42,6 +42,35 @@ def inspect(name):
     return value
 
 
+def boot_profile_check():
+    compose = json.loads(run(COMPOSE + ["config", "--format", "json"]))
+    if compose["name"] != PROJECT:
+        raise RuntimeError("expected this example's Compose project")
+    legacy = ["python3", "/opt/lab/boot.py"]
+    native = ["/opt/lab/ducklab-vm-boot", "--run"]
+    stages = {"default": legacy, "python-runtime": legacy, "native-runtime": native}
+    expected = {}
+    for role in ("primary", "standby"):
+        service = compose["services"][role]
+        entrypoint = service.get("entrypoint")
+        if entrypoint is None:
+            entrypoint = stages.get(service["build"].get("target") or "default")
+        if entrypoint not in (legacy, native):
+            raise RuntimeError("unrecognized VM boot entrypoint for " + role)
+        expected[role] = entrypoint
+    if expected["primary"] != expected["standby"]:
+        raise RuntimeError("both guests must use the same selected boot profile")
+    owners = run(COMPOSE + ["ps", "--all", "--quiet", "primary", "standby"]).split()
+    for identity in owners:
+        config = inspect(identity)["Config"]
+        role = config["Labels"]["com.docker.compose.service"]
+        if role not in expected or config.get("Entrypoint") != expected[role]:
+            raise RuntimeError(
+                "existing guest belongs to a different boot profile. "
+                "Preserve its disks and use an explicit handoff."
+            )
+
+
 def state(value):
     return {
         "id": value["Id"],
@@ -270,6 +299,14 @@ def source_hashes():
         ROOT / "docker-compose.yml",
         ROOT / "vm/Dockerfile",
         ROOT / "vm/boot.py",
+        ROOT / "vm-boot/compose.native.yml",
+        ROOT / "vm-boot/linux-build.nix",
+        *(
+            path
+            for directory in ("vm-boot", "host-control")
+            for path in (ROOT / directory).iterdir()
+            if path.name == "CMakeLists.txt" or path.suffix in {".cpp", ".hpp"}
+        ),
         ROOT / ".dockerignore",
         ROOT / "config/live-contract.json",
     ]
@@ -1261,6 +1298,7 @@ if __name__ == "__main__":
         "action",
         choices=(
             "crash",
+            "boot-profile-check",
             "register-fixture",
             "retire-failed-suite",
             "full-test",
@@ -1273,7 +1311,9 @@ if __name__ == "__main__":
     )
     parser.add_argument("case", nargs="?", type=Path)
     args = parser.parse_args()
-    if args.action == "crash":
+    if args.action == "boot-profile-check":
+        boot_profile_check()
+    elif args.action == "crash":
         crash()
     elif args.action == "register-fixture":
         register_fixture()

@@ -1,0 +1,12 @@
+services:
+  primary:
+    build:
+      target: native-runtime
+    stop_grace_period: 25s
+  standby:
+    build:
+      target: native-runtime
+    stop_grace_period: 25s
+networks:
+  default:
+    internal: true

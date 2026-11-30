@@ -23,19 +23,23 @@ export LIVE_BATCH_ROWS LIVE_WRITE_DELAY_S
 RUN := $(COMPOSE) run --rm --name duckdb-zfs-recovery-controller controller
 .NOTPARALLEL:
 .PHONY: docker-up up test disk-test crash-test replica-test benchmark status cli down docker-down keys check-controls test-production report-production verify-archives check-native-export check-native-fencing retire-failed-suite
+.PHONY: boot-profile-check
 keys:
 	@mkdir -p state/ssh "$(RESULTS_DIR)"
 	@test -f state/ssh/id_ed25519 || ssh-keygen -q -t ed25519 -N '' -f state/ssh/id_ed25519
 
-docker-up: keys
+boot-profile-check:
+	python3 scripts/production.py boot-profile-check
+
+docker-up: boot-profile-check keys
 	$(COMPOSE) build primary
 	$(COMPOSE) up -d --wait primary standby
 
-up:
+up: boot-profile-check
 	@mkdir -p "$(RESULTS_DIR)"
 	$(RUN) up
 
-test: check-controls check-native-export check-native-fencing
+test: boot-profile-check check-controls check-native-export check-native-fencing
 	python3 scripts/production.py full-test
 
 verify-archives:
@@ -70,7 +74,7 @@ report-production:
 	@test -n "$(LIVE_CASE)" || { echo 'Set LIVE_CASE=results/<run>/live/<case>'; exit 1; }
 	python3 scripts/production.py report "$(LIVE_CASE)"
 
-replica-test:
+replica-test: boot-profile-check
 	@mkdir -p "$(RESULTS_DIR)"
 	python3 scripts/production.py register-fixture
 	$(COMPOSE) up -d --wait standby

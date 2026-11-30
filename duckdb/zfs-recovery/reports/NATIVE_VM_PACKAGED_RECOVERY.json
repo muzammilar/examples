@@ -1,0 +1,294 @@
+{
+  "passed": true,
+  "scope": "Packaged ARM64 C++ VM supervisor with the existing Python guest application/control services. Local functional coverage on one Docker VM with QEMU software emulation.",
+  "raw_run": "results/native-packaged-20261129",
+  "image": {
+    "id": "sha256:980d89d82a128ded0e14effdc2590c8e9918a39f57b1033aafc141b68ab4b452",
+    "platform": "linux",
+    "architecture": "arm64",
+    "entrypoint": [
+      "/opt/lab/ducklab-vm-boot",
+      "--run"
+    ]
+  },
+  "binary_sha256": "fa247cbc2e2939ef8724b64b5d45a3bd3db2f509164a20603756859fc9052764",
+  "build_derivations": [
+    "/nix/store/4ig0xi0b9jajf0ccna82h06vr11r340c-ducklab-vm-boot-0.1.0.drv"
+  ],
+  "runtime_closure_paths": [
+    "/nix/store/bylbi6s4mq0gxrw4fwawbhw3ffzhpllf-gcc-16.2.0-libgcc",
+    "/nix/store/d3xvwgga6f7mchrbvc77g3gap2yw1pd4-libunistring-1.4.2",
+    "/nix/store/ficwc08a9q1rigvr4jv9l3xsvmx3yfqn-xgcc-16.2.0-libgcc",
+    "/nix/store/gxljc46qyjqzvhrnf5wk5ypyg73qv84n-libidn2-2.3.8",
+    "/nix/store/hx9wvdx2l59iahwf9nmrx7rwkm6cymgs-glibc-2.44-25",
+    "/nix/store/db07pw9avlwysb3v68cfp9cijg2mmfns-openssl-3.5.8",
+    "/nix/store/na9inwswsrgxxqpqrz3ms78qn7pyxg44-gcc-16.2.0-lib",
+    "/nix/store/g8n2d5bya3rb6mawhkn8zv9h0kr67db8-ducklab-vm-boot-0.1.0"
+  ],
+  "effective_compose_sha256": "ecf633fd4ad4c6ef49b703a5d4cb92770944f6c83561f4ba73f5c322f69362ce",
+  "container_budget_each": {
+    "cpu_cores": 2,
+    "memory_bytes": 3221225472
+  },
+  "internal_network": true,
+  "guest_ssh_key_validation_exit_codes": {
+    "primary": 0,
+    "standby": 0
+  },
+  "linux_ctest_controls_passed": 4,
+  "fixture": {
+    "rows": 200000,
+    "batch_rows": 2000,
+    "clients": 4,
+    "device_gib": 8
+  },
+  "setup": {
+    "initial_exit": 2,
+    "initial_error": "Standby zpool create reported one or more devices unavailable. Both block devices and partition links were present during inspection, and no pool was imported.",
+    "retry_exit": 0,
+    "retained_setup_preserved_guest_ids": true,
+    "inactive_profile_refused": true
+  },
+  "suite_steps": [
+    {
+      "target": "disk-test",
+      "wall_ns": 107130462041,
+      "exit_code": 0
+    },
+    {
+      "target": "crash-test",
+      "wall_ns": 410208732875,
+      "exit_code": 0
+    },
+    {
+      "target": "replica-test",
+      "wall_ns": 420201729625,
+      "exit_code": 0
+    },
+    {
+      "target": "verify-archives",
+      "wall_ns": 365085247083,
+      "exit_code": 0
+    }
+  ],
+  "legacy_handoff": {
+    "native_refusal_exit": 1,
+    "legacy_qmp_exit": 0,
+    "native_qmp_exit": 0,
+    "retained_disk_identities": 4,
+    "network": "none"
+  },
+  "mirror_replacement": {
+    "replacement_seconds": 10.30199158799951,
+    "scrub_seconds": 7.9207620460001635,
+    "acknowledged_at_fault": 24000,
+    "additional_acknowledged_while_degraded": 4000,
+    "verified_rows": 200000,
+    "missing_acknowledgements": 0
+  },
+  "retained_disk_crash": {
+    "rows_verified": 510000,
+    "seed_rows_verified": 200000,
+    "acknowledged_rows": 310000,
+    "acknowledged_missing": 0,
+    "wrong_duplicate_partial_or_unexpected_rows": 0,
+    "applied_unacknowledged_batches": 0,
+    "successful_reads_verified": 174,
+    "gzip1": {
+      "compressed_bytes": 23923606,
+      "ratio": 2.0437528941080205,
+      "wall_ns": 340825292,
+      "cpu_ns": 328158111,
+      "scope": "Off-path exported CSV gzip1, including file reads. Not engine or ZFS compression."
+    },
+    "availability": {
+      "writer": {
+        "first_success_after_vm_restart_seconds_since_fault": 277.250844834,
+        "longest_observed_success_completion_gap_seconds": 277.385791293,
+        "outage_attempts": 776,
+        "outage_failed_or_ambiguous": 776
+      },
+      "reader": {
+        "first_success_after_vm_restart_seconds_since_fault": 277.060345417,
+        "longest_observed_success_completion_gap_seconds": 277.176751834,
+        "outage_attempts": 417,
+        "outage_failed_or_ambiguous": 417
+      },
+      "scope": "Operation completion gaps include pacing, request duration and client reconnection; not exact server downtime or election time. First success is after guest restart, while native service recovery is observed. Actor monotonic clocks share the Docker VM kernel, not the host or guest kernel."
+    },
+    "settled_zfs": {
+      "used_bytes": 33308672,
+      "logical_used_bytes": 45928960,
+      "compression": "lz4",
+      "compression_ratio": 1.38
+    }
+  },
+  "promotion": {
+    "replicated_rows": 150000,
+    "missing_acknowledgements_by_phase": {
+      "seed": 0,
+      "live": 0,
+      "fault": 8000
+    },
+    "standby_rows_after_new_writes": 170000,
+    "interrupted_replication": {
+      "bytes": 65536,
+      "seconds": 3.5240177509986097,
+      "interrupted": true
+    },
+    "resumed_replication": {
+      "bytes": 2374184,
+      "seconds": 3.88203921099921,
+      "interrupted": false
+    },
+    "first_recovered_write_seconds": 28.882270803995198
+  },
+  "archive": {
+    "rows_verified_by_export": {
+      "crash": 510000,
+      "disk": 200000,
+      "fenced_primary_source": 158000,
+      "promoted_standby": 170000
+    },
+    "total_row_checks": 1038000,
+    "witness_count": 47,
+    "csv_count": 4,
+    "checker_source_sha256": "83f4c35b39bb817d4d2ecbb6b082f6ad533664a173050a3b80a510ed324e39fa"
+  },
+  "resources": {
+    "primary": {
+      "observed_cpu_core_seconds": 1610.072856,
+      "observed_cpu_percent_one_core_100": 127.39659298449708,
+      "memory_sampled_max_bytes": 2466054144,
+      "storage_peak_allocated_bytes": 617103360,
+      "block_io_by_device_counter": {
+        "254:0:rbytes": {
+          "observed_delta": 631195648,
+          "observed_seconds": 1263.8272486579986,
+          "per_second": 499431.90311036445
+        },
+        "254:0:wbytes": {
+          "observed_delta": 609172480,
+          "observed_seconds": 1263.8272486579986,
+          "per_second": 482006.1291184004
+        },
+        "254:0:rios": {
+          "observed_delta": 23010,
+          "observed_seconds": 1263.8272486579986,
+          "per_second": 18.20660222703165
+        },
+        "254:0:wios": {
+          "observed_delta": 33916,
+          "observed_seconds": 1263.8272486579986,
+          "per_second": 26.835946159583028
+        },
+        "254:0:dbytes": {
+          "observed_delta": 0,
+          "observed_seconds": 1263.8272486579986,
+          "per_second": 0.0
+        },
+        "254:0:dios": {
+          "observed_delta": 0,
+          "observed_seconds": 1263.8272486579986,
+          "per_second": 0.0
+        }
+      }
+    },
+    "standby": {
+      "observed_cpu_core_seconds": 867.307104,
+      "observed_cpu_percent_one_core_100": 96.30737117835494,
+      "memory_sampled_max_bytes": 2380394496,
+      "storage_peak_allocated_bytes": 384593920,
+      "block_io_by_device_counter": {
+        "254:0:rbytes": {
+          "observed_delta": 310411776,
+          "observed_seconds": 900.5614974100002,
+          "per_second": 344686.9279807532
+        },
+        "254:0:wbytes": {
+          "observed_delta": 123847680,
+          "observed_seconds": 900.5614974100002,
+          "per_second": 137522.73482286755
+        },
+        "254:0:rios": {
+          "observed_delta": 11146,
+          "observed_seconds": 900.5614974100002,
+          "per_second": 12.37672278023845
+        },
+        "254:0:wios": {
+          "observed_delta": 15650,
+          "observed_seconds": 900.5614974100002,
+          "per_second": 17.378046968484814
+        },
+        "254:0:dbytes": {
+          "observed_delta": 0,
+          "observed_seconds": 900.5614974100002,
+          "per_second": 0.0
+        },
+        "254:0:dios": {
+          "observed_delta": 0,
+          "observed_seconds": 900.5614974100002,
+          "per_second": 0.0
+        }
+      }
+    },
+    "controller": {
+      "observed_cpu_core_seconds": 249.290668,
+      "observed_cpu_percent_one_core_100": 29.50989274363663,
+      "memory_sampled_max_bytes": 281341952,
+      "storage_peak_allocated_bytes": 0,
+      "block_io_by_device_counter": {
+        "254:0:rbytes": {
+          "observed_delta": 4096,
+          "observed_seconds": 326.3900369000001,
+          "per_second": 12.549402668363125
+        },
+        "254:0:wbytes": {
+          "observed_delta": 0,
+          "observed_seconds": 326.3900369000001,
+          "per_second": 0.0
+        },
+        "254:0:rios": {
+          "observed_delta": 1,
+          "observed_seconds": 326.3900369000001,
+          "per_second": 0.003063819010830841
+        },
+        "254:0:wios": {
+          "observed_delta": 0,
+          "observed_seconds": 326.3900369000001,
+          "per_second": 0.0
+        },
+        "254:0:dbytes": {
+          "observed_delta": 0,
+          "observed_seconds": 326.3900369000001,
+          "per_second": 0.0
+        },
+        "254:0:dios": {
+          "observed_delta": 0,
+          "observed_seconds": 326.3900369000001,
+          "per_second": 0.0
+        }
+      }
+    }
+  },
+  "resource_scope": "Native Docker cgroup counters including QEMU/guest work and charged file cache. Approximately1s plus sequential docker-exec overhead; actual sample timestamps retained. Reset/initial/final partial CPU/IO intervals excluded. Disk logical sparse capacity is different from allocated bytes. Per-device bytes/operation counters cannot be summed across stacked layers. Physical disk latency/queue depth unavailable. Network and per-phase raw samples retained. Functional co-tenancy is allowed; no capacity ranking.",
+  "cleanup": {
+    "post_promotion_setup_refused": true,
+    "archive_replay_and_guard_passed": true,
+    "quack_services_stopped": 2,
+    "owned_containers_volumes_network_image_and_keys_absent": true
+  },
+  "raw_sha256": {
+    "suite": "3c40d87cfc83ae81d32b32d2167b8f47427377fb6f1081c88cf90214c6aabc25",
+    "suite_config": "078c96fe0342c86ad04418afec9eeb57bd6271a6af9b5f0ace9deaf90db15717",
+    "disk": "e2880e62832664f935ddaefe8bb06a2a46daec264255c0cc8a2795d156848881",
+    "crash": "60bd8968347d4411e38322b6332bba98901cce5688f4eb8c10e23b9e8570c4f0",
+    "promotion": "8fab594fd7b2b7f18642c33826a7564c6e721b45690898a4bcdbb6f96e02b69c",
+    "archive": "6e7f58d0ddf3bd834c030166f05845cc737f61c851babb582505085396fc3157",
+    "resources": "feb9e962e27142c0215d03d45968826f43c896589ec1c821b8c0bd057aee2fe0",
+    "primary_boot_receipts_tar": "575337466fd132eb93b2c88e9db8268edba6b80d4e8cb5cf377d9f3502d41763",
+    "standby_boot_receipts_tar": "e0e3574e49d06e90049a30748e3c4bb6949d6307069f74e98f2701e3675779c4",
+    "initial_setup_log": "00ad701e85065aac8bb61fdfc8ed7428ec1a5b09da94b0988158ed08a46e46f9"
+  },
+  "limits": "The virtual guests share a physical host. The native handoff exercises the VM image locks and retained disks, not database migration between hosts. All timings are diagnostic."
+}

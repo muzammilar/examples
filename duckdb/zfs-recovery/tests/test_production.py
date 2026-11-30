@@ -46,6 +46,56 @@ class FixtureDirectoryTests(unittest.TestCase):
                 self.assertEqual(list(outside.iterdir()), [])
 
 
+class BootProfileTests(unittest.TestCase):
+    legacy = ["python3", "/opt/lab/boot.py"]
+    native = ["/opt/lab/ducklab-vm-boot", "--run"]
+
+    def test_selected_profile_requires_matching_existing_owners(self):
+        for target, expected in (
+            ("default", self.legacy),
+            ("native-runtime", self.native),
+        ):
+            compose = {
+                "name": production.PROJECT,
+                "services": {
+                    role: {"build": {"target": target}}
+                    for role in ("primary", "standby")
+                },
+            }
+            for actual in (self.legacy, self.native):
+                with self.subTest(target=target, actual=actual):
+                    config = {
+                        "Entrypoint": actual,
+                        "Labels": {"com.docker.compose.service": "primary"},
+                    }
+                    with (
+                        patch.object(
+                            production, "run", side_effect=[json.dumps(compose), "id"]
+                        ),
+                        patch.object(
+                            production, "inspect", return_value={"Config": config}
+                        ),
+                    ):
+                        if expected == actual:
+                            production.boot_profile_check()
+                        else:
+                            with self.assertRaisesRegex(RuntimeError, "explicit handoff"):
+                                production.boot_profile_check()
+
+    def test_inconsistent_profile_fails_before_inspecting_owners(self):
+        compose = {
+            "name": production.PROJECT,
+            "services": {
+                "primary": {"build": {"target": "native-runtime"}},
+                "standby": {"build": {"target": "python-runtime"}},
+            },
+        }
+        with patch.object(production, "run", return_value=json.dumps(compose)) as run:
+            with self.assertRaisesRegex(RuntimeError, "same selected boot profile"):
+                production.boot_profile_check()
+            run.assert_called_once()
+
+
 class ResourceTests(unittest.TestCase):
     def test_counter_rates_and_generation_reset_are_measured_separately(self):
         with fixture_directory() as directory:
