@@ -38,7 +38,14 @@ class NativeTests(unittest.TestCase):
                 }
                 for p in range(6)
             ],
-            "identities": {str(i): {"ready": True} for i in range(6)},
+            "identities": {
+                f"kafka-{role}-{first + index}": {
+                    "ready": True,
+                    "node": f"kafka-strimzi-jbod-worker{number}",
+                }
+                for role, first in (("controllers", 0), ("brokers", 3))
+                for index, number in enumerate(("", "2", "3"))
+            },
             "quorum": 'LeaderId: 0\nCurrentVoters: [{"id":0},{"id":1},{"id":2}]\nMaxFollowerLag: 0',
             "log_dirs": {
                 "brokers": [
@@ -46,6 +53,7 @@ class NativeTests(unittest.TestCase):
                         "broker": b,
                         "logDirs": [
                             {
+                                "logDir": f"/var/lib/kafka/data-0/kafka-log{b}",
                                 "error": None,
                                 "partitions": [
                                     {
@@ -82,6 +90,46 @@ class NativeTests(unittest.TestCase):
         broken = copy.deepcopy(snapshot)
         broken["partitions"].pop()
         self.assertFalse(control.healthy(broken))
+
+        broken = copy.deepcopy(snapshot)
+        broken["partitions"].append(broken["partitions"][0])
+        self.assertFalse(control.healthy(broken))
+        broken = copy.deepcopy(snapshot)
+        brokers = broken["log_dirs"]["brokers"]
+        brokers.append(brokers[0])
+        self.assertFalse(control.healthy(broken))
+        broken = copy.deepcopy(snapshot)
+        directories = broken["log_dirs"]["brokers"][0]["logDirs"]
+        directories.append(directories[0])
+        self.assertFalse(control.healthy(broken))
+
+        broken = copy.deepcopy(snapshot)
+        broken["identities"]["kafka-brokers-4"]["node"] = (
+            broken["identities"]["kafka-brokers-3"]["node"]
+        )
+        self.assertFalse(control.healthy(broken))
+        broken = copy.deepcopy(snapshot)
+        broken["quorum"] += "\nLeaderId: 1"
+        self.assertFalse(control.healthy(broken))
+        broken = copy.deepcopy(snapshot)
+        broken["quorum"] = (
+            'LeaderId: 0\nCurrentVoters: {"a":{"id":0},"b":{"id":1},"c":{"id":2}}'
+            '\nMaxFollowerLag: 0'
+        )
+        self.assertFalse(control.healthy(broken))
+
+        broken = copy.deepcopy(snapshot)
+        broken["partitions"] = dict(enumerate(broken["partitions"]))
+        self.assertFalse(control.healthy(broken))
+        broken = copy.deepcopy(snapshot)
+        broken["log_dirs"]["brokers"] = dict(enumerate(broken["log_dirs"]["brokers"]))
+        self.assertFalse(control.healthy(broken))
+
+        for broker in snapshot["log_dirs"]["brokers"]:
+            broker["logDirs"][0]["partitions"].append(
+                {"partition": "orders-x-other-0", "offsetLag": 1, "isFuture": True}
+            )
+        self.assertTrue(control.healthy(snapshot))
 
 
 class LiveWitnessTests(unittest.TestCase):

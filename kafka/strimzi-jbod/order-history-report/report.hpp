@@ -10,6 +10,8 @@ nlohmann::json native_partitions(const std::string &text);
 nlohmann::json native_embedded_json(const std::string &text);
 bool native_healthy(const nlohmann::json &snapshot,
                     const nlohmann::json &topics, const std::string &cluster);
+bool jbod_healthy(const nlohmann::json &snapshot, const nlohmann::json &topics,
+                  const std::string &cluster);
 nlohmann::json reconcile(const std::filesystem::path &root,
                          const nlohmann::json &plan,
                          const nlohmann::json &phases, bool replication);

@@ -351,3 +351,13 @@ The native reporter exactly reproduced the saved same-log result from the
 Connect source journal, including **1,001,024 acknowledged orders** and zero
 observed ACK loss. This reporter check used retained journals. A fresh Strimzi
 cluster and live chaos run were not started for the language migration.
+
+The same C++ reporter now parses native topic and log-directory responses and
+checks JBOD recovery before disk removal or teardown. It requires three
+controllers and three brokers spread by role across the lab's three workers,
+one healthy copy of each owned partition per broker and a caught-up controller
+quorum. Archived replay matched 65 native snapshots (64 healthy and one
+unhealthy) and their topic descriptions with unchanged inputs. The shared
+MirrorMaker evaluator also matched all 30 retained topology verdicts and 138
+CLI parser results. Live topology and fault validation for this port remains
+unrun.

@@ -101,7 +101,7 @@ disk-approve:
 	$(KUBECTL) wait kafkarebalance/$(REBALANCE) --for=condition=Ready --timeout=20m
 	$(KUBECTL) get kafkarebalance $(REBALANCE) -o yaml
 
-disk-remove-finish:
+disk-remove-finish: check-order-history-report
 	$(CONTROL) remove-added-disks
 
 status:
@@ -113,7 +113,7 @@ logs:
 cli:
 	$(CLUSTER) assert-owned
 	$(KUBECTL) exec -it kafka-brokers-3 -c kafka -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-kafka-bootstrap:9092 --list
-down:
+down: check-order-history-report
 	$(CONTROL) down
 kind-down:
 	$(CONTROL) kind-down

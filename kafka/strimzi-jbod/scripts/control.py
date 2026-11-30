@@ -19,33 +19,11 @@ BOOTSTRAP = "kafka-kafka-bootstrap:9092"
 
 
 def partitions(text):
-    rows = []
-    for line in text.splitlines():
-        fields = dict(
-            re.findall(r"(Topic|Partition|Leader|Replicas|Isr):\s*(\S+)", line)
-        )
-        if "Partition" in fields:
-            rows.append(
-                {
-                    "topic": fields["Topic"],
-                    "partition": int(fields["Partition"]),
-                    "leader": int(fields["Leader"]),
-                    "replicas": [int(x) for x in fields["Replicas"].split(",")],
-                    "isr": [int(x) for x in fields.get("Isr", "").split(",") if x],
-                }
-            )
-    if not rows:
-        raise ValueError("native topic description contains no partitions")
-    if len({(r["topic"], r["partition"]) for r in rows}) != len(rows):
-        raise ValueError("duplicate native partitions")
-    return rows
+    return report.native_topology("partitions", text=text)
 
 
 def embedded_json(text):
-    for line in text.splitlines():
-        if line.startswith("{"):
-            return json.loads(line)
-    raise ValueError("missing native JSON response")
+    return report.native_topology("embedded-json", text=text)
 
 
 def identities(require_complete=True):
@@ -136,45 +114,8 @@ def native():
 def healthy(snapshot):
     if snapshot.get("transitional"):
         return False
-    rows = snapshot["partitions"]
-    expected = set(topics())
-    if {(r["topic"], r["partition"]) for r in rows} != {
-        (t, p) for t in expected for p in range(6)
-    }:
-        return False
-    if any(
-        set(r["replicas"]) != {3, 4, 5}
-        or set(r["isr"]) != {3, 4, 5}
-        or r["leader"] not in {3, 4, 5}
-        for r in rows
-    ):
-        return False
-    if not all(s["ready"] for s in snapshot["identities"].values()):
-        return False
-    brokers = snapshot["log_dirs"]["brokers"]
-    if {b["broker"] for b in brokers} != {3, 4, 5}:
-        return False
-    for broker in brokers:
-        found = set()
-        for directory in broker["logDirs"]:
-            if directory["error"] is not None:
-                return False
-            for p in directory["partitions"]:
-                if any(p["partition"].startswith(t + "-") for t in expected):
-                    if p["offsetLag"] != 0 or p.get("isFuture", False):
-                        return False
-                    found.add(p["partition"])
-        if found != {t + "-" + str(p) for t in expected for p in range(6)}:
-            return False
-    quorum = snapshot["quorum"]
-    voters = re.search(r"^CurrentVoters:\s*(.+)$", quorum, re.MULTILINE)
-    lag = re.search(r"^MaxFollowerLag:\s*(\d+)$", quorum, re.MULTILINE)
-    return (
-        bool(re.search(r"LeaderId:\s*[012]\b", quorum))
-        and bool(voters)
-        and {v["id"] for v in json.loads(voters[1])} == {0, 1, 2}
-        and bool(lag)
-        and int(lag[1]) == 0
+    return report.native_topology(
+        "jbod-healthy", snapshot=snapshot, topics=topics(), cluster=lab.CLUSTER
     )
 
 

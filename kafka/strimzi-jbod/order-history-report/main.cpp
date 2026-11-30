@@ -48,6 +48,10 @@ int main(int argc, char **argv) {
         result =
             orders::native_healthy(request.at("snapshot"), request.at("topics"),
                                    request.at("cluster").get<std::string>());
+      else if (mode == "jbod-healthy")
+        result =
+            orders::jbod_healthy(request.at("snapshot"), request.at("topics"),
+                                 request.at("cluster").get<std::string>());
       else if (mode == "partitions")
         result =
             orders::native_partitions(request.at("text").get<std::string>());

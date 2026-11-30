@@ -66,6 +66,71 @@ std::string field(const std::string &text, const std::string &name) {
   return (*begin)[1].str();
 }
 
+const std::set<std::int64_t> brokers{3, 4, 5};
+
+bool full_replication(const json &row) {
+  return exact_numbers(row.at("replicas"), brokers) &&
+         exact_numbers(row.at("isr"), brokers) &&
+         brokers.contains(integer(row.at("leader")));
+}
+
+bool healthy_quorum(const std::string &quorum) {
+  if (field(quorum, "MaxFollowerLag") != "0")
+    return false;
+  const auto leader = field(quorum, "LeaderId");
+  if (leader != "0" && leader != "1" && leader != "2")
+    return false;
+  const auto voter_text = field(quorum, "CurrentVoters");
+  if (voter_text.empty())
+    return false;
+  const auto voters = json::parse(voter_text);
+  if (!voters.is_array())
+    return false;
+  json voter_ids = json::array();
+  for (const auto &voter : voters)
+    voter_ids.push_back(voter.at("id"));
+  return exact_numbers(voter_ids, {0, 1, 2});
+}
+
+bool healthy_log_dirs(const json &report, const std::set<std::string> &expected,
+                      const std::set<std::string> *owned_topics = nullptr) {
+  std::set<std::int64_t> seen_brokers;
+  const auto &reported_brokers = report.at("brokers");
+  if (!reported_brokers.is_array())
+    return false;
+  for (const auto &broker : reported_brokers) {
+    if (!seen_brokers.insert(integer(broker.at("broker"))).second)
+      return false;
+    std::set<std::string> found, directories;
+    const auto &log_dirs = broker.at("logDirs");
+    if (!log_dirs.is_array() || log_dirs.empty())
+      return false;
+    for (const auto &directory : log_dirs) {
+      if (!directories.insert(directory.at("logDir").get<std::string>())
+               .second ||
+          !directory.at("error").is_null())
+        return false;
+      const auto &partitions = directory.at("partitions");
+      if (!partitions.is_array())
+        return false;
+      for (const auto &part : partitions) {
+        const auto name = part.at("partition").get<std::string>();
+        // Split the final separator so an unrelated topic sharing a prefix
+        // never contributes an extra partition to an owned topic.
+        if (owned_topics &&
+            !owned_topics->contains(name.substr(0, name.rfind('-'))))
+          continue;
+        if (integer(part.at("offsetLag")) != 0 ||
+            part.value("isFuture", false) || !found.insert(name).second)
+          return false;
+      }
+    }
+    if (found != expected)
+      return false;
+  }
+  return seen_brokers == brokers;
+}
+
 bool running(const json &status, bool source) {
   if (!status.is_object() || !status.contains("connector") ||
       status.at("connector").value("state", "") != "RUNNING")
@@ -122,6 +187,50 @@ json native_embedded_json(const std::string &text) {
       return json::parse(line);
   throw std::runtime_error("native command did not return JSON");
 }
+bool jbod_healthy(const json &snapshot, const json &topics,
+                  const std::string &cluster) {
+  if (snapshot.value("transitional", false))
+    return false;
+  if (!topics.is_array())
+    throw std::runtime_error("expected native topic array");
+  const auto owned = topics.get<std::set<std::string>>();
+  std::set<std::string> expected, observed;
+  for (const auto &topic : owned)
+    for (int partition = 0; partition < 6; ++partition)
+      expected.insert(topic + "-" + std::to_string(partition));
+  const auto &rows = snapshot.at("partitions");
+  if (!rows.is_array())
+    return false;
+  for (const auto &row : rows) {
+    const auto topic = row.at("topic").get<std::string>();
+    const auto partition = integer(row.at("partition"));
+    if (!owned.contains(topic) || partition < 0 || partition >= 6 ||
+        !observed.insert(topic + "-" + std::to_string(partition)).second ||
+        !full_replication(row))
+      return false;
+  }
+  const auto &ids = snapshot.at("identities");
+  if (!ids.is_object() || ids.size() != 6)
+    return false;
+  const std::set<std::string> workers{cluster + "-worker", cluster + "-worker2",
+                                      cluster + "-worker3"};
+  for (const std::string role : {"controllers", "brokers"}) {
+    std::set<std::string> placement;
+    const int start = role == "controllers" ? 0 : 3;
+    for (int i = start; i < start + 3; ++i) {
+      const auto identity = ids.find("kafka-" + role + "-" + std::to_string(i));
+      if (identity == ids.end() || identity->at("ready") != true)
+        return false;
+      placement.insert(identity->at("node").get<std::string>());
+    }
+    if (placement != workers)
+      return false;
+  }
+  return observed == expected &&
+         healthy_log_dirs(snapshot.at("log_dirs"), expected, &owned) &&
+         healthy_quorum(snapshot.at("quorum").get<std::string>());
+}
+
 bool native_healthy(const json &snapshot, const json &topics,
                     const std::string &cluster) {
   if (snapshot.value("transitional", false))
@@ -175,53 +284,22 @@ bool native_healthy(const json &snapshot, const json &topics,
     for (const auto &topic : requested)
       for (int i = 0; i < 6; ++i)
         expected.emplace(topic, i);
-    for (const auto &row : side.at("partitions")) {
+    const auto &rows = side.at("partitions");
+    if (!rows.is_array())
+      return false;
+    for (const auto &row : rows) {
       const auto topic = row.at("topic").get<std::string>();
       const auto partition = integer(row.at("partition"));
       if (!native.insert(topic + "-" + std::to_string(partition)).second)
         return false;
       if (requested.contains(topic))
         selected.emplace(topic, partition);
-      if (!exact_numbers(row.at("replicas"), {3, 4, 5}) ||
-          !exact_numbers(row.at("isr"), {3, 4, 5}) ||
-          !std::set<std::int64_t>{3, 4, 5}.contains(integer(row.at("leader"))))
+      if (!full_replication(row))
         return false;
     }
     if (selected != expected)
       return false;
-    std::set<std::int64_t> brokers;
-    for (const auto &broker : side.at("logs").at("brokers")) {
-      if (!brokers.insert(integer(broker.at("broker"))).second)
-        return false;
-      std::set<std::string> found, directories;
-      for (const auto &directory : broker.at("logDirs")) {
-        if (!directories.insert(directory.at("logDir").get<std::string>())
-                 .second ||
-            !directory.at("error").is_null())
-          return false;
-        for (const auto &part : directory.at("partitions")) {
-          if (integer(part.at("offsetLag")) != 0 ||
-              part.value("isFuture", false) ||
-              !found.insert(part.at("partition").get<std::string>()).second)
-            return false;
-        }
-      }
-      if (found != native)
-        return false;
-    }
-    if (brokers != std::set<std::int64_t>{3, 4, 5} ||
-        field(quorum, "MaxFollowerLag") != "0")
-      return false;
-    const auto leader = field(quorum, "LeaderId");
-    if (leader != "0" && leader != "1" && leader != "2")
-      return false;
-    const auto voter_text = field(quorum, "CurrentVoters");
-    if (voter_text.empty())
-      return false;
-    json voter_ids = json::array();
-    for (const auto &voter : json::parse(voter_text))
-      voter_ids.push_back(voter.at("id"));
-    if (!exact_numbers(voter_ids, {0, 1, 2}))
+    if (!healthy_log_dirs(side.at("logs"), native) || !healthy_quorum(quorum))
       return false;
   }
   const auto &connect = snapshot.at("connect");
