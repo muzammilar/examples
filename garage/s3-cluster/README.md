@@ -16,9 +16,9 @@ observable. SQLite metadata, consistent quorum mode and data fsync are explicit.
 4. `make down` — delete the example bucket and its objects; keep the cluster running.
 5. `make docker-down` — destroy its network/volumes and remove its client image.
 
-Requires Docker Compose, Python 3.11+ and approximately 10 GiB available Docker disk
-space. S3 is internal at `s3:9000`; the test credentials are local fixtures, not
-production secrets. No host ports or host devices are needed.
+Requires Docker Compose, Python 3.11+, Rust 1.98+ with Cargo, and about 10 GiB
+of Docker disk space. S3 is internal at `s3:9000` with local fixture credentials.
+No host ports or host devices are needed.
 
 ## Setup
 
@@ -506,7 +506,7 @@ garage/s3-cluster/
   cold_reopen.py
   report.py                          # saved evidence; no live storage required
   test_{config,control,placement,teardown,traffic,reader}.py
-  prepare_build.py
+  build-context/                     # Rust-owned Docker context preparation
   docker/Dockerfile.tools
   audit-requirements.txt
   s3-workload -> ../../object-storage/client
@@ -564,6 +564,21 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+## Native build-context preparation
+
+`make build` uses Rust to materialize the declared Docker inputs in
+`.build/tools`. `make prepare-build-context` runs that step by itself. It
+validates all sources before replacing the generated context, rejects unexpected
+symlinks and excludes extra source files. Shared inputs use hard links when
+available. Failed preparation prevents the Docker build and a retry regenerates
+the context.
+
+`make check-build-context` passed formatting, four Rust controls and strict
+Clippy. All **22 paths, contents and file modes** matched the prior Python
+output. The normal `make build` built the tools image, which passed **26 tests**
+in a network-disabled container. The S3 lifecycle continues to use the selected
+Python or Rust workload driver.
 
 ## Opt-in Rust driver correctness
 

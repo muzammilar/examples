@@ -60,8 +60,7 @@ else
 docker-up: config
 	$(COMPOSE) up -d --wait $(SERVICES)
 endif
-build:
-	python3 scripts/prepare_build.py
+build: prepare-build-context
 	$(COMPOSE) build tools
 ifeq ($(S3_DRIVER),rust)
 	$(COMPOSE) build rust-lifecycle-workload
@@ -185,3 +184,23 @@ rust-disk-failure:
 ifeq ($(S3_DRIVER),rust)
 rust-disk-failure: rust-lifecycle-prepare
 endif
+
+# The example owns this small native build-context boundary; runtime control stays Python.
+CARGO ?= cargo
+override CONTEXT_TARGET := .build/context-builder
+override CONTEXT_MANIFEST := build-context/Cargo.toml
+.PHONY: guard-build-context build-context-tool prepare-build-context check-build-context
+guard-build-context:
+	@test ! -L .build && test ! -L "$(CONTEXT_TARGET)" || { echo 'Refuse linked context-builder paths'; exit 1; }
+	@if test -d "$(CONTEXT_TARGET)"; then \
+	  links=$$(find "$(CONTEXT_TARGET)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Refuse linked context-builder contents'; exit 1; }; \
+	fi
+build-context-tool: guard-build-context
+	$(CARGO) build --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
+prepare-build-context: build-context-tool
+	"$(CONTEXT_TARGET)/debug/garage-build-context"
+check-build-context: guard-build-context
+	$(CARGO) fmt --manifest-path "$(CONTEXT_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --all-targets -- -D warnings
