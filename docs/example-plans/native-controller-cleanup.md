@@ -64,7 +64,7 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **12,395 original Python lines**, with **6,892 to
+Validated removed source totals **12,449 original Python lines**, with **6,946 to
 Rust** and **5,503 to C++**. The ledger records partial owners separately from
 their original line counts. Pinot's migration retired its two shared-source
 aliases and the final 113 SlateDB helper lines they referenced.
@@ -83,6 +83,7 @@ only after the relevant original Python files can be removed.
 | CedarDB recovery and both projects | C++ | 5,264 | Complete: three independent reviews, strict LLVM 22 and ASan/UBSan, historical numeric replay, two fresh 10,000-row lifecycles, six append recovery cases, healthy/crash mutations and short four-cell reporting diagnostic; Go application unchanged |
 | SlateDB Kubernetes | Rust | 2,456 | 88 offline tests, three independent reviews, 115,736 exact ACK keys, native fencing and PVC/PV-bound restart, retained setup and repeated cleanup. The last shared helpers were removed with the Pinot port. |
 | Pinot Kubernetes | Rust | 2,112 | Three independent reviews, 83 offline tests, native lifecycle and repeated cleanup. 40,000 control ACKs and 400,000 fault-case ACKs with exact latest-state reconciliation. Three live queries timed out during the worker pause. Historical trials replayed separately. |
+| GreptimeDB single-node | Rust | 105 | Rust now materializes the Docker build context. The Python and Rust preparers produced identical inputs and both passed the isolated lifecycle with the same Go 1.27.4 builder. Each verified 64 metric samples and 72 log events per backend. The canonical Go 1.25.4 build and Python archive-controller migration remain open. 54 Python lines retired. |
 | DuckDB/ZFS recovery | C++ | 4,260 | Partial. The active host archive checker replays 7,453,000 historical bodies. The native boot path passed [two-guest functional recovery](../../duckdb/zfs-recovery/reports/NATIVE_VM_TWO_GUEST_RECOVERY.json) at 200,000 rows and 1,034,000 archived row checks. Qualify the current key-validation revision in the packaged runtime separately. Python still owns default boot and guest operations. Zero lines retired. |
 | Garage and shared S3 workload | Rust | 2,710 + 1,800 | Partial. The opt-in Garage path passed healthy API, full-body readback and [retained cold reopen](../../garage/s3-cluster/reports/RUST_COLD_REOPEN.json). Python still supplies the default workload, exact native placement audit, fault injection and benchmarks. Other backend consumers remain on Python. Zero lines retired. |
 

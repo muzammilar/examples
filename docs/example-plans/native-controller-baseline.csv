@@ -17,7 +17,7 @@ flink/single-node,2,96,87,Python,planned,0
 garage/s3-cluster,23,2710,2498,Rust,partial,0
 greptimedb/docker-compose-cluster,8,766,716,Rust,planned,0
 greptimedb/kubernetes-operator,17,2588,2444,Rust,planned,0
-greptimedb/single-node,2,105,97,Rust,planned,0
+greptimedb/single-node,2,105,97,Rust,partial,54
 greptimedb/wal-bootstrap-reproducer,1,194,182,Rust,planned,0
 hadoop/metadata-ha,10,1212,1127,Python,planned,0
 hadoop/single-node,3,120,113,Python,planned,0

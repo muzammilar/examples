@@ -4,17 +4,32 @@ COMPOSE_PROJECT_NAME ?= greptime-single
 SERIES ?= 10000
 POINTS ?= 100
 LOGS ?= 1000000
+CARGO ?= cargo
 export COMPOSE_PROJECT_NAME SERIES POINTS LOGS
 COMPOSE := docker compose
 RUN := $(COMPOSE) run --rm client
+CONTEXT_MANIFEST := context-preparer/Cargo.toml
+CONTEXT_TARGET := .build/context-preparer
 .NOTPARALLEL:
-.PHONY: docker-up up test benchmark status cli down docker-down
+.PHONY: docker-up up test benchmark status cli down docker-down prepare-rust check-prepare-rust guard-prepare-build
 docker-up:
 	python3 scripts/lifecycle.py $(COMPOSE_PROJECT_NAME)
-	python3 scripts/prepare.py telemetry-workload
+	$(MAKE) prepare-rust
 	mkdir -p results
 	$(COMPOSE) build client vlogs
 	$(COMPOSE) up -d --wait greptime victoria vlogs
+guard-prepare-build:
+	@test ! -L .build && test ! -L "$(CONTEXT_TARGET)" || { echo 'Build paths must be real directories'; exit 1; }
+	@if [ -d "$(CONTEXT_TARGET)" ]; then \
+	  links=$$(find "$(CONTEXT_TARGET)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Cargo target contains a linked path'; exit 1; }; \
+	fi
+prepare-rust: guard-prepare-build
+	$(CARGO) run --locked --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
+check-prepare-rust: guard-prepare-build
+	$(CARGO) fmt --manifest-path "$(CONTEXT_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
+	$(CARGO) clippy --locked --offline --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --all-targets -- -D warnings
 up:
 	$(RUN) seed
 test:

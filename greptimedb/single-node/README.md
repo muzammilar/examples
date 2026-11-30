@@ -11,8 +11,9 @@ VictoriaMetrics and VictoriaLogs on identical deterministic metrics and event-ti
 4. `make down` — remove tables/pipeline and the Victoria datasets, keeping services running.
 5. `make docker-down` — remove this project's services, volumes, network and built images.
 
-Requires Docker Compose and enough Docker RAM for three 2 GiB database caps plus
-one 2 GiB client. Every database has 2 CPUs / 2 GiB; the client has 2 CPUs / 2 GiB.
+Requires Docker Compose, Rust 1.98+ with Cargo, Python 3.8+ and enough Docker RAM
+for three 2 GiB database caps plus one 2 GiB client. Each database and the client
+have 2 CPUs and 2 GiB.
 No ports are published. Defaults `SERIES=10000`, `POINTS=100`, `LOGS=1000000` are
 Make variables. Use the full cleanup lifecycle before reseeding; old result files
 are archived when a new empty database is seeded.
@@ -73,11 +74,26 @@ for real continuous-load datanode failures, disk replacement and region migratio
 ## Source and build
 
 `telemetry-workload/` is a tracked symlink to this system’s workload source.
-The first lifecycle command runs `prepare.py` to materialize regular files in
-`.build/telemetry-workload/`, which is the local Docker build context. `.build/` is
-gitignored and is never committed. The application runs as this example’s
-Compose service or Kubernetes workload Pod; its lifecycle needs no sibling
-example’s running services or generated state.
+`make docker-up` calls the Rust context preparer through `make prepare-rust`.
+It materializes regular files under ignored `.build/telemetry-workload/`, the
+build context for the Go client and health probe. It checks the source link
+and build paths and restores the prior generated context after an interrupted
+publish. The Python lifecycle script still archives completed runs.
+`make check-prepare-rust` checks formatting, tests and strict Clippy offline
+with cached dependencies. Five offline controls passed. The previous Python
+preparer and the Rust preparer produced the same seven files with matching
+paths, modes and SHA-256 hashes.
+
+On 2026-11-29, both the Rust and Python preparers passed the five lifecycle
+commands in a disposable ARM64 Docker project with the same backend versions,
+one CPU and 2 GiB per service, and an internal network. Each run verified
+64 metric samples and 72 log events per backend, with zero missing, duplicate
+or incorrect values. Client and VictoriaLogs OCI runtime manifests and image
+configurations matched. Both completed cleanup and archived their evidence
+under the fixture's ignored results. The fixture used a cached Go 1.27.4 builder
+to fit the Docker disk budget. Execution with the tracked Go 1.25.4 builder
+remains pending. The subsequent interrupted-publication fix reproduced the
+live fixture's seven input hashes in an offline check.
 
 ## Future work / TODO
 
