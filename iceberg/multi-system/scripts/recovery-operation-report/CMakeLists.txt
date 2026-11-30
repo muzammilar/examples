@@ -15,6 +15,17 @@ add_executable(recovery-operation-report main.cpp)
 target_link_libraries(recovery-operation-report PRIVATE recovery_summary)
 target_compile_options(recovery-operation-report PRIVATE -Wall -Wextra -Wpedantic -Werror)
 
+set(report_inputs CMakeLists.txt main.cpp report.cpp report.hpp)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${report_inputs})
+set(input_hashes "")
+foreach(source IN LISTS report_inputs)
+  file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${source}" source_hash)
+  string(APPEND input_hashes "${source_hash}")
+endforeach()
+string(SHA256 report_source_sha256 "${input_hashes}")
+target_compile_definitions(recovery-operation-report PRIVATE
+  RECOVERY_REPORT_SOURCE_SHA256="${report_source_sha256}")
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(recovery-operation-report-tests tests.cpp)

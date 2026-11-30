@@ -4,6 +4,7 @@ from contextlib import ExitStack
 import copy
 import json
 from pathlib import Path
+import shlex
 import stat
 import subprocess
 import sys
@@ -476,6 +477,84 @@ class ClientLifecycleTests(unittest.TestCase):
             self.assertTrue(proof["forced"])
 
 
+class OperationReportTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name).resolve()
+        self.enterContext(patch.object(control, "ROOT", root))
+        for source in control.REPORT_SOURCES:
+            path = root / source
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(source.name + "\n")
+        self.binary = root / control.REPORT_BINARY
+        self.binary.parent.mkdir(parents=True)
+        self.case = root / "results" / "production" / RUN_ID
+
+    def install_reporter(self, action):
+        seal = control.operation_report_input_sha256()
+        self.binary.write_text(
+            "#!/bin/sh\n"
+            f'if [ "$#" = 1 ] && [ "$1" = --source-sha256 ]; then echo {seal}; exit; fi\n'
+            f'test "$#" = 1 && test "$1" = {shlex.quote(str(self.case))} || exit 91\n'
+            + action
+            + "\n"
+        )
+        self.binary.chmod(stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
+
+    def test_direct_faults_require_matching_build_before_docker_or_case(self):
+        import compactor_control
+
+        with patch.object(control, "local_docker") as docker:
+            for run in (control.storage_crash, compactor_control.compactor_crash):
+                with self.assertRaisesRegex(RuntimeError, "run make build"):
+                    run()
+            self.install_reporter("exit 91")
+            (control.ROOT / control.REPORT_SOURCES[-1]).write_text("changed\n")
+            for run in (control.storage_crash, compactor_control.compactor_crash):
+                with self.assertRaisesRegex(RuntimeError, "stale"):
+                    run()
+        docker.assert_not_called()
+        self.assertFalse(self.case.parent.exists())
+
+    def test_finalization_publishes_bound_report_after_resources(self):
+        self.case.mkdir(parents=True)
+        self.install_reporter(
+            "test -f \"$1/resource-summary.json\" || exit 92\n"
+            "printf '%s\\n' '{\"journal_status\":{}}'"
+        )
+        receipt = control.require_operation_report()
+        sampler = Mock()
+        sampler.close.return_value = ([], {"sampled": True})
+        control.finish_metrics(self.case, sampler, receipt)
+        sampler.close.assert_called_once()
+        self.assertEqual(
+            json.loads((self.case / "operation-summary.json").read_text()),
+            {"journal_status": {}},
+        )
+        self.assertEqual(json.loads((self.case / "phase-resources.json").read_text()), {})
+
+    def test_native_failure_preserves_resources_and_stderr(self):
+        self.case.mkdir(parents=True)
+        self.install_reporter("echo malformed-journal >&2; exit 42")
+        receipt = control.require_operation_report()
+        sampler = Mock()
+        sampler.close.return_value = ([], {"sampled": True})
+        with self.assertRaisesRegex(RuntimeError, r"\(42\).*malformed-journal"):
+            control.finish_metrics(self.case, sampler, receipt)
+        sampler.close.assert_called_once()
+        self.assertTrue((self.case / "resource-summary.json").is_file())
+        self.assertFalse((self.case / "operation-summary.json").exists())
+
+    def test_late_reporter_replacement_never_publishes(self):
+        self.case.mkdir(parents=True)
+        self.install_reporter("echo '{}'")
+        receipt = control.require_operation_report()
+        self.install_reporter("echo '{\"wrong\": true}'")
+        with self.assertRaisesRegex(RuntimeError, "changed during recovery"):
+            control.report_operations(self.case, receipt)
+
+
 class CaseFinalizationTests(unittest.TestCase):
     def setup_case(
         self,
@@ -496,6 +575,10 @@ class CaseFinalizationTests(unittest.TestCase):
         if metrics_error:
             sampler.close.side_effect = metrics_error
         mocks = {
+            "require_operation_report": Mock(
+                return_value={"binary_sha256": "binary", "build_input_sha256": "source"}
+            ),
+            "report_operations": Mock(return_value={"journal_status": {}}),
             "local_docker": Mock(return_value={"context": "local"}),
             "service": Mock(side_effect=[storage, query]),
             "call": Mock(
@@ -572,6 +655,10 @@ class CaseFinalizationTests(unittest.TestCase):
             )
             control.storage_crash()
             self.assertTrue(json.loads((case / "result.json").read_text())["passed"])
+            self.assertEqual(
+                json.loads((case / "case.json").read_text())["operation_reporter"],
+                {"binary_sha256": "binary", "build_input_sha256": "source"},
+            )
             self.assertFalse((Path(directory) / "results/manual").exists())
 
     def test_fixture_registration_failure_blocks_every_workload_mutation(self):
@@ -612,6 +699,22 @@ class CaseFinalizationTests(unittest.TestCase):
             self.assertFalse(json.loads((case / "failure.json").read_text())["passed"])
             sampler.close.assert_called_once()
             self.assertEqual(mocks["stop_actors"].call_count, 2)
+
+    def test_reporter_failure_keeps_primary_fault_and_failed_verdict(self):
+        original = ValueError("original independent-reader mismatch")
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            case, sampler, mocks = self.setup_case(
+                stack, Path(directory), progress_error=original
+            )
+            mocks["report_operations"].side_effect = RuntimeError("journal unreadable")
+            with self.assertRaises(ValueError) as raised:
+                control.storage_crash()
+            self.assertIs(raised.exception, original)
+            self.assertIn("journal unreadable", (case / "cleanup-errors.json").read_text())
+            self.assertTrue((case / "resource-summary.json").is_file())
+            self.assertTrue((case / "failure.json").is_file())
+            self.assertFalse((case / "result.json").exists())
+            sampler.close.assert_called_once()
 
     def test_original_fault_survives_client_and_sampler_cleanup_failures(self):
         original = ValueError("original independent-reader mismatch")

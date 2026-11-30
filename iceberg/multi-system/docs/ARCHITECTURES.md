@@ -308,7 +308,7 @@ multi-system/
 ├── recovery_control.py      # native fault, phase/progress and workload lifecycle
 ├── recovery_cleanup.py      # fixture index, all-history verification and teardown
 ├── recovery_resources.py    # native CPU, memory, disk/I/O sampling
-├── recovery_report.py       # offline operation/latency/compression summaries
+├── recovery-operation-report/ # C++ operation, latency and compression summaries
 ├── connector_compactor_probe.py # read-only native Spark fixture gate
 ├── connector_compactor_job.py   # native pinned-snapshot body/footer/header checks
 ├── test_recovery_*.py       # controller, report and cleanup negative controls
@@ -481,9 +481,9 @@ timer. Read durations include connection/query setup, fetching, full-body valida
 and engine close. Raw durations are nanoseconds; reports must label their units.
 Recent versus historical reads describe acknowledged batch age, not proof of a
 cold engine or OS cache.
-`operation-summary.json` derives per-phase counts/rates and separate successful,
+The C++ operation reporter derives per-phase counts/rates and separate successful,
 failed and ambiguous request latency distributions from the preserved journals.
-It labels crossing-phase requests, pending write intents and percentile sample
+Its `operation-summary.json` labels crossing-phase requests, pending write intents and percentile sample
 counts. Read records are emitted after completion, so an interrupted in-flight
 read may have no record. Snapshot-bound native Parquet compression measurement
 passed in the corrected live run. It compares uncompressed versus

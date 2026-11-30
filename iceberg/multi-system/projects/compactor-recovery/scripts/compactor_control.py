@@ -307,6 +307,7 @@ def replacement_ids(observation):
 
 
 def compactor_crash():
+    reporter = control.require_operation_report()
     context = control.local_docker()
     results = cleanup.results_root()
     base = control.lab.validate_results(
@@ -346,6 +347,7 @@ def compactor_crash():
         "storage": control.state(storage),
         "query": control.state(query),
         "source_sha256": control.sources(),
+        "operation_reporter": reporter,
         "created_ns": time.time_ns(),
         "scope": "Compactor-only completed-upload ACK loss with live readers/writers. Not a disk/S3/catalog outage; no orphan cleanup.",
     }
@@ -647,7 +649,7 @@ def compactor_crash():
         except BaseException as error:
             errors.append({"finished_phase": repr(error)})
         try:
-            control.finish_metrics(case, sampler)
+            control.finish_metrics(case, sampler, reporter)
         except BaseException as error:
             errors.append({"metrics": repr(error)})
     if errors:

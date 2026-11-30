@@ -75,9 +75,10 @@ measured results, limitations and scenario commands. The
 [plan](docs/PLAN.md) records unfinished work. The root README is an index, not a
 running log of every investigation.
 
-[Offline C++ recovery replay](scripts/recovery-operation-report/README.md)
-summarizes retained operation journals and snapshot measurements from the
-storage and compactor recovery cases.
+The [C++ recovery reporter](scripts/recovery-operation-report/README.md) publishes
+operation summaries for `make storage-crash` and `make compactor-crash` and can
+replay retained journals offline. Those two fault targets require the reporter's
+native build dependencies.
 
 ## Future work / TODO
 

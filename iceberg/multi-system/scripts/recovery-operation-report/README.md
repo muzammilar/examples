@@ -1,4 +1,4 @@
-# Recovery operation replay
+# Recovery operation reporting
 
 Run from the [Iceberg example root](../../README.md) with a C++20 compiler,
 CMake 3.25+, nlohmann JSON 3.12+ and OpenSSL 3. If CMake cannot discover the
@@ -24,7 +24,15 @@ readbacks added CSV export and compression measurements. Both implementations
 report those additions while reproducing the other fields in each saved summary.
 
 Replay writes to stdout and leaves raw evidence and historical verdicts intact.
-The shared Python controller still publishes live metrics for `make storage-crash`
-and `make compactor-crash`. The C++ tool has offline replay coverage. Its use in
-either live controller, including failure finalization and source provenance,
-remains unqualified.
+`make storage-crash` and `make compactor-crash` build this reporter before either
+controller starts. For direct controller invocation, first run
+`make build-recovery-operation-report`. Both controllers check the executable's
+embedded build-input digest before contacting Docker. New cases record that digest
+and the executable's SHA-256. Attribution uses the source and executable observed
+before the fault; finalization checks those pins again before publishing.
+
+The controllers still stop and join the resource sampler before collecting the
+operation summary. If the reporter rejects evidence, resource results and the
+original failure remain available. Offline controls exercise that ordering and
+the missing, stale and replaced reporter cases. The activation has not been
+rerun through either live fault.

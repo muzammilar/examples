@@ -133,10 +133,10 @@ duckdb-clickhouse: duckdb-clickhouse-http ## Active DuckDB -> ClickHouse -> Iceb
 duckdb-clickhouse-read-repro: config recovery-unit-test ## Read-only generated-row regression: compare one and two DuckDB scan threads
 	python3 projects/duckdb-iceberg/scripts/duckdb_maintenance.py --connector-read
 
-storage-crash: config recovery-unit-test
+storage-crash: build-recovery-operation-report config recovery-unit-test
 	python3 scripts/recovery_control.py storage-crash
 
-compactor-crash: config recovery-unit-test
+compactor-crash: build-recovery-operation-report config recovery-unit-test
 	python3 projects/compactor-recovery/scripts/compactor_control.py
 
 CMAKE ?= cmake

@@ -22,9 +22,13 @@ import uuid
 
 import lab_profiles as lab
 from recovery_resources import ResourceSampler, summarize
-from recovery_report import operation_summary
 
 ROOT = Path(__file__).resolve().parents[1]
+REPORT_SOURCES = tuple(
+    Path("scripts/recovery-operation-report") / name
+    for name in ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp")
+)
+REPORT_BINARY = Path(".build/recovery-operation-report/recovery-operation-report")
 PROJECT, OWNER = lab.PROJECT, lab.OWNER
 COMPOSE = [
     "docker",
@@ -264,7 +268,7 @@ def sources():
         ROOT / "scripts/cluster-config.py",
         ROOT / "scripts/recovery_control.py",
         ROOT / "scripts/recovery_resources.py",
-        ROOT / "scripts/recovery_report.py",
+        *(ROOT / path for path in REPORT_SOURCES),
         ROOT / "scripts/recovery_cleanup.py",
         ROOT / "scripts/recovery_retirement.py",
         ROOT / "config/contracts/recovery.json",
@@ -1141,10 +1145,55 @@ def verification_proof(case, identifier, *, diagnostic=False):
     }
 
 
-def finish_metrics(case, sampler):
+def operation_report_input_sha256():
+    hashes = "".join(
+        hashlib.sha256((ROOT / path).read_bytes()).hexdigest() for path in REPORT_SOURCES
+    )
+    return hashlib.sha256(hashes.encode("ascii")).hexdigest()
+
+
+def operation_report_binary_sha256():
+    binary = ROOT / REPORT_BINARY
+    if (
+        binary.resolve() != binary
+        or not binary.is_file()
+        or not os.access(binary, os.X_OK)
+    ):
+        raise RuntimeError("run make build-recovery-operation-report before recovery")
+    with binary.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def require_operation_report():
+    binary_sha = operation_report_binary_sha256()
+    source_sha = operation_report_input_sha256()
+    reported = call([str(ROOT / REPORT_BINARY), "--source-sha256"], env={}).strip()
+    if reported != source_sha or operation_report_binary_sha256() != binary_sha:
+        raise RuntimeError(
+            "operation reporter changed or is stale; rebuild before recovery"
+        )
+    return {"binary_sha256": binary_sha, "build_input_sha256": source_sha}
+
+
+def report_operations(case, identity):
+    if (
+        operation_report_input_sha256() != identity["build_input_sha256"]
+        or operation_report_binary_sha256() != identity["binary_sha256"]
+    ):
+        raise RuntimeError("operation reporter changed during recovery")
+    raw = call([str(ROOT / REPORT_BINARY), str(case)], env={}, timeout=300)
+    if operation_report_binary_sha256() != identity["binary_sha256"]:
+        raise RuntimeError("operation reporter changed while summarizing recovery")
+    summary = json.loads(raw)
+    if not isinstance(summary, dict):
+        raise ValueError("operation reporter did not emit a JSON object")
+    return summary
+
+
+def finish_metrics(case, sampler, reporter):
     records, summary = sampler.close()
     save(case / "resource-summary.json", summary)
-    save(case / "operation-summary.json", operation_summary(case))
+    save(case / "operation-summary.json", report_operations(case, reporter))
     marks = history(case / "phases.jsonl")
     save(
         case / "phase-resources.json",
@@ -1162,6 +1211,7 @@ def finish_metrics(case, sampler):
 
 
 def storage_crash():
+    reporter = require_operation_report()
     context = local_docker()
     results_root = ROOT / lab.RESULTS_SUBDIR
     base = lab.validate_results(
@@ -1200,6 +1250,7 @@ def storage_crash():
             "storage": state(storage),
             "query": state(query),
             "source_sha256": sources(),
+            "operation_reporter": reporter,
             "created_ns": time.time_ns(),
             "scope": "Whole SeaweedFS mini process outage: S3 and catalog fail together. Retained-volume, one-host functional recovery; not HA, disk/power loss or capacity.",
         },
@@ -1369,9 +1420,8 @@ def storage_crash():
         except BaseException as error:
             errors.append({"role": "phase-recorder", "error": repr(error)})
         try:
-            finish_metrics(
-                case, sampler
-            )  # Always stop/join even if a phase write failed.
+            # Always stop/join even if a phase write failed.
+            finish_metrics(case, sampler, reporter)
         except BaseException as error:
             errors.append({"role": "resources", "error": repr(error)})
         if errors:
