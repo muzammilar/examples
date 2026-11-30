@@ -1,6 +1,7 @@
 //! Read retained witnesses without changing files or contacting Typesense.
 mod history;
 mod report;
+mod topology;
 mod traffic;
 
 use serde::de::DeserializeOwned;
@@ -143,6 +144,19 @@ fn mode(value: &str) -> Result<&str> {
     }
 }
 
+fn request_input() -> Result<Vec<u8>> {
+    const MAX_REQUEST: usize = 32 * 1024 * 1024;
+    let mut input = Vec::new();
+    io::stdin()
+        .lock()
+        .take(MAX_REQUEST as u64 + 1)
+        .read_to_end(&mut input)?;
+    if input.len() > MAX_REQUEST {
+        return Err(invalid("evidence request exceeds 32 MiB").into());
+    }
+    Ok(input)
+}
+
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let value = match args.as_slice() {
@@ -158,18 +172,16 @@ fn main() -> Result<()> {
         [command, root, selected, corpus] if command == "report" => {
             report::reduce(Path::new(root), mode(selected)?, Path::new(corpus))?
         }
+        [command, selected, checkout] if command == "topology" => {
+            topology::evaluate(mode(selected)?, checkout, &request_input()?)?
+        }
         [command] if command == "validate-proof" => {
-            let mut input = Vec::new();
-            io::stdin().lock().take(32 * 1024 * 1024 + 1).read_to_end(&mut input)?;
-            if input.len() > 32 * 1024 * 1024 {
-                return Err(invalid("proof request exceeds 32 MiB").into());
-            }
-            let request: Value = serde_json::from_slice(&input)?;
+            let request: Value = serde_json::from_slice(&request_input()?)?;
             let rows: Vec<u64> = serde_json::from_value(field(&request, "rows")?.clone())?;
             report::validate_proof(field(&request, "fixture")?, field(&request, "floor")?, field(&request, "proof")?, &rows)?;
             Value::Null
         }
-        _ => return Err(invalid("usage: typesense-evidence history ROOT MODE | traffic CASE | report ROOT MODE CORPUS | validate-proof").into()),
+        _ => return Err(invalid("usage: typesense-evidence history ROOT MODE | traffic CASE | report ROOT MODE CORPUS | topology MODE CHECKOUT | validate-proof").into()),
     };
     let mut output = io::stdout().lock();
     serde_json::to_writer(&mut output, &value)?;

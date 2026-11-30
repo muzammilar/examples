@@ -17,6 +17,7 @@ INPUTS = (
     "src/history.rs",
     "src/traffic.rs",
     "src/report.rs",
+    "src/topology.rs",
 )
 
 

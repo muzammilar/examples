@@ -100,7 +100,7 @@ CARGO ?= cargo
 override EVIDENCE_MANIFEST := evidence/Cargo.toml
 override EVIDENCE_TARGET := .build/evidence
 .PHONY: guard-evidence-build build-evidence check-evidence replay-evidence
-up run test verify benchmark failover follower-crash disk-failure rebuilt-crash recover-disk cold-reopen report: build-evidence
+docker-up up run test verify benchmark failover follower-crash disk-failure rebuilt-crash recover-disk cold-reopen down report: build-evidence
 guard-evidence-build:
 	@test ! -L .build && test ! -L "$(EVIDENCE_TARGET)" && test ! -L evidence || { echo 'Refuse linked Typesense build ancestry' >&2; exit 1; }
 	@links=$$(find evidence -type l -print -quit) && test -z "$$links" || { echo 'Refuse linked Typesense evidence source' >&2; exit 1; }

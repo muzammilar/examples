@@ -356,6 +356,20 @@ archived cluster cases retained two failures, with 187,010 ACKs in 218,900
 attempted updates. The 13 sharded cases retained 95,659 ACKs in 102,090 attempts.
 A fresh Docker fault run remains unrun for this migration.
 
+The host checker also validates the Compose checkout label, role, runtime identity
+and writable data mount for each server. It binds rebuilt-member selection to its
+shard and validates the recorded container, old disk and replacement ID before
+storage recovery. `make docker-up` and `make down` build the checker before their
+first Docker action.
+
+Offline replay checked **29** saved container inventories, **20** exact SIGKILL
+receipts, two survivor comparisons from a rolling operation and the stop/restart
+observations from a failed whole-stack reopen. All **595** retained production
+files kept their hashes, including the two failed fault cases. The **384** target
+decisions use saved post-recovery Raft snapshots. Docker listing IDs and the live
+volume-inspect fields absent from the archive were projected from saved identities
+and four replacement plans. These checks do not establish new live fault coverage.
+
 If a replacement is interrupted **after the labeled empty volume exists**, use
 `RECOVERY_CASE=results/production/cluster/fault-disk-... make recover-disk`.
 This helper validates its saved UUID, fixture, images and untouched volumes,
@@ -608,7 +622,7 @@ a separately selected depth; this list does not restart paused experiments.
 ## File organization
 
 - [`scripts/`](scripts/): lifecycle, fault and report controllers.
-- [`evidence/`](evidence/): Rust journal reduction and report qualification.
+- [`evidence/`](evidence/): Rust journal reduction, topology checks and report qualification.
 - [`tests/`](tests/): offline controller tests.
 - [`config/`](config/): contracts and configuration.
 

@@ -4,6 +4,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -171,17 +172,19 @@ class StorageFences(unittest.TestCase):
                 patch.object(control, "compose") as compose,
             ):
                 with self.assertRaises(RuntimeError):
-                    control.restore_target(case, "ts2", "disk", {"ts2": {}})
+                    control.restore_target(case, "ts2", 0, "disk", {"ts2": {}})
                 compose.assert_not_called()
 
     def test_replacement_requires_saved_uuid_owner_name_and_new_birth(self):
+        before = TopologyControls.containers()["ts2"]
         plan = {
-            "old_volume": {"name": "owned_ts2", "created": "old"},
+            "old_volume": {"name": f"{control.PROJECT}_ts2", "created": "old"},
             "target": "ts2",
+            "old_container": before["Id"],
             "replacement_id": "unique",
         }
         value = {
-            "Name": "owned_ts2",
+            "Name": f"{control.PROJECT}_ts2",
             "CreatedAt": "new",
             "Labels": {
                 "com.docker.compose.project": control.PROJECT,
@@ -189,18 +192,33 @@ class StorageFences(unittest.TestCase):
                 "examples.replacement": "unique",
             },
         }
-        self.assertEqual(
-            control.replacement_volume(plan, value),
-            {"name": "owned_ts2", "created": "new"},
-        )
+        with (
+            patch.object(control, "MODE", "cluster"),
+            patch.object(control, "inspect_volumes", return_value=[value]) as inspect,
+        ):
+            self.assertEqual(
+                control.replacement_volume(plan, "ts2", 0, before),
+                {"name": f"{control.PROJECT}_ts2", "created": "new"},
+            )
+            inspect.assert_called_once_with(f"{control.PROJECT}_ts2")
+            for role, shard in [("ts1", 0), ("ts2", 1)]:
+                with self.assertRaisesRegex(RuntimeError, "saved plan"):
+                    control.replacement_volume(plan, role, shard, before)
+            with self.assertRaisesRegex(RuntimeError, "saved plan"):
+                forged = plan | {"old_container": "9" * 64}
+                control.replacement_volume(forged, "ts2", 0, before)
         invalid = [value | {"Name": "foreign"}, value | {"CreatedAt": "old"}]
         for label in value["Labels"]:
             wrong = copy.deepcopy(value)
             wrong["Labels"][label] = "foreign"
             invalid.append(wrong)
-        for wrong in invalid:
-            with self.assertRaises(RuntimeError):
-                control.replacement_volume(plan, wrong)
+        for rows in [[wrong] for wrong in invalid] + [[value, value]]:
+            with (
+                patch.object(control, "MODE", "cluster"),
+                patch.object(control, "inspect_volumes", return_value=rows),
+                self.assertRaises(RuntimeError),
+            ):
+                control.replacement_volume(plan, "ts2", 0, before)
 
     def test_missing_teardown_inventory_cannot_authorize_archival(self):
         with (
@@ -257,6 +275,167 @@ class StorageFences(unittest.TestCase):
                 json.loads((archives[0] / "fixture.json").read_text()),
                 {"id": "fixture"},
             )
+
+
+class TopologyControls(unittest.TestCase):
+    @staticmethod
+    def containers(count=3):
+        return {
+            f"ts{i}": {
+                "Id": str(i) * 64,
+                "Image": "sha256:" + "a" * 64,
+                "RestartCount": 0,
+                "State": {"Running": True, "ExitCode": 0, "Pid": i, "StartedAt": "start"},
+                "Config": {"Labels": {
+                    "com.docker.compose.project": control.PROJECT,
+                    "com.docker.compose.service": f"ts{i}",
+                    "com.docker.compose.oneoff": "False",
+                    "com.docker.compose.project.working_dir": str(control.ROOT),
+                }},
+                "Mounts": [{
+                    "Name": f"{control.PROJECT}_ts{i}",
+                    "Destination": "/data",
+                    "Type": "volume",
+                    "RW": True,
+                }],
+            }
+            for i in range(1, count + 1)
+        }
+
+    @staticmethod
+    def evaluate(action, mode="cluster", **value):
+        return check("topology", mode, control.ROOT, request={"action": action, **value})
+
+    def test_inventory_binds_exact_runtime_listing_ids_and_roles(self):
+        members = list(self.containers().values())[::-1]
+        listed = [member["Id"][:12] for member in members]
+        self.assertEqual(
+            self.evaluate("inventory", containers=members, listed=listed),
+            {"ts1": 2, "ts2": 1, "ts3": 0},
+        )
+        with self.assertRaisesRegex(RuntimeError, "incorrectly bound"):
+            self.evaluate("inventory", containers=members, listed=[*listed[:-1], "9" * 12])
+        alias = copy.deepcopy(members)
+        alias[0]["Id"] = alias[1]["Id"]
+        with self.assertRaisesRegex(RuntimeError, "incorrectly bound"):
+            self.evaluate("inventory", containers=alias, listed=listed)
+
+    def test_foreign_or_missing_checkout_label_cannot_authorize_topology(self):
+        before = self.containers()
+        info = before["ts2"]
+        mount = f"{control.PROJECT}_ts2"
+        label = "com.docker.compose.project.working_dir"
+        listed = [node["Id"][:12] for node in before.values()]
+        volume = {
+            "Name": mount,
+            "CreatedAt": "new",
+            "Labels": {
+                "com.docker.compose.project": control.PROJECT,
+                "com.docker.compose.volume": "ts2",
+                "examples.replacement": "replacement",
+            },
+        }
+        plan = {
+            "target": "ts2", "old_container": info["Id"],
+            "old_volume": {"name": mount, "created": "old"},
+            "replacement_id": "replacement",
+        }
+        for working_dir in (None, "/foreign/typesense-copy"):
+            after = copy.deepcopy(before)
+            wrong = after["ts2"]
+            labels = wrong["Config"]["Labels"]
+            if working_dir is None:
+                del labels[label]
+            else:
+                labels[label] = working_dir
+            killed = wrong | {"State": wrong["State"] | {"Running": False, "Pid": 0, "ExitCode": 137}}
+            requests = [
+                ("inventory", {"containers": list(after.values()), "listed": listed}),
+                ("volumes", {"containers": after, "inspected": []}),
+                ("data-volume", {"role": "ts2", "container": wrong, "inspected": [volume]}),
+                ("replacement-volume", {"role": "ts2", "shard": 0, "plan": plan, "before": wrong, "inspected": [volume]}),
+                ("killed", {"target": "ts2", "before": info, "inspected": [killed]}),
+                ("transition", {"case": "survivors", "before": before, "after": after, "target": "ts2"}),
+            ]
+            for action, payload in requests:
+                with self.subTest(working_dir=working_dir, action=action):
+                    with self.assertRaisesRegex(RuntimeError, "exact checkout working_dir"):
+                        self.evaluate(action, **payload)
+
+    def test_inventory_passes_physical_checkout_to_the_native_checker(self):
+        members = list(self.containers().values())
+        listed = [node["Id"][:12] for node in members]
+        receipt = {f"ts{i + 1}": i for i in range(len(members))}
+        with (
+            patch.object(control, "run", side_effect=["\n".join(listed), json.dumps(members)]),
+            patch.object(control.native_evidence, "check", return_value=receipt) as checker,
+        ):
+            self.assertEqual(control.inventory(), self.containers())
+        checker.assert_called_once_with(
+            "topology", control.MODE, control.ROOT,
+            request={"action": "inventory", "containers": members, "listed": listed},
+        )
+
+    def test_swapped_same_project_disks_do_not_pass_inventory_or_volume_admission(self):
+        members = self.containers()
+        listed = [member["Id"][:12] for member in members.values()]
+        members["ts1"]["Mounts"], members["ts2"]["Mounts"] = (
+            members["ts2"]["Mounts"], members["ts1"]["Mounts"],
+        )
+        with self.assertRaisesRegex(RuntimeError, "exact owned data volume"):
+            self.evaluate("inventory", containers=list(members.values()), listed=listed)
+        with self.assertRaisesRegex(RuntimeError, "exact owned data volume"):
+            self.evaluate("data-volume", role="ts1", container=members["ts1"], inspected=[])
+
+    def test_fence_and_transitions_bind_process_and_preserve_other_peers(self):
+        members = self.containers()
+        killed = copy.deepcopy(members["ts2"])
+        killed["State"].update(Running=False, ExitCode=137, Pid=0)
+        self.evaluate("killed", before=members["ts2"], inspected=[killed], target="ts2")
+        with self.assertRaisesRegex(RuntimeError, "exact target did not exit"):
+            self.evaluate("killed", before=members["ts1"], inspected=[killed], target="ts1")
+        with self.assertRaisesRegex(RuntimeError, "exact target did not exit"):
+            other_process = killed | {"State": killed["State"] | {"StartedAt": "restart"}}
+            self.evaluate("killed", before=members["ts2"], inspected=[other_process], target="ts2")
+        restarted = copy.deepcopy(members)
+        restarted["ts2"]["State"].update(StartedAt="restart", Pid=11)
+        self.evaluate("transition", case="restarted", before=members, after=restarted, target="ts2")
+        with self.assertRaisesRegex(RuntimeError, "unproved native recovery"):
+            self.evaluate("transition", case="replaced", before=members, after=restarted, target="ts2")
+        restarted["ts2"]["Id"] = "9" * 64
+        self.evaluate("transition", case="replaced", before=members, after=restarted, target="ts2")
+        restarted["ts1"]["RestartCount"] += 1
+        with self.assertRaisesRegex(RuntimeError, "unrelated native process"):
+            self.evaluate("transition", case="replaced", before=members, after=restarted, target="ts2")
+
+    def test_rebuilt_target_and_native_peers_must_match_the_requested_shard(self):
+        peers = {
+            f"http://ts{i + 1}:8108": {
+                "state": "LEADER" if i % 3 == 0 else "FOLLOWER",
+                "shard": i // 3,
+                "committed_index": 1,
+            }
+            for i in range(9)
+        }
+        inputs = {"mode": "sharded", "kind": "rebuilt", "shard": 0, "peers": peers}
+        self.assertEqual(self.evaluate("target", replacements={"0": "ts3"}, **inputs), "ts3")
+        with self.assertRaisesRegex(RuntimeError, "another shard"):
+            self.evaluate("target", replacements={"0": "ts9"}, **inputs)
+        peers["http://ts1:8108"]["shard"] = 1
+        with self.assertRaisesRegex(RuntimeError, "not bound to its shard"):
+            self.evaluate("target", replacements={"0": "ts3"}, **inputs)
+
+    def test_bootstrap_and_application_teardown_require_checker_before_calling_tools(self):
+        for action in ("docker-up", "down"):
+            with (
+                self.subTest(action=action),
+                patch.object(sys, "argv", ["control.py", action]),
+                patch.object(control.native_evidence, "require_checker", side_effect=RuntimeError("missing checker")),
+                patch.object(control, "run") as run,
+                self.assertRaisesRegex(RuntimeError, "missing checker"),
+            ):
+                control.dispatch()
+            run.assert_not_called()
 
 
 class MetricsControls(unittest.TestCase):

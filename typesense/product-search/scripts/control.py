@@ -135,6 +135,12 @@ def job(directory, args, processes=None, timeout=1100):
                 process.wait(timeout=30)
 
 
+def topology(action, **inputs):
+    return native_evidence.check(
+        "topology", MODE, ROOT, request={"action": action, **inputs}
+    )
+
+
 def inventory():
     ids = run(
         [
@@ -148,38 +154,17 @@ def inventory():
         ]
     ).split()
     values = json.loads(run(["docker", "inspect", *ids])) if ids else []
-    found = {}
-    for value in values:
-        labels = value["Config"]["Labels"]
-        service = labels["com.docker.compose.service"]
-        if (
-            labels["com.docker.compose.project"] != PROJECT
-            or service in found
-            or service not in SERVICES
-        ):
-            raise RuntimeError("foreign, duplicate or different-mode infrastructure")
-        found[service] = value
-    if set(found) != SERVICES:
-        raise RuntimeError("incomplete infrastructure")
-    return found
+    roles = topology("inventory", containers=values, listed=ids)
+    return {role: values[index] for role, index in roles.items()}
+
+
+def inspect_volumes(*names):
+    return json.loads(run(["docker", "volume", "inspect", *names]))
 
 
 def volumes(values):
-    names = {
-        m["Name"]
-        for value in values.values()
-        for m in value["Mounts"]
-        if m["Type"] == "volume"
-    }
-    if len(names) != len(SERVICES):
-        raise RuntimeError("expected one data volume per server")
-    values = json.loads(run(["docker", "volume", "inspect", *sorted(names)]))
-    if any(
-        (v.get("Labels") or {}).get("com.docker.compose.project") != PROJECT
-        for v in values
-    ):
-        raise RuntimeError("foreign data volume")
-    return {v["Name"]: v["CreatedAt"] for v in values}
+    names = [f"{PROJECT}_{service}" for service in sorted(SERVICES)]
+    return topology("volumes", containers=values, inspected=inspect_volumes(*names))
 
 
 def source_hashes():
@@ -209,23 +194,8 @@ def source_hashes():
     }
 
 
-def process_identity(value):
-    return {
-        "id": value["Id"],
-        "restart_count": value["RestartCount"],
-        "started": value["State"]["StartedAt"],
-        "pid": value["State"]["Pid"],
-        "image": value["Image"],
-    }
-
-
-def check_survivors(before, after, target=None):
-    for service in SERVICES - ({target} if target else set()):
-        if (
-            process_identity(before[service]) != process_identity(after[service])
-            or not after[service]["State"]["Running"]
-        ):
-            raise RuntimeError("unrelated native process restarted/stopped: " + service)
+def check_transition(case, before, after, target=None):
+    topology("transition", case=case, before=before, after=after, target=target)
 
 
 def fixture_check():
@@ -439,58 +409,22 @@ def progress(case, processes, since=0, shard=None):
     )
 
 
-def select_target(state, kind, shard, fixture):
-    prefix = {f"http://ts{3 * shard + i}:8108" for i in range(1, 4)}
-    if kind == "rebuilt":
-        target = fixture.get("replacements", {}).get(str(shard))
-        if target is None:
-            raise RuntimeError(
-                "rebuilt-member crash requires a completed replacement for this shard"
-            )
-        return target
-    wanted = "LEADER" if kind == "leader" else "FOLLOWER"
-    candidates = sorted(
-        url
-        for url, value in state.items()
-        if url in prefix and value["state"] == wanted
+def owned_volume(role, value):
+    return topology(
+        "data-volume", role=role, container=value,
+        inspected=inspect_volumes(f"{PROJECT}_{role}"),
     )
-    if not candidates or (wanted == "LEADER" and len(candidates) != 1):
-        raise RuntimeError("native role selection failed")
-    return candidates[-1].split(":")[1].strip("/")
 
 
-def owned_volume(value):
-    mounts = [
-        m["Name"]
-        for m in value["Mounts"]
-        if m["Type"] == "volume" and m["Destination"] == "/data"
-    ]
-    if len(mounts) != 1:
-        raise RuntimeError("target does not have exactly one named data volume")
-    volume = json.loads(run(["docker", "volume", "inspect", mounts[0]]))[0]
-    labels = volume.get("Labels") or {}
-    if labels.get("com.docker.compose.project") != PROJECT:
-        raise RuntimeError("refusing a foreign data volume")
-    return {"name": volume["Name"], "created": volume["CreatedAt"]}
+def replacement_volume(plan, role, shard, before):
+    return topology(
+        "replacement-volume", plan=plan, role=role, shard=shard, before=before,
+        inspected=inspect_volumes(plan["old_volume"]["name"]),
+    )
 
 
-def replacement_volume(plan, value):
-    labels = value.get("Labels") or {}
-    if (
-        value["Name"] != plan["old_volume"]["name"]
-        or value["CreatedAt"] == plan["old_volume"]["created"]
-        or labels.get("com.docker.compose.project") != PROJECT
-        or labels.get("com.docker.compose.volume") != plan["target"]
-        or labels.get("examples.replacement") != plan["replacement_id"]
-    ):
-        raise RuntimeError(
-            "replacement volume identity/ownership differs from the saved plan"
-        )
-    return {"name": value["Name"], "created": value["CreatedAt"]}
-
-
-def replace_disk(case, target, before):
-    original = owned_volume(before[target])
+def replace_disk(case, target, shard, before):
+    original = owned_volume(target, before[target])
     if (
         read(BASE / "fixture.json")["volumes"].get(original["name"])
         != original["created"]
@@ -503,18 +437,12 @@ def replace_disk(case, target, before):
         "replacement_id": uuid.uuid4().hex,
     }
     save(case / "replacement.json", plan)
-    current = inventory()
-    if (
-        current[target]["Id"] != plan["old_container"]
-        or current[target]["State"]["Running"]
-    ):
-        raise RuntimeError("old owner is not the exact fenced container")
-    check_survivors(before, current, target)
+    check_transition("stopped", before, inventory(), target)
     compose("rm", "-f", target)
     # A successful runtime listing must prove fencing; a failed inspect is not proof.
     if plan["old_container"] in run(["docker", "ps", "-aq", "--no-trunc"]).split():
         raise RuntimeError("old owner still exists")
-    if owned_volume(before[target]) != original:
+    if owned_volume(target, before[target]) != original:
         raise RuntimeError("old disk changed before removal")
     run(["docker", "volume", "rm", original["name"]])
     run(
@@ -531,13 +459,12 @@ def replace_disk(case, target, before):
             original["name"],
         ]
     )
-    value = json.loads(run(["docker", "volume", "inspect", original["name"]]))[0]
-    replacement = replacement_volume(plan, value)
+    replacement = replacement_volume(plan, target, shard, before[target])
     save(case / "replacement.json", plan | {"new_volume": replacement})
     compose(
         "up", "-d", "--no-deps", "--wait", "--wait-timeout", "600", target, timeout=660
     )
-    if owned_volume(inventory()[target]) != replacement:
+    if owned_volume(target, inventory()[target]) != replacement:
         raise RuntimeError("native server did not mount the replacement disk")
 
 
@@ -577,10 +504,9 @@ def recover_disk():
         != read(ROOT / "results/corpus/prepared/manifest.json")["sha256"]
     ):
         raise RuntimeError("recovery plan is not bound to this fixture")
-    value = json.loads(
-        run(["docker", "volume", "inspect", plan["old_volume"]["name"]])
-    )[0]
-    replacement = replacement_volume(plan, value)
+    replacement = replacement_volume(
+        plan, target, metadata["shard"], read(case / "before.json")[target]
+    )
     expected = saved["volumes"] | {replacement["name"]: replacement["created"]}
     if fixture["volumes"] not in (saved["volumes"], expected):
         raise RuntimeError("fixture changed independently of this replacement")
@@ -605,15 +531,14 @@ def recover_disk():
     # The interrupted experiment remains failed; recovery is separate evidence.
 
 
-def restore_target(case, target, kind, before):
+def restore_target(case, target, shard, kind, before):
     if kind == "disk" and (case / "replacement.json").exists():
         plan = read(case / "replacement.json")
         # Inspection failure is unknown state. Never let Compose create an
         # unplanned empty disk while attempting to clean up a failed replacement.
-        current = owned_volume(before[target])
+        current = owned_volume(target, before[target])
         if current != plan["old_volume"]:
-            value = json.loads(run(["docker", "volume", "inspect", current["name"]]))[0]
-            replacement_volume(plan, value)
+            replacement_volume(plan, target, shard, before[target])
     compose("up", "-d", "--no-deps", target)
 
 
@@ -627,10 +552,12 @@ def fault(kind):
         raise ValueError("FAULT_SHARD is outside this topology")
     before = fixture_check()
     prior = history()
-    verify(BASE)
+    native = verify(BASE)["native_after"]
     fixture = read(BASE / "fixture.json")
-    native = read(BASE / "replica-proof.json")["native_after"]
-    target = select_target(native, kind, shard, fixture)
+    target = topology(
+        "target", peers=native, kind=kind, shard=shard,
+        replacements=fixture.get("replacements", {}),
+    )
     case = BASE / (
         f"fault-{kind}-s{shard}-{time.strftime('%Y%m%dT%H%M%S')}-"
         + uuid.uuid4().hex[:8]
@@ -711,17 +638,16 @@ def fault(kind):
             phase(case, "injection")
             injected = True
             compose("kill", "-s", "SIGKILL", target)
-            stopped = json.loads(run(["docker", "inspect", before[target]["Id"]]))[0]
-            if stopped["State"]["Running"] or stopped["State"]["ExitCode"] != 137:
-                raise RuntimeError("target did not exit with SIGKILL")
-            save(case / "stopped.json", stopped)
+            stopped = json.loads(run(["docker", "inspect", before[target]["Id"]]))
+            topology("killed", before=before[target], inspected=stopped, target=target)
+            save(case / "stopped.json", stopped[0])
             phase(case, "outage")
             started = time.time()
             time.sleep(30)
             progress(case, processes, started, shard=shard)
             phase(case, "repair")
             if kind == "disk":
-                replace_disk(case, target, before)
+                replace_disk(case, target, shard, before)
             else:
                 compose(
                     "up",
@@ -738,17 +664,7 @@ def fault(kind):
             save(prefix / "history.json", load_current(case, live=True).value())
             proof = verify(case, processes, prefix=True)
             after = inventory()
-            if after[target]["Image"] != before[target]["Image"]:
-                raise RuntimeError("target server image changed during recovery")
-            check_survivors(before, after, target)
-            if kind != "disk" and (
-                before[target]["Id"] != after[target]["Id"]
-                or before[target]["State"]["StartedAt"]
-                == after[target]["State"]["StartedAt"]
-            ):
-                raise RuntimeError(
-                    "expected retained target container with a new native process"
-                )
+            check_transition("replaced" if kind == "disk" else "restarted", before, after, target)
             phase(case, "after")
             progress(case, processes, time.time(), shard=shard)
             (case / "stop-writer").touch()
@@ -756,7 +672,7 @@ def fault(kind):
                 raise RuntimeError("writer failed")
             phase(case, "reconcile")
             final = verify(case, {"reader": processes["reader"]})
-            check_survivors(after, inventory())
+            check_transition("survivors", after, inventory())
             (case / "stop-reader").touch()
             if processes["reader"].wait(timeout=30):
                 raise RuntimeError("reader failed")
@@ -815,7 +731,7 @@ def fault(kind):
                         process.wait(timeout=30)
             if injected and not passed:
                 try:
-                    restore_target(case, target, kind, before)
+                    restore_target(case, target, shard, kind, before)
                 except (subprocess.SubprocessError, OSError, RuntimeError) as error:
                     errors.append(str(error))
             finish_fault_evidence(case, passed, failure, errors)
@@ -938,8 +854,7 @@ def cold_reopen():
     try:
         compose("stop", "--timeout", "30", *sorted(SERVICES), timeout=120)
         offline = inventory()
-        if any(v["State"]["Running"] for v in offline.values()):
-            raise RuntimeError("full native-process shutdown was incomplete")
+        check_transition("stopped", before, offline)
         save(case / "offline.json", offline)
         compose(
             "up",
@@ -951,15 +866,7 @@ def cold_reopen():
             timeout=660,
         )
         current = fixture_check()
-        for name in SERVICES:
-            if (
-                before[name]["Id"] != current[name]["Id"]
-                or before[name]["State"]["StartedAt"]
-                == current[name]["State"]["StartedAt"]
-            ):
-                raise RuntimeError(
-                    "expected retained storage/containers with new native processes"
-                )
+        check_transition("restarted", before, current)
         verify(BASE)
         shutil.copy2(BASE / "replica-proof.json", case / "replica-proof.json")
         passed = True
@@ -1000,7 +907,7 @@ def benchmark():
 def dispatch():
     os.chdir(ROOT)
     action = sys.argv[1]
-    if action not in {"docker-up", "down", "docker-down"}:
+    if action != "docker-down":
         native_evidence.require_checker()
     BASE.mkdir(parents=True, exist_ok=True)
     if action == "docker-up":

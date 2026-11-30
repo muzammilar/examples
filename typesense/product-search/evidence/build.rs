@@ -11,6 +11,7 @@ fn main() {
         "src/history.rs",
         "src/traffic.rs",
         "src/report.rs",
+        "src/topology.rs",
     ] {
         let bytes = fs::read(name).expect("evidence source file");
         sources.push_str(&format!("{:x}", Sha256::digest(bytes)));
