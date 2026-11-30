@@ -256,24 +256,17 @@ class Experiment:
             path = self.witness / name
             if not path.exists():
                 return None
-            value = json.loads(path.read_text())
-            if value["run_id"] != self.id or time.time() - value["time"] > 20:
-                raise RuntimeError("stale or foreign live workload progress")
-            values.append(value)
+            values.append(json.loads(path.read_text()))
+        self.process_evidence("progress", after=values, run_id=self.id, now=time.time())
         return values
 
     def live_progress(self, seconds=10):
         before = lab.wait(self.progress, "live workload checkpoint", 60)
         time.sleep(seconds)
         after = self.progress()
-        if (
-            not after
-            or after[0]["acknowledged"] <= before[0]["acknowledged"]
-            or after[1]["unique_messages"] <= before[1]["unique_messages"]
-        ):
-            raise RuntimeError(
-                "independent writer and reader did not both make progress"
-            )
+        if after is None:
+            raise RuntimeError("independent writer or reader progress disappeared")
+        self.process_evidence("window", before=before, after=after, run_id=self.id)
         lab.save(
             self.root / ("progress-" + str(time.time_ns()) + ".json"),
             {"before": before, "after": after},
@@ -316,9 +309,15 @@ class Experiment:
     def complete_job(self, actor, timeout=300):
         complete_job(actor, self.root, timeout)
 
+    def process_evidence(self, mode, **fields):
+        return report.native_topology(
+            "jbod-process-" + mode, expected_sha=self.reporter_sha, **fields
+        )
+
     def crash(self, target):
         before = identities()
         old = before[target]
+        incident = {"before": before, "target": target}
         node = lab.docker_node(old["node"])
         inspection = json.loads(
             lab.call(
@@ -326,21 +325,27 @@ class Experiment:
             )
         )
         lab.save(self.root / "crash-before.json", {"pods": before, "cri": inspection})
-        status = inspection["status"]
-        if (
-            status["id"] != old["container"]
-            or status["state"] != "CONTAINER_RUNNING"
-            or status["labels"]["io.kubernetes.pod.uid"] != old["uid"]
-        ):
-            raise RuntimeError("CRI target identity is not the native role owner")
-        pid = int(inspection["info"]["pid"])
-        if pid <= 1:
-            raise RuntimeError("refusing unsafe PID")
+        pid = self.process_evidence("pid", inspection=inspection, **incident)
         cgroup = lab.call(["docker", "exec", node["Id"], "cat", f"/proc/{pid}/cgroup"])
-        if old["container"] not in cgroup:
-            raise RuntimeError("CRI PID does not belong to the exact old container")
+        (self.root / "crash-cgroup.txt").write_text(cgroup)
+        self.process_evidence("cgroup", cgroup=cgroup, **incident)
         self.phase("fault", target=target, container=old["container"], pid=pid)
-        lab.call(["docker", "exec", node["Id"], "kill", "-KILL", str(pid)])
+        # Container identity stays stable if the observed PID is recycled.
+        lab.call(
+            [
+                "docker",
+                "exec",
+                node["Id"],
+                "ctr",
+                "--namespace",
+                "k8s.io",
+                "tasks",
+                "kill",
+                "--signal",
+                "SIGKILL",
+                old["container"],
+            ]
+        )
 
         def exited():
             records = json.loads(
@@ -348,9 +353,8 @@ class Experiment:
                     ["docker", "exec", node["Id"], "crictl", "ps", "-a", "-o", "json"]
                 )
             )
-            matches = [c for c in records["containers"] if c["id"] == old["container"]]
             lab.save(self.root / ("cri-" + str(time.time_ns()) + ".json"), records)
-            return not matches or matches[0]["state"] == "CONTAINER_EXITED"
+            return self.process_evidence("exited", records=records, **incident)
 
         lab.wait(exited, "positive old process fencing", 60)
 
@@ -358,20 +362,11 @@ class Experiment:
             current = identities(False)
             return (
                 current
-                if target in current
-                and len(current) == 6
-                and current[target]["container"] != old["container"]
-                and current[target]["ready"]
+                if self.process_evidence("restarted", after=current, **incident)
                 else None
             )
 
         after = lab.wait(replaced, "native container restart", 240)
-        if any(
-            after[name]["container"] != info["container"]
-            for name, info in before.items()
-            if name != target
-        ):
-            raise RuntimeError("unrelated Kafka survivor restarted")
         lab.save(self.root / "crash-after.json", after)
         self.phase("process-restarted", target=target)
 

@@ -398,3 +398,19 @@ complete six-partition offsets and digests, and exact integer ACK counters.
 All 12 saved diagnostics matched the original state with 14 input hashes
 unchanged. The case still records 574,474 ACKs and 10,427 duplicate logical
 records and remains failed. A fresh kind replay and teardown remain unrun.
+
+### Native process and progress admission
+
+The source-bound C++ checker verifies the selected running CRI process, an
+exact cgroup match, the old container's exit, and one restart on the same Pod
+UID and worker. It checks that the five survivors retain their process
+identities. The controller sends SIGKILL by full containerd task ID, which
+avoids targeting a recycled host PID. During live traffic, both independent
+actors must report fresh samples and increase their respective ACK and
+verified-read counts. [containerd 2.1.4 task kill](https://github.com/containerd/containerd/blob/v2.1.4/cmd/ctr/commands/tasks/kill.go)
+
+Offline replay matched **7** crash identity transitions, **9** CRI observations
+and **31** progress windows. All **65** retained files were unchanged, including
+four original failure records. The original proc cgroup text and host poll
+timestamps were unavailable, so those replay inputs were reconstructed. No
+fresh kind fault ran for this migration.

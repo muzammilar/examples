@@ -103,13 +103,197 @@ class PhysicalCaptureTests(unittest.TestCase):
     def test_capture_preflight_precedes_runtime(self):
         import capture_failed_topic as capture
         with (
-            patch.object(capture.report, "require_reporter",
-                         side_effect=RuntimeError("stale")),
+            patch.object(
+                capture.report, "require_reporter", side_effect=RuntimeError("stale")
+            ),
             patch.object(capture.lab, "owner") as owner,
         ):
             with self.assertRaisesRegex(RuntimeError, "stale"):
                 capture.main()
             owner.assert_not_called()
+
+
+class ProcessAdmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.experiment = control.Experiment.__new__(control.Experiment)
+        _, self.experiment.reporter_sha = report.require_reporter()
+        self.target = "kafka-brokers-3"
+        roles = [f"kafka-controllers-{i}" for i in range(3)] + [
+            f"kafka-brokers-{i}" for i in range(3, 6)
+        ]
+        self.before = {
+            role: {
+                "uid": f"pod-{i}",
+                "node": "worker",
+                "container": format(i, "064x"),
+                "restarts": 0,
+                "ready": True,
+            }
+            for i, role in enumerate(roles, 1)
+        }
+        old = self.before[self.target]
+        self.identifier = old["container"]
+        self.inspection = {
+            "info": {"pid": 90},
+            "status": {
+                "id": self.identifier,
+                "state": "CONTAINER_RUNNING",
+                "labels": {
+                    "io.kubernetes.container.name": "kafka",
+                    "io.kubernetes.pod.uid": old["uid"],
+                    "io.kubernetes.pod.name": self.target,
+                    "io.kubernetes.pod.namespace": "kafka",
+                },
+            },
+        }
+
+    def evidence(self, mode, **facts):
+        return self.experiment.process_evidence(
+            mode, target=self.target, before=self.before, **facts
+        )
+
+    def test_cri_pid_requires_exact_running_pod_and_integral_pid(self):
+        self.assertEqual(self.evidence("pid", inspection=self.inspection), 90)
+        for pid in (1, 90.0, "90", 2**63):
+            with self.subTest(pid=pid), self.assertRaises(ValueError):
+                self.evidence(
+                    "pid", inspection=self.inspection | {"info": {"pid": pid}}
+                )
+        self.before["kafka-brokers-4"]["ready"] = False
+        with self.assertRaisesRegex(ValueError, "all Kafka roles must be ready"):
+            self.evidence("pid", inspection=self.inspection)
+        self.before["kafka-brokers-4"]["ready"] = True
+        self.inspection["status"]["labels"]["io.kubernetes.pod.namespace"] = "foreign"
+        with self.assertRaises(ValueError):
+            self.evidence("pid", inspection=self.inspection)
+
+    def test_cgroup_requires_exact_container_scope(self):
+        for name in (self.identifier, f"cri-containerd-{self.identifier}.scope"):
+            self.assertTrue(self.evidence("cgroup", cgroup=f"0::/kubepods/{name}\n"))
+        for malformed in (
+            f"0::/kubepods/prefix-{self.identifier}\n",
+            f"/kubepods/{self.identifier}\n",
+            f"0::/kubepods/{self.identifier}\ninvalid",
+        ):
+            with self.assertRaises(ValueError):
+                self.evidence("cgroup", cgroup=malformed)
+
+    def test_cri_exit_rejects_duplicate_and_running_target(self):
+        row = {"id": self.identifier, "state": "CONTAINER_RUNNING"}
+        self.assertFalse(self.evidence("exited", records={"containers": [row]}))
+        row["state"] = "CONTAINER_EXITED"
+        self.assertTrue(self.evidence("exited", records={"containers": [row]}))
+        for invalid in (
+            [row, row],
+            [{"id": 42}],
+            [{"id": "f" * 64, "state": "invalid"}],
+        ):
+            with self.assertRaises(ValueError):
+                self.evidence("exited", records={"containers": invalid})
+
+    def test_fault_sends_signal_to_the_owned_task(self):
+        old = self.before[self.target]
+        after = self.before | {
+            self.target: old | {"container": "f" * 64, "restarts": 1}
+        }
+        cgroup = f"0::/kubepods/cri-containerd-{self.identifier}.scope\n"
+        exits = {"containers": [{"id": self.identifier, "state": "CONTAINER_EXITED"}]}
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(control, "identities", side_effect=[self.before, after]),
+            patch.object(control.lab, "docker_node", return_value={"Id": "owned-node"}),
+            patch.object(
+                control.lab,
+                "call",
+                side_effect=[
+                    json.dumps(self.inspection),
+                    cgroup,
+                    "",
+                    json.dumps(exits),
+                ],
+            ) as commands,
+        ):
+            self.experiment.root = Path(directory)
+            self.experiment.phases = []
+            self.experiment.crash(self.target)
+            self.assertEqual(
+                commands.call_args_list[2].args[0],
+                [
+                    "docker",
+                    "exec",
+                    "owned-node",
+                    "ctr",
+                    "--namespace",
+                    "k8s.io",
+                    "tasks",
+                    "kill",
+                    "--signal",
+                    "SIGKILL",
+                    self.identifier,
+                ],
+            )
+            self.assertEqual((Path(directory) / "crash-cgroup.txt").read_text(), cgroup)
+
+    def test_restart_requires_retained_pod_and_survivors(self):
+        self.assertFalse(self.evidence("restarted", after=self.before))
+        original = self.before[self.target]
+        restarted = original | {"container": "f" * 64, "restarts": 1}
+        after = self.before | {self.target: restarted}
+        self.assertTrue(self.evidence("restarted", after=after))
+        for invalid in (
+            after | {self.target: restarted | {"uid": "new"}},
+            after | {self.target: restarted | {"restarts": 2}},
+            after | {"kafka-brokers-4": after["kafka-brokers-4"] | {"node": "other"}},
+        ):
+            with self.assertRaises(ValueError):
+                self.evidence("restarted", after=invalid)
+
+    def test_live_progress_rejects_stale_foreign_or_stopping_actors(self):
+        run = "a" * 32
+        identity = {"run_id": run, "topic": "orders-" + run, "time": 50}
+        writer = identity | {
+            "acknowledged": 8,
+            "enqueued": 10,
+            "finish_requested": False,
+        }
+        reader = identity | {
+            "unique_messages": 7,
+            "deliveries": 8,
+            "stopped_by_controller": False,
+        }
+        native = self.experiment.process_evidence
+        self.assertTrue(native("progress", after=[writer, reader], run_id=run, now=51))
+        for invalid in (
+            writer | {"time": 20},
+            writer | {"time": 55},
+            writer | {"topic": "foreign"},
+            writer | {"finish_requested": True},
+            writer | {"aborted": True},
+            writer | {"aborted": False},
+            writer | {"acknowledged": 11},
+            writer | {"acknowledged": 8.0},
+        ):
+            with self.assertRaises(ValueError):
+                native("progress", after=[invalid, reader], run_id=run, now=51)
+        after = [
+            writer | {"acknowledged": 10, "time": 60},
+            reader | {"unique_messages": 8, "time": 60},
+        ]
+        self.assertEqual(
+            native("window", before=[writer, reader], after=after, run_id=run),
+            {"ack_delta": 2, "read_delta": 1},
+        )
+        with self.assertRaisesRegex(ValueError, "counter moved backwards"):
+            native(
+                "window",
+                before=[writer | {"enqueued": 100}, reader],
+                after=after,
+                run_id=run,
+            )
+        with self.assertRaises(ValueError):
+            native(
+                "window", before=[writer, reader], after=[after[0], reader], run_id=run
+            )
 
 
 class DiskAdmissionTests(unittest.TestCase):
