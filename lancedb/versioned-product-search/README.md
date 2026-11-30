@@ -2,7 +2,8 @@
 
 ## Quick start
 
-Run from this directory with Docker Compose v2, Make and Python 3.11+ available. Corpus
+Run from this directory with Docker Compose v2, Make, Python 3.11+ and the
+repository's pinned LLVM 22 dev shell (CMake, nlohmann JSON, OpenSSL 3 and zlib). Corpus
 preparation downloads 1.16 GB of verified Parquet plus the pinned ONNX model;
 encoding is a separate first-run cost. The example owns its cache and verified
 inputs under `results/corpus/`; its lifecycle never invokes a sibling example.
@@ -396,6 +397,7 @@ vector tail and that a read-only worker rejected mutation.
 Makefile, docker-compose.yml, control.py, test_controls.py, view_proofs.py
 corpus.py, prepare_build.py
 app/{Dockerfile,requirements.txt,client.py,server.py,production.py,test_native.py}
+catalog-view-audit/{CMakeLists.txt,main.cpp}  # host-only native export oracle
 inventory-workload/
   Dockerfile, go.mod
   main.go, http.go, writer.go, reader.go, history.go, journal.go
@@ -445,3 +447,57 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+## Native host catalog export audit
+
+`scripts/view_proofs.py:audit_views` now delegates the complete preserved-export
+check to `catalog-view-audit/`, a host C++20 executable. Build with the repository's
+pinned shell, then use the normal lifecycle commands:
+
+```sh
+EXAMPLES_LOAD_DOTENV=0 nix develop
+make check-view-audit
+```
+
+Make builds the checker with one job before commands that audit exports, including
+`down` and `docker-down`. A missing/stale checker therefore prevents cleanup on a
+clean checkout until the host toolchain is available. Docker images, SDK actors,
+full body/vector comparison and physical catalog ownership remain unchanged.
+The bridge checks exact CMake/source digests embedded in the binary, hashes the
+executable before/after, bounds execution to 900 seconds and rejects failed or
+malformed output. Generated builds stay under this example's ignored `.build/`.
+
+The native checker streams the selected gzip files in place. Their reported byte
+hashes cover the same compressed bytes fed to the inflater; concatenated members
+and gzip trailers are verified. Python-compatible zero padding after/between
+complete members remains part of the raw byte hash; nonzero trailing garbage is
+rejected. Every required view must contain every ordered ID,
+a valid vector fingerprint and an integer version at or above the greatest ACK
+for that ID across all case writer histories. Newer non-ACK versions are counted
+separately; ambiguity never becomes an acknowledgement. All logical view hashes
+must agree. Logical JSON uses sorted keys and Python `ensure_ascii` string escaping,
+including Unicode metadata. This verifies SDK views of one shared physical catalog;
+it does not establish independent durable copies or decode Lance storage files.
+
+The supported export schema contains strings, signed/unsigned 64-bit integers,
+bools/nulls and structured metadata, with nonnegative 64-bit versions/counts.
+Floating fields or overflowing JSON integers fail closed. Native SDK inventory
+versions remain subject to the existing stricter application limit. JSON request
+and line sizes are bounded to 4 MiB; incomplete lines, duplicate JSON fields,
+linked evidence, non-normalized CLI roots, corrupt/truncated gzip and unexpected
+members are rejected. In particular, `link/..` is rejected before normalization
+could select a different evidence root.
+These stricter damaged-input controls do not relabel historical failures.
+
+Before migration, the original Python decisions and 72 selected input/source
+hashes were frozen for one cluster and two single-node final exports. All three
+passed. The raw gzip exports (about 192 MB compressed total) remain in place;
+no multi-GB archive was copied. Native replay and focused controls qualify this
+host verifier offline only. No new Docker recovery run or performance result is
+claimed for the changed host path.
+
+The old cluster audit receipts predate the `visible_latest_nonack_versions` field.
+Their recorded row counts, logical hashes and verdict remain unchanged; the frozen
+pre-edit Python verifier and native replay both calculate 10 such versions per
+cluster view. Both selected single-node receipt schemas already include that
+field. Replay does not backfill or rewrite any historical receipt.

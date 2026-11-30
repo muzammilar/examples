@@ -39,7 +39,7 @@ up: build
 test: build check-controls
 	$(CONTROL) test
 check-controls:
-	python3 -m unittest test_controls
+	python3 -m unittest test_controls test_view_proofs
 failover: writer-crash
 writer-crash: build
 	$(CONTROL) writer-crash
@@ -75,3 +75,16 @@ down:
 	$(CONTROL) down
 docker-down:
 	$(CONTROL) docker-down
+
+# Host-only read-only export oracle; no SDK/Docker build dependency for cleanup.
+.PHONY: guard-view-audit build-view-audit check-view-audit
+up test writer-crash reader-crash maintenance rolling-restart cold-reopen crash-reopen benchmark down docker-down check-controls: build-view-audit
+guard-view-audit:
+	@test ! -L .build && test ! -L .build/catalog-view-audit && test ! -L catalog-view-audit || { echo 'Refuse linked catalog verifier ancestry' >&2; exit 1; }
+	@for directory in catalog-view-audit .build/catalog-view-audit; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo 'Refuse linked catalog verifier contents' >&2; exit 1; }; \
+	done
+build-view-audit: guard-view-audit
+	cmake -S catalog-view-audit -B .build/catalog-view-audit -DCMAKE_BUILD_TYPE=Debug
+	cmake --build .build/catalog-view-audit --parallel 1
+check-view-audit: check-controls

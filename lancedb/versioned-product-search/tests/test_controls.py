@@ -53,7 +53,7 @@ class HostControls(unittest.TestCase):
 
     def test_proof_requires_all_views_and_same_body(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             views = {}
             for node in ["writer", "reader1"]:
                 body = (
@@ -108,7 +108,7 @@ class HostControls(unittest.TestCase):
 
     def test_reused_cached_native_result_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             (root / "command-state.json").write_text('{"stale":true}')
             with (
                 patch("control.RESULTS", root),
