@@ -100,6 +100,32 @@ ambiguous mutation to hide a failure. `make report` writes the full replay snaps
 under ignored `results/native-report.json`; the tracked migration report references
 historical results instead of duplicating their environment dumps.
 
+Fresh setup, retained verification and new trials now compare both workers'
+source-mode output with the exact local Dockerfile manifest, including its Cargo,
+Docker and Rust inputs. Agreement between two stale images is insufficient.
+Each successful check leaves a distinct ignored `source-validation-*.json`
+receipt alongside the historical runs.
+
+New workload Pods are now created once with a sealed request token, requested
+specification, namespace identity and returned native UID under ignored
+`results/pod-tasks/`. Polling rejects UID/token/spec/node drift, and deletion uses
+an API UID precondition. Unresolved creation or deletion blocks new work and
+cleanup until explicitly reconciled; a name is never adopted or replayed. These
+receipts move with the verified generation's archive. Every declared archive
+member is reserved with its regular-file or complete-tree digest, and must exist
+in exactly one active or archived location before infrastructure deletion.
+Completed legacy archives remain read-only verifiable; incomplete legacy intents
+without reserved metadata proofs require explicit reconciliation. Admission-generated
+service-account mounts are allowed separately from the fixed journal mount.
+This ownership correction does not establish immutable OCI image qualification;
+the workload still requests the local mutable image tag.
+
+The final change passed **102 offline tests** and the five-command local kind
+lifecycle. The verifier matched all **10,000 acknowledged keys** and **10,240,000
+value bytes**. Cleanup archived eight reserved members, including 15 Pod task
+receipts, and passed a separate repeat. Docker confirmed the three owned nodes
+and their three volumes were gone, and the private kubeconfig was absent.
+
 The migration retired **2,456 original Python lines** after hash verification.
 The final 113 lines in `measure.py` and `tools.py` were removed after the Pinot
 Kubernetes controller stopped using its symlinks to them. The original source

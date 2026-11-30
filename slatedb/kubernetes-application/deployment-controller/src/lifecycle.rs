@@ -7,6 +7,9 @@ use std::{
 };
 
 pub fn require_active(results: &Path, action: &str) -> Result<()> {
+    if !["status", "report", "replay"].contains(&action) {
+        require_finished_pods(results)?;
+    }
     if ["down", "kind-down", "status", "report", "replay"].contains(&action) {
         return Ok(());
     }
@@ -58,6 +61,7 @@ fn validate(lab: &Lab, intent: &Value) -> Result<()> {
     Ok(())
 }
 pub fn down(lab: &Lab) -> Result<()> {
+    require_finished_pods(&lab.results)?;
     lab.owner()?;
     let path = lab.results.join("teardown-intent.json");
     let intent = if path.exists() {
@@ -186,8 +190,100 @@ fn archive(lab: &Lab, intent: &Value) -> Result<PathBuf> {
     );
     Ok(archive)
 }
-fn proof(lab: &Lab, intent: &Value) -> Result<String> {
-    let retired = archive(lab, intent)?.join("cases");
+fn proof(lab: &Lab, intent: &Value, completed: bool) -> Result<String> {
+    let retained = archive(lab, intent)?;
+    if let Some(expected) = intent.get("pod_task_files").filter(|v| !v.is_null()) {
+        let active = lab.results.join("pod-tasks");
+        let archived = retained.join("pod-tasks");
+        ensure!(
+            active.exists() != archived.exists(),
+            "Expected exactly one frozen Pod task history"
+        );
+        ensure!(
+            tree(if active.exists() { &active } else { &archived })? == *expected,
+            "Pod task evidence changed after teardown reservation"
+        );
+    }
+    let reserved = match intent.get("archive_member_proofs") {
+        Some(value) => Some(
+            value
+                .as_object()
+                .context("Reserved archive member proofs")?,
+        ),
+        None => {
+            ensure!(completed, "Incomplete legacy destroy intent lacks reserved metadata proofs; preserve it for explicit reconciliation");
+            None
+        }
+    };
+    let members = intent["archive_members"]
+        .as_array()
+        .context("Archive members")?;
+    let names = members
+        .iter()
+        .map(|v| v.as_str().context("Archive member name"))
+        .collect::<Result<std::collections::BTreeSet<_>>>()?;
+    ensure!(
+        names.len() == members.len()
+            && [
+                "cases",
+                "cluster-owner.json",
+                "control-case",
+                "verified-down"
+            ]
+            .iter()
+            .all(|n| names.contains(n)),
+        "Duplicate or missing required archive members"
+    );
+    if let Some(reserved) = reserved {
+        ensure!(
+            reserved
+                .keys()
+                .map(String::as_str)
+                .collect::<std::collections::BTreeSet<_>>()
+                == names,
+            "Reserved proofs do not match every declared archive member"
+        );
+    }
+    for name in names {
+        ensure!(
+            Path::new(name).file_name().is_some_and(|n| n == name)
+                && [
+                    "cases",
+                    "cluster-owner.json",
+                    "control-case",
+                    "verified-down",
+                    "kubeconfig-identity.json",
+                    "case-receipts",
+                    "pod-tasks",
+                    "teardown-intent.json"
+                ]
+                .contains(&name),
+            "Invalid declared archive member"
+        );
+        let active = lab.results.join(name);
+        let archived = retained.join(name);
+        refuse_link(&active)?;
+        refuse_link(&archived)?;
+        let active_present = active.try_exists()?;
+        let archived_present = archived.try_exists()?;
+        ensure!(
+            active_present != archived_present && (!completed || archived_present),
+            "Archive member must exist in exactly one owned location: {name}"
+        );
+        let path = if active_present { &active } else { &archived };
+        let actual = if ["cases", "case-receipts", "pod-tasks"].contains(&name) {
+            json!({"tree_sha256":hash(serde_json::to_vec(&tree(path)?)?)})
+        } else {
+            json!({"sha256":file_hash(path)?})
+        };
+        if let Some(reserved) = reserved {
+            ensure!(
+                reserved.get(name) == Some(&actual),
+                "Reserved archive member evidence changed: {name}"
+            );
+        }
+    }
+    let retired = retained.join("cases");
     let active = lab.results.join("cases");
     ensure!(
         active.exists() != retired.exists(),
@@ -203,11 +299,13 @@ fn existing_volumes(lab: &Lab) -> Result<std::collections::BTreeSet<String>> {
         .collect())
 }
 pub fn destroy(lab: &Lab) -> Result<()> {
+    require_finished_pods(&lab.results)?;
     refuse_link(&lab.kubeconfig())?;
     let path = lab.results.join("destroy-intent.json");
     let intent = if path.exists() {
         let intent = load(&path)?;
         validate(lab, &intent)?;
+        ensure!(intent.get("archive_member_proofs").is_some_and(Value::is_object), "Incomplete legacy destroy intent lacks reserved metadata proofs; preserve it for explicit reconciliation");
         intent
     } else if !lab.results.join("cluster-owner.json").exists() {
         if lab.results.join("bootstrap-intent.json").exists() {
@@ -235,7 +333,7 @@ pub fn destroy(lab: &Lab) -> Result<()> {
         )?;
         validate(lab, &intent)?;
         ensure!(
-            proof(lab, &intent)? == string(&intent, "source_proof")?
+            proof(lab, &intent, true)? == string(&intent, "source_proof")?
                 && remaining_nodes(lab, &intent["nodes"])? == json!({}),
             "Completed cleanup has changed source or live nodes"
         );
@@ -289,10 +387,25 @@ pub fn destroy(lab: &Lab) -> Result<()> {
         if lab.results.join("case-receipts").exists() {
             members.push(json!("case-receipts"));
         }
+        if lab.results.join("pod-tasks").exists() {
+            require_finished_pods(&lab.results)?;
+            members.push(json!("pod-tasks"));
+        }
         if lab.results.join("teardown-intent.json").exists() {
             members.push(json!("teardown-intent.json"));
         }
-        let intent = json!({"version":1,"cluster":CLUSTER,"context":CONTEXT,"root":lab.root,"endpoint":lab.endpoint,"kubeconfig":lab.kubeconfig(),"nodes":nodes,"volumes":volumes,"source_proof":source,"kubeconfig_sha256":file_hash(&lab.kubeconfig())?,"archive":now().to_string(),"archive_members":members});
+        let mut archive_member_proofs = serde_json::Map::new();
+        for member in &members {
+            let name = member.as_str().context("Archive member name")?;
+            let path = lab.results.join(name);
+            let digest = if ["cases", "case-receipts", "pod-tasks"].contains(&name) {
+                json!({"tree_sha256":hash(serde_json::to_vec(&tree(&path)?)?)})
+            } else {
+                json!({"sha256":file_hash(&path)?})
+            };
+            archive_member_proofs.insert(name.to_owned(), digest);
+        }
+        let intent = json!({"version":1,"cluster":CLUSTER,"context":CONTEXT,"root":lab.root,"endpoint":lab.endpoint,"kubeconfig":lab.kubeconfig(),"nodes":nodes,"volumes":volumes,"source_proof":source,"kubeconfig_sha256":file_hash(&lab.kubeconfig())?,"archive":now().to_string(),"archive_members":members,"archive_member_proofs":archive_member_proofs});
         // Reserve after the durable intent: a crash cannot strand an undiscoverable archive.
         ensure!(
             !lab.results
@@ -327,7 +440,7 @@ pub fn destroy(lab: &Lab) -> Result<()> {
         save(&archive_path.join("archive-owner.json"), &intent)?;
     }
     ensure!(
-        proof(lab, &intent)? == string(&intent, "source_proof")?,
+        proof(lab, &intent, false)? == string(&intent, "source_proof")?,
         "Source changed after teardown"
     );
     if remaining_nodes(lab, &intent["nodes"])? != json!({}) {
@@ -409,7 +522,7 @@ pub fn destroy(lab: &Lab) -> Result<()> {
         }
     }
     ensure!(
-        proof(lab, &intent)? == string(&intent, "source_proof")?,
+        proof(lab, &intent, false)? == string(&intent, "source_proof")?,
         "Source changed during archival"
     );
     let removed = intent["volumes"]
@@ -564,6 +677,7 @@ pub fn up(lab: &Lab) -> Result<()> {
         ],
         "",
     )?;
+    crate::scenarios::source_identity(lab)?;
     let shell = |input: &str| {
         lab.kube(
             &[

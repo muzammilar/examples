@@ -139,11 +139,7 @@ pub fn source_identity(lab: &Lab) -> Result<String> {
         let name = format!("source-{}", now());
         lab.pod(&name, &["source"], node)?;
         let manifest = lab.finish(&name)?;
-        ensure!(
-            !manifest.trim().is_empty(),
-            "Empty embedded workload manifest"
-        );
-        let digest = hash(format!("{}\n", manifest.trim_end_matches('\n')));
+        let digest = require_workload_source(&lab.root, &manifest)?;
         if let Some(prior) = &expected {
             ensure!(
                 prior == &digest,
@@ -151,9 +147,11 @@ pub fn source_identity(lab: &Lab) -> Result<String> {
             );
         }
         expected = Some(digest);
-        lab.kube(&["delete", "pod", &name, "--wait=true"], "")?;
+        lab.remove_pod(&name)?;
     }
-    Ok(expected.unwrap())
+    let digest = expected.unwrap();
+    lab.save(&format!("source-validation-{}.json", now()), &json!({"passed":true,"local_workload_manifest_sha256":digest,"nodes":load(&lab.results.join("cluster-owner.json"))?,"scope":"Fresh source-mode Pod outputs matched local tracked build inputs on both owned workers; does not requalify historical runs"}))?;
+    Ok(digest)
 }
 fn stop_file(case: &Path, role: &str) -> Result<()> {
     seal(&case.join(format!("stop-{role}")), b"")

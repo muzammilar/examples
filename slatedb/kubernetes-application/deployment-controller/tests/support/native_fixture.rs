@@ -224,6 +224,54 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         "kubectl" => {
             let command = &args[6..];
             match command.first().map(String::as_str) {
+                Some("create") => {
+                    use std::io::Read;
+                    let mut input = String::new();
+                    std::io::stdin().read_to_string(&mut input)?;
+                    let mut pod: Value = serde_json::from_str(&input)?;
+                    let name = pod["metadata"]["name"]
+                        .as_str()
+                        .ok_or("Pod name")?
+                        .to_owned();
+                    let request: Value = serde_json::from_slice(&fs::read(
+                        root.join("results/pod-tasks")
+                            .join(&name)
+                            .join("request.json"),
+                    )?)?;
+                    if request["pod"] != pod {
+                        return Err("Pod request was not sealed before create".into());
+                    }
+                    if state["pods"].get(&name).is_some() {
+                        failure = Some("Pod AlreadyExists; create refused collision");
+                    } else {
+                        pod["metadata"]["uid"] = json!(format!("pod-original-{name}"));
+                        pod["spec"]["nodeName"] =
+                            pod["spec"]["nodeSelector"]["kubernetes.io/hostname"].clone();
+                        pod["status"] = json!({"phase":"Pending"});
+                        state["pods"][&name] = pod.clone();
+                        output = pod.to_string();
+                        if state["pod_create_fault"] == "after" {
+                            failure = Some("Lost Pod creation response");
+                        }
+                    }
+                }
+                Some("get") if command.get(1).is_some_and(|s| s == "pod") => {
+                    if let Some(pod) = state["pods"].get(&command[2]) {
+                        output = pod.to_string();
+                    } else if !command.iter().any(|v| v == "--ignore-not-found") {
+                        return Err("Pod absent".into());
+                    }
+                }
+                Some("logs") => {
+                    if state["pod_logs_fault"] == "replacement" {
+                        state["pods"][&command[1]]["metadata"]["uid"] =
+                            json!("foreign-during-logs");
+                    }
+                    output = state["pod_logs"]
+                        .as_str()
+                        .unwrap_or("native workload output")
+                        .into();
+                }
                 Some("get") if command.get(1).is_some_and(|s| s == "namespace") => {
                     if let Some(uid) = state["namespace"].as_str() {
                         output = json!({"metadata":{"uid":uid}}).to_string();
@@ -234,8 +282,27 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     use std::io::Read;
                     std::io::stdin().read_to_string(&mut input)?;
                     let request: Value = serde_json::from_str(&input)?;
-                    if request["preconditions"]["uid"] != state["namespace"] {
-                        return Err("Namespace UID precondition failed".into());
+                    if let Some(name) =
+                        command[2].strip_prefix("/api/v1/namespaces/slatedb-lab/pods/")
+                    {
+                        if state["pod_delete_fault"] == "replacement" {
+                            state["pods"][name]["metadata"]["uid"] = json!("foreign-replacement");
+                        }
+                        state["last_pod_delete"] = request.clone();
+                        if request["preconditions"]["uid"] != state["pods"][name]["metadata"]["uid"]
+                        {
+                            failure = Some("Pod UID precondition failed");
+                        } else {
+                            state["pods"]
+                                .as_object_mut()
+                                .ok_or("Pods")?
+                                .remove(name)
+                                .ok_or("Unknown Pod deletion")?;
+                        }
+                    } else {
+                        if request["preconditions"]["uid"] != state["namespace"] {
+                            return Err("Namespace UID precondition failed".into());
+                        }
                     }
                     let fault = state["namespace_fault"].as_str().unwrap_or("").to_owned();
                     state["namespace_fault"] = Value::Null;
@@ -248,7 +315,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                         }
                     }
                 }
-                Some("wait") => {}
+                Some("wait") => {
+                    if state["pod_wait_fault"] == "replacement" {
+                        if let Some(name) = command.iter().find_map(|v| v.strip_prefix("pod/")) {
+                            state["pods"][name] =
+                                json!({"metadata":{"uid":"foreign-after-delete"}});
+                        }
+                    }
+                }
                 _ => return Err("Unexpected fake Kubernetes command".into()),
             }
         }

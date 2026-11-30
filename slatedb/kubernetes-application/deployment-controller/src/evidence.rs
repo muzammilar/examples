@@ -530,6 +530,54 @@ pub fn workload_manifest(root: &Path) -> Result<Value> {
     Ok(result)
 }
 
+/// Match the exact manifest embedded by the workload Dockerfile, rather than
+/// accepting two workers merely because they run the same stale image.
+pub fn require_workload_source(root: &Path, embedded: &str) -> Result<String> {
+    let link = root.join("kv-workload");
+    ensure!(
+        fs::symlink_metadata(&link)?.file_type().is_symlink(),
+        "Workload must be the tracked source link"
+    );
+    let workload = link.canonicalize()?;
+    ensure!(
+        workload
+            == root
+                .parent()
+                .context("System root")?
+                .join("writer-fencing/kv-workload")
+                .canonicalize()?,
+        "Unexpected workload source link"
+    );
+    let mut files = ["Cargo.toml", "Cargo.lock", "Dockerfile", ".dockerignore"]
+        .into_iter()
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    let sources = entries(&workload.join("src"))?;
+    for source in sources {
+        if source.extension().is_some_and(|s| s == "rs") {
+            regular(&source)?;
+            files.push(format!(
+                "src/{}",
+                source
+                    .file_name()
+                    .context("Source filename")?
+                    .to_str()
+                    .context("Source filename UTF8")?
+            ));
+        }
+    }
+    ensure!(files.len() > 4, "Missing workload Rust source");
+    let expected = files
+        .into_iter()
+        .map(|name| Ok(format!("{}  {name}\n", file_hash(&workload.join(&name))?)))
+        .collect::<Result<String>>()?;
+    ensure!(
+        embedded.trim_end_matches('\n') == expected.trim_end_matches('\n'),
+        "Runtime workload source differs from local tracked build inputs"
+    );
+    Ok(hash(expected))
+}
+
 pub fn controller_manifest(root: &Path) -> Result<Value> {
     let mut result = serde_json::Map::new();
     for name in ["Cargo.toml", "Cargo.lock", "build.rs"] {

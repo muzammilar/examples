@@ -15,6 +15,7 @@ prepare-build:
 	@test ! -L .build && { test ! -e .build || test -d .build; } || { echo 'Build parent must be a real example-owned directory'; exit 1; }
 	@mkdir -p .build
 	@test "$$(cd .build && pwd -P)" = "$$(pwd -P)/.build" && test ! -L .build/controller && test ! -L .build/cargo-home || { echo 'Build/cache path escaped owned space'; exit 1; }
+	@sh deployment-controller/scripts/build-guard.sh
 controller: prepare-build
 	$(CARGO) build --locked --manifest-path $(MANIFEST) --release --bin slatedb-kubernetes-controller
 format-check: prepare-build

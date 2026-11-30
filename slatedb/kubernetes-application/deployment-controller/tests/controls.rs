@@ -13,6 +13,44 @@ use std::{
 fn fixture() -> tempfile::TempDir {
     tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap()
 }
+#[test]
+fn identical_worker_manifests_must_match_current_tracked_build_inputs() -> Result<()> {
+    let root = fixture();
+    let example = root.path().join("kubernetes-application");
+    let workload = root.path().join("writer-fencing/kv-workload");
+    directory(&example)?;
+    directory(&workload.join("src"))?;
+    symlink(&workload, example.join("kv-workload"))?;
+    let files = [
+        "Cargo.toml",
+        "Cargo.lock",
+        "Dockerfile",
+        ".dockerignore",
+        "src/a.rs",
+        "src/z.rs",
+    ];
+    let mut runtime = String::new();
+    for name in files {
+        fs::write(workload.join(name), name.as_bytes())?;
+        runtime.push_str(&format!("{}  {name}\n", hash(name.as_bytes())));
+    }
+    assert_eq!(require_workload_source(&example, &runtime)?, hash(&runtime));
+    // Both workers can agree on yesterday's image. That agreement must not
+    // reattribute a run to today's source or permit new input to start.
+    fs::write(workload.join("src/a.rs"), "changed application source")?;
+    for worker in [WORKER, SECOND] {
+        let error = require_workload_source(&example, &runtime).unwrap_err();
+        assert!(
+            error.to_string().contains("differs from local"),
+            "{worker}: {error}"
+        );
+    }
+    fs::write(workload.join("src/a.rs"), "src/a.rs")?;
+    assert!(require_workload_source(&example, &(runtime.clone() + "extra input\n")).is_err());
+    fs::write(workload.join("src/new.rs"), "new module")?;
+    assert!(require_workload_source(&example, &runtime).is_err());
+    Ok(())
+}
 fn write(path: &Path, value: &Value) {
     directory(path.parent().unwrap()).unwrap();
     fs::write(path, serde_json::to_vec(value).unwrap()).unwrap();
@@ -551,7 +589,19 @@ fn pending_destroy(root: &Path) -> (Lab, Value) {
     write(&lab.results.join("cluster-owner.json"), &json!({}));
     fs::write(lab.results.join("control-case"), "run-2").unwrap();
     fs::write(lab.results.join("verified-down"), &proof).unwrap();
-    let intent = json!({"version":1,"cluster":CLUSTER,"context":CONTEXT,"root":lab.root,"endpoint":lab.endpoint,"kubeconfig":lab.kubeconfig(),"nodes":{},"volumes":{},"source_proof":proof,"archive":"12345","archive_members":["cases","cluster-owner.json","control-case","verified-down"]});
+    let mut intent = json!({"version":1,"cluster":CLUSTER,"context":CONTEXT,"root":lab.root,"endpoint":lab.endpoint,"kubeconfig":lab.kubeconfig(),"nodes":{},"volumes":{},"source_proof":proof,"archive":"12345","archive_members":["cases","cluster-owner.json","control-case","verified-down"]});
+    for name in [
+        "cases",
+        "cluster-owner.json",
+        "control-case",
+        "verified-down",
+    ] {
+        intent["archive_member_proofs"][name] = if name == "cases" {
+            json!({"tree_sha256":hash(serde_json::to_vec(&tree(&lab.results.join(name)).unwrap()).unwrap())})
+        } else {
+            json!({"sha256":file_hash(&lab.results.join(name)).unwrap()})
+        };
+    }
     write(&lab.results.join("destroy-intent.json"), &intent);
     (lab, intent)
 }
@@ -569,6 +619,141 @@ fn pending_destroy_finishes_without_kubernetes_api() {
     let calls = fs::read_to_string(root.path().join("calls")).unwrap();
     assert!(!calls.contains("get namespace"));
 }
+#[test]
+fn incomplete_legacy_destroy_refuses_before_any_native_command() -> Result<()> {
+    let root = fixture();
+    let (lab, mut intent) = pending_destroy(root.path());
+    intent
+        .as_object_mut()
+        .unwrap()
+        .remove("archive_member_proofs");
+    write(&lab.results.join("destroy-intent.json"), &intent);
+    assert!(lifecycle::destroy(&lab)
+        .unwrap_err()
+        .to_string()
+        .contains("Incomplete legacy"));
+    assert!(!root.path().join("calls").exists());
+    assert!(!lab.results.join("retired/12345").exists());
+    Ok(())
+}
+#[test]
+fn completed_legacy_archive_remains_read_only_verifiable() -> Result<()> {
+    let root = fixture();
+    let (lab, _) = pending_destroy(root.path());
+    lifecycle::destroy(&lab)?;
+    let archive = lab.results.join("retired/12345");
+    let mut legacy = load(&archive.join("destroy-intent.json"))?;
+    legacy
+        .as_object_mut()
+        .unwrap()
+        .remove("archive_member_proofs");
+    write(&archive.join("destroy-intent.json"), &legacy);
+    write(&archive.join("archive-owner.json"), &legacy);
+    let retained = tree(&archive)?;
+    lifecycle::destroy(&lab)?;
+    assert_eq!(tree(&archive)?, retained);
+    let calls = fs::read_to_string(root.path().join("calls"))?;
+    assert!(!calls
+        .lines()
+        .any(|line| line.starts_with("delete") || line.contains(" rm ")));
+    Ok(())
+}
+#[test]
+fn missing_required_member_blocks_initial_nonempty_destruction() -> Result<()> {
+    let root = fixture();
+    let (lab, _) = stateful_lab(root.path());
+    lifecycle::down(&lab)?;
+    fs::remove_file(lab.results.join("control-case"))?;
+    let before = state(&lab);
+    assert!(lifecycle::destroy(&lab).is_err());
+    assert_eq!(state(&lab), before);
+    let calls = text(&root.path().join("native-calls.jsonl"))?;
+    assert!(!calls
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .any(|row| (row["tool"] == "kind" && row["args"][0] == "delete")
+            || (row["tool"] == "docker" && row["args"][0] == "volume" && row["args"][1] == "rm")));
+    assert!(!lab.results.join("destroy-intent.json").exists());
+    Ok(())
+}
+#[test]
+fn every_reserved_metadata_member_is_fenced_before_partial_destroy_retry() -> Result<()> {
+    for member in [
+        "control-case",
+        "verified-down",
+        "cluster-owner.json",
+        "kubeconfig-identity.json",
+        "teardown-intent.json",
+        "case-receipts",
+    ] {
+        let root = fixture();
+        let (lab, _) = stateful_lab(root.path());
+        receipt_case(&lab.results, "run-2", "control")?;
+        lifecycle::down(&lab)?;
+        let mut value = state(&lab);
+        value["kind_fault"] = json!("partial");
+        update_state(&lab, &value);
+        assert!(lifecycle::destroy(&lab).is_err());
+        let before = state(&lab);
+        let calls = fs::read(root.path().join("native-calls.jsonl"))?;
+        let path = lab.results.join(member);
+        if member == "control-case" {
+            fs::remove_file(&path)?;
+        } else if member == "case-receipts" {
+            fs::write(path.join("run-2.json"), "changed receipt")?;
+        } else {
+            fs::write(&path, "changed metadata")?;
+        }
+        assert!(lifecycle::destroy(&lab).is_err(), "{member}");
+        assert_eq!(state(&lab), before, "{member}: native resources changed");
+        assert_eq!(
+            fs::read(root.path().join("native-calls.jsonl"))?,
+            calls,
+            "{member}: native command started"
+        );
+    }
+    Ok(())
+}
+#[test]
+fn metadata_move_cutpoints_resume_but_duplicate_locations_refuse() -> Result<()> {
+    for duplicate in [false, true] {
+        let root = fixture();
+        let (lab, _) = stateful_lab(root.path());
+        receipt_case(&lab.results, "run-2", "control")?;
+        lifecycle::down(&lab)?;
+        let mut value = state(&lab);
+        value["kind_fault"] = json!("partial");
+        update_state(&lab, &value);
+        assert!(lifecycle::destroy(&lab).is_err());
+        let intent = load(&lab.results.join("destroy-intent.json"))?;
+        let archive = lab
+            .results
+            .join("retired")
+            .join(string(&intent, "archive")?);
+        if duplicate {
+            fs::copy(
+                lab.results.join("control-case"),
+                archive.join("control-case"),
+            )?;
+            let before = state(&lab);
+            let calls = fs::read(root.path().join("native-calls.jsonl"))?;
+            assert!(lifecycle::destroy(&lab).is_err());
+            assert_eq!(state(&lab), before);
+            assert_eq!(fs::read(root.path().join("native-calls.jsonl"))?, calls);
+        } else {
+            for member in ["control-case", "case-receipts", "kubeconfig-identity.json"] {
+                fs::rename(lab.results.join(member), archive.join(member))?;
+            }
+            lifecycle::destroy(&lab)?;
+            lifecycle::destroy(&lab)?;
+            assert!(state(&lab)["nodes"].as_object().unwrap().is_empty());
+            assert!(state(&lab)["volumes"].as_object().unwrap().is_empty());
+            assert_eq!(text(&archive.join("control-case"))?, "run-2");
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn completed_destroy_is_idempotent() {
     let root = fixture();
@@ -871,6 +1056,268 @@ fn state(lab: &Lab) -> Value {
 fn update_state(lab: &Lab, value: &Value) {
     write(&lab.root.join("native-state.json"), value);
 }
+#[test]
+fn managed_pod_create_and_delete_are_bound_to_the_sealed_uid() -> Result<()> {
+    let root = fixture();
+    let (lab, _) = stateful_lab(root.path());
+    lab.pod("owned-probe", &["source"], WORKER)?;
+    let request = load(&lab.results.join("pod-tasks/owned-probe/request.json"))?;
+    let native = load(&lab.results.join("pod-tasks/owned-probe/native.json"))?;
+    let mut value = state(&lab);
+    value["pods"]["owned-probe"]["status"] = json!({"phase":"Succeeded","containerStatuses":[{"name":"workload","state":{"terminated":{"exitCode":0,"reason":"Completed"}}}]});
+    update_state(&lab, &value);
+    assert_eq!(lab.finish("owned-probe")?, "native workload output");
+    lab.remove_pod("owned-probe")?;
+    assert!(state(&lab)["pods"].get("owned-probe").is_none());
+    assert_eq!(
+        state(&lab)["last_pod_delete"]["preconditions"]["uid"],
+        native["uid"]
+    );
+    assert_eq!(request["namespace_uid"], "namespace-original");
+    require_finished_pods(&lab.results)?;
+    lifecycle::down(&lab)?;
+    lifecycle::destroy(&lab)?;
+    let report = entries(&lab.results)?
+        .into_iter()
+        .find(|p| {
+            p.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("cleanup-")
+        })
+        .unwrap();
+    let archived = lab
+        .results
+        .join("retired")
+        .join(string(&load(&report)?, "archive")?)
+        .join("pod-tasks/owned-probe");
+    assert_eq!(load(&archived.join("request.json"))?, request);
+    assert!(!lab.results.join("pod-tasks").exists());
+    fs::write(
+        archived.join("request.json"),
+        "changed retained task evidence",
+    )?;
+    assert!(lifecycle::destroy(&lab)
+        .unwrap_err()
+        .to_string()
+        .contains("Reserved archive member evidence changed"));
+    Ok(())
+}
+#[test]
+fn pod_collision_and_lost_create_response_never_adopt_or_replay() -> Result<()> {
+    for collision in [false, true] {
+        let root = fixture();
+        let (lab, mut value) = stateful_lab(root.path());
+        if collision {
+            value["pods"]["ambiguous-probe"] =
+                json!({"metadata":{"uid":"foreign"},"sentinel":"keep"});
+        } else {
+            value["pod_create_fault"] = json!("after");
+        }
+        update_state(&lab, &value);
+        assert!(lab
+            .pod("ambiguous-probe", &["writer", "run-1", "a"], WORKER)
+            .is_err());
+        let task = lab.results.join("pod-tasks/ambiguous-probe");
+        assert!(task.join("request.json").exists());
+        assert!(!task.join("native.json").exists());
+        assert!(lifecycle::require_active(&lab.results, "down").is_err());
+        let calls = fs::read(root.path().join("native-calls.jsonl"))?;
+        assert!(lab
+            .pod("ambiguous-probe", &["writer", "run-1", "a"], WORKER)
+            .is_err());
+        assert_eq!(fs::read(root.path().join("native-calls.jsonl"))?, calls);
+        if collision {
+            assert_eq!(state(&lab)["pods"]["ambiguous-probe"]["sentinel"], "keep");
+        } else {
+            assert_eq!(
+                state(&lab)["pods"]["ambiguous-probe"]["metadata"]["uid"],
+                "pod-original-ambiguous-probe"
+            );
+        }
+    }
+    Ok(())
+}
+#[test]
+fn replaced_pod_is_not_accepted_polled_or_deleted() -> Result<()> {
+    let root = fixture();
+    let (lab, _) = stateful_lab(root.path());
+    lab.pod("replaced-probe", &["source"], WORKER)?;
+    let mut value = state(&lab);
+    value["pods"]["replaced-probe"]["metadata"]["uid"] = json!("replacement");
+    update_state(&lab, &value);
+    assert!(lab
+        .finish("replaced-probe")
+        .unwrap_err()
+        .to_string()
+        .contains("UID changed"));
+    assert!(lab.remove_pod("replaced-probe").is_err());
+    assert_eq!(
+        state(&lab)["pods"]["replaced-probe"]["metadata"]["uid"],
+        "replacement"
+    );
+    assert!(state(&lab)["last_pod_delete"].is_null());
+    Ok(())
+}
+#[test]
+fn replacement_during_name_addressed_logs_is_not_published_as_owned_output() -> Result<()> {
+    let root = fixture();
+    let (lab, _) = stateful_lab(root.path());
+    lab.pod("logs-probe", &["source"], WORKER)?;
+    let mut value = state(&lab);
+    value["pods"]["logs-probe"]["status"] = json!({"phase":"Succeeded","containerStatuses":[{"name":"workload","state":{"terminated":{"exitCode":0,"reason":"Completed"}}}]});
+    value["pod_logs_fault"] = json!("replacement");
+    update_state(&lab, &value);
+    assert!(lab
+        .finish("logs-probe")
+        .unwrap_err()
+        .to_string()
+        .contains("UID changed"));
+    assert!(!lab.results.join("pod-logs-probe.log").exists());
+    assert!(!lab.results.join("pod-logs-probe.json").exists());
+    assert_eq!(
+        state(&lab)["pods"]["logs-probe"]["metadata"]["uid"],
+        "foreign-during-logs"
+    );
+    Ok(())
+}
+#[test]
+fn replacement_observed_after_deletion_wait_keeps_task_unresolved() -> Result<()> {
+    let root = fixture();
+    let (lab, _) = stateful_lab(root.path());
+    lab.pod("wait-probe", &["source"], WORKER)?;
+    let mut value = state(&lab);
+    value["pod_wait_fault"] = json!("replacement");
+    update_state(&lab, &value);
+    assert!(lab
+        .remove_pod("wait-probe")
+        .unwrap_err()
+        .to_string()
+        .contains("reappeared"));
+    assert_eq!(
+        state(&lab)["pods"]["wait-probe"]["metadata"]["uid"],
+        "foreign-after-delete"
+    );
+    assert!(!lab
+        .results
+        .join("pod-tasks/wait-probe/deleted.json")
+        .exists());
+    Ok(())
+}
+#[test]
+fn replacement_between_identity_check_and_delete_is_fenced_by_api_precondition() -> Result<()> {
+    let root = fixture();
+    let (lab, _) = stateful_lab(root.path());
+    lab.pod("raced-probe", &["source"], WORKER)?;
+    let mut value = state(&lab);
+    value["pod_delete_fault"] = json!("replacement");
+    update_state(&lab, &value);
+    assert!(lab.remove_pod("raced-probe").is_err());
+    assert_eq!(
+        state(&lab)["pods"]["raced-probe"]["metadata"]["uid"],
+        "foreign-replacement"
+    );
+    assert_eq!(
+        state(&lab)["last_pod_delete"]["preconditions"]["uid"],
+        "pod-original-raced-probe"
+    );
+    assert!(!lab
+        .results
+        .join("pod-tasks/raced-probe/deleted.json")
+        .exists());
+    assert!(lab
+        .results
+        .join("pod-tasks/raced-probe/delete-intent.json")
+        .exists());
+    Ok(())
+}
+#[test]
+fn pod_spec_and_token_drift_cannot_supply_a_success_receipt() -> Result<()> {
+    let root = fixture();
+    let (lab, _) = stateful_lab(root.path());
+    lab.pod("spec-probe", &["source"], WORKER)?;
+    let original = state(&lab)["pods"]["spec-probe"].clone();
+    let request = load(&lab.results.join("pod-tasks/spec-probe/request.json"))?;
+    let uid = "pod-original-spec-probe";
+    validate_pod_identity(&request["pod"], uid, &original)?;
+    for (field, value) in [
+        ("command", json!(["/bin/sh", "-c", "exit 0"])),
+        (
+            "envFrom",
+            json!([{"configMapRef":{"name":"unexpected-env"}}]),
+        ),
+        ("workingDir", json!("/tmp")),
+    ] {
+        let mut changed = original.clone();
+        changed["spec"]["containers"][0][field] = value.clone();
+        let error = validate_pod_identity(&request["pod"], uid, &changed).unwrap_err();
+        assert!(error.to_string().contains(field), "{field}: {error}");
+        let mut explicitly_requested = request["pod"].clone();
+        explicitly_requested["spec"]["containers"][0][field] = value;
+        validate_pod_identity(&explicitly_requested, uid, &changed)?;
+    }
+    for pointer in [
+        "/metadata/labels/controller-token",
+        "/spec/containers/0/args/0",
+        "/spec/containers/0/image",
+        "/spec/nodeName",
+        "/spec/volumes/0/hostPath/path",
+        "/spec/containers/0/env/0/value",
+        "/spec/containers/0/volumeMounts/0/mountPath",
+    ] {
+        let mut changed = original.clone();
+        *changed.pointer_mut(pointer).unwrap() = json!("changed");
+        assert!(
+            validate_pod_identity(&request["pod"], uid, &changed).is_err(),
+            "{pointer}"
+        );
+    }
+    let mut injected = original.clone();
+    injected["spec"]["containers"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"extra"}));
+    assert!(validate_pod_identity(&request["pod"], uid, &injected).is_err());
+    let mut normal_admission = original;
+    normal_admission["spec"]["volumes"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"name":"kube-api-access-generated","projected":{"sources":[]}}));
+    normal_admission["spec"]["containers"][0]["volumeMounts"].as_array_mut().unwrap().push(json!({"name":"kube-api-access-generated","mountPath":"/var/run/secrets/kubernetes.io/serviceaccount","readOnly":true}));
+    validate_pod_identity(&request["pod"], uid, &normal_admission)?;
+    Ok(())
+}
+#[test]
+fn nested_cargo_write_paths_reject_linked_ancestors_without_foreign_writes() -> Result<()> {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/build-guard.sh");
+    for suffix in [
+        "controller/release",
+        "controller/debug/deps",
+        "controller/release/.fingerprint",
+        "cargo-home/registry/src",
+        "cargo-home/git/checkouts",
+    ] {
+        let root = fixture();
+        let foreign = root.path().join("foreign");
+        directory(&foreign)?;
+        fs::write(foreign.join("sentinel"), "preserve")?;
+        let linked = root.path().join(".build").join(suffix);
+        directory(linked.parent().unwrap())?;
+        symlink(&foreign, &linked)?;
+        let output = std::process::Command::new("sh")
+            .arg(&script)
+            .current_dir(root.path())
+            .env("CARGO_HOME", root.path().join(".build/cargo-home"))
+            .env("CARGO_TARGET_DIR", root.path().join(".build/controller"))
+            .output()?;
+        assert!(!output.status.success(), "{suffix}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Cargo ancestry"));
+        assert_eq!(fs::read_dir(&foreign)?.count(), 1);
+        assert_eq!(fs::read_to_string(foreign.join("sentinel"))?, "preserve");
+    }
+    Ok(())
+}
+
 #[test]
 fn namespace_response_loss_retries_without_reading_deleted_backend() {
     let root = fixture();
