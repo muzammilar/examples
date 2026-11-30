@@ -63,6 +63,13 @@ per customer group on each replica. Final full verification checks all four
 collections. Phase reports separate successful/failed request latency and counts.
 A frozen acknowledged-ID barrier proves catch-up while new writes continue.
 
+The three fault targets build a local Rust phase reporter before contacting
+Docker. They require Cargo and Python 3.11 or newer. The tracked links in
+`scripts/` use the existing GreptimeDB reporter and Neon host bridge, and this
+example owns the binary under `.build/observation-report`. `make recover`
+resumes disk replacement without starting workload actors or requiring the
+reporter. Run `make check-observation-report` for offline reporter controls.
+
 ## Measured results
 
 2026-11-15, Apple M4 Pro, native ARM64 Docker, shared 11-CPU / 24.42 GiB VM.
@@ -149,6 +156,10 @@ identities/start times. The earlier two crash reports predate that added identit
 assertion. Raw phase latency/count reports and full history are preserved in
 `results/archive-20261115T212459.136233/`; current `benchmark-exit.json` records an
 actual exited container, exit 0 and no OOM, alongside all 16 fresh measurements.
+Offline Rust replay reproduced all four phase reports, including **1,402** reads,
+**19,766** acknowledged points and **seven** ambiguous requests. The 67 retained
+result files, including the older failures, stayed byte-for-byte unchanged.
+No live fault was rerun for the reporter migration.
 
 ## Gotchas and limits
 

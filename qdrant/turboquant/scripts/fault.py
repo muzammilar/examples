@@ -10,7 +10,7 @@ import time
 from urllib.parse import urlsplit
 
 from live_observer import LiveObserver
-from production_observations import timestamp
+from production_observations import require_reporter, timestamp
 
 ROOT = Path("results")
 project = os.environ["COMPOSE_PROJECT_NAME"]
@@ -217,6 +217,7 @@ if mode == "recover":
     tool("verify")
     (ROOT / "pending-replacement.json").unlink()
     raise SystemExit(0)
+reporter_sha = require_reporter()
 native_ready()
 graph = api("q0", "GET", "/cluster")
 if mode == "process":
@@ -282,7 +283,10 @@ if mode == "disk":
     ):
         raise RuntimeError("foreign disk")
 observer = LiveObserver(
-    case, [*compose, "run", "--rm", "-e", "FAULT_CASE=" + case, "reader"], ROOT
+    case,
+    [*compose, "run", "--rm", "-e", "FAULT_CASE=" + case, "reader"],
+    reporter_sha=reporter_sha,
+    root=ROOT,
 )
 log = (ROOT / (case + "-writer.log")).open("w")
 load_name = project + "-" + case + "-writer"

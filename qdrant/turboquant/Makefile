@@ -52,3 +52,36 @@ down:
 docker-down:
 	$(COMPOSE) --profile tools down --volumes --remove-orphans
 	docker image rm $(COMPOSE_PROJECT_NAME)-workload:dev $(COMPOSE_PROJECT_NAME)-server:dev
+
+CARGO ?= cargo
+override OBSERVATION_SOURCE := scripts/observation-report
+override OBSERVATION_BUILD := .build/observation-report
+override OBSERVATION_LINK := ../../../greptimedb/docker-compose-cluster/scripts/observation-report
+override OBSERVATION_BRIDGE := ../../../postgres/neon/kubernetes-statefulset/scripts/production_observations.py
+
+.PHONY: guard-fault-scripts guard-observation-build build-observation-report check-observation-report
+failover write-leader-failure disk-failure: build-observation-report
+recover: guard-fault-scripts
+guard-fault-scripts:
+	@test -d scripts && test ! -L scripts || { echo 'Fault scripts must use the checkout directory' >&2; exit 1; }
+	@for script in scripts/fault.py scripts/live_observer.py; do \
+	  test -f "$$script" && test ! -L "$$script" || { echo "Expected a regular fault script: $$script" >&2; exit 1; }; \
+	done
+	@test "$$(readlink scripts/production_observations.py)" = "$(OBSERVATION_BRIDGE)" || { echo 'Expected the tracked observation bridge link' >&2; exit 1; }
+	@repo=$$(cd ../.. && pwd -P) && bridge="$$repo/postgres/neon/kubernetes-statefulset/scripts" && \
+	  actual=$$(cd "$$bridge" && pwd -P) && test "$$actual" = "$$bridge" && \
+	  test -f "$$bridge/production_observations.py" && test ! -L "$$bridge/production_observations.py" || { echo 'Observation bridge must be a regular file in the checkout' >&2; exit 1; }
+guard-observation-build: guard-fault-scripts
+	@test "$$(readlink "$(OBSERVATION_SOURCE)")" = "$(OBSERVATION_LINK)" || { echo 'Expected the tracked observation reporter source link' >&2; exit 1; }
+	@test ! -L .build && test ! -L "$(OBSERVATION_BUILD)" || { echo 'Observation reporter build paths must be real directories' >&2; exit 1; }
+	@source=$$(cd "$(OBSERVATION_SOURCE)" && pwd -P) && test "$$source" = "$$(cd ../.. && pwd -P)/greptimedb/docker-compose-cluster/scripts/observation-report" || { echo 'Observation source escaped the checkout' >&2; exit 1; }
+	@for directory in "$(OBSERVATION_SOURCE)/" "$(OBSERVATION_BUILD)"; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo "Refuse linked reporter contents in $$directory" >&2; exit 1; }; \
+	done
+build-observation-report: guard-observation-build
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
+check-observation-report: build-observation-report
+	$(CARGO) fmt --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" -- --check
+	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)" -- -D warnings
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
+	python3 -m unittest discover -s tests -p 'test_production_observations.py'
