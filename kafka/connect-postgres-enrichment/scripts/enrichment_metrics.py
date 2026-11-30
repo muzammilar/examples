@@ -4,12 +4,15 @@ import gzip
 import http.client
 import json
 import os
+from pathlib import Path
 import socket
+import subprocess
 import threading
 import time
 import urllib.parse
 
 import enrichment_lab as lab
+import order_report
 
 
 class DockerHTTP(http.client.HTTPConnection):
@@ -163,121 +166,17 @@ class Recorder:
         self.check()
 
 
-def summarize(path):
-    rows = {}
-    samples = 0
-    with gzip.open(path, "rt") as stream:
-        for line in stream:
-            e = json.loads(line)
-            s = e["stats"]
-            key = e["id"] + "/" + e["start"]
-            cpu = s["cpu_stats"]["cpu_usage"]["total_usage"]
-            row = rows.setdefault(
-                key,
-                {
-                    "role": e["role"],
-                    "initial_cpu": cpu if e["initial"] else 0,
-                    "last_cpu": 0,
-                    "sampled_max_charged_bytes": 0,
-                    "sampled_max_anonymous_bytes": 0,
-                    "memory_samples": [],
-                    "cpu_intervals": [],
-                    "previous_time": None,
-                    "previous_cpu": None,
-                    "io_first": None,
-                    "io_last": None,
-                    "sample_first_io": None,
-                    "cpu_limit_cores": e.get("cpu_limit_cores"),
-                },
-            )
-            if cpu < row["last_cpu"]:
-                raise RuntimeError(
-                    "CPU counter regressed within same process incarnation"
-                )
-            timestamp = e.get("time")
-            if row["previous_time"] is not None and timestamp is not None:
-                elapsed = timestamp - row["previous_time"]
-                if elapsed <= 0:
-                    raise RuntimeError("resource timestamps did not advance")
-                row["cpu_intervals"].append(
-                    ((cpu - row["previous_cpu"]) / 1e9, elapsed)
-                )
-            row["previous_time"] = timestamp
-            row["previous_cpu"] = cpu
-            row["last_cpu"] = cpu
-            memory = s.get("memory_stats", {})
-            detail = memory.get("stats", {})
-            row["sampled_max_charged_bytes"] = max(
-                row["sampled_max_charged_bytes"], memory.get("usage", 0)
-            )
-            row["sampled_max_anonymous_bytes"] = max(
-                row["sampled_max_anonymous_bytes"],
-                detail.get("anon", detail.get("rss", 0)),
-            )
-            if "usage" in memory:
-                row["memory_samples"].append(memory["usage"])
-            block = s.get("blkio_stats", {})
-            counters = {}
-            for field, suffix in [
-                ("io_service_bytes_recursive", "bytes"),
-                ("io_serviced_recursive", "operations"),
-            ]:
-                entries = block.get(field)
-                for operation in ("Read", "Write"):
-                    matching = [
-                        x["value"]
-                        for x in (entries or [])
-                        if x["op"].lower() == operation.lower()
-                    ]
-                    counters[operation.lower() + "_" + suffix] = (
-                        sum(matching) if matching else None
-                    )
-            if row["io_first"] is None:
-                row["io_first"] = {
-                    k: v if e["initial"] else 0 if v is not None else None
-                    for k, v in counters.items()
-                }
-                row["sample_first_io"] = counters
-            row["io_last"] = counters
-            samples += 1
-    for row in rows.values():
-        row["cpu_core_seconds"] = (row["last_cpu"] - row.pop("initial_cpu")) / 1e9
-        intervals = row.pop("cpu_intervals")
-        seconds = sum(t for _, t in intervals)
-        row["cpu_utilization_percent_one_core_100"] = {
-            "average": sum(c for c, _ in intervals) / seconds * 100
-            if seconds
-            else None,
-            "sampled_peak": max((c / t * 100 for c, t in intervals), default=None),
-        }
-        memory = row.pop("memory_samples")
-        row["sampled_mean_charged_bytes"] = (
-            sum(memory) / len(memory) if memory else None
-        )
-        first, last = row.pop("io_first"), row.pop("io_last")
-        sample_first = row.pop("sample_first_io")
-        row["block_io"] = {}
-        row["block_io_rates_per_second"] = {}
-        for key, value in last.items():
-            initial = first[key]
-            delta = (
-                value - initial if value is not None and initial is not None else None
-            )
-            if delta is not None and delta < 0:
-                raise RuntimeError("block I/O counter regressed")
-            row["block_io"][key] = delta
-            sample = sample_first[key]
-            row["block_io_rates_per_second"][key] = (
-                (value - sample) / seconds
-                if value is not None and sample is not None and seconds
-                else None
-            )
-        row.pop("previous_time")
-        row.pop("previous_cpu")
-    return {
-        "samples": samples,
-        "cadence_target_seconds": 5,
-        "containers": rows,
-        "cpu_core_seconds": sum(r["cpu_core_seconds"] for r in rows.values()),
-        "limits": "Cgroup CPU across all threads; one core = 100%. Memory mean is a sample mean; maxima are sampled charged/anonymous usage, not process peak RSS or simultaneous stack peak. Block I/O is runtime cgroup accounting, not logical engine I/O; empty counters are unavailable. I/O latency/queue depth unavailable. Stopped tails and short-lived work can be missed. Host controllers/Docker VM overhead excluded.",
-    }
+def summarize(path, *, expected_sha=None):
+    """Replay saved Docker epochs with the source-bound example-owned reducer."""
+    binary, digest = order_report.require_reporter()
+    if expected_sha is not None and digest != expected_sha:
+        raise RuntimeError("order history reporter changed during the experiment")
+    completed = subprocess.run(
+        [str(binary), "--docker-resources", str(Path(path).absolute())],
+        text=True, capture_output=True, env={}, timeout=300,
+    )
+    if completed.returncode:
+        raise RuntimeError(completed.stderr.strip() or "Docker resource reduction failed")
+    if order_report.require_reporter()[1] != digest:
+        raise RuntimeError("order history reporter changed while reading resources")
+    return json.loads(completed.stdout)

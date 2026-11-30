@@ -1,6 +1,8 @@
 #include "report.hpp"
 #include <algorithm>
 #include <array>
+#include <boost/multiprecision/cpp_int.hpp>
+#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -9,6 +11,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -271,6 +274,219 @@ json summarize_cri(const std::filesystem::path &path) {
            "sample can be missed; host controllers and Docker VM overhead are "
            "excluded. Startup-existing containers subtract their first "
            "observed CPU; later containers start from zero."}};
+}
+
+namespace {
+using Count = std::uint64_t;
+using boost::multiprecision::cpp_int;
+using boost::multiprecision::cpp_rational;
+constexpr std::array<const char *, 4> block_keys{
+    "read_bytes", "write_bytes", "read_operations", "write_operations"};
+struct Sum {
+  double high = 0, low = 0;
+  void add(double value) {
+    const double next = high + value;
+    low += high >= value ? (high - next) + value : (value - next) + high;
+    high = next;
+  }
+  double value() const { return high + low; }
+};
+Count docker_counter(const json &value) {
+  require(value.is_number_unsigned() ||
+              (value.is_number_integer() && value.get<std::int64_t>() >= 0),
+          "invalid native Docker counter");
+  return value.get<Count>();
+}
+cpp_int exact_integer(const json &value) {
+  require(value.is_number_integer(), "expected integral timestamp");
+  return value.is_number_unsigned() ? cpp_int(value.get<Count>())
+                                    : cpp_int(value.get<std::int64_t>());
+}
+double ratio(const cpp_int &numerator, const cpp_int &denominator) {
+  cpp_rational value(numerator);
+  value /= denominator;
+  return value.convert_to<double>();
+}
+struct DockerEpoch {
+  std::string role;
+  Count initial_cpu = 0, last_cpu = 0, charged = 0, anonymous = 0;
+  cpp_int memory_sum = 0, integer_seconds = 0;
+  std::size_t memory_samples = 0;
+  json previous_time = nullptr, limit = nullptr;
+  std::optional<Count> previous_cpu;
+  bool first = true, integral_intervals = true;
+  Sum seconds, cpu_seconds;
+  std::optional<double> peak;
+  using Block = std::array<std::optional<Count>, 4>;
+  Block initial_io{}, first_io{}, last_io{}, previous_io{};
+  void sample(const json &event) {
+    const auto &stats = event.at("stats");
+    const auto cpu =
+        docker_counter(stats.at("cpu_stats").at("cpu_usage").at("total_usage"));
+    require(event.at("initial").is_boolean(), "invalid initial resource flag");
+    const auto observed_role = event.at("role").get<std::string>();
+    if (first) {
+      role = observed_role;
+      initial_cpu = event.at("initial").get<bool>() ? cpu : 0;
+      limit = event.value("cpu_limit_cores", json());
+    } else {
+      require(observed_role == role,
+              "resource role changed within same process incarnation");
+    }
+    require(cpu >= last_cpu,
+            "CPU counter regressed within same process incarnation");
+    const auto time = event.value("time", json());
+    if (!time.is_null())
+      number(time);
+    if (!previous_time.is_null() && !time.is_null()) {
+      double elapsed;
+      if (previous_time.is_number_integer() && time.is_number_integer()) {
+        const cpp_int delta =
+            exact_integer(time) - exact_integer(previous_time);
+        require(delta > 0, "resource timestamps did not advance");
+        integer_seconds += delta;
+        elapsed = delta.convert_to<double>();
+      } else {
+        integral_intervals = false;
+        elapsed = number(time) - number(previous_time);
+        require(elapsed > 0, "resource timestamps did not advance");
+      }
+      const auto used = static_cast<double>(cpu - *previous_cpu) / 1e9;
+      seconds.add(elapsed);
+      cpu_seconds.add(used);
+      const auto utilization = used / elapsed * 100;
+      peak = peak ? std::max(*peak, utilization) : utilization;
+    }
+    previous_time = time;
+    previous_cpu = cpu;
+    last_cpu = cpu;
+    const auto memory = stats.value("memory_stats", json::object());
+    const auto detail = memory.value("stats", json::object());
+    charged = std::max(charged, docker_counter(memory.value("usage", json(0))));
+    anonymous = std::max(anonymous, docker_counter(detail.value(
+                                        "anon", detail.value("rss", json(0)))));
+    if (memory.contains("usage")) {
+      memory_sum += docker_counter(memory.at("usage"));
+      ++memory_samples;
+    }
+    const auto block = stats.value("blkio_stats", json::object());
+    Block counters{};
+    std::size_t index = 0;
+    for (const auto field :
+         {"io_service_bytes_recursive", "io_serviced_recursive"}) {
+      const auto entries = block.value(field, json());
+      require(entries.is_null() || entries.is_array(),
+              "invalid native block I/O list");
+      for (const auto operation : {"read", "write"}) {
+        for (const auto &entry : entries) {
+          auto op = entry.at("op").get<std::string>();
+          std::transform(op.begin(), op.end(), op.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+          });
+          if (op != operation)
+            continue;
+          const auto value = docker_counter(entry.at("value"));
+          if (!counters[index])
+            counters[index] = 0;
+          require(value <= UINT64_MAX - *counters[index],
+                  "block I/O counter sum overflow");
+          *counters[index] += value;
+        }
+        ++index;
+      }
+    }
+    if (first) {
+      first_io = counters;
+      for (std::size_t key = 0; key < counters.size(); ++key)
+        if (counters[key])
+          initial_io[key] = event.at("initial").get<bool>()
+                                ? counters[key]
+                                : std::optional<Count>(0);
+    } else {
+      for (std::size_t key = 0; key < counters.size(); ++key)
+        require(!counters[key] || !previous_io[key] ||
+                    *counters[key] >= *previous_io[key],
+                "block I/O counter regressed within same process incarnation");
+    }
+    for (std::size_t key = 0; key < counters.size(); ++key)
+      if (counters[key])
+        previous_io[key] = counters[key];
+    last_io = counters;
+    first = false;
+  }
+  json result() const {
+    const auto elapsed = integral_intervals
+                             ? integer_seconds.convert_to<double>()
+                             : seconds.value();
+    json block = json::object(), rates = json::object();
+    for (std::size_t key = 0; key < block_keys.size(); ++key) {
+      block[block_keys[key]] = nullptr;
+      rates[block_keys[key]] = nullptr;
+      if (last_io[key] && initial_io[key]) {
+        require(*last_io[key] >= *initial_io[key],
+                "block I/O counter regressed");
+        block[block_keys[key]] = *last_io[key] - *initial_io[key];
+      }
+      if (last_io[key] && first_io[key] && elapsed) {
+        require(*last_io[key] >= *first_io[key],
+                "block I/O sampled rate became negative");
+        const Count delta = *last_io[key] - *first_io[key];
+        rates[block_keys[key]] = integral_intervals
+                                     ? ratio(cpp_int(delta), integer_seconds)
+                                     : static_cast<double>(delta) / elapsed;
+      }
+    }
+    return {
+        {"role", role},
+        {"last_cpu", last_cpu},
+        {"sampled_max_charged_bytes", charged},
+        {"sampled_max_anonymous_bytes", anonymous},
+        {"cpu_limit_cores", limit},
+        {"cpu_core_seconds", static_cast<double>(last_cpu - initial_cpu) / 1e9},
+        {"cpu_utilization_percent_one_core_100",
+         {{"average",
+           elapsed ? json(cpu_seconds.value() / elapsed * 100) : json()},
+          {"sampled_peak", peak ? json(*peak) : json()}}},
+        {"sampled_mean_charged_bytes",
+         memory_samples ? json(ratio(memory_sum, cpp_int(memory_samples)))
+                        : json()},
+        {"block_io", block},
+        {"block_io_rates_per_second", rates}};
+  }
+};
+} // namespace
+json summarize_docker(const std::filesystem::path &path) {
+  std::map<std::string, std::size_t> indices;
+  std::vector<std::pair<std::string, DockerEpoch>> epochs;
+  std::size_t samples = 0;
+  events(path, [&](const json &event) {
+    const auto key = event.at("id").get<std::string>() + "/" +
+                     event.at("start").get<std::string>();
+    const auto [slot, inserted] = indices.try_emplace(key, epochs.size());
+    if (inserted)
+      epochs.emplace_back(key, DockerEpoch{});
+    epochs[slot->second].second.sample(event);
+    ++samples;
+  });
+  json containers = json::object();
+  Sum total;
+  for (const auto &[key, epoch] : epochs) {
+    auto row = epoch.result();
+    total.add(row.at("cpu_core_seconds").get<double>());
+    containers[key] = std::move(row);
+  }
+  return {
+      {"samples", samples},
+      {"cadence_target_seconds", 5},
+      {"containers", containers},
+      {"cpu_core_seconds", epochs.empty() ? json(0) : json(total.value())},
+      {"limits",
+       "Cgroup CPU across all threads; one core = 100%. Memory mean is a "
+       "sample mean; maxima are sampled charged/anonymous usage, not process "
+       "peak RSS or simultaneous stack peak. Block I/O is runtime cgroup "
+       "accounting, not logical engine I/O; empty counters are unavailable. "
+       "I/O latency/queue depth unavailable. Stopped tails and short-lived "
+       "work can be missed. Host controllers/Docker VM overhead excluded."}};
 }
 
 json reconcile(const std::filesystem::path &root, const json &plan,

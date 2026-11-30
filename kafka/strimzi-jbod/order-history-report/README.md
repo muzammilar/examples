@@ -5,9 +5,9 @@ oracle used by Strimzi's controller. It reads saved journals and emits the repor
 independently of Kafka and deployment tooling.
 
 From the Strimzi example root, run `make check-order-history-report` with CMake
-3.25+, nlohmann JSON 3.11+ and zlib. Set `CMAKE_PREFIX_PATH` when dependencies
-are outside the toolchain's search path. The fixed `.build/order-history-report`
-directory contains generated build files and controls only.
+3.25+, nlohmann JSON 3.11+, zlib and Boost 1.87+ headers. Set `CMAKE_PREFIX_PATH`
+when dependencies are outside the toolchain's search path. Generated build files
+and controls live in `.build/order-history-report`.
 `--source-sha256` prints the compiled source identifier. The controller checks
 it and records the executable hash before starting a live workload.
 Both the executable and its library embed that identifier. A same-size source
@@ -48,3 +48,9 @@ the stopped recorder. The replay matched all 16 retained streams and 2,812
 samples. CPU deltas preserve the original per-node baseline, unavailable CPU
 counts and sampled memory maxima. A decreasing counter or a container identity
 shared by multiple nodes rejects the report. This replay used stored journals.
+
+`--docker-resources PATH` separately reduces Connect's saved Docker-cgroup gzip
+schema. It preserves container start epochs, initial CPU baselines and unavailable
+counters. The header-only Boost.Multiprecision dependency keeps memory sums exact.
+Both resource modes use the existing strict streaming gzip reader. Connect checks
+the locally built executable's source and binary identities before and after replay.

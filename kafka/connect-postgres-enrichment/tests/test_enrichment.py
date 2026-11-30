@@ -144,6 +144,90 @@ class ResourceTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 metrics.summarize(path)
 
+    def test_io_reset_cannot_publish_a_negative_sampled_rate(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "stats.gz"
+            for counters in ([100, 50], [100, 150, 125, 175], [100, 150, None, 125, 175]):
+                with self.subTest(counters=counters):
+                    with gzip.open(path, "wt") as stream:
+                        for index, value in enumerate(counters):
+                            timestamp = index * 2 + 1
+                            stream.write(json.dumps({
+                                "id": "member", "start": "same", "initial": False,
+                                "role": "processor", "time": timestamp,
+                                "stats": {
+                                    "cpu_stats": {"cpu_usage": {"total_usage": timestamp}},
+                                    "blkio_stats": {"io_service_bytes_recursive": [
+                                        {"op": "Read", "value": value}
+                                    ] if value is not None else None},
+                                },
+                            }) + "\n")
+                    with self.assertRaisesRegex(RuntimeError, "block I/O counter regressed"):
+                        metrics.summarize(path)
+
+    def test_missing_times_and_block_counters_remain_unavailable(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "stats.gz"
+            rows = []
+            for cpu, timestamp in [(1, 1), (2, None), (3, 3)]:
+                rows.append({
+                    "id": "member", "start": "same", "initial": True,
+                    "role": "processor", "time": timestamp,
+                    "stats": {"cpu_stats": {"cpu_usage": {"total_usage": cpu}}},
+                })
+            with gzip.open(path, "wt") as stream:
+                stream.write("\n".join(map(json.dumps, rows)))
+            row = metrics.summarize(path)["containers"]["member/same"]
+            self.assertIsNone(row["cpu_utilization_percent_one_core_100"]["average"])
+            self.assertIsNone(row["sampled_mean_charged_bytes"])
+            self.assertTrue(all(value is None for value in row["block_io"].values()))
+            self.assertTrue(all(value is None for value in row["block_io_rates_per_second"].values()))
+            rows[1]["time"] = 1
+            with gzip.open(path, "wt") as stream:
+                stream.write("\n".join(map(json.dumps, rows)))
+            with self.assertRaisesRegex(RuntimeError, "timestamps did not advance"):
+                metrics.summarize(path)
+            path.write_bytes(b"")
+            empty = metrics.summarize(path)
+            self.assertEqual(empty["cpu_core_seconds"], 0)
+            self.assertIs(type(empty["cpu_core_seconds"]), int)
+
+    def test_role_cannot_change_within_one_process_epoch(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "stats.gz"
+            with gzip.open(path, "wt") as stream:
+                for role in ("broker", "processor"):
+                    stream.write(json.dumps({
+                        "id": "member", "start": "same", "initial": True,
+                        "role": role, "stats": {
+                            "cpu_stats": {"cpu_usage": {"total_usage": 1}},
+                        },
+                    }) + "\n")
+            with self.assertRaisesRegex(RuntimeError, "resource role changed"):
+                metrics.summarize(path)
+
+    def test_gzip_corruption_and_reporter_pin_fail_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "stats.gz"
+            record = {"id": "member", "start": "same", "initial": True,
+                "role": "processor", "stats": {
+                    "cpu_stats": {"cpu_usage": {"total_usage": 1}},
+                }}
+            valid = gzip.compress(json.dumps(record).encode())
+            path.write_bytes(valid)
+            self.assertEqual(metrics.summarize(path)["samples"], 1)
+            for corrupt in (valid[:-1], valid + b"trailing-garbage", gzip.compress(b"{bad")):
+                path.write_bytes(corrupt)
+                with self.assertRaises(RuntimeError):
+                    metrics.summarize(path)
+            with (
+                patch.object(metrics.order_report, "require_reporter", return_value=(Path("/unused"), "pinned")),
+                patch.object(metrics.subprocess, "run") as execute,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "changed during"):
+                    metrics.summarize(path, expected_sha="different")
+                execute.assert_not_called()
+
 
 class WitnessTests(unittest.TestCase):
     def test_interrupted_receipt_keeps_failure_and_rejects_changed_evidence(self):

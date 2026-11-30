@@ -719,7 +719,9 @@ class Experiment:
             ) != (old["id"], old["start"]):
                 raise RuntimeError("unrelated survivor restarted: " + role)
         self.recorder.stop()
-        resource_report = metrics.summarize(self.root / "resources.jsonl.gz")
+        resource_report = metrics.summarize(
+            self.root / "resources.jsonl.gz", expected_sha=self.reporter_sha
+        )
         host = resource.getrusage(resource.RUSAGE_SELF)
         children = resource.getrusage(resource.RUSAGE_CHILDREN)
         host_seconds = time.monotonic() - self.host_started
