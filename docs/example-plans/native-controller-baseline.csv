@@ -31,7 +31,7 @@ iceberg/multi-system/projects/duckdb-iceberg,7,1966,1849,C++,partial,259
 iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,177
 iceberg/trino-minio,2,269,240,C++,planned,0
 juicefs/dependency-recovery,11,1716,1607,Rust,partial,565
-kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,388
+kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,407
 kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,475
 kafka/strimzi-jbod,6,2684,2530,C++,partial,392
 lancedb/versioned-product-search,9,2380,2206,Python,planned,0
@@ -43,7 +43,7 @@ observability/clickstack-multi-instance,9,1584,1477,Rust,partial,291
 observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,1012
 observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,345
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,planned,0
-observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,373
+observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,445
 observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,planned,0
 observability/three-signal-incident/docker-compose,12,2010,1870,Rust,partial,393
 ozone/s3-recovery,12,1702,1579,Rust,complete,1702
@@ -71,7 +71,7 @@ rayforce/duckdb-comparison,8,1816,1707,C++,partial,55
 rayforce/duckdb-comparison/projects/duckdb-recovery,4,1157,1100,C++,planned,0
 rayforce/duckdb-comparison/projects/ingestion,3,859,813,C++,planned,0
 rayforce/duckdb-comparison/projects/rayforce-aof,5,1182,1126,C++,partial,90
-rayforce/duckdb-comparison/projects/rayforce-journal,16,3663,3475,C++,partial,217
+rayforce/duckdb-comparison/projects/rayforce-journal,16,3663,3475,C++,partial,350
 rayforce/duckdb-comparison/projects/snapshots,3,516,493,C++,partial,136
 rust/embedded-databases,2,202,179,Python,planned,0
 rustfs/s3-cluster,16,2346,2155,Rust,partial,418
