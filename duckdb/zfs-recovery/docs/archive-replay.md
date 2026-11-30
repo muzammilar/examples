@@ -144,3 +144,44 @@ offline. Its output preserves the original `failed-but-archived` status and
 `passed: false` verdict. The retained November 22 receipt binds 43 files and
 two partial CSV prefixes totaling 266,602,657 bytes. The offline retirement
 checks exercise changed prefixes, omitted evidence and a rewritten verdict.
+
+## Full-suite completion receipts
+
+The host `full_test` entry point now asks `ducklab-history suite-completion` to
+qualify its final result after the resource collector stops. The reducer requires
+the exact four declared targets, matching successful target receipts with positive
+integral durations, nonempty regular logs, unchanged source hashes and complete
+active-role resource observations. It recomputes the saved resource summary from
+its raw journal and rejects torn records, linked evidence and duplicate JSON
+fields. An existing failure or finalization-failure artifact prevents success.
+Python still runs Make, supervises processes, collects resources and publishes the
+exclusive result. Failed target and cleanup paths keep their original artifacts.
+
+The live CLI accepts `suite-completion OWNER SUITE` with the original typed
+`config`, host-observed `steps` and current `source_sha256` on stdin. It compares
+saved configuration and receipts exactly, including numeric types, to those
+in-memory observations. Changing rows, runtime mode or a receipt cannot substitute
+for the work the host requested and observed.
+
+Historical replay uses the separate read-only `suite-replay OWNER SUITE` action
+with `{"source_sha256": {...}}` from the historical source freeze. It requires an
+existing recorded result and cannot produce a new live completion receipt.
+The replay harness also checks all frozen input hashes. This is a completion-receipt check: individual
+target oracles still establish data correctness, archive coverage and fencing.
+It does not infer those guarantees from exit codes or authorize deletion.
+
+Offline replay matched all three retained passing suite results exactly and
+refused the original failed final archive attempt, including its later retirement
+receipt. All 49 frozen input hashes remain unchanged. Focused controls exercise
+target/source drift, failed steps, missing logs, linked parents, duplicate fields,
+torn resource journals and absent roles. The actual Python `full_test` entry path
+is also exercised with fake Make receipts and a fake collector while using the
+real native bridge. No new live suite or performance run is claimed.
+
+Suite failure recording now begins immediately after its owned directory exists,
+before config creation, guest admission or collector construction. If recording
+failure evidence or finishing the collector also fails, the original exception
+is retained with a diagnostic note. Early failures cannot leave an apparent
+config-only successful attempt. Offline controls cover stopped guests, inspect
+and collector exceptions, evidence-write failures and original typed config /
+observed receipt drift on a disconnected copy of the genuine retained suite.

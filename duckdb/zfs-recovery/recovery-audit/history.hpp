@@ -13,6 +13,9 @@ std::string_view journal_source_sha256() noexcept;
 std::string_view resource_source_sha256() noexcept;
 std::string_view retirement_source_sha256() noexcept;
 std::string_view runtime_source_sha256() noexcept;
+std::string_view suite_source_sha256() noexcept;
+json suite_completion(const fs::path &owner, const fs::path &directory,
+                      const json &request, bool archived = false);
 json runtime_admission(const json &request);
 json availability(const json &records);
 json resource_summary(const json &records);

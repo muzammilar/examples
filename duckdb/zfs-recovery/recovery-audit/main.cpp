@@ -10,7 +10,8 @@ int main(int argc, char **argv) {
         ducklab::journal_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
         ducklab::resource_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
         ducklab::retirement_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
-        ducklab::runtime_source_sha256() != DUCKLAB_SOURCE_DIGEST)
+        ducklab::runtime_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
+        ducklab::suite_source_sha256() != DUCKLAB_SOURCE_DIGEST)
       throw std::runtime_error(
           "compiled audit objects have different source identities");
     ducklab::json result;
@@ -32,7 +33,9 @@ int main(int argc, char **argv) {
     const bool live_reconcile = argc == 4 && (action == "reconcile-request" ||
                                               action == "legacy-request");
     const bool publication = action == "live-publication" && argc == 4;
-    if (live_reconcile || publication ||
+    const bool suite =
+        (action == "suite-completion" || action == "suite-replay") && argc == 4;
+    if (live_reconcile || publication || suite ||
         (argc == 2 &&
          (action == "resource-summary" || action == "availability" ||
           action == "runtime-admission"))) {
@@ -51,6 +54,9 @@ int main(int argc, char **argv) {
         result = action == "reconcile-request"
                      ? ducklab::reconcile(argv[2], argv[3], request)
                      : ducklab::reconcile_legacy(argv[2], argv[3], request);
+      else if (suite)
+        result = ducklab::suite_completion(argv[2], argv[3], request,
+                                           action == "suite-replay");
       else if (publication)
         result = ducklab::live_publication(argv[2], argv[3], request);
       else if (action == "runtime-admission")
@@ -86,6 +92,7 @@ int main(int argc, char **argv) {
           "prepare-retirement OWNER SUITE | validate-retirement OWNER SUITE | "
           "verify-live-case OWNER CASE | "
           "live-publication OWNER CASE < OBJECT | "
+          "suite-completion OWNER SUITE < OBJECT | suite-replay OWNER SUITE < OBJECT | "
           "reconcile-request CSV HISTORY < CONFIG | legacy-request CSV HISTORY "
           "< OPTIONS | "
           "phase-summary HISTORY NOW_NS | replica-witnesses HISTORY ROWS | "

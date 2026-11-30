@@ -39,6 +39,7 @@ AUDIT_SOURCES = (
     "resource_summary.cpp",
     "retirement.cpp",
     "runtime_admission.cpp",
+    "suite_completion.cpp",
 )
 
 
@@ -1056,25 +1057,37 @@ def full_test():
         raise RuntimeError("owned results directory required")
     root = base / ("full-suite-" + uuid.uuid4().hex)
     root.mkdir(parents=True)
-    config = {
-        "source_sha256": source_hashes(include_guest_archive=include_guest_archive),
-        "targets": ["disk-test", "crash-test", "replica-test", "verify-archives"],
-        "rows": int(os.environ.get("ROWS", "2000000")),
-    }
-    if include_guest_archive:
-        config["archive_runtime"] = archive_mode
-    history.save(root / "config.json", config)
-    names = {
-        "primary": PROJECT + "-primary-1",
-        "standby": PROJECT + "-standby-1",
-        "controller": "@controllers",
-    }
-    for role in ("primary", "standby"):
-        if not inspect(names[role])["State"]["Running"]:
-            raise RuntimeError("full suite requires both provisioned guests")
-    collector = Resources(root, names)
     steps = []
+    collector = None
+    primary = None
+
+    def record_failure(name, original):
+        value = {"passed": False, "error": "".join(traceback.format_exception(original))}
+        if name == "failure.json":
+            value["steps"] = steps
+        try:
+            history.save(root / name, value)
+        except BaseException as evidence_error:
+            original.add_note(f"could not preserve {name}: {evidence_error}")
+
     try:
+        config = {
+            "source_sha256": source_hashes(include_guest_archive=include_guest_archive),
+            "targets": ["disk-test", "crash-test", "replica-test", "verify-archives"],
+            "rows": int(os.environ.get("ROWS", "2000000")),
+        }
+        if include_guest_archive:
+            config["archive_runtime"] = archive_mode
+        history.save(root / "config.json", config)
+        names = {
+            "primary": PROJECT + "-primary-1",
+            "standby": PROJECT + "-standby-1",
+            "controller": "@controllers",
+        }
+        for role in ("primary", "standby"):
+            if not inspect(names[role])["State"]["Running"]:
+                raise RuntimeError("full suite requires both provisioned guests")
+        collector = Resources(root, names)
         for target in config["targets"]:
             started = time.monotonic_ns()
             with (root / (target + ".log")).open("x") as stream:
@@ -1124,36 +1137,42 @@ def full_test():
             history.save(root / (target + ".json"), steps[-1])
             if process.returncode:
                 raise RuntimeError("full suite failed: " + target)
-        if (
-            source_hashes(include_guest_archive=include_guest_archive)
-            != config["source_sha256"]
-        ):
-            raise RuntimeError("source changed during full suite")
-    except BaseException:
-        history.save(
-            root / "failure.json",
-            {"passed": False, "steps": steps, "error": traceback.format_exc()},
-        )
+    except BaseException as original:
+        primary = original
+        record_failure("failure.json", original)
         raise
     finally:
-        try:
-            collector.finish()
-            summary = resource_summary(root)
-            history.save(root / "resource-summary.json", summary)
-            if any(
-                summary[role]["observed_cpu_core_seconds"] is None
-                or summary[role]["memory_sampled_max_bytes"] is None
-                for role in ("primary", "standby", "controller")
-            ):
-                raise RuntimeError("missing full-suite active-role resource evidence")
-        except BaseException:
-            history.save(
-                root / "finalization-failure.json",
-                {"passed": False, "error": traceback.format_exc()},
-            )
-            if not (root / "failure.json").exists():
-                raise
-    history.save(root / "result.json", {"passed": True, "steps": steps})
+        if collector is not None:
+            try:
+                collector.finish()
+                summary = resource_summary(root)
+                history.save(root / "resource-summary.json", summary)
+                # Preserve collector-finalization failures even if a target failed.
+                # Native completion independently rechecks these against raw data.
+                if any(
+                    summary[role]["observed_cpu_core_seconds"] is None
+                    or summary[role]["memory_sampled_max_bytes"] is None
+                    for role in ("primary", "standby", "controller")
+                ):
+                    raise RuntimeError("missing full-suite active-role resource evidence")
+            except BaseException as cleanup_error:
+                record_failure("finalization-failure.json", cleanup_error)
+                if primary is None:
+                    raise
+                primary.add_note("suite finalization failed: " + str(cleanup_error))
+    try:
+        sources = source_hashes(include_guest_archive=include_guest_archive)
+        completed = reduce_audit(
+            "suite-completion",
+            {"config": config, "steps": steps, "source_sha256": sources},
+            paths=(ROOT, root),
+        )
+        if source_hashes(include_guest_archive=include_guest_archive) != sources:
+            raise RuntimeError("source changed during suite completion")
+        history.save(root / "result.json", completed)
+    except BaseException as original:
+        record_failure("failure.json", original)
+        raise
     print(str(root.relative_to(ROOT)), flush=True)
 
 

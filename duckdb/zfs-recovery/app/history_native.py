@@ -17,6 +17,7 @@ SOURCES = (
     "resource_summary.cpp",
     "retirement.cpp",
     "runtime_admission.cpp",
+    "suite_completion.cpp",
 )
 LIMIT = 4 * 1024 * 1024
 _PIN = None
