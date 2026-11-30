@@ -285,7 +285,7 @@ fn verify_pass(signals: &Map<String, Value>) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn report(root: &Path, results: &Path, python: &str) -> io::Result<Value> {
+pub(super) fn report(results: &Path) -> io::Result<Value> {
     let mut cases = Vec::new();
     for directory in directories(&results.join("cases"))? {
         if let Some(metadata) = optional(&directory.join("case.json"))?
@@ -313,7 +313,7 @@ pub(super) fn report(root: &Path, results: &Path, python: &str) -> io::Result<Va
         .iter()
         .any(|kind| command.iter().any(|arg| arg == *kind))
         {
-            observed.push(resources::report(root, python, &path)?);
+            observed.push(resources::report(&path)?);
         }
     }
     Ok(json!({

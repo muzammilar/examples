@@ -142,8 +142,8 @@ three fresh-volume paced trials, **reconciling and recycling only this example's
 owned state between trials**. All journals survive in ignored `results/`.
 It requires an existing qualified common fixture from `make correctness`.
 `make comparison-report` regenerates the curated report offline from retained
-receipts, including failed and unfinished cells. It uses Cargo and the example's
-Python resource reducer. Replay matched the previous report for all four batch
+receipts, including failed and unfinished cells. It uses Cargo and the shared
+Rust resource reducer. Replay matched the previous report for all four batch
 screens, three measured cells, 558 query executions, three teardown receipts and
 six measured resource slices. Existing slices must agree with the replay before
 the report is published. `make check-comparison-report` runs the Rust checks.

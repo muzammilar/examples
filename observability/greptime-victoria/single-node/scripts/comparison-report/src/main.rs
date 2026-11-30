@@ -288,7 +288,7 @@ fn query_suite(root: &Path, directory: &Path, status: Value) -> io::Result<Value
     Ok(json!({"status":status,"trials":trials,"summary":aggregates}))
 }
 
-fn comparison(root: &Path, python: &str) -> io::Result<Value> {
+fn comparison(root: &Path) -> io::Result<Value> {
     let results = root.join("results");
     if !optional_dir(&results)? {
         return Err(invalid("Missing result tree"));
@@ -300,7 +300,7 @@ fn comparison(root: &Path, python: &str) -> io::Result<Value> {
         }
     }
     let (batches, mut measured) = cells::measurements(root, &results)?;
-    let windows = resources::windows(root, &results, python, &mut measured)?;
+    let windows = resources::windows(&results, &mut measured)?;
     let mut matrices = Vec::new();
     for directory in directories(&results.join("benchmarks"))? {
         if let Some(configuration) = optional(&directory.join("matrix.json"))? {
@@ -340,24 +340,35 @@ fn publish(reports: &Path, name: &str, report: &Value) -> io::Result<()> {
 fn main() -> io::Result<()> {
     let root = env::current_dir()?;
     let args: Vec<_> = env::args().skip(1).collect();
-    if let [python] = args.as_slice() {
-        let report = comparison(&root, python)?;
+    if let [mode, window] = args.as_slice()
+        && mode == "resources"
+    {
+        let summary = resources::report(Path::new(window))?;
+        let mut stream = io::stdout().lock();
+        serde_json::to_writer_pretty(&mut stream, &summary).map_err(io::Error::other)?;
+        writeln!(stream)?;
+        return Ok(());
+    }
+    let [mode] = args.as_slice() else {
+        return Err(invalid(
+            "Supply comparison, baseline, recovery or resources WINDOW",
+        ));
+    };
+    if mode == "comparison" {
+        let report = comparison(&root)?;
         let reports = root.join("reports");
         if !optional_dir(&reports)? {
             return Err(invalid("Missing reports directory"));
         }
         return publish(&reports, "COMPARISON.json", &report);
     }
-    let [mode, python] = args.as_slice() else {
-        return Err(invalid("Supply a report mode and the Python interpreter"));
-    };
     let results = root.join("results");
     if !optional_dir(&results)? {
         return Err(invalid("Missing result tree"));
     }
     let (name, report) = match mode.as_str() {
-        "baseline" => ("BASELINE.json", baseline::report(&root, &results, python)?),
-        "recovery" => ("RECOVERY.json", recovery::report(&root, &results, python)?),
+        "baseline" => ("BASELINE.json", baseline::report(&root, &results)?),
+        "recovery" => ("RECOVERY.json", recovery::report(&results)?),
         _ => return Err(invalid("Unknown saved report mode")),
     };
     let reports = results.join("reports");

@@ -57,7 +57,7 @@ docker-down:
 
 .PHONY: report
 report: guard-comparison-build
-	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- baseline "$(PYTHON)"
+	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- baseline
 
 .PHONY: live-control live-case crash-metrics metrics-fault-case crash-logs logs-fault-case
 live-control:
@@ -85,7 +85,7 @@ test-production: live-control crash-metrics crash-logs verify-retained
 
 .PHONY: recovery-report
 recovery-report: guard-comparison-build
-	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- recovery "$(PYTHON)"
+	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- recovery
 
 .PHONY: batch-screen batch-case query-screen query-case
 batch-screen:
@@ -105,10 +105,14 @@ benchmark-case:
 
 override COMPARISON_MANIFEST := scripts/comparison-report/Cargo.toml
 override COMPARISON_TARGET := .build/comparison-report
-.PHONY: comparison-report guard-comparison-build check-comparison-report
+export WINDOW
+.PHONY: comparison-report resource-report guard-comparison-build check-comparison-report
 guard-comparison-build:
 	@test ! -L .build && test ! -L "$(COMPARISON_TARGET)" || { echo 'Comparison build paths must be real directories' >&2; exit 1; }
 	@test ! -L scripts || { echo 'Report scripts must use the local source directory' >&2; exit 1; }
+	@test -L scripts/resource-reducer && test "$$(readlink scripts/resource-reducer)" = ../../../incident-platforms/docker-compose/scripts/resource-reducer || { echo 'Expected the tracked resource reducer link' >&2; exit 1; }
+	@test "$$(cd scripts/resource-reducer && pwd -P)" = "$$(cd ../.. && pwd -P)/incident-platforms/docker-compose/scripts/resource-reducer" || { echo 'Resource reducer source escaped its tracked path' >&2; exit 1; }
+	@links=$$(find -H scripts/resource-reducer -type l -print -quit) || exit 1; test -z "$$links" || { echo 'Refuse linked resource reducer files' >&2; exit 1; }
 	@for directory in scripts/comparison-report "$(COMPARISON_TARGET)"; do \
 		if test -d "$$directory"; then \
 			links=$$(find "$$directory" -type l -print -quit) || exit 1; \
@@ -117,7 +121,11 @@ guard-comparison-build:
 	done
 
 comparison-report: guard-comparison-build
-	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- "$(PYTHON)"
+	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- comparison
+
+resource-report: guard-comparison-build
+	@test -n "$${WINDOW:-}" || { echo 'Set WINDOW to a retained Docker resource journal' >&2; exit 1; }
+	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- resources "$$WINDOW"
 
 check-comparison-report: guard-comparison-build
 	$(CARGO) fmt --manifest-path "$(COMPARISON_MANIFEST)" -- --check

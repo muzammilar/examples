@@ -9,7 +9,6 @@ use std::{
     fs::{self, File},
     io::{self, BufRead, BufReader, Read, Write},
     path::Path,
-    process::Command,
 };
 
 pub(super) fn stream_header(path: &Path) -> io::Result<Value> {
@@ -28,23 +27,14 @@ pub(super) fn stream_header(path: &Path) -> io::Result<Value> {
     parse(path, &header)
 }
 
-pub(super) fn report(root: &Path, python: &str, path: &Path) -> io::Result<Value> {
-    let scripts = root.join("scripts");
-    if !optional_dir(&scripts)? {
-        return Err(invalid("Missing resource reducer directory"));
-    }
-    let helper = scripts.join("resource_report.py");
-    // The other report entry points still use this version of the shared reducer.
-    required_bytes(&helper)?;
-    let result = Command::new(python).arg(&helper).arg(path).output()?;
-    if !result.status.success() {
-        return Err(invalid(format!(
-            "Resource reduction failed for {}: {}",
-            path.display(),
-            String::from_utf8_lossy(&result.stderr).trim()
-        )));
-    }
-    parse(path, &result.stdout)
+pub(super) fn report(path: &Path) -> io::Result<Value> {
+    let input = open_evidence(path)?.ok_or_else(|| invalid("Resource journal disappeared"))?;
+    let mut report = docker_resource_reducer::reduce(path, BufReader::new(input), None)?;
+    report
+        .as_object_mut()
+        .ok_or_else(|| invalid("Expected resource report object"))?
+        .remove("phase_prefix");
+    Ok(report)
 }
 
 struct Window {
@@ -189,9 +179,7 @@ fn prepare_directory(path: &Path) -> io::Result<()> {
 }
 
 fn measured_resources(
-    root: &Path,
     results: &Path,
-    python: &str,
     stream: &Path,
     data: &[u8],
     header: &Value,
@@ -211,7 +199,7 @@ fn measured_resources(
     for slice in slices.into_values() {
         let path = directory.join(format!("{}-{}.jsonl", slice.run, slice.backend));
         preserve_slice(&path, &slice.rows)?;
-        let summary = report(root, python, &path)?;
+        let summary = report(&path)?;
         let elapsed = (slice.high - slice.low)
             .num_microseconds()
             .ok_or_else(|| invalid("Resource duration overflow"))?;
@@ -221,12 +209,7 @@ fn measured_resources(
     Ok(())
 }
 
-pub(super) fn windows(
-    root: &Path,
-    results: &Path,
-    python: &str,
-    measured: &mut [Value],
-) -> io::Result<Vec<Value>> {
+pub(super) fn windows(results: &Path, measured: &mut [Value]) -> io::Result<Vec<Value>> {
     let mut summaries = Vec::new();
     for stream in files(results)? {
         let filename = name(&stream)?;
@@ -240,13 +223,13 @@ pub(super) fn windows(
         let used = |verb| command.iter().any(|part| part.as_str() == Some(verb));
         if used("benchmark-case") {
             let data = required_bytes(&stream)?;
-            measured_resources(root, results, python, &stream, &data, &header, measured)?;
+            measured_resources(results, &stream, &data, &header, measured)?;
         }
         if ["query-case", "batch-case", "benchmark-case"]
             .into_iter()
             .any(used)
         {
-            summaries.push(report(root, python, &stream)?);
+            summaries.push(report(&stream)?);
         }
     }
     Ok(summaries)

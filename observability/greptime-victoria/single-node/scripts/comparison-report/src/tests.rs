@@ -57,7 +57,7 @@ fn unrelated_resource_stream_is_selected_by_its_header_only() {
         .set_len(super::LIMIT + 1)
         .unwrap();
     assert!(
-        resources::windows(temporary.path(), temporary.path(), "unused", &mut [])
+        resources::windows(temporary.path(), &mut [])
             .unwrap()
             .is_empty()
     );

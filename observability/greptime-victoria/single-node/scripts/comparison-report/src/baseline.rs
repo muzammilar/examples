@@ -182,9 +182,7 @@ fn baseline_cases(
 }
 
 fn resource_windows(
-    root: &Path,
     results: &Path,
-    python: &str,
     controls: &BTreeMap<String, Control>,
 ) -> io::Result<Vec<Value>> {
     if controls.len() != 2
@@ -225,13 +223,13 @@ fn resource_windows(
         windows.push(json!({
             "protocol": protocol,
             "scope": "Entire Make invocation including retained-data preflight, backend transitions, ingestion and full readback; not isolated per-backend performance cost",
-            "summary": resources::report(root, python, path)?,
+            "summary": resources::report(path)?,
         }));
     }
     Ok(windows)
 }
 
-pub(super) fn report(root: &Path, results: &Path, python: &str) -> io::Result<Value> {
+pub(super) fn report(root: &Path, results: &Path) -> io::Result<Value> {
     let (cases, controls) = baseline_cases(root, results)?;
     let mut teardowns = Vec::new();
     for directory in directories(&results.join("teardowns"))? {
@@ -250,7 +248,7 @@ pub(super) fn report(root: &Path, results: &Path, python: &str) -> io::Result<Va
             "victoria_each_of_two": {"cpu":2, "memory_bytes":2 * (1_u64 << 30)},
         },
         "cases": cases,
-        "resource_windows": resource_windows(root, results, python, &controls)?,
+        "resource_windows": resource_windows(results, &controls)?,
         "verified_teardowns": teardowns,
         "findings": [
             "VictoriaMetrics adds scope.name and maps omitted scope.version to unknown. Initial strict metadata expectations failed; corrected independent readback verified already accepted data before another corpus was emitted.",
