@@ -212,6 +212,11 @@ void add_tree(std::set<fs::path> &paths, const Evidence &evidence,
 
 bool later_archive(const Evidence &evidence, const fs::path &directory,
                    const json &receipt) {
+  const auto name = directory.filename().string();
+  if (!name.starts_with("archive-verification-") &&
+      !name.starts_with("archive-controller-"))
+    return false;
+  evidence.file(directory / "failure.json");
   const auto prefix = evidence.relative(directory) + "/";
   for (const auto &[name, digest] : receipt.at("evidence_sha256").items()) {
     if (name.starts_with(prefix))
@@ -237,7 +242,7 @@ std::set<fs::path> evidence_paths(const Evidence &evidence,
   for (const auto &entry : fs::directory_iterator(base)) {
     const auto name = entry.path().filename().string();
     if (name.starts_with("archive-") && entry.is_directory() &&
-        fs::exists(entry.path() / "failure.json") &&
+        fs::exists(fs::symlink_status(entry.path() / "failure.json")) &&
         (!receipt || !later_archive(evidence, entry.path(), *receipt)))
       add_tree(paths, evidence, entry.path());
     if (name.starts_with("old-export-") && name.ends_with(".json"))

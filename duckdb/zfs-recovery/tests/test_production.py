@@ -471,6 +471,16 @@ class RetirementTests(unittest.TestCase):
             self.native("validate-retirement", suite)
         (later / "started.json").write_text(json.dumps({"utc_ns": 101}))
         self.assertEqual(self.native("validate-retirement", suite), receipt)
+        other = later.rename(suite.parent / "archive-unrecognized-later")
+        with self.assertRaisesRegex(RuntimeError, "evidence inventory differs"):
+            self.native("validate-retirement", suite)
+        other.rename(later)
+        (later / "failure.json").unlink()
+        (later / "failure.json").symlink_to(first / "failure.json")
+        with self.assertRaisesRegex(RuntimeError, "linked retirement evidence"):
+            self.native("validate-retirement", suite)
+        (later / "failure.json").unlink()
+        production.history.save(later / "failure.json", {"passed": False})
         production.history.save(first / "started.json", {"utc_ns": 101})
         with self.assertRaisesRegex(RuntimeError, "evidence inventory differs"):
             self.native("validate-retirement", suite)
