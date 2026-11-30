@@ -143,7 +143,7 @@ fn failed_case_does_not_need_result_and_unfinished_case_is_refused() -> io::Resu
 }
 
 #[test]
-fn isolated_native_helper_keeps_the_required_coverage_floor() -> io::Result<()> {
+fn native_receipt_keeps_the_required_coverage_floor() -> io::Result<()> {
     let temporary = tempfile::tempdir()?;
     let root = temporary.path();
     saved(root, "native-health.json", json!({}))?;

@@ -27,7 +27,7 @@ def ensure_idle():
 def main():
     audit_image = c.require_physical_audit()
     ensure_idle()
-    before = c.fixture_check()
+    before = c.fixture_check(audit_image)
     c.history()
     case = c.BASE / ("reopen-" + uuid.uuid4().hex)
     case.mkdir()
@@ -46,7 +46,7 @@ def main():
             raise RuntimeError("full shutdown did not stop every owned process")
         c.save(case / "offline.json", offline)
         c.compose("up", "-d", "--wait", "--wait-timeout", "300", timeout=360)
-        after = c.fixture_check()
+        after = c.fixture_check(audit_image)
         for name in c.SERVICES:
             if (
                 after[name]["Id"] != before[name]["Id"]

@@ -76,6 +76,6 @@ class PhysicalProof(unittest.TestCase):
         with patch.object(physical.w, "BUCKET", "foreign-bucket"):
             with self.assertRaisesRegex(RuntimeError, "exact lab-objects"):
                 formats()
-        with patch.object(physical, "source_sha", return_value="0" * 64):
+        with patch("native_health.source_sha", return_value="0" * 64):
             with self.assertRaisesRegex(RuntimeError, "stale"):
                 formats()

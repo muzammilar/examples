@@ -60,7 +60,14 @@ for name in [
 shutil.copy2(root / "docker/Dockerfile.tools", target / "Dockerfile")
 
 # Include only the local locked Rust package, not build outputs or raw results.
-inputs = ["Cargo.toml", "Cargo.lock", "build.rs", "src/lib.rs", "src/main.rs"]
+inputs = [
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "src/health.rs",
+    "src/lib.rs",
+    "src/main.rs",
+]
 for name in [
     *inputs,
     *[str(p.relative_to(source)) for p in sorted((source / "tests").glob("*.rs"))],

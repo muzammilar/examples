@@ -1,69 +1,19 @@
 """Read-only native slot/part audit; SDK ownership and polling stay in Python."""
 
-import hashlib
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import time
 
 import workload as w
-
-HERE = Path(__file__).resolve().parent
-PROJECT = HERE.parent
-BINARY = HERE / "rustfs-physical-audit"
-if not BINARY.exists():
-    BINARY = PROJECT / ".build/physical-audit/debug/rustfs-physical-audit"
-SOURCE_INPUTS = ("Cargo.toml", "Cargo.lock", "build.rs", "src/lib.rs", "src/main.rs")
-
-
-def digest(path):
-    if not path.is_file() or any(p.is_symlink() for p in [path, *path.parents]):
-        raise RuntimeError("Missing or linked physical audit tooling: " + str(path))
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def source_sha():
-    packaged = HERE / "physical-audit-source.sha256"
-    if packaged.exists():
-        digest(packaged)
-        value = packaged.read_text().strip()
-        if len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
-            raise RuntimeError("Invalid packaged physical audit source identity")
-        return value
-    return hashlib.sha256(
-        "".join(
-            digest(PROJECT / "physical-audit" / name) for name in SOURCE_INPUTS
-        ).encode()
-    ).hexdigest()
+from native_health import run_audit
 
 
 def native(mode, root, **request):
     if w.BUCKET != "lab-objects":
         raise RuntimeError("Physical audit requires the exact lab-objects bucket")
-    before = source_sha(), digest(BINARY)
-    compiled = subprocess.check_output(
-        [str(BINARY), "--source-sha256"], text=True, timeout=15, env={}
-    ).strip()
-    if compiled != before[0]:
-        raise RuntimeError(
-            "Physical auditor is stale; run make build-physical-audit or rebuild tools"
-        )
-    completed = subprocess.run(
-        [str(BINARY), mode, str(root.absolute())],
-        input=json.dumps(request),
-        text=True,
-        capture_output=True,
-        timeout=1300,
-        env={},
-    )
-    if completed.returncode:
-        raise RuntimeError(completed.stderr.strip() or "Native physical audit failed")
-    if (source_sha(), digest(BINARY)) != before:
-        raise RuntimeError("Physical auditor changed during validation")
-    return json.loads(completed.stdout)
+    return run_audit([mode, str(root.absolute())], request, timeout=1300)
 
 
 def formats(root=Path("/disks")):

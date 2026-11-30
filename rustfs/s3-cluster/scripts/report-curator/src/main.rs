@@ -4,9 +4,8 @@ use std::{
     collections::BTreeSet,
     env,
     fs::{self, File, Metadata},
-    io::{self, BufReader, BufWriter, Write},
+    io::{self, BufReader, Write},
     path::Path,
-    process::{Command, Stdio},
 };
 
 const MANIFESTS: [&str; 3] = [
@@ -143,43 +142,12 @@ fn freshness(root: &Path) -> io::Result<()> {
 }
 
 fn native_proof(root: &Path, required: u64) -> io::Result<Value> {
-    let heal = root.join("heal-status.json");
-    let views = root.join("native-health.json");
-    regular(&heal)?;
-    regular(&views)?;
-    let request = json!({
-        "required": required,
-        "heal_json": fs::read_to_string(heal)?,
-        "views_json": fs::read_to_string(views)?,
-    });
-    let helper = Path::new(env!("CARGO_MANIFEST_DIR")).join("../native_health.py");
-    let mut child = Command::new("python3")
-        .arg("-I")
-        .arg(helper)
-        .arg("report-proof")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    // Close the pipe before waiting so the validator reads a complete request.
-    let sent = match child.stdin.take() {
-        Some(stdin) => {
-            let mut stdin = BufWriter::new(stdin);
-            serde_json::to_writer(&mut stdin, &request)
-                .map_err(io::Error::other)
-                .and_then(|()| stdin.flush())
-        }
-        None => Err(invalid("Missing native validator input pipe")),
-    };
-    let output = child.wait_with_output()?;
-    if !output.status.success() {
-        return Err(invalid(format!(
-            "Native proof rejected: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
-    }
-    sent?;
-    serde_json::from_slice(&output.stdout).map_err(io::Error::other)
+    rustfs_physical_audit::health::saved_proof(
+        &read(&root.join("heal-status.json"))?,
+        &read(&root.join("native-health.json"))?,
+        required,
+    )
+    .map_err(|error| invalid(format!("Native proof rejected: {error}")))
 }
 
 fn validate_physical(

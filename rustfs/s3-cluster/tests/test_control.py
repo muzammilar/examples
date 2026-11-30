@@ -41,6 +41,7 @@ class PhysicalAuditAdmission(unittest.TestCase):
                 "Cargo.toml",
                 "Cargo.lock",
                 "build.rs",
+                "src/health.rs",
                 "src/lib.rs",
                 "src/main.rs",
             )
@@ -49,9 +50,12 @@ class PhysicalAuditAdmission(unittest.TestCase):
         adapter = hashlib.sha256(
             (control.ROOT / "scripts/physical.py").read_bytes()
         ).hexdigest()
+        health = hashlib.sha256(
+            (control.ROOT / "scripts/native_health.py").read_bytes()
+        ).hexdigest()
         with patch(
             "control.run",
-            side_effect=[self.image, json.dumps([binary, binary, adapter])],
+            side_effect=[self.image, json.dumps([binary, binary, adapter, health])],
         ) as run:
             self.assertEqual(control.require_physical_audit(), self.image)
             self.assertIn(control.PROJECT + "-tools:dev", run.call_args_list[0].args[0])
@@ -69,9 +73,10 @@ class PhysicalAuditAdmission(unittest.TestCase):
             self.assertNotIn(control.PROJECT + "-tools:dev", args)
 
         for stale in (
-            ["stale", binary, adapter],
-            [binary, "stale", adapter],
-            [binary, binary, "stale"],
+            ["stale", binary, adapter, health],
+            [binary, "stale", adapter, health],
+            [binary, binary, "stale", health],
+            [binary, binary, adapter, "stale"],
         ):
             with (
                 patch("control.run", side_effect=[self.image, json.dumps(stale)]),
@@ -119,6 +124,27 @@ class PhysicalAuditAdmission(unittest.TestCase):
             self.assertEqual(kwargs["env"]["RUSTFS_AUDIT_IMAGE"], self.image)
             pull = args[0].index("--pull")
             self.assertEqual(args[0][pull + 1], "never")
+            control.native_job(directory, "heal", self.image)
+            args, kwargs = popen.call_args
+            self.assertEqual(kwargs["env"]["RUSTFS_AUDIT_IMAGE"], self.image)
+            self.assertIn("tools", args[0])
+            self.assertEqual(args[0][args[0].index("--pull") + 1], "never")
+
+    def test_missing_host_auditor_refuses_before_docker_or_results(self):
+        with (
+            patch("control.sys.argv", ["control.py", "disk"]),
+            patch("control.os.chdir"),
+            patch("control.BASE") as base,
+            patch("control.run") as docker,
+            patch(
+                "control.require_auditor",
+                side_effect=RuntimeError("host checker missing"),
+            ),
+            self.assertRaisesRegex(RuntimeError, "host checker missing"),
+        ):
+            control.main()
+        docker.assert_not_called()
+        base.mkdir.assert_not_called()
 
     def test_docker_down_uses_existing_witness_guard_without_an_audit_image(self):
         with (

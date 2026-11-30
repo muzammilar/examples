@@ -7,6 +7,7 @@ fn main() {
         "Cargo.toml",
         "Cargo.lock",
         "build.rs",
+        "src/health.rs",
         "src/lib.rs",
         "src/main.rs",
     ] {

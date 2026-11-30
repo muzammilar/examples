@@ -4,7 +4,12 @@ import copy
 import unittest
 from uuid import UUID
 
-from native_health import heal_complete, member_identity, replacement_complete
+from native_health import (
+    heal_complete,
+    inventory_identity,
+    member_identity,
+    replacement_complete,
+)
 
 
 class CanonicalHeal(unittest.TestCase):
@@ -66,6 +71,18 @@ class CanonicalHeal(unittest.TestCase):
             heal_complete(self.result(), minimum_objects=11)
         self.assertTrue(heal_complete(self.result(), minimum_objects=10))
 
+    def test_boolean_and_u64_overflow_are_not_completed_counts(self):
+        result = self.result()
+        counters = result["outcome"]["counters"]
+        counters["processed"] = (1 << 64) - 1
+        counters["healed"] = (1 << 64) - 1
+        counters["unchanged"] = 1
+        with self.assertRaisesRegex(RuntimeError, "partition"):
+            heal_complete(result)
+        counters["failed"] = False
+        with self.assertRaisesRegex(RuntimeError, "invalid native counter"):
+            heal_complete(result)
+
 
 class ReplacementProof(unittest.TestCase):
     def value(self):
@@ -122,6 +139,12 @@ class ReplacementProof(unittest.TestCase):
         v = self.value()
         v["localDiagnostics"]["checkpointBlocked"] = ["held"]
         self.assertFalse(replacement_complete(v))
+
+    def test_completed_record_requires_local_target_and_numeric_verification(self):
+        for field, bad in (("targetSlots", ["foreign"]), ("verifiedAt", True)):
+            receipt = self.value()
+            receipt["cluster"]["records"][0][field] = bad
+            self.assertFalse(replacement_complete(receipt))
 
 
 class NativeMembership(unittest.TestCase):
@@ -214,3 +237,15 @@ class NativeMembership(unittest.TestCase):
         views = self.views()
         views["rustfs0"]["info"]["servers"][0]["drives"][0]["healing"] = True
         self.assertIsNone(member_identity(views, repaired=True))
+
+    def test_inventory_waits_for_each_members_replacement_proof(self):
+        views = self.views()
+        for view in views.values():
+            view["replacement"] = ReplacementProof().value()
+        self.assertEqual(
+            inventory_identity(views, repaired=True),
+            member_identity(views, repaired=True),
+        )
+        views["rustfs2"]["replacement"]["cluster"]["definitive"] = False
+        self.assertIsNone(inventory_identity(views, repaired=True))
+        self.assertIsNotNone(inventory_identity(views))

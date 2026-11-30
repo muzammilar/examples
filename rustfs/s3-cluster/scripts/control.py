@@ -14,7 +14,7 @@ from contextlib import ExitStack
 from itertools import pairwise
 from pathlib import Path
 
-from native_health import member_identity, replacement_complete
+from native_health import digest, inventory_identity, require_auditor
 from witness import attempted_objects, records
 from witness_archive import archive_oracles
 
@@ -26,7 +26,6 @@ COMPOSE = ["docker", "compose", "--project-name", PROJECT]
 SERVICES = {*[f"rustfs{i}" for i in range(4)], "s3"}
 TARGETS = SERVICES
 USER = f"{os.getuid()}:{os.getgid()}"
-AUDIT_INPUTS = ("Cargo.toml", "Cargo.lock", "build.rs", "src/lib.rs", "src/main.rs")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 
 
@@ -56,16 +55,12 @@ def compose(*args, **kwargs):
 
 def require_physical_audit():
     """Attest the existing tools image before operations that rely on the audit."""
-    sources = ROOT / "physical-audit"
-    hashes = "".join(
-        hashlib.sha256((sources / name).read_bytes()).hexdigest()
-        for name in AUDIT_INPUTS
-    )
-    source_digest = hashlib.sha256(hashes.encode("ascii")).hexdigest()
+    _, (source_digest, _) = require_auditor()
     expected = [
         source_digest,
         source_digest,
-        hashlib.sha256((ROOT / "scripts/physical.py").read_bytes()).hexdigest(),
+        digest(ROOT / "scripts/physical.py"),
+        digest(ROOT / "scripts/native_health.py"),
     ]
     probe = """
 import hashlib
@@ -79,8 +74,11 @@ compiled = subprocess.check_output(
     text=True, env={}, timeout=10,
 ).strip()
 packaged = (root / "physical-audit-source.sha256").read_text().strip()
-adapter = hashlib.sha256((root / "physical.py").read_bytes()).hexdigest()
-print(json.dumps([compiled, packaged, adapter]))
+adapters = [
+    hashlib.sha256((root / name).read_bytes()).hexdigest()
+    for name in ("physical.py", "native_health.py")
+]
+print(json.dumps([compiled, packaged, *adapters]))
 """
     error = "Physical auditor image is missing or stale; run make build"
     try:
@@ -119,11 +117,14 @@ print(json.dumps([compiled, packaged, adapter]))
     return image
 
 
-def env_for(directory):
+def env_for(directory, audit_image):
+    if audit_image is None or not IMAGE_ID.fullmatch(audit_image):
+        raise RuntimeError("Native job requires its attested image ID")
     return os.environ | {
         "COMPOSE_PROJECT_NAME": PROJECT,
         "RESULTS_DIR": os.path.relpath(directory, ROOT),
         "DURATION": os.environ.get("FAULT_DURATION", "900"),
+        "RUSTFS_AUDIT_IMAGE": audit_image,
     }
 
 
@@ -136,11 +137,13 @@ def save(path, value):
     os.replace(path.with_suffix(".tmp"), path)
 
 
-def tool(directory, *args, entrypoint=None, timeout=900):
-    options = ["run", "--rm", "-T", "--user", USER]
+def tool(directory, audit_image, *args, entrypoint=None, timeout=900):
+    options = ["run", "--rm", "-T", "--pull", "never", "--user", USER]
     if entrypoint:
         options += ["--entrypoint", entrypoint]
-    output = compose(*options, "tools", *args, env=env_for(directory), timeout=timeout)
+    output = compose(
+        *options, "tools", *args, env=env_for(directory, audit_image), timeout=timeout
+    )
     print(output, end="", flush=True)
     return output
 
@@ -399,13 +402,7 @@ def retire_removed_fixture():
 
 
 def run_job(directory, service, script, command, processes=None, *, audit_image=None):
-    env = env_for(directory)
-    options = []
-    if service == "audit":
-        if audit_image is None or not IMAGE_ID.fullmatch(audit_image):
-            raise RuntimeError("Physical audit job requires its attested image ID")
-        env["RUSTFS_AUDIT_IMAGE"] = audit_image
-        options = ["--pull", "never"]
+    env = env_for(directory, audit_image)
     name = PROJECT + "-check-" + uuid.uuid4().hex[:12]
     log_path = directory / f"{command}-{uuid.uuid4().hex[:10]}.log"
     stderr_path = log_path.with_suffix(".stderr.log")
@@ -416,7 +413,8 @@ def run_job(directory, service, script, command, processes=None, *, audit_image=
                 "run",
                 "--rm",
                 "-T",
-                *options,
+                "--pull",
+                "never",
                 "--name",
                 name,
                 "--user",
@@ -474,7 +472,15 @@ def run_job(directory, service, script, command, processes=None, *, audit_image=
     print(log_path.read_text(), end="", flush=True)
 
 
-def healthy(directory, processes=None, *, repaired=False, endpoint=None, previous=()):
+def healthy(
+    directory,
+    audit_image,
+    processes=None,
+    *,
+    repaired=False,
+    endpoint=None,
+    previous=(),
+):
     deadline = time.monotonic() + 180
     while True:
         if processes:
@@ -482,6 +488,7 @@ def healthy(directory, processes=None, *, repaired=False, endpoint=None, previou
         try:
             tool(
                 directory,
+                audit_image,
                 "/app/native_api.py",
                 "inventory",
                 entrypoint="python",
@@ -495,12 +502,10 @@ def healthy(directory, processes=None, *, repaired=False, endpoint=None, previou
             time.sleep(1)
             continue
         values = json.loads((directory / "native-health.json").read_text())
-        identity = member_identity(values, repaired=repaired)
-        complete = not repaired or all(
-            replacement_complete(v["replacement"], endpoint=endpoint, previous=previous)
-            for v in values.values()
+        identity = inventory_identity(
+            values, repaired=repaired, endpoint=endpoint, previous=previous
         )
-        if identity is not None and complete:
+        if identity is not None:
             save(directory / "native-membership.json", identity)
             return identity
         if time.monotonic() > deadline:
@@ -508,7 +513,7 @@ def healthy(directory, processes=None, *, repaired=False, endpoint=None, previou
         time.sleep(1)
 
 
-def fixture_check(*, initializing=False):
+def fixture_check(audit_image, *, initializing=False):
     value = json.loads((BASE / "fixture.json").read_text())
     if value["stage"] != "ready" and not (
         initializing and value["stage"] == "initializing"
@@ -521,7 +526,7 @@ def fixture_check(*, initializing=False):
         raise RuntimeError("fixture storage changed; retain evidence and diagnose")
     if any(not c["State"]["Running"] for c in current.values()):
         raise RuntimeError("fixture has a stopped member")
-    native = healthy(BASE)
+    native = healthy(BASE, audit_image)
     if native != value["native_identity"]:
         raise RuntimeError(
             "native deployment/disk identity changed outside a declared replacement"
@@ -529,32 +534,41 @@ def fixture_check(*, initializing=False):
     return current
 
 
-def repair(directory, processes=None):
-    healthy(directory, processes)
-    run_job(directory, "tools", "/app/native_api.py", "heal", processes)
+def repair(directory, audit_image, processes=None):
+    healthy(directory, audit_image, processes)
+    native_job(directory, "heal", audit_image, processes)
 
 
 def verify(directory, audit_image, processes=None, *, keep_golden=False):
-    repair(directory, processes)
+    repair(directory, audit_image, processes)
     if (directory / "churn.jsonl").exists():
-        tool(directory, "verify")
+        tool(directory, audit_image, "verify")
     else:
         tool(
             directory,
+            audit_image,
             "-c",
             'import workload as w; w.save("reconciliation",w.Store().verify())',
             entrypoint="python",
         )
     if processes:
         live(processes)
-    healthy(directory, processes, repaired=True)
+    healthy(directory, audit_image, processes, repaired=True)
     if not keep_golden:
         audit(directory, "snapshot", audit_image, processes)
     audit(directory, "wait", audit_image, processes)
 
 
 def audit(directory, command, image, processes=None):
-    run_job(directory, "audit", "/app/physical.py", command, processes, audit_image=image)
+    run_job(
+        directory, "audit", "/app/physical.py", command, processes, audit_image=image
+    )
+
+
+def native_job(directory, command, image, processes=None):
+    run_job(
+        directory, "tools", "/app/native_api.py", command, processes, audit_image=image
+    )
 
 
 def live_prefix(case, processes):
@@ -633,7 +647,7 @@ def check_disk_change(before, after, mode, target):
 
 
 def fault(mode, audit_image):
-    before = fixture_check()
+    before = fixture_check(audit_image)
     history()
     verify(BASE, audit_image)
     native_before = json.loads((BASE / "native-membership.json").read_text())
@@ -661,9 +675,7 @@ def fault(mode, audit_image):
             "mode": mode,
             "target": target,
             "controller_sha256": hashlib.sha256(CONTROLLER_SOURCE).hexdigest(),
-            "tools_image": json.loads(
-                run(["docker", "image", "inspect", PROJECT + "-tools:dev"])
-            )[0]["Id"],
+            "tools_image": audit_image,
         },
     )
     (case / "controller.py").write_bytes(CONTROLLER_SOURCE)
@@ -704,6 +716,8 @@ def fault(mode, audit_image):
                         "run",
                         "--rm",
                         "-T",
+                        "--pull",
+                        "never",
                         "--name",
                         name,
                         "--user",
@@ -714,7 +728,7 @@ def fault(mode, audit_image):
                         "/app/traffic.py",
                         role,
                     ],
-                    env=env_for(case),
+                    env=env_for(case, audit_image),
                     stdout=log,
                     stderr=subprocess.STDOUT,
                 )
@@ -770,23 +784,23 @@ def fault(mode, audit_image):
             if mode == "disk":
                 # An unformatted endpoint cannot pass native membership yet.
                 # The supported erasure-set operation formats its original slot.
-                run_job(prefix, "tools", "/app/native_api.py", "format-set", processes)
+                native_job(prefix, "format-set", audit_image, processes)
                 shutil.copy2(prefix / "heal-start.json", prefix / "set-heal-start.json")
                 shutil.copy2(
                     prefix / "heal-status.json", prefix / "set-heal-status.json"
                 )
-            native_after = healthy(case, processes)
+            native_after = healthy(case, audit_image, processes)
             check_disk_change(native_before, native_after, mode, target)
             shutil.copy2(
                 case / "native-membership.json", prefix / "native-membership.json"
             )
-            repair(prefix, processes)
+            repair(prefix, audit_image, processes)
             audit(prefix, "wait", audit_image, processes)
-            run_job(prefix, "tools", "/app/native_api.py", "read-required", processes)
+            native_job(prefix, "read-required", audit_image, processes)
             # Any automatic generations must be definitive/completed. The
             # explicit admin path is proven by its scoped canonical set outcome,
             # native format agreement, physical census and external whole bodies.
-            healthy(case, processes, repaired=True)
+            healthy(case, audit_image, processes, repaired=True)
             phase(case, "after")
             progress(case, processes, time.time())
             check_survivors(before, inventory(), target)
@@ -870,8 +884,8 @@ def fault(mode, audit_image):
                         timeout=240,
                     )
                     if mode == "disk" and disk_removed:
-                        run_job(case, "tools", "/app/native_api.py", "format-set")
-                    repair(case)
+                        native_job(case, "format-set", audit_image)
+                    repair(case, audit_image)
                     audit(case, "wait", audit_image)
                 except (subprocess.SubprocessError, OSError, RuntimeError) as error:
                     errors.append(str(error))
@@ -889,7 +903,7 @@ def fault(mode, audit_image):
 
 
 def finish_bootstrap(audit_image):
-    fixture_check(initializing=True)
+    fixture_check(audit_image, initializing=True)
     if not (BASE / "seed.json").exists() or not (BASE / "manifest.json").exists():
         raise RuntimeError("partial seed requires diagnosis; refusing PUT replay")
     verify(BASE, audit_image)
@@ -955,10 +969,10 @@ def recover_replacement(audit_image):
             "method": "native admin erasure-set format/heal, pool0/set0",
         },
     )
-    run_job(recovery, "tools", "/app/native_api.py", "format-set")
+    native_job(recovery, "format-set", audit_image)
     shutil.copy2(recovery / "heal-start.json", recovery / "set-heal-start.json")
     shutil.copy2(recovery / "heal-status.json", recovery / "set-heal-status.json")
-    native = healthy(recovery)
+    native = healthy(recovery, audit_image)
     check_disk_change(bound["native_identity"], native, "disk", target)
     verify(recovery, audit_image, keep_golden=True)
     fixture["volumes"] = current_volumes
@@ -1004,7 +1018,7 @@ def main():
     if action == "up":
         retire_removed_fixture()
         if (BASE / "fixture.json").exists():
-            fixture_check()
+            fixture_check(audit_image)
             history()
             verify(BASE, audit_image)
             return
@@ -1012,7 +1026,7 @@ def main():
             raise RuntimeError("unbound old oracle; diagnose instead of reseeding")
         current = inventory()
         storage = volumes(current)
-        native = healthy(BASE)
+        native = healthy(BASE, audit_image)
         witness = {
             "id": str(uuid.uuid4()),
             "project": PROJECT,
@@ -1022,8 +1036,8 @@ def main():
         }
         save(BASE / "bootstrap.json", {"containers": current, "witness": witness})
         save(BASE / "fixture.json", witness)
-        tool(BASE, "create")
-        tool(BASE, "seed")
+        tool(BASE, audit_image, "create")
+        tool(BASE, audit_image, "seed")
         finish_bootstrap(audit_image)
         return
     if action == "recover-replacement":
@@ -1033,7 +1047,7 @@ def main():
             raise RuntimeError("only an interrupted bootstrap may be resumed")
         finish_bootstrap(audit_image)
     elif action in ["verify", "repair"]:
-        fixture_check()
+        fixture_check(audit_image)
         history()
         verify(BASE, audit_image)
     else:

@@ -9,6 +9,7 @@ use std::{
     os::unix::fs::MetadataExt,
     path::{Component, Path, PathBuf},
 };
+pub mod health;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub const SOURCE_SHA256: &str = env!("AUDIT_SOURCE_SHA256");
 type Parts = BTreeMap<String, BTreeMap<String, BTreeMap<String, String>>>;

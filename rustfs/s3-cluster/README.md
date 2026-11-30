@@ -10,10 +10,11 @@ S3 with native distributed erasure coding, protected shard integrity and disk he
 4. `make down` — delete the workload bucket and objects; keep infrastructure running.
 5. `make docker-down` — remove owned containers, volumes, network and client image.
 
-Requires Docker Compose and Python 3. Use a Docker VM with at least 20 GiB RAM
-and 12 GiB free disk for this example alone. Fixture credentials are scoped to a
-local private Docker network; production TLS, secret management and redundant
-gateways are deployment work. No host block devices or privileged containers.
+Requires Docker Compose, Python 3 and host Cargo/Rust 1.98+. Use a Docker VM
+with at least 20 GiB RAM and 12 GiB free disk for this example alone. Fixture
+credentials are scoped to a local private Docker network. Production TLS, secret
+management and redundant gateways are deployment work. No host block devices
+or privileged containers.
 
 ## Workload and test contract
 
@@ -131,9 +132,9 @@ the pre-stop immutable payload fingerprints without first refreshing them.
 ### Saved report
 
 `make report RESULTS_DIR=results/<fixture>` replays a saved fixture and
-prints JSON to stdout. It uses Cargo/Rust 1.98+ and invokes the live controller's
-existing Python heal and membership validators on the saved proof files. The
-Rust checks are included in `make unit-test`. Run
+prints JSON to stdout. It links the same native heal, membership and replacement
+receipt checks used by the live controller. `make unit-test` includes these
+checks. Run
 `make check-report-native` with cached locked crates, Rustfmt and Clippy for the
 offline controls. Replay needs no running lab.
 
@@ -473,11 +474,23 @@ packages. `make build` materializes the
 local Cargo package's explicit inputs into `.build/tools/physical-audit`, then
 builds the tools image with its own pinned Rust stage and tests. The source hash
 packaged beside the binary must match the binary's compiled receipt.
-Fault, verification and recovery commands compare the tools image's compiled
-source and adapter digests with the checkout before changing the lab. The
-physical audit uses that exact local image ID even if the tag is rebuilt during
-the run. Run `make build` if the check reports a missing or stale image. Normal
-`docker-up` and `up` already build the image.
+Setup, fault, verification and recovery commands build and check the host
+auditor first. They compare the tools image's compiled source and both audit
+adapter digests with the checkout before changing the lab. The disk auditor,
+native API calls and workload jobs use that exact local image ID throughout the
+operation. Run `make build` if the check reports a missing or stale image.
+Normal `docker-up` and `up` already build the image.
+
+The Rust receipt checks require all four ready EC2+2 member views, exact disk
+slots and deployment identity, definitive replacement generations and canonical
+heal counters for the witnessed object prefix. SDK/SigV4 requests, polling and
+physical/whole-body readback remain separate. Offline replay preserved the
+outcomes of 58 membership, 380 replacement and 37 heal evaluations and all
+three full saved reports. That includes the original pending membership and
+partial-coverage heal failure. The release checker repeated all 475 evaluations
+from 66 retained inputs on Linux ARM64. Nine Rust controls and the three
+packaged Python adapter modes passed in network-disabled containers. The tools
+image build and a fresh storage lifecycle remain unrun.
 
 The native guard retains the pinned `xl` version-3 four-slot/deployment checks,
 all four metadata paths and opaque immutable part-file SHA-256. Mutable `cases/`
@@ -499,7 +512,5 @@ slot fingerprints; all 96 pinned raw/curated artifacts remained unchanged.
 Legacy baselines remain preserved separately. Historical shard bytes are
 unavailable after disk cleanup.
 
-All nine Rust controls also passed in the pinned Linux ARM64 build image with
-networking disabled. The release binary passed four Python bridge controls in the
-Python 3.12.12 runtime image with a local bucket fixture. The complete tools
-image build and live five-command lifecycle remain unrun.
+The earlier disk-only auditor also passed four Python bridge controls in a
+Python 3.12.12 runtime container with a local bucket fixture.

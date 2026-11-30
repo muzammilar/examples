@@ -1,188 +1,99 @@
-"""Strict interpretation of the pinned native membership and repair schemas."""
+"""Source-bound transport for native RustFS health and disk audits."""
 
-from uuid import UUID
+import hashlib
+import json
+from pathlib import Path
+import subprocess
 
-NODES = {f"rustfs{i}" for i in range(4)}
+HERE = Path(__file__).absolute().parent
+ROOT = HERE.parent
+SOURCE_INPUTS = (
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "src/health.rs",
+    "src/lib.rs",
+    "src/main.rs",
+)
+PACKAGED = HERE / "physical-audit-source.sha256"
 
 
-def uuid(value):
-    if str(UUID(value)) != value:
-        raise RuntimeError("noncanonical native UUID")
-    return value
+def digest(path):
+    if not path.is_file() or any(p.is_symlink() for p in [path, *path.parents]):
+        raise RuntimeError("Missing or linked native audit input: " + str(path))
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def source_sha():
+    if PACKAGED.exists() or PACKAGED.is_symlink():
+        digest(PACKAGED)
+        value = PACKAGED.read_text().strip()
+        if len(value) != 64 or any(c not in "0123456789abcdef" for c in value):
+            raise RuntimeError("Invalid packaged physical audit source identity")
+        return value
+    source = ROOT / "physical-audit"
+    combined = "".join(digest(source / name) for name in SOURCE_INPUTS)
+    return hashlib.sha256(combined.encode("ascii")).hexdigest()
+
+
+def require_auditor():
+    binary = (
+        HERE / "rustfs-physical-audit"
+        if PACKAGED.exists()
+        else ROOT / ".build/physical-audit/debug/rustfs-physical-audit"
+    )
+    if not binary.is_file():
+        raise RuntimeError("Run make build-physical-audit or rebuild the tools image")
+    before = source_sha(), digest(binary)
+    compiled = subprocess.check_output(
+        [binary, "--source-sha256"], text=True, timeout=15, env={}
+    ).strip()
+    if compiled != before[0]:
+        raise RuntimeError(
+            "Physical auditor is stale; run make build-physical-audit or rebuild tools"
+        )
+    return binary, before
+
+
+def run_audit(args, request, *, timeout=30):
+    binary, before = require_auditor()
+    result = subprocess.run(
+        [binary, *args],
+        input=json.dumps(request, allow_nan=False),
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        env={},
+    )
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Native audit failed")
+    if (source_sha(), digest(binary)) != before:
+        raise RuntimeError("Physical auditor changed during validation")
+    return json.loads(result.stdout)
 
 
 def member_identity(views, *, repaired=False):
-    if set(views) != NODES:
-        raise RuntimeError("missing native member observation")
-    identities = []
-    for view in views.values():
-        if view["bitrotSelftest"] != "passed":
-            raise RuntimeError("native bitrot self-test is not verified")
-        ready = view["ready"]
-        if (
-            ready["ready"] is not True
-            or not all(
-                ready["details"][k]["ready"] is True
-                for k in ["storage", "lock", "iam", "poolMetadata"]
-            )
-            or ready["details"]["storage"]["readQuorum"] is not True
-            or ready["details"]["storage"]["writeQuorum"] is not True
-        ):
-            return None
-        info = view["info"]
-        backend = info["backend"]
-        if any(
-            backend[key] != expected
-            for key, expected in {
-                "backendType": "Erasure",
-                "totalSets": [1],
-                "totalDrivesPerSet": [4],
-                "standardSCParity": 2,
-            }.items()
-        ):
-            raise RuntimeError(
-                "native erasure layout differs from EC2+2 / one four-drive set"
-            )
-        if (
-            backend["onlineDisks"],
-            backend["offlineDisks"],
-            backend["unknownDisks"],
-        ) != (4, 0, 0):
-            return None
-        protection = view["integrity"]
-        if not all(
-            protection[key] is True
-            for key in [
-                "local_reader_supported",
-                "write_requested",
-                "fleet_operator_attested",
-                "new_writes_enabled_here",
-            ]
-        ):
-            raise RuntimeError("protected native writes/readers are not enabled")
-        # Fleet attestation is explicit; the API correctly does not claim that
-        # our same-host lab establishes all deployment/failure prerequisites.
-        servers = {s["endpoint"]: s for s in info["servers"]}
-        if (
-            set(servers) != {f"rustfs{i}:9000" for i in range(4)}
-            or len(info["servers"]) != 4
-        ):
-            return None
-        disks = {}
-        for i in range(4):
-            server = servers[f"rustfs{i}:9000"]
-            if server["state"] != "online" or len(server["drives"]) != 1:
-                return None
-            disk = server["drives"][0]
-            if disk["state"] != "ok":
-                return None
-            if (disk["pool_index"], disk["set_index"], disk["disk_index"]) != (0, 0, i):
-                raise RuntimeError("native endpoint assigned to wrong pool/set/slot")
-            expected = f"http://rustfs{i}:9000/data/disk0"
-            if disk["endpoint"] != expected or disk["path"] != "/data/disk0":
-                raise RuntimeError(
-                    "native drive endpoint/path differs from owned mount"
-                )
-            if repaired and disk["healing"]:
-                return None
-            if not disk["uuid"]:
-                return None  # Connected filesystem; not yet a formatted quorum member.
-            disks[f"rustfs{i}"] = uuid(disk["uuid"])
-        if len(set(disks.values())) != 4:
-            raise RuntimeError("duplicate native disk identity")
-        if repaired and info["pools"]["0"]["0"]["healDisks"] != 0:
-            return None
-        identities.append({"deployment": uuid(info["deploymentID"]), "disks": disks})
-    if any(v != identities[0] for v in identities):
-        return None
-    return identities[0]
+    return run_audit(["--health", "member"], dict(views=views, repaired=repaired))
 
 
 def replacement_complete(value, *, endpoint=None, previous=()):
-    if value["contractVersion"] != 2 or value["scope"] != "cluster_survivor_disks":
-        raise RuntimeError("unsupported native replacement-status contract")
-    cluster = value["cluster"]
-    local = value["localDiagnostics"]
-    if (
-        cluster["definitive"] is not True
-        or cluster["reason"] is not None
-        or value["localBlocked"]
-        or local["definitive"] is not True
-        or local["rootBlocked"]
-        or local["checkpointBlocked"]
-    ):
-        return False
-    records = cluster["records"]
-    for record in records:
-        if (
-            record["state"] != "completed"
-            or record["verifiedAt"] is None
-            or record["reason"] is not None
-            or record["generation"] != record["taskId"]
-            or not record["setDiskId"]
-            or not record["targetSlots"]
-        ):
-            return False
-    if endpoint is not None:
-        return any(
-            r["taskId"] not in previous and r["targetSlots"] == [endpoint]
-            for r in records
-        )
-    return True
+    return run_audit(
+        ["--health", "replacement"],
+        dict(receipt=value, endpoint=endpoint, previous=tuple(previous)),
+    )
+
+
+def inventory_identity(views, *, repaired=False, endpoint=None, previous=()):
+    return run_audit(
+        ["--health", "inventory"],
+        dict(
+            views=views, repaired=repaired, endpoint=endpoint, previous=tuple(previous)
+        ),
+    )
 
 
 def heal_complete(result, *, minimum_objects=0):
-    outcome = result.get("outcome")
-    if not outcome:
-        if result.get("summary") in {"running", "queued", "starting"}:
-            return False
-        raise RuntimeError("native heal omitted canonical coverage/counters")
-    state = outcome["execution"]["state"]
-    if state in ["pending", "running"]:
-        return False
-    if state != "completed" or outcome["coverage"] != "complete":
-        raise RuntimeError("native heal failed or has partial coverage")
-    counts = outcome["counters"]
-    if (
-        any(counts[key] != 0 for key in ["failed", "skipped", "unknown"])
-        or counts["overflowed"] is not False
-    ):
-        raise RuntimeError("native heal contains unresolved/failed objects")
-    if counts["processed"] != counts["healed"] + counts["unchanged"]:
-        raise RuntimeError(
-            "native canonical heal counters do not partition processed items"
-        )
-    if counts["processed"] < minimum_objects:
-        raise RuntimeError(
-            "native scan processed fewer items than the fixed ACK prefix"
-        )
-    # unchanged includes authoritative absence/metadata dispositions. It is not
-    # an independent all-shard byte count; external GETs and raw fingerprints
-    # remain separate gates.
-    return True
-
-
-def saved_report_proof(heal, views, required):
-    if not heal_complete(heal, minimum_objects=required):
-        raise RuntimeError("native heal is unfinished")
-    identity = member_identity(views, repaired=True)
-    if identity is None or not all(
-        replacement_complete(v["replacement"]) for v in views.values()
-    ):
-        raise RuntimeError("native health/replacement is unfinished or unknown")
-    return {"identity": identity, "heal_counters": heal["outcome"]["counters"]}
-
-
-if __name__ == "__main__":
-    import json
-    import sys
-
-    if sys.argv[1:] != ["report-proof"]:
-        sys.exit("Usage: native_health.py report-proof < proof-request.json")
-    request = json.load(sys.stdin)
-    proof = saved_report_proof(
-        json.loads(request["heal_json"]),
-        json.loads(request["views_json"]),
-        request["required"],
+    return run_audit(
+        ["--health", "heal"], dict(receipt=result, minimum_objects=minimum_objects)
     )
-    print(json.dumps(proof, allow_nan=False))

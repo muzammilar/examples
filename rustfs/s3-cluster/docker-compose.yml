@@ -171,7 +171,7 @@ services:
       rustfs3:
         condition: service_healthy
   tools:
-    image: ${COMPOSE_PROJECT_NAME:-rustfs-s3-cluster}-tools:dev
+    image: ${RUSTFS_AUDIT_IMAGE:-${COMPOSE_PROJECT_NAME:-rustfs-s3-cluster}-tools:dev}
     build:
       context: ./.build/tools
       dockerfile: Dockerfile

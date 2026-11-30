@@ -10,6 +10,7 @@ BENCH_LARGE_REQUESTS ?= 128
 FAULT_DURATION ?= 900
 export BENCH_SMALL_REQUESTS BENCH_REQUESTS BENCH_LARGE_REQUESTS FAULT_DURATION
 export COMPOSE_PROJECT_NAME RESULTS_DIR OBJECTS LARGE_OBJECTS
+unexport RUSTFS_AUDIT_IMAGE
 COMPOSE := docker compose --project-name $(COMPOSE_PROJECT_NAME)
 RUN := $(COMPOSE) run --rm --user $(shell id -u):$(shell id -g) tools
 .NOTPARALLEL:
@@ -21,7 +22,7 @@ docker-up: build
 build:
 	python3 scripts/prepare_build.py
 	$(COMPOSE) build tools
-up: build
+up: build-physical-audit build
 	python3 scripts/control.py up
 test:
 	$(RUN) unit
@@ -46,7 +47,7 @@ docker-down:
 .PHONY: verify unit-test gateway-failure test-production recover-bootstrap cold-reopen
 verify:
 	python3 scripts/control.py verify
-unit-test: guard-report-build
+unit-test: guard-report-build build-physical-audit
 	$(RUN) unit
 	$(COMPOSE) run --rm --entrypoint python tools -m unittest -v test_traffic test_reader test_native test_physical
 	python3 -m unittest -v test_control test_teardown
@@ -73,7 +74,7 @@ CARGO ?= cargo
 override REPORT_MANIFEST := scripts/report-curator/Cargo.toml
 override REPORT_TARGET := .build/report-curator
 .PHONY: guard-report-build build-report-native check-report-native
-guard-report-build:
+guard-report-build: guard-physical-source
 	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Refuse linked report build paths' >&2; exit 1; }
 	@if test -d "$(REPORT_TARGET)"; then \
 	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
@@ -91,19 +92,24 @@ export RECOVERY_CASE
 recover-replacement:
 	python3 scripts/control.py recover-replacement
 
-# Pure filesystem audit; SDK/network operations remain in the Python controller.
+# Native filesystem and API receipt checks; SDK/network remain in Python.
 override PHYSICAL_MANIFEST := physical-audit/Cargo.toml
 override PHYSICAL_TARGET := .build/physical-audit
-.PHONY: guard-physical-build build-physical-audit check-physical-audit
-guard-physical-build:
+.PHONY: guard-physical-source guard-physical-build build-physical-audit check-physical-audit
+repair verify failover disk-failure gateway-failure recover-bootstrap recover-replacement cold-reopen: build-physical-audit
+guard-physical-source:
+	@test ! -L physical-audit || { echo 'Refuse linked physical-audit source'; exit 1; }
+	@links=$$(find physical-audit -type l -print -quit) && test -z "$$links" || { echo 'Refuse linked physical-audit input'; exit 1; }
+guard-physical-build: guard-physical-source
 	@test ! -L .build && test ! -L "$(PHYSICAL_TARGET)" || { echo 'Refuse linked physical-audit build ancestry' >&2; exit 1; }
 	@if test -d "$(PHYSICAL_TARGET)"; then \
 	  links=$$(find "$(PHYSICAL_TARGET)" -type l -print -quit) || exit 1; \
 	  test -z "$$links" || { echo 'Refuse linked physical-audit build contents' >&2; exit 1; }; \
 	fi
 build-physical-audit: guard-physical-build
-	$(CARGO) build --locked --offline --jobs 1 --manifest-path "$(PHYSICAL_MANIFEST)" --target-dir "$(PHYSICAL_TARGET)"
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(PHYSICAL_MANIFEST)" --target-dir "$(PHYSICAL_TARGET)"
 check-physical-audit: build-physical-audit
 	$(CARGO) fmt --manifest-path "$(PHYSICAL_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(PHYSICAL_MANIFEST)" --target-dir "$(PHYSICAL_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(PHYSICAL_MANIFEST)" --target-dir "$(PHYSICAL_TARGET)" --all-targets -- -D warnings
+	python3 -m unittest -v test_native test_control test_teardown
