@@ -14,6 +14,8 @@ retain attempts, delivery outcomes and reads through each failure and repair.
 5. `make kind-down` — remove kind, its private kubeconfig and example-built images; archive witnesses/results.
 
 Prerequisites: Docker, Make, kind, kubectl, Helm and Python 3.12+ for controllers.
+The host order-history reporter uses CMake, a C++20 compiler, nlohmann JSON and
+zlib from the repository's `nix develop` shell.
 C++, protoc and Rust compile inside Docker. Every kubectl/Helm call names
 `kind-kafka-strimzi-jbod`; Make exports `results/kubeconfig` before kind creation.
 The default user context is untouched. Workload Pods run on the control plane;
@@ -337,3 +339,15 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+## Native history reconciliation
+
+[order-history-report](order-history-report/README.md) is a C++20 port of the
+complete host journal reconciliation, with explicit same-log and replicated-log
+offset rules. Strimzi's controller checks the native build before the workload,
+records the source and binary identities, and uses same-log reconciliation.
+`make check-controls` runs the C++ controls and Python controller tests offline.
+The native reporter exactly reproduced the saved same-log result from the
+Connect source journal, including **1,001,024 acknowledged orders** and zero
+observed ACK loss. This reporter check used retained journals. A fresh Strimzi
+cluster and live chaos run were not started for the language migration.

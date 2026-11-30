@@ -289,6 +289,7 @@ def freeze_failed_history(case):
 
 class Experiment:
     def __init__(self, scenario):
+        _, self.reporter_sha = report.require_reporter()
         self.id = uuid.uuid4().hex
         self.root = lab.RESULTS / "cases" / self.id
         self.root.mkdir(parents=True)
@@ -324,6 +325,7 @@ class Experiment:
                 "started": time.time(),
                 "owner": lab.owner(),
                 "build": json.loads((lab.STATE / "build-images.json").read_text()),
+                "order_history_reporter_sha256": self.reporter_sha,
             },
         )
 
@@ -823,13 +825,18 @@ class Experiment:
             ]
         ]
         source_files += sorted((lab.ROOT / "manifests").glob("*.yaml"))
+        source_files += [
+            lab.ROOT / "order-history-report" / name
+            for name in report.REPORT_SOURCES
+        ]
         hashes = {}
         for source in source_files:
             relative = source.relative_to(lab.ROOT)
             target = self.root / "sources" / relative
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(source.read_bytes())
-            hashes[str(relative)] = hashlib.sha256(source.read_bytes()).hexdigest()
+            content = source.read_bytes()
+            target.write_bytes(content)
+            hashes[str(relative)] = hashlib.sha256(content).hexdigest()
         lab.save(self.root / "controller-sources.json", hashes)
         topic = {
             "apiVersion": "kafka.strimzi.io/v1",
@@ -947,7 +954,9 @@ class Experiment:
             resources.summarize(self.root / "resources.jsonl.gz"),
         )
         self.phase("complete")
-        measurements = report.reconcile(self.witness, self.plan, self.phases)
+        measurements = report.reconcile(
+            self.witness, self.plan, self.phases, expected_sha=self.reporter_sha
+        )
         lab.save(self.root / "measurements.json", measurements)
         lab.save(
             self.root / "result.json",

@@ -193,7 +193,7 @@ class LiveWitnessTests(unittest.TestCase):
         self.write([self.intent, self.ack], [self.message])
         path = self.root / "producer.jsonl.gz"
         path.write_bytes(path.read_bytes()[:-5])
-        with self.assertRaises(EOFError):
+        with self.assertRaisesRegex(ValueError, "incomplete or corrupt gzip journal"):
             self.run_report()
 
 

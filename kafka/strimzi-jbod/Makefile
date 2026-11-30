@@ -47,26 +47,26 @@ up: kind-up
 images: build-images
 	$(CLUSTER) assert-owned
 	kind load docker-image --name $(CLUSTER_NAME) --nodes $(CLUSTER_NAME)-control-plane $(PRODUCER_IMAGE) $(CONSUMER_IMAGE)
-check-controls:
+check-controls: check-order-history-report
 	python3 -m unittest test_controls
-test: images check-controls
+test: check-controls images
 	$(CONTROL) correctness
 demo: test
-chaos-broker: images check-controls
+chaos-broker: check-controls images
 	$(CONTROL) broker-crash
-chaos-controller: images check-controls
+chaos-controller: check-controls images
 	$(CONTROL) controller-crash
-chaos-disk: images check-controls
+chaos-disk: check-controls images
 	$(CONTROL) disk-failure
 capture-failed-history:
 	python3 scripts/capture_failed_topic.py
-freeze-failed-history: images check-controls
+freeze-failed-history: check-controls images
 	$(CONTROL) freeze-failed-history
-diagnose-history: images check-controls
+diagnose-history: check-controls images
 	$(CONTROL) diagnose-history
 verify-history: check-controls
 	$(CONTROL) verify-history
-benchmark: images check-controls
+benchmark: check-controls images
 	@for trial in 1 2 3; do \
 		echo "Fresh workload process trial $$trial"; \
 		COUNT=$(BENCHMARK_COUNT) LIVE_RATE=$(BENCHMARK_RATE) $(CONTROL) benchmark || exit $$?; \
@@ -117,3 +117,5 @@ down:
 	$(CONTROL) down
 kind-down:
 	$(CONTROL) kind-down
+
+include order-history-report/build.mk
