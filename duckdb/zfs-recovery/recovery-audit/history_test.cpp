@@ -271,16 +271,31 @@ int main() {
       fs::create_directory(archive);
       const std::string header =
           "event_id,customer_id,amount_cents,batch_start,batch_end\r\n";
-      const std::string seed = "0,0,1,0,2\r\n1,1,2,0,2\r\n";
-      const std::string tail = "2,0,3,2,4\r\n3,1,4,2,4\r\n";
-      const std::string promoted = "4,0,5,4,6\r\n5,1,6,4,6\r\n";
-      f.write("disk-0.jsonl", "{\"first_id\":0,\"end_id\":2}\n");
-      f.write("seed-0.jsonl", "{\"first_id\":0,\"end_id\":2}\n");
-      f.write("fault-0.jsonl", "{\"first_id\":2,\"end_id\":4}\n");
-      f.write("promoted-0.jsonl", "{\"first_id\":4,\"end_id\":6}\n");
-      f.write("archive/legacy.csv", header + seed);
-      f.write("archive/source.csv", header + seed + tail);
-      f.write("archive/destination.csv", header + seed + promoted);
+      auto ack = [](int first, int end) {
+        return json{{"first_id", first}, {"end_id", end}}.dump() + "\n";
+      };
+      auto bodies = [](int first, int end) {
+        std::string rows;
+        for (auto id = first; id < end; ++id)
+          rows += std::to_string(id) + "," + std::to_string(id % 2) + "," +
+                  std::to_string(id + 1) + "," + std::to_string(first) + "," +
+                  std::to_string(end) + "\r\n";
+        return rows;
+      };
+      const auto disk_rows = bodies(0, 40), seed = bodies(0, 20),
+                 live_rows = bodies(20, 30),
+                 tail = bodies(30, 32) + bodies(34, 36),
+                 promoted = bodies(40, 60);
+      f.write("disk-0.jsonl", ack(0, 40));
+      f.write("seed-0.jsonl", ack(0, 20));
+      f.write("live-0.jsonl", ack(20, 30));
+      f.write("fault-0.jsonl", ack(30, 32) + ack(34, 36));
+      f.write("promoted-0.jsonl", ack(40, 60));
+      f.write("replica-test.json",
+              R"({"configured_rows":40,"batch_rows":2,"promoted":{"missing_by_phase":{"fault":4}}})");
+      f.write("archive/legacy.csv", header + disk_rows);
+      f.write("archive/source.csv", header + seed + live_rows + tail);
+      f.write("archive/destination.csv", header + seed + live_rows + promoted);
       const auto disk =
           reconcile_legacy(archive / "legacy.csv", f.root,
                            {{"customers", 2}, {"labels", {"disk"}}});
@@ -296,7 +311,7 @@ int main() {
                             {"missing_labels", {"fault"}}});
       json data{{"passed", true},
                 {"history_sha256", witness_hashes(f.root)},
-                {"parameters", {{"customers", 2}}},
+                {"parameters", {{"customers", 2}, {"rows", 40}}},
                 {"csv_files",
                  {{"legacy-disk", "legacy.csv"},
                   {"fenced-primary-source", "source.csv"},
@@ -314,7 +329,7 @@ int main() {
       f.write("archive/result.json", data.dump());
       fs::remove(archive / "legacy.csv");
       rejects([&] { replay_archive(archive); });
-      f.write("archive/legacy.csv", header + seed);
+      f.write("archive/legacy.csv", header + disk_rows);
       data = original;
       data["historical_cases"].push_back(
           {{"case", "unexpected"}, {"proof", disk}});
@@ -357,6 +372,22 @@ int main() {
       rejects([&] { replay_archive(archive); });
       data["csv_files"]["legacy-disk"] = "legacy.csv";
       data["history_sha256"]["seed-0.jsonl"] = "changed";
+      f.write("archive/result.json", data.dump());
+      rejects([&] { replay_archive(archive); });
+
+      // A valid disk generation must not mask missing replica generations.
+      for (const auto *name : {"seed", "live", "fault", "promoted"})
+        fs::remove(f.root / (std::string(name) + "-0.jsonl"));
+      for (const auto *name : {"source", "destination"})
+        f.write(std::string("archive/") + name + ".csv", header);
+      data = complete;
+      data["history_sha256"] = witness_hashes(f.root);
+      data["fenced_primary_source"] = reconcile_legacy(
+          archive / "source.csv", f.root,
+          {{"customers", 2}, {"labels", {"seed", "live", "fault"}}});
+      data["promoted_standby"] = reconcile_legacy(
+          archive / "destination.csv", f.root,
+          {{"customers", 2}, {"labels", {"seed", "live", "fault", "promoted"}}});
       f.write("archive/result.json", data.dump());
       rejects([&] { replay_archive(archive); });
     }

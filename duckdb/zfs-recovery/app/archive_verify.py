@@ -232,6 +232,8 @@ def main():
                     + node
                 )
         witnesses = history.witness_hashes(lab.RESULTS)
+        rows = lab.integer("ROWS", 2000000)
+        history.verify_replica_witnesses(lab.RESULTS, rows)
         if (
             lab.ssh("primary", "systemctl show ducklab.service -p MainPID --value")
             != "0"
@@ -264,7 +266,7 @@ def main():
                     "historical dataset missing or ambiguous: " + path.parent.name
                 )
             groups.setdefault(selected[0], []).append(path.parent)
-        rows, native, csv_files = [], [], {}
+        case_reports, native, csv_files = [], [], {}
         # Inventory every retained generation, not only those with UUID manifests.
         # An unknown nonempty generation cannot be silently discarded at cleanup.
         inventory = {
@@ -301,7 +303,7 @@ def main():
                     key: value for key, value in expected.items() if key != "gzip1"
                 }:
                     raise RuntimeError("historical body differs: " + case.name)
-                rows.append(
+                case_reports.append(
                     {
                         "case": case.name,
                         "proof": proof,
@@ -318,11 +320,11 @@ def main():
                     ["disk"],
                     lab.integer("CUSTOMERS", 10000),
                 )
-                if disk["rows_verified"] != lab.integer("ROWS", 2000000):
+                if disk["rows_verified"] != rows:
                     raise RuntimeError(
                         "disk workload lost rows during later operations"
                     )
-                rows.append({"case": "legacy-disk", "proof": disk})
+                case_reports.append({"case": "legacy-disk", "proof": disk})
                 csv_files["legacy-disk"] = str(files["events"].relative_to(root))
         for dataset in sorted(set(datasets) - set(groups) - {"ducklab/data"}):
             mount = "/srv/ducklab/" + dataset.split("/", 1)[1]
@@ -384,11 +386,11 @@ def main():
                 "passed": True,
                 "parameters": {
                     "customers": lab.integer("CUSTOMERS", 10000),
-                    "rows": lab.integer("ROWS", 2000000),
+                    "rows": rows,
                 },
                 "history_sha256": witnesses,
                 "csv_files": csv_files,
-                "historical_cases": rows,
+                "historical_cases": case_reports,
                 "fenced_primary_source": source,
                 "promoted_standby": destination,
                 "native": native,

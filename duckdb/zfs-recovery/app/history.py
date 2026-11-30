@@ -37,17 +37,58 @@ def witness_hashes(root):
     return output
 
 
-def reconcile_legacy(
-    csv_path, root, labels, customers, missing_labels=(), error_labels=()
-):
-    acknowledged, possible = {}, {}
+def legacy_acknowledgements(root, labels):
+    acknowledged = {}
     for label in labels:
         for path in Path(root).glob(label + "-*.jsonl"):
             for event in events(path):
                 key = (event["first_id"], event["end_id"])
-                if key in acknowledged:
-                    raise RuntimeError("duplicate legacy acknowledgement")
+                first, end = key
+                if (
+                    type(first) is not int
+                    or type(end) is not int
+                    or not 0 <= first < end
+                    or key in acknowledged
+                ):
+                    raise RuntimeError("duplicate or invalid legacy acknowledgement")
                 acknowledged[key] = label
+    return acknowledged
+
+
+def verify_replica_witnesses(root, rows):
+    replica = json.loads((Path(root) / "replica-test.json").read_text())
+    batch = replica["batch_rows"]
+    if (
+        type(batch) is not int
+        or not 1 <= batch <= rows // 20
+        or replica["configured_rows"] != rows
+    ):
+        raise RuntimeError("replica archive parameters differ from witnessed workload")
+
+    def coverage(label, first, end, *, complete=True):
+        cursor, count = first, 0
+        for lo, hi in sorted(legacy_acknowledgements(root, [label])):
+            if lo < cursor or hi > end or (complete and lo != cursor):
+                raise RuntimeError(f"invalid replica {label} acknowledgement coverage")
+            cursor, count = hi, count + hi - lo
+        if complete and cursor != end:
+            raise RuntimeError(f"incomplete replica {label} acknowledgement coverage")
+        return count
+
+    seed, live = rows // 2, 3 * rows // 4
+    coverage("seed", 0, seed)
+    coverage("live", seed, live)
+    fault = coverage("fault", live, rows, complete=False)
+    if fault < 2 * batch or fault != replica["promoted"]["missing_by_phase"]["fault"]:
+        raise RuntimeError("replica fault acknowledgements differ from promotion witness")
+    coverage("promoted", rows, rows + 10 * batch)
+
+
+def reconcile_legacy(
+    csv_path, root, labels, customers, missing_labels=(), error_labels=()
+):
+    acknowledged = legacy_acknowledgements(root, labels)
+    possible = {}
     for label in error_labels:
         for path in Path(root).glob(label + "-*-errors.json"):
             for event in json.loads(path.read_text()):

@@ -192,6 +192,58 @@ json csv_metadata(const fs::path &path) {
 bool contains(const json &labels, const std::string &label) {
   return std::find(labels.begin(), labels.end(), label) != labels.end();
 }
+using LegacyRange = std::pair<std::int64_t, std::int64_t>;
+
+std::map<LegacyRange, std::string> legacy_acknowledgements(const fs::path &root,
+                                                          const json &labels) {
+  std::map<LegacyRange, std::string> acknowledged;
+  for (const auto &label_json : labels) {
+    auto label = label_json.get<std::string>();
+    for (const auto &path :
+         matching(root, std::regex(label_pattern(label) + "[.]jsonl")))
+      for (const auto &event : events(path)) {
+        LegacyRange key{number(event, "first_id"), number(event, "end_id")};
+        if (key.first < 0 || key.second <= key.first ||
+            !acknowledged.emplace(key, label).second)
+          fail("duplicate/invalid legacy acknowledgement");
+      }
+  }
+  return acknowledged;
+}
+
+void verify_replica_witnesses(const fs::path &root, std::int64_t rows) {
+  const auto replica = load(root / "replica-test.json");
+  const auto batch = number(replica, "batch_rows");
+  if (rows != number(replica, "configured_rows") || batch < 1 ||
+      batch > rows / 20 || rows > std::numeric_limits<std::int64_t>::max() / 3)
+    fail("replica archive parameters differ from witnessed workload");
+
+  auto coverage = [&](const std::string &label, std::int64_t first,
+                      std::int64_t end, bool complete) {
+    std::int64_t cursor = first, count = 0;
+    for (const auto &[range, phase] :
+         legacy_acknowledgements(root, json::array({label}))) {
+      (void)phase;
+      const auto [lo, hi] = range;
+      if (lo < cursor || hi > end || (complete && lo != cursor))
+        fail("invalid replica " + label + " acknowledgement coverage");
+      cursor = hi;
+      count += hi - lo;
+    }
+    if (complete && cursor != end)
+      fail("incomplete replica " + label + " acknowledgement coverage");
+    return count;
+  };
+
+  const auto seed = rows / 2, live = 3 * rows / 4;
+  coverage("seed", 0, seed, true);
+  coverage("live", seed, live, true);
+  const auto faults = coverage("fault", live, rows, false);
+  if (faults < 2 * batch ||
+      faults != number(replica.at("promoted").at("missing_by_phase"), "fault"))
+    fail("replica fault acknowledgements differ from promotion witness");
+  coverage("promoted", rows, rows + 10 * batch, true);
+}
 } // namespace
 json load(const fs::path &path) {
   auto stream = open(path);
@@ -336,35 +388,24 @@ json reconcile(const fs::path &csv, const fs::path &root, const json &config) {
 }
 json reconcile_legacy(const fs::path &csv, const fs::path &root,
                       const json &options) {
-  using Key = std::pair<std::int64_t, std::int64_t>;
   const auto customers = number(options, "customers");
   if (customers < 1)
     fail("invalid customers");
-  std::map<Key, std::string> acknowledged, possible;
-  for (const auto &label_json : options.at("labels")) {
-    auto label = label_json.get<std::string>();
-    for (const auto &path :
-         matching(root, std::regex(label_pattern(label) + "[.]jsonl")))
-      for (const auto &event : events(path)) {
-        Key key{number(event, "first_id"), number(event, "end_id")};
-        if (key.first < 0 || key.second <= key.first ||
-            !acknowledged.emplace(key, label).second)
-          fail("duplicate/invalid legacy acknowledgement");
-      }
-  }
+  const auto acknowledged = legacy_acknowledgements(root, options.at("labels"));
+  std::map<LegacyRange, std::string> possible;
   for (const auto &label_json : options.value("error_labels", json::array())) {
     auto label = label_json.get<std::string>();
     for (const auto &path :
          matching(root, std::regex(label_pattern(label) + "-errors[.]json")))
       for (const auto &event : load(path))
         if (event.at("outcome") == "ambiguous") {
-          Key key{number(event, "first_id"), number(event, "end_id")};
+          LegacyRange key{number(event, "first_id"), number(event, "end_id")};
           if (key.first < 0 || key.second <= key.first)
             fail("invalid ambiguous legacy range");
           possible[key] = label;
         }
   }
-  std::map<Key, std::int64_t> counts;
+  std::map<LegacyRange, std::int64_t> counts;
   for (const auto &[key, label] : acknowledged) {
     (void)label;
     counts[key] = 0;
@@ -380,7 +421,7 @@ json reconcile_legacy(const fs::path &csv, const fs::path &root,
     if (row.size() != 5)
       fail("wrong legacy field count");
     auto id = integer(row[0]), first = integer(row[3]), end = integer(row[4]);
-    Key key{first, end};
+    LegacyRange key{first, end};
     if (id <= previous || !counts.contains(key) || id < first || id >= end ||
         integer(row[1]) != id % customers || integer(row[2]) != id % 10000 + 1)
       fail("wrong, duplicated or unexpected legacy body");
@@ -437,6 +478,7 @@ json replay_archive(const fs::path &root) {
   if (data.at("passed") != true || fs::exists(root / "failure.json") ||
       data.at("history_sha256") != witness_hashes(base))
     fail("stale or failed all-history archive; preserve native volumes");
+  verify_replica_witnesses(base, number(data.at("parameters"), "rows"));
   // The retained witnesses, not the archive's self-declared result roster,
   // determine every historical body that must be exported and replayed.
   std::set<std::string> expected_cases;

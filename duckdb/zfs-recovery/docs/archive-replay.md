@@ -56,10 +56,17 @@ generation manifests plus legacy disk journals. Dropping a case and its CSV
 cannot bypass that inventory. Failed archives, changed proofs and CSV paths
 escaping the archive are rejected.
 
+Archive creation and replay require contiguous seed, live and promoted ACK
+ranges and a bounded, nonoverlapping fault range. The replica-run record binds
+the expected row count, batch size and fault ACK loss. Only the destination's
+recorded fault tail may be missing. Previously, intact legacy disk evidence
+could qualify header-only source and destination exports with missing journals.
+The regression now rejects that archive.
+
 Verified offline on ARM64 macOS with LLVM 22.1.8 and Python 3.12.13:
 
 - Native CTest controls passed; original history and host/controller checks pass
-  (12 + 15 Python tests).
+  (12 + 16 Python tests).
 - A small archive using independent Python-generated proofs passes through the
   actual bridge. Corruption, omitted UUID export, failure marker and path escape
   are rejected; protocol controls cover missing/stale builds, nonzero exit,
@@ -70,7 +77,8 @@ Verified offline on ARM64 macOS with LLVM 22.1.8 and Python 3.12.13:
 - The preserved `qualification-20261122-native-copy` archive passes through
   `make native-replay` → Python controller → C++: 7,453,000 bodies across live,
   legacy disk, fenced source and promoted destination exports. Its historical
-  reports, CSVs and witnesses remain unchanged.
+  result includes the same 30,000 acknowledged fault-tail rows missing from the
+  destination, with the original reports, CSVs and witnesses retained.
 
 These are offline integration results. No new Docker/guest recovery lifecycle,
 production qualification or benchmark is claimed; all earlier good/bad outcomes

@@ -234,15 +234,29 @@ class NativeArchiveReplayTests(unittest.TestCase):
     def fixture(self, base):
         archive = base / "archive"
         archive.mkdir()
-        for label, first, end in (
-            ("disk", 0, 2),
-            ("seed", 0, 2),
-            ("fault", 2, 4),
-            ("promoted", 4, 6),
-        ):
+        ranges = {
+            "disk": [(0, 40)],
+            "seed": [(0, 20)],
+            "live": [(20, 30)],
+            "fault": [(30, 32), (34, 36)],
+            "promoted": [(40, 60)],
+        }
+        for label, intervals in ranges.items():
             (base / (label + "-0.jsonl")).write_text(
-                json.dumps({"first_id": first, "end_id": end}) + "\n"
+                "".join(
+                    json.dumps({"first_id": first, "end_id": end}) + "\n"
+                    for first, end in intervals
+                )
             )
+        (base / "replica-test.json").write_text(
+            json.dumps(
+                {
+                    "configured_rows": 40,
+                    "batch_rows": 2,
+                    "promoted": {"missing_by_phase": {"fault": 4}},
+                }
+            )
+        )
         columns = [
             "event_id",
             "customer_id",
@@ -250,17 +264,17 @@ class NativeArchiveReplayTests(unittest.TestCase):
             "batch_start",
             "batch_end",
         ]
-        for name, ranges in (
-            ("disk", [(0, 2)]),
-            ("source", [(0, 2), (2, 4)]),
-            ("destination", [(0, 2), (4, 6)]),
+        for name, intervals in (
+            ("disk", ranges["disk"]),
+            ("source", ranges["seed"] + ranges["live"] + ranges["fault"]),
+            ("destination", ranges["seed"] + ranges["live"] + ranges["promoted"]),
         ):
             with (archive / (name + ".csv")).open("w", newline="") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(columns)
                 writer.writerows(
                     (identity, identity % 2, identity + 1, first, end)
-                    for first, end in ranges
+                    for first, end in intervals
                     for identity in range(first, end)
                 )
         case = "0123456789abcdef0123456789abcdef"
@@ -291,7 +305,7 @@ class NativeArchiveReplayTests(unittest.TestCase):
         data = {
             "passed": True,
             "history_sha256": production.history.witness_hashes(base),
-            "parameters": {"customers": 2},
+            "parameters": {"customers": 2, "rows": 40},
             "csv_files": {
                 "legacy-disk": "disk.csv",
                 case: "live.csv",
@@ -329,6 +343,7 @@ class NativeArchiveReplayTests(unittest.TestCase):
     def test_native_entry_replays_and_rejects_corruption_or_omitted_case(self):
         with fixture_directory() as directory:
             archive, data = self.fixture(Path(directory))
+            production.history.verify_replica_witnesses(archive.parent, 40)
             self.assertIs(production.replay_archive(archive)["passed"], True)
             body = (archive / "live.csv").read_bytes()
             (archive / "live.csv").write_bytes(body.replace(b"0,0,1,", b"0,0,9,", 1))
@@ -347,6 +362,31 @@ class NativeArchiveReplayTests(unittest.TestCase):
                     / "live/0123456789abcdef0123456789abcdef/writer-0.jsonl"
                 ).exists()
             )
+
+    def test_native_entry_rejects_disk_only_archive_with_empty_replica_exports(self):
+        with fixture_directory() as directory:
+            archive, data = self.fixture(Path(directory))
+            for label in ("seed", "live", "fault", "promoted"):
+                (archive.parent / (label + "-0.jsonl")).unlink()
+            for role, name, labels in (
+                ("fenced_primary_source", "source", ["seed", "live", "fault"]),
+                (
+                    "promoted_standby",
+                    "destination",
+                    ["seed", "live", "fault", "promoted"],
+                ),
+            ):
+                path = archive / (name + ".csv")
+                path.write_bytes(path.read_bytes().splitlines(keepends=True)[0])
+                data[role] = production.history.reconcile_legacy(
+                    path, archive.parent, labels, 2
+                )
+            data["history_sha256"] = production.history.witness_hashes(archive.parent)
+            (archive / "result.json").write_text(json.dumps(data))
+            with self.assertRaisesRegex(RuntimeError, "incomplete replica seed"):
+                production.history.verify_replica_witnesses(archive.parent, 40)
+            with self.assertRaisesRegex(RuntimeError, "incomplete replica seed"):
+                production.replay_archive(archive)
 
     def test_native_entry_rejects_failed_or_escaped_archive(self):
         with fixture_directory() as directory:
