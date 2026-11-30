@@ -122,6 +122,18 @@ disabled, but engine/OS cache state is warm and physical cold reads are unrun.
 Curated results report native point-query latency in milliseconds by signal,
 old/recent access and observed result, separately from batch HTTP admission.
 
+### Replay saved reports
+
+Run `make report CASE=<case-id> RESOURCE=results/resources-<run>.jsonl` with
+Cargo and Python 3.13. Use the resource stream from the same invocation as the
+case. The offline replay checks the resource command and sampling window,
+verifies fenced request histories, and writes `results/reports/<case-id>.json`.
+Passed cases require the source fence and a successful independent readback.
+`make check-report` runs the Rust checks. Six retained cases matched the Python
+curator, including both failed collector runs. The first collector failure's
+replay also includes a later diagnostic readback. Its original report stays in
+`reports/` with the original verdict.
+
 ## Results and remaining coverage
 
 The small **10,000 / 10,000 / 300** control and the

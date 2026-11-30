@@ -1,6 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 PYTHON ?= python3.13
+CARGO ?= cargo
 export LAB_UID := $(shell id -u)
 export COMPOSE_PROJECT_NAME := obs-clickstack-multi-instance
 .NOTPARALLEL:
@@ -29,3 +30,26 @@ test-production:
 	$(MAKE) failover-collector
 
 .PHONY: failover-metadata failover-metadata-case
+
+export CASE RESOURCE
+override REPORT_MANIFEST := scripts/case-report/Cargo.toml
+override REPORT_BUILD := .build/case-report
+.PHONY: report check-report guard-report-build
+guard-report-build:
+	@test ! -L .build && test ! -L "$(REPORT_BUILD)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
+	@test ! -L scripts || { echo 'Report scripts must use the local source directory' >&2; exit 1; }
+	@for directory in scripts/case-report "$(REPORT_BUILD)"; do \
+		if test -d "$$directory"; then \
+			links=$$(find "$$directory" -type l -print -quit) || exit 1; \
+			test -z "$$links" || { echo 'Report source and build files must be regular' >&2; exit 1; }; \
+		fi; \
+	done
+
+report: guard-report-build
+	@test -n "$$CASE" && test -n "$$RESOURCE" || { echo 'Set CASE and RESOURCE to the saved case ID and resource capture' >&2; exit 1; }
+	$(CARGO) run --locked --quiet --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)" -- "$$CASE" "$$RESOURCE" "$(PYTHON)"
+
+check-report: guard-report-build
+	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)"
+	$(CARGO) clippy --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_BUILD)" --all-targets -- -D warnings
