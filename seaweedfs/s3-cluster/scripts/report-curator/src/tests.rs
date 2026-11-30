@@ -19,6 +19,51 @@ fn mark_file(root: &Path, name: &str, nanos: u32) -> io::Result<()> {
 }
 
 #[test]
+fn live_etcd_target_preserves_wide_ids_and_refuses_contradictory_members() -> io::Result<()> {
+    let leader = 18_446_744_073_709_551_611_u64;
+    let mut replies: Vec<_> = (0..3)
+        .map(|index| {
+            json!({
+                "Endpoint": format!("http://etcd{index}:2379"),
+                "Status": {"leader": leader, "header": {
+                    "member_id": leader + index - 1,
+                    "cluster_id": 9_223_372_036_854_775_809_u64,
+                    "revision": 10 + index, "raft_term": 3
+                }}
+            })
+        })
+        .collect();
+    let select = |replies: &[Value]| placement::target(json!({"kind":"etcd", "state":replies}));
+    assert_eq!(select(&replies)?, "etcd1");
+    replies[1]["Status"]["leader"] = json!(leader + 1);
+    assert!(select(&replies).is_err());
+    replies[1]["Status"]["leader"] = json!(leader);
+    replies[1]["Endpoint"] = replies[2]["Endpoint"].clone();
+    assert!(select(&replies).is_err());
+    Ok(())
+}
+
+#[test]
+fn native_fault_targets_must_belong_to_the_lab() -> io::Result<()> {
+    let master = |leader, is_leader| {
+        placement::target(json!({"kind":"master","state":{"Leader":leader,"IsLeader":is_leader}}))
+    };
+    assert_eq!(master("master2:9333.19333", false)?, "master2");
+    assert!(master("master2:9333.19333", true).is_err());
+    assert!(master("master2:9000", false).is_err());
+    let follower = |leader| placement::target(json!({"kind":"master","state":{"Leader":leader}}));
+    assert_eq!(follower("master2:9333.19333")?, "master2");
+    assert!(follower("master0:9333.19333").is_err());
+    let data = |replicas| placement::target(json!({"kind":"data","state":{"6":replicas}}));
+    assert_eq!(
+        data(json!([{"node":0,"files":0},{"node":3,"files":1}]))?,
+        "volume3"
+    );
+    assert!(data(json!([{"node":9,"files":1}])).is_err());
+    Ok(())
+}
+
+#[test]
 fn live_fault_summary_preserves_stage_bounds_and_nearest_rank() -> io::Result<()> {
     let temp = tempfile::tempdir()?;
     let root = temp.path();

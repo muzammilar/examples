@@ -1,6 +1,7 @@
 //! Summarize offline S3 witness and replica-byte receipts without contacting storage.
 mod fault;
 mod metadata;
+mod placement;
 mod resources;
 
 use serde::{Deserialize, de::DeserializeOwned};
@@ -221,7 +222,11 @@ fn summarize(root: &Path) -> io::Result<Value> {
 fn run() -> io::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let report = match args.as_slice() {
-        [mode] if mode == "metadata-revision" || mode == "metadata-proof" => {
+        [mode]
+            if mode == "metadata-revision"
+                || mode == "metadata-proof"
+                || mode == "fault-target" =>
+        {
             const LIMIT: u64 = 4 * 1024 * 1024;
             let mut input = Vec::new();
             io::stdin().lock().take(LIMIT + 1).read_to_end(&mut input)?;
@@ -229,7 +234,9 @@ fn run() -> io::Result<()> {
                 return Err(invalid("Metadata evidence exceeds 4 MiB"));
             }
             let request = serde_json::from_slice(&input).map_err(io::Error::other)?;
-            if mode == "metadata-revision" {
+            if mode == "fault-target" {
+                placement::target(request)?
+            } else if mode == "metadata-revision" {
                 metadata::revision(request)?
             } else {
                 metadata::proof(request)?
@@ -240,7 +247,7 @@ fn run() -> io::Result<()> {
         [mode, path] if mode == "fault-observations" => fault::observations(Path::new(path))?,
         _ => {
             return Err(invalid(
-                "Usage: seaweedfs-saved-report RESULTS_DIR | resources WINDOW | fault-observations CASE_DIR | metadata-revision | metadata-proof",
+                "Usage: seaweedfs-saved-report RESULTS_DIR | resources WINDOW | fault-observations CASE_DIR | fault-target | metadata-revision | metadata-proof",
             ));
         }
     };

@@ -321,6 +321,12 @@ receipts. Seven older hash-only captures remain available as historical evidence
 All 18 input hashes stayed unchanged. A fresh etcd recovery run with the native
 audit remains unrun.
 
+Native fault admission checks the elected etcd member against all three
+endpoints and the master's reported address against the owned masters. Volume
+selection requires a known node with nonempty files. Offline replay matched
+both saved leader responses and all **23 volume placement captures**. No new
+failure was injected. [SeaweedFS Raft status fields](https://pkg.go.dev/github.com/seaweedfs/seaweedfs/weed/server#ClusterStatusResult).
+
 The fault controller uses Rust to summarize the closed reader and writer
 journals before publishing. Offline replay matched **51 phase windows** in
 **10 cases**, including **8,433 write ACKs**, **4 ambiguous writes** and

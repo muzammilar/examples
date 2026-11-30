@@ -23,6 +23,7 @@ struct Header {
 #[derive(Deserialize)]
 struct Status {
     header: Header,
+    leader: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -47,7 +48,7 @@ struct HashReply {
     hash_kv: HashKv,
 }
 
-fn roster(
+fn members(
     rows: impl IntoIterator<Item = (String, Header)>,
 ) -> io::Result<BTreeMap<String, Header>> {
     let mut members = BTreeSet::new();
@@ -66,13 +67,24 @@ fn roster(
     }
     let current = endpoints[ENDPOINTS[0]];
     if current.cluster_id == 0
-        || current.revision == 0
-        || endpoints.values().any(|h| {
-            h.cluster_id != current.cluster_id
-                || h.raft_term != current.raft_term
-                || h.revision != current.revision
-        })
+        || current.raft_term == 0
+        || endpoints
+            .values()
+            .any(|h| h.cluster_id != current.cluster_id || h.raft_term != current.raft_term)
     {
+        return Err(invalid(
+            "etcd members disagree on their cluster or Raft term",
+        ));
+    }
+    Ok(endpoints)
+}
+
+fn roster(
+    rows: impl IntoIterator<Item = (String, Header)>,
+) -> io::Result<BTreeMap<String, Header>> {
+    let endpoints = members(rows)?;
+    let revision = endpoints[ENDPOINTS[0]].revision;
+    if revision == 0 || endpoints.values().any(|header| header.revision != revision) {
         return Err(invalid("etcd members disagree on current metadata state"));
     }
     Ok(endpoints)
@@ -88,6 +100,29 @@ fn statuses(status: Value) -> io::Result<BTreeMap<String, Header>> {
 
 pub fn revision(status: Value) -> io::Result<Value> {
     Ok(json!(statuses(status)?[ENDPOINTS[0]].revision))
+}
+
+pub(super) fn leader(status: Value) -> io::Result<String> {
+    let rows: Vec<StatusReply> = serde_json::from_value(status).map_err(io::Error::other)?;
+    let endpoints = members(
+        rows.iter()
+            .map(|row| (row.endpoint.clone(), row.status.header)),
+    )?;
+    let leader = rows[0]
+        .status
+        .leader
+        .filter(|leader| *leader > 0)
+        .ok_or_else(|| invalid("etcd reports no elected leader"))?;
+    // Writes may advance key revisions between the three endpoint samples.
+    if rows.iter().any(|row| row.status.leader != Some(leader)) {
+        return Err(invalid("etcd members disagree on their elected leader"));
+    }
+    ENDPOINTS
+        .iter()
+        .enumerate()
+        .find(|(_, endpoint)| endpoints[**endpoint].member_id == leader)
+        .map(|(index, _)| format!("etcd{index}"))
+        .ok_or_else(|| invalid("etcd leader is not an owned member"))
 }
 
 pub fn proof(request: Value) -> io::Result<Value> {

@@ -10,7 +10,7 @@ import uuid
 from contextlib import ExitStack
 from pathlib import Path
 
-from metadata_audit import reporter
+from metadata_audit import evaluate, reporter
 from witness import attempted_objects, records
 from witness_archive import archive_oracles
 
@@ -288,7 +288,6 @@ def discover_leader(role):
                 "http://127.0.0.1:9333/cluster/status",
             )
         )
-        target = value["Leader"].split(":")[0]
     elif role == "etcd":
         value = json.loads(
             compose(
@@ -303,36 +302,13 @@ def discover_leader(role):
                 "json",
             )
         )
-        leaders = {v["Status"]["leader"] for v in value}
-        if len(value) != 3 or len(leaders) != 1:
-            raise RuntimeError("metadata leadership is not converged")
-        matches = [
-            v
-            for v in value
-            if v["Status"]["header"]["member_id"] == next(iter(leaders))
-        ]
-        if len(matches) != 1:
-            raise RuntimeError("metadata leader is not a known member")
-        target = matches[0]["Endpoint"].split("//")[1].split(":")[0]
     else:
         raise ValueError("unknown native role")
-    if target not in {f"{role}{i}" for i in range(3)}:
-        raise RuntimeError("unknown native leader")
-    return target, value
+    return evaluate("fault-target", {"kind": role, "state": value}), value
 
 
 def data_target(placement):
-    owners = sorted(
-        {
-            r["node"]
-            for replicas in placement.values()
-            for r in replicas
-            if r["files"] > 0
-        }
-    )
-    if not owners or any(node not in range(9) for node in owners):
-        raise RuntimeError("no known nonempty data owner")
-    return f"volume{owners[0]}"
+    return evaluate("fault-target", {"kind": "data", "state": placement})
 
 
 def fault(mode):
