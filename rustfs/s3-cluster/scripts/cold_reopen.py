@@ -25,6 +25,7 @@ def ensure_idle():
 
 
 def main():
+    audit_image = c.require_physical_audit()
     ensure_idle()
     before = c.fixture_check()
     c.history()
@@ -55,7 +56,7 @@ def main():
                 raise RuntimeError(
                     "expected retained container with a restarted process: " + name
                 )
-        c.verify(c.BASE, keep_golden=True)
+        c.verify(c.BASE, audit_image, keep_golden=True)
         c.save(case / "after.json", after)
         for name in [
             "fixture",

@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +26,8 @@ COMPOSE = ["docker", "compose", "--project-name", PROJECT]
 SERVICES = {*[f"rustfs{i}" for i in range(4)], "s3"}
 TARGETS = SERVICES
 USER = f"{os.getuid()}:{os.getgid()}"
+AUDIT_INPUTS = ("Cargo.toml", "Cargo.lock", "build.rs", "src/lib.rs", "src/main.rs")
+IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 
 
 def run(args, *, env=None, timeout=900, **kwargs):
@@ -49,6 +52,71 @@ def run(args, *, env=None, timeout=900, **kwargs):
 
 def compose(*args, **kwargs):
     return run(COMPOSE + list(args), **kwargs)
+
+
+def require_physical_audit():
+    """Attest the existing tools image before operations that rely on the audit."""
+    sources = ROOT / "physical-audit"
+    hashes = "".join(
+        hashlib.sha256((sources / name).read_bytes()).hexdigest()
+        for name in AUDIT_INPUTS
+    )
+    source_digest = hashlib.sha256(hashes.encode("ascii")).hexdigest()
+    expected = [
+        source_digest,
+        source_digest,
+        hashlib.sha256((ROOT / "scripts/physical.py").read_bytes()).hexdigest(),
+    ]
+    probe = """
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+
+root = Path("/app")
+compiled = subprocess.check_output(
+    [root / "rustfs-physical-audit", "--source-sha256"],
+    text=True, env={}, timeout=10,
+).strip()
+packaged = (root / "physical-audit-source.sha256").read_text().strip()
+adapter = hashlib.sha256((root / "physical.py").read_bytes()).hexdigest()
+print(json.dumps([compiled, packaged, adapter]))
+"""
+    error = "Physical auditor image is missing or stale; run make build"
+    try:
+        image = run(
+            [
+                "docker",
+                "image",
+                "inspect",
+                "--format",
+                "{{.Id}}",
+                PROJECT + "-tools:dev",
+            ],
+            timeout=30,
+        ).strip()
+        if not IMAGE_ID.fullmatch(image):
+            raise ValueError("Expected an immutable local image ID")
+        args = [
+            "docker",
+            "run",
+            "--rm",
+            "--pull=never",
+            "--network=none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--entrypoint",
+            "python",
+            image,
+            "-c",
+            probe,
+        ]
+        observed = json.loads(run(args, timeout=30))
+    except (OSError, ValueError, subprocess.SubprocessError) as cause:
+        raise RuntimeError(error) from cause
+    if observed != expected:
+        raise RuntimeError(error)
+    return image
 
 
 def env_for(directory):
@@ -330,7 +398,14 @@ def retire_removed_fixture():
     )
 
 
-def run_job(directory, service, script, command, processes=None):
+def run_job(directory, service, script, command, processes=None, *, audit_image=None):
+    env = env_for(directory)
+    options = []
+    if service == "audit":
+        if audit_image is None or not IMAGE_ID.fullmatch(audit_image):
+            raise RuntimeError("Physical audit job requires its attested image ID")
+        env["RUSTFS_AUDIT_IMAGE"] = audit_image
+        options = ["--pull", "never"]
     name = PROJECT + "-check-" + uuid.uuid4().hex[:12]
     log_path = directory / f"{command}-{uuid.uuid4().hex[:10]}.log"
     stderr_path = log_path.with_suffix(".stderr.log")
@@ -341,6 +416,7 @@ def run_job(directory, service, script, command, processes=None):
                 "run",
                 "--rm",
                 "-T",
+                *options,
                 "--name",
                 name,
                 "--user",
@@ -351,7 +427,7 @@ def run_job(directory, service, script, command, processes=None):
                 script,
                 command,
             ],
-            env=env_for(directory),
+            env=env,
             stdout=log,
             stderr=errors if service == "audit" else subprocess.STDOUT,
         )
@@ -458,7 +534,7 @@ def repair(directory, processes=None):
     run_job(directory, "tools", "/app/native_api.py", "heal", processes)
 
 
-def verify(directory, processes=None, *, keep_golden=False):
+def verify(directory, audit_image, processes=None, *, keep_golden=False):
     repair(directory, processes)
     if (directory / "churn.jsonl").exists():
         tool(directory, "verify")
@@ -473,8 +549,12 @@ def verify(directory, processes=None, *, keep_golden=False):
         live(processes)
     healthy(directory, processes, repaired=True)
     if not keep_golden:
-        run_job(directory, "audit", "/app/physical.py", "snapshot", processes)
-    run_job(directory, "audit", "/app/physical.py", "wait", processes)
+        audit(directory, "snapshot", audit_image, processes)
+    audit(directory, "wait", audit_image, processes)
+
+
+def audit(directory, command, image, processes=None):
+    run_job(directory, "audit", "/app/physical.py", command, processes, audit_image=image)
 
 
 def live_prefix(case, processes):
@@ -552,10 +632,10 @@ def check_disk_change(before, after, mode, target):
         raise RuntimeError("unexpected native disk UUID transition: " + str(changed))
 
 
-def fault(mode):
+def fault(mode, audit_image):
     before = fixture_check()
     history()
-    verify(BASE)
+    verify(BASE, audit_image)
     native_before = json.loads((BASE / "native-membership.json").read_text())
     target = os.environ.get("FAULT_TARGET", "rustfs0")
     if target not in TARGETS or mode == "disk" and target == "s3":
@@ -701,7 +781,7 @@ def fault(mode):
                 case / "native-membership.json", prefix / "native-membership.json"
             )
             repair(prefix, processes)
-            run_job(prefix, "audit", "/app/physical.py", "wait", processes)
+            audit(prefix, "wait", audit_image, processes)
             run_job(prefix, "tools", "/app/native_api.py", "read-required", processes)
             # Any automatic generations must be definitive/completed. The
             # explicit admin path is proven by its scoped canonical set outcome,
@@ -716,7 +796,7 @@ def fault(mode):
             reader = {"reader": processes["reader"]}
             live(reader)
             phase(case, "reconcile")
-            verify(case, reader, keep_golden=True)
+            verify(case, audit_image, reader, keep_golden=True)
             phase(case, "verified")
             (case / "stop-reader").touch()
             if processes["reader"].wait(timeout=30):
@@ -792,7 +872,7 @@ def fault(mode):
                     if mode == "disk" and disk_removed:
                         run_job(case, "tools", "/app/native_api.py", "format-set")
                     repair(case)
-                    run_job(case, "audit", "/app/physical.py", "wait")
+                    audit(case, "wait", audit_image)
                 except (subprocess.SubprocessError, OSError, RuntimeError) as error:
                     errors.append(str(error))
             history()
@@ -808,17 +888,17 @@ def fault(mode):
                 raise RuntimeError("cleanup failed: " + "; ".join(errors))
 
 
-def finish_bootstrap():
+def finish_bootstrap(audit_image):
     fixture_check(initializing=True)
     if not (BASE / "seed.json").exists() or not (BASE / "manifest.json").exists():
         raise RuntimeError("partial seed requires diagnosis; refusing PUT replay")
-    verify(BASE)
+    verify(BASE, audit_image)
     fixture = json.loads((BASE / "fixture.json").read_text())
     fixture["stage"] = "ready"
     save(BASE / "fixture.json", fixture)
 
 
-def recover_replacement():
+def recover_replacement(audit_image):
     name = os.environ.get("RECOVERY_CASE", "")
     case = (BASE / name).resolve()
     if not name or case.parent != BASE or not case.name.startswith("fault-disk-"):
@@ -880,11 +960,11 @@ def recover_replacement():
     shutil.copy2(recovery / "heal-status.json", recovery / "set-heal-status.json")
     native = healthy(recovery)
     check_disk_change(bound["native_identity"], native, "disk", target)
-    verify(recovery, keep_golden=True)
+    verify(recovery, audit_image, keep_golden=True)
     fixture["volumes"] = current_volumes
     fixture["native_identity"] = native
     save(BASE / "fixture.json", fixture)
-    verify(BASE)
+    verify(BASE, audit_image)
     save(
         recovery / "result.json",
         {
@@ -904,17 +984,29 @@ def recover_replacement():
 
 def main():
     os.chdir(ROOT)
-    BASE.mkdir(parents=True, exist_ok=True)
     action = sys.argv[1]
     if action == "docker-down":
+        BASE.mkdir(parents=True, exist_ok=True)
         teardown()
         return
+    if action not in {
+        "up",
+        "recover-replacement",
+        "recover-bootstrap",
+        "verify",
+        "repair",
+        "process",
+        "disk",
+    }:
+        raise ValueError("unknown action")
+    audit_image = require_physical_audit()
+    BASE.mkdir(parents=True, exist_ok=True)
     if action == "up":
         retire_removed_fixture()
         if (BASE / "fixture.json").exists():
             fixture_check()
             history()
-            verify(BASE)
+            verify(BASE, audit_image)
             return
         if (BASE / "manifest.json").exists():
             raise RuntimeError("unbound old oracle; diagnose instead of reseeding")
@@ -932,22 +1024,20 @@ def main():
         save(BASE / "fixture.json", witness)
         tool(BASE, "create")
         tool(BASE, "seed")
-        finish_bootstrap()
+        finish_bootstrap(audit_image)
         return
     if action == "recover-replacement":
-        recover_replacement()
+        recover_replacement(audit_image)
     elif action == "recover-bootstrap":
         if json.loads((BASE / "fixture.json").read_text())["stage"] != "initializing":
             raise RuntimeError("only an interrupted bootstrap may be resumed")
-        finish_bootstrap()
+        finish_bootstrap(audit_image)
     elif action in ["verify", "repair"]:
         fixture_check()
         history()
-        verify(BASE)
-    elif action in ["process", "disk"]:
-        fault(action)
+        verify(BASE, audit_image)
     else:
-        raise ValueError("unknown action")
+        fault(action, audit_image)
 
 
 if __name__ == "__main__":

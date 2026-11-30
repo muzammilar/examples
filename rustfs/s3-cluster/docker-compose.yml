@@ -206,6 +206,7 @@ services:
     mem_limit: 128m
   audit:
     extends: tools
+    image: ${RUSTFS_AUDIT_IMAGE:-${COMPOSE_PROJECT_NAME:-rustfs-s3-cluster}-tools:dev}
     user: '0:0'
     network_mode: none
     read_only: true

@@ -473,9 +473,11 @@ packages. `make build` materializes the
 local Cargo package's explicit inputs into `.build/tools/physical-audit`, then
 builds the tools image with its own pinned Rust stage and tests. The source hash
 packaged beside the binary must match the binary's compiled receipt.
-**Run `make build` before directly reusing an already-running lab's pre-migration
-tools image for verification or recovery.** Normal `docker-up` and `up` already
-build the new image.
+Fault, verification and recovery commands compare the tools image's compiled
+source and adapter digests with the checkout before changing the lab. The
+physical audit uses that exact local image ID even if the tag is rebuilt during
+the run. Run `make build` if the check reports a missing or stale image. Normal
+`docker-up` and `up` already build the image.
 
 The native guard retains the pinned `xl` version-3 four-slot/deployment checks,
 all four metadata paths and opaque immutable part-file SHA-256. Mutable `cases/`
