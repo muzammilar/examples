@@ -80,8 +80,27 @@ void add(std::uint64_t &total, std::uint64_t n) {
   require(n <= UINT64_MAX - total, "counter overflow");
   total += n;
 }
+
+json receipt(std::string_view line) {
+  require(line.find('\0') == line.npos, "NUL in fault evidence");
+  std::vector<std::set<std::string>> objects;
+  return json::parse(line, [&](int, json::parse_event_t event, json &value) {
+    using Event = json::parse_event_t;
+    if (event == Event::object_start)
+      objects.emplace_back();
+    else if (event == Event::object_end)
+      objects.pop_back();
+    else if (event == Event::key)
+      require(objects.back().insert(value.get<std::string>()).second,
+              "Duplicate key in fault evidence");
+    return true;
+  });
+}
+
+enum class RowFormat { legacy, actor_log, journal };
 void rows(const fs::path &path,
-          const std::function<void(const json &)> &consume) {
+          const std::function<void(const json &)> &consume,
+          RowFormat format = RowFormat::legacy) {
   require(fs::is_regular_file(fs::symlink_status(path)),
           "missing or linked journal");
   std::ifstream input(path, std::ios::binary);
@@ -95,8 +114,13 @@ void rows(const fs::path &path,
       const bool complete = c == '\n' || input.peek() == '\n';
       if (c == '\r' && complete)
         input.get(c);
-      if (complete && line.starts_with('{'))
-        consume(json::parse(line));
+      if (complete) {
+        if (format == RowFormat::journal)
+          require(line.starts_with('{'), "Non-JSON record in live journal");
+        if (line.starts_with('{'))
+          consume(format == RowFormat::legacy ? json::parse(line)
+                                              : receipt(line));
+      }
       line.clear();
     } else {
       require(line.size() < 1024 * 1024, "journal record exceeds 1 MiB");
@@ -105,6 +129,109 @@ void rows(const fs::path &path,
   }
   require(input.eof() && !input.bad(), "journal read failed");
   // Original rows() deliberately ignores non-JSON lines and an incomplete tail.
+}
+
+void fault_rows(const fs::path &root, const json &label, bool optional,
+                const std::function<void(const json &)> &visit,
+                RowFormat format = RowFormat::actor_log) {
+  const fs::path path = label.get<std::string>();
+  const auto results = fs::canonical(root) / "results";
+  auto resolved = owned(path.parent_path(), results, true) / path.filename();
+  if (optional &&
+      fs::symlink_status(resolved).type() == fs::file_type::not_found)
+    return;
+  rows(owned(resolved, results), visit, format);
+}
+
+json owned_container(const fs::path &root, const json &request) {
+  const auto &roster = request.at("containers");
+  const auto &role = request.at("role");
+  require(roster.is_array() && roster.size() == 1,
+          "Expected one owned container");
+  const auto &row = roster[0];
+  const auto &labels = row.at("Config").at("Labels");
+  require(labels.at("com.docker.compose.project") ==
+                  "seaweedfs-filesystem-cluster" &&
+              labels.at("com.docker.compose.service") == role &&
+              labels.at("com.docker.compose.project.working_dir") ==
+                  fs::canonical(root).string(),
+          "Container belongs to another Compose project, role or checkout");
+  const auto &id = row.at("Id").get_ref<const std::string &>();
+  const auto &image = row.at("Image").get_ref<const std::string &>();
+  const auto hexadecimal = [](std::string_view value) {
+    return value.size() == 64 &&
+           value.find_first_not_of("0123456789abcdef") == value.npos;
+  };
+  require(hexadecimal(id) && image.starts_with("sha256:") &&
+              hexadecimal(std::string_view(image).substr(7)),
+          "Invalid container/image identity");
+  const auto &state = row.at("State");
+  require(state.at("StartedAt").is_string() && state.at("Status").is_string() &&
+              state.at("OOMKilled").is_boolean(),
+          "Invalid container process state");
+  return {{"id", id},
+          {"image", image},
+          {"started_at", state.at("StartedAt")},
+          {"pid", count(state.at("Pid"))},
+          {"status", state.at("Status")},
+          {"oom_killed", state.at("OOMKilled")},
+          {"exit_code", count(state.at("ExitCode"))},
+          {"restarts", count(row.at("RestartCount"))}};
+}
+
+void qualify_filers(const json &request, std::string_view mode) {
+  const auto &before = request.at("before");
+  constexpr std::array storage{"master0", "master1", "master2", "etcd0",
+                               "etcd1",   "etcd2",   "volume0", "volume1",
+                               "volume2", "filer0",  "filer1"};
+  const bool http = before.contains("http-workload");
+  require(before.is_object() &&
+              before.size() == storage.size() + (http ? 1 : 2) &&
+              std::ranges::all_of(
+                  storage, [&](auto role) { return before.contains(role); }) &&
+              (http || (before.contains("files-writer") &&
+                        before.contains("files-reader"))),
+          "Incomplete original filer roster");
+  for (const auto &[role, state] : before.items()) {
+    require(state.at("status") == "running" && count(state.at("pid")) > 0 &&
+                state.at("oom_killed") == false,
+            "Original infrastructure process is not running");
+  }
+  if (mode == "baseline")
+    return;
+  const bool recovered = mode == "recovered";
+  const auto &now = request.at("observed");
+  require(now.is_object() && now.size() == (recovered ? before.size() : 2),
+          "Incomplete filer transition roster");
+  if (recovered)
+    for (const auto &[role, state] : before.items())
+      if (role != "filer0" && role != "filer1")
+        require(state.dump() == now.at(role).dump(),
+                "Unrelated roles changed identity during filer loss");
+  for (const auto *role : {"filer0", "filer1"}) {
+    const auto &original = before.at(role), &current = now.at(role);
+    const auto &before_start =
+        original.at("started_at").get_ref<const std::string &>();
+    const auto &after_start =
+        current.at("started_at").get_ref<const std::string &>();
+    require(!before_start.empty() && !after_start.empty() &&
+                original.at("id").is_string() &&
+                original.at("image").is_string() &&
+                current.at("id") == original.at("id") &&
+                current.at("image") == original.at("image"),
+            "Filer identity did not survive the fault");
+    if (recovered)
+      require(
+          current.at("status") == "running" && count(current.at("pid")) > 0 &&
+              current.at("oom_killed") == false && after_start != before_start,
+          "Filer did not restart as a new running process");
+    else
+      require(
+          current.at("status") == "exited" && count(current.at("pid")) == 0 &&
+              count(current.at("exit_code")) == 137 &&
+              current.at("oom_killed") == false && after_start == before_start,
+          "Both original filer processes were not killed");
+  }
 }
 struct Operations {
   std::uint64_t successes = 0, ambiguous = 0, errors = 0;
@@ -243,6 +370,92 @@ json verify_witness(std::string_view raw, const std::string &run) {
   return {{"run", run}, {"acks", acknowledgements}, {"attempts", attempts}};
 }
 } // namespace
+
+json fault_admission(const fs::path &root, const json &request) {
+  const auto mode = request.at("mode").get<std::string>();
+  if (mode == "inspect")
+    return owned_container(root, request);
+  if (mode == "baseline" || mode == "killed" || mode == "recovered") {
+    qualify_filers(request, mode);
+    return nullptr;
+  }
+  if (mode == "lock-held" || mode == "lock-denied") {
+    json proof = nullptr;
+    const std::string event = mode == "lock-held" ? "lock_held" : "lock_denied";
+    fault_rows(root, request.at("path"), mode == "lock-held",
+               [&](const json &row) {
+                 if (row.at("event") != event)
+                   return;
+                 require(proof.is_null(), "Duplicate lock operation receipt");
+                 proof = row;
+               });
+    if (mode == "lock-held")
+      return !proof.is_null();
+    require(!proof.is_null(), "No cross-mount exclusion proof");
+    const auto &duration = proof.at("flock_ms");
+    require(duration.is_number() && std::isfinite(duration.get<double>()) &&
+                duration.get<double>() >= 0 && duration.get<double>() <= 5000,
+            "No bounded lock refusal");
+    return proof;
+  }
+  if (mode == "progress") {
+    const auto &run = request.at("run");
+    const auto &protocol = request.at("protocol");
+    require(protocol == "fuse" || protocol == "http",
+            "Unknown workload transport");
+    std::map<std::uint64_t, json> attempts;
+    std::set<std::uint64_t> completed;
+    std::uint64_t acks = 0, verified = 0;
+    fault_rows(
+        root, request.at("journal"), true,
+        [&](const json &row) {
+          const auto event = row.at("event").get<std::string>();
+          const auto sequence = count(row.at("sequence"));
+          const auto bytes = count(row.at("bytes"));
+          const auto &sha = row.at("sha256").get_ref<const std::string &>();
+          require(row.at("run") == run, "Foreign live writer journal");
+          require(bytes > 0 && bytes <= 1048576 && sha.size() == 64 &&
+                      sha.find_first_not_of("0123456789abcdef") == sha.npos,
+                  "Invalid live writer payload metadata");
+          if (event == "attempt") {
+            require(attempts.emplace(sequence, row).second,
+                    "Duplicate live attempt");
+            return;
+          }
+          require(event == "ack" || event == "ambiguous",
+                  "Unknown writer outcome");
+          const auto prior = attempts.find(sequence);
+          require(prior != attempts.end() &&
+                      completed.insert(sequence).second &&
+                      count(prior->second.at("bytes")) == bytes &&
+                      prior->second.at("sha256") == row.at("sha256"),
+                  "Missing, duplicate or changed outcome in live journal");
+          acks += event == "ack";
+        },
+        RowFormat::journal);
+    std::set<std::uint64_t> cycles;
+    bool read_verified = false;
+    fault_rows(root, request.at("reader"), true, [&](const json &row) {
+      if (row.at("event") == "verified") {
+        require((protocol == "http" || row.at("run") == request.at("seed")) &&
+                    count(row.at("acks")) > 0 &&
+                    count(row.at("missing_ack")) == 0 &&
+                    count(row.at("wrong")) == 0,
+                "Independent reader reported foreign or incorrect data");
+        ++verified;
+        read_verified = true;
+      } else if (row.at("event") == "read_cycle") {
+        require((protocol == "fuse" || row.at("run") == request.at("seed")) &&
+                    read_verified &&
+                    cycles.insert(count(row.at("utc_ms"))).second,
+                "Duplicate or unverified independent read completion");
+        read_verified = false;
+      }
+    });
+    return {{"acks", acks}, {"verified", verified}, {"cycles", cycles.size()}};
+  }
+  throw std::runtime_error("Unknown fault admission mode");
+}
 
 json journal_proof(const fs::path &lab) {
   const auto results = fs::absolute(lab) / "results";

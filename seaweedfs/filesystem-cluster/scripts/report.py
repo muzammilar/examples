@@ -145,6 +145,24 @@ def journal_proof(root):
     return json.loads(result.stdout)
 
 
+def fault_admission(mode, **facts):
+    identity = reporter_identity()
+    result = subprocess.run(
+        [str(BINARY), "--fault-admission", str(c.ROOT)],
+        input=json.dumps({"mode": mode, **facts}, allow_nan=False),
+        cwd=c.ROOT,
+        text=True,
+        capture_output=True,
+        env={},
+        timeout=60,
+    )
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Native fault evidence rejected")
+    if reporter_identity() != identity:
+        raise RuntimeError("Qualification reporter changed during fault validation")
+    return json.loads(result.stdout)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("case", "resources", "native", "locks"):

@@ -168,6 +168,184 @@ class Qualification(unittest.TestCase):
         self.write(self.case / "result.json", failure)
         self.assertEqual(json.loads(self.run_report().stdout)["final_result"], failure)
 
+    def fault(self, mode, *, check=True, **facts):
+        return subprocess.run(
+            [str(self.binary), "--fault-admission", str(self.root)],
+            input=json.dumps({"mode": mode, **facts}),
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=check,
+        )
+
+    def test_filer_transition_requires_same_ids_and_two_restarts(self):
+        roles = [
+            f"{role}{slot}"
+            for role, count in [("master", 3), ("etcd", 3), ("volume", 3), ("filer", 2)]
+            for slot in range(count)
+        ] + ["files-writer", "files-reader"]
+        before = {
+            role: {
+                "id": str(index) * 64,
+                "image": "sha256:" + "a" * 64,
+                "pid": index,
+                "status": "running",
+                "started_at": "original",
+                "restarts": 0,
+                "exit_code": 0,
+                "oom_killed": False,
+            }
+            for index, role in enumerate(roles, 1)
+        }
+        killed = {
+            role: before[role] | {"pid": 0, "exit_code": 137, "status": "exited"}
+            for role in ("filer0", "filer1")
+        }
+        self.fault("killed", before=before, observed=killed)
+        for fields in ({"id": "foreign"}, {"oom_killed": True}):
+            self.assertNotEqual(
+                self.fault(
+                    "killed",
+                    before=before,
+                    observed={
+                        **killed,
+                        "filer0": killed["filer0"] | fields,
+                    },
+                    check=False,
+                ).returncode,
+                0,
+            )
+        after = before | {
+            role: before[role] | {"started_at": "restarted"} for role in killed
+        }
+        self.fault("recovered", before=before, observed=after)
+        for invalid in (
+            after | {"filer0": before["filer0"]},
+            after | {"master0": before["master0"] | {"pid": 19}},
+        ):
+            self.assertNotEqual(
+                self.fault(
+                    "recovered", before=before, observed=invalid, check=False
+                ).returncode,
+                0,
+            )
+        incomplete = {role: before[role] for role in ("filer0", "filer1", "master0")}
+        self.assertNotEqual(
+            self.fault(
+                "killed", before=incomplete, observed=killed, check=False
+            ).returncode,
+            0,
+        )
+
+    def test_exact_compose_ownership_is_required(self):
+        labels = {
+            "com.docker.compose.project": "seaweedfs-filesystem-cluster",
+            "com.docker.compose.service": "filer0",
+            "com.docker.compose.project.working_dir": str(self.root),
+        }
+        row = {
+            "Id": self.sha,
+            "Image": "sha256:" + self.sha,
+            "Config": {"Labels": labels},
+            "State": {
+                "Pid": 1,
+                "Status": "running",
+                "StartedAt": "start",
+                "ExitCode": 0,
+                "OOMKilled": False,
+            },
+            "RestartCount": 0,
+        }
+        self.assertEqual(
+            json.loads(self.fault("inspect", role="filer0", containers=[row]).stdout)[
+                "id"
+            ],
+            self.sha,
+        )
+        for key in labels:
+            original = labels[key]
+            labels[key] = "foreign"
+            self.assertNotEqual(
+                self.fault(
+                    "inspect", role="filer0", containers=[row], check=False
+                ).returncode,
+                0,
+            )
+            labels[key] = original
+
+    def test_progress_requires_unique_writer_and_verified_reader(self):
+        journal = self.case / "live.jsonl"
+        reader = self.case / "live-reader.log"
+        operation = {"run": "live", "sequence": 0, "bytes": 32, "sha256": self.sha}
+        attempt = operation | {"event": "attempt"}
+        ack = operation | {"event": "ack"}
+        receipt = {"event": "verified", "acks": 3, "missing_ack": 0, "wrong": 0}
+        cycle = {"event": "read_cycle", "utc_ms": 20}
+
+        def write_rows(path, rows, tail=""):
+            self.write(
+                path, "".join(json.dumps(row) + "\n" for row in rows) + tail, True
+            )
+
+        def check_progress(protocol, expected, check=True):
+            result = self.fault(
+                "progress",
+                journal=str(journal),
+                reader=str(reader),
+                run="live",
+                seed="seed",
+                protocol=protocol,
+                check=check,
+            )
+            if check:
+                self.assertEqual(json.loads(result.stdout), expected)
+            else:
+                self.assertNotEqual(result.returncode, 0)
+
+        write_rows(journal, [attempt, ack], '{"event":"ack"')
+        write_rows(reader, [receipt | {"run": "seed"}, cycle])
+        expected = {"acks": 1, "cycles": 1, "verified": 1}
+        check_progress("fuse", expected)
+        write_rows(reader, [receipt, cycle | {"run": "seed"}])
+        check_progress("http", expected)
+        write_rows(reader, [receipt, cycle | {"run": "foreign"}])
+        check_progress("http", None, False)
+        write_rows(reader, [cycle | {"run": "seed"}])
+        check_progress("http", None, False)
+        write_rows(reader, [receipt, cycle | {"run": "seed"}])
+        for invalid in ([ack], [attempt, ack, ack], [attempt, ack | {"bytes": 11}]):
+            write_rows(journal, invalid)
+            check_progress("http", None, False)
+
+    def test_lock_denial_needs_a_complete_bounded_receipt(self):
+        path = self.locks / "contender.log"
+        arguments = {"path": str(path)}
+        self.write(path, '{"event":"lock_denied","flock_ms":1}', True)
+        self.assertNotEqual(
+            self.fault("lock-denied", check=False, **arguments).returncode, 0
+        )
+        for duration in (-1, 5001):
+            self.write(
+                path,
+                json.dumps({"event": "lock_denied", "flock_ms": duration}) + "\n",
+                True,
+            )
+            self.assertNotEqual(
+                self.fault("lock-denied", check=False, **arguments).returncode, 0
+            )
+        self.write(path, '{"event":"lock_denied","flock_ms":1}\n', True)
+        self.assertEqual(
+            json.loads(self.fault("lock-denied", **arguments).stdout)["flock_ms"], 1
+        )
+        for invalid in (
+            '{"event":"lock_denied","flock_ms":1}\0trailing\n',
+            '{"event":"lock_denied","flock_ms":9999,"flock_ms":1}\n',
+        ):
+            self.write(path, invalid, True)
+            self.assertNotEqual(
+                self.fault("lock-denied", check=False, **arguments).returncode, 0
+            )
+
 
 class SharedAndPublication(unittest.TestCase):
     def test_shared_cgroup_api(self):

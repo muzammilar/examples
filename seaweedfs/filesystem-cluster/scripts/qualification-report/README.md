@@ -14,7 +14,7 @@ seed; current source files never substitute for executed-source evidence. Failed
 final results and every failed trial remain failures in the report. A missing
 teardown remains explicitly incomplete.
 
-The original `production.rows` semantics are preserved: only newline-complete
+The retained report parser preserves the original journal semantics: only newline-complete
 lines starting with `{` are parsed; native diagnostic lines and a final incomplete
 line are ignored. Complete malformed JSON fails. Counts describe complete recorded
 events; they do not enumerate every potentially interrupted attempt. JSON records

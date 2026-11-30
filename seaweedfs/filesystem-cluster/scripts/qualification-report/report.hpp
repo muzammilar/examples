@@ -14,5 +14,7 @@ struct Inputs {
 nlohmann::json operation_summary(const std::filesystem::path &path,
                                  std::string_view success);
 nlohmann::json journal_proof(const std::filesystem::path &lab);
+nlohmann::json fault_admission(const std::filesystem::path &root,
+                               const nlohmann::json &request);
 nlohmann::json report(const Inputs &inputs, const nlohmann::json &envelope);
 } // namespace qualification

@@ -31,7 +31,7 @@ docker-down:
 	$(PYTHON) scripts/control.py docker-down
 
 .PHONY: locks filer-failure test-production
-locks:
+locks: build-qualification-report
 	$(PYTHON) scripts/production.py locks
 filer-failure: build-qualification-report
 	$(PYTHON) scripts/production.py filer-failure

@@ -1,23 +1,14 @@
 """Separate cross-mount ownership and filer-outage cases with retained witnesses."""
 
+from contextlib import ExitStack
 import json
-from pathlib import Path
 import subprocess
 import sys
 import time
 import uuid
 
 import control as c
-
-
-def rows(path):
-    if not path.exists():
-        return []
-    return [
-        json.loads(line)
-        for line in path.read_bytes().splitlines(keepends=True)
-        if line.endswith(b"\n") and line.startswith(b"{")
-    ]
+from report import fault_admission, reporter_identity
 
 
 def wait_for(predicate, timeout=45):
@@ -33,44 +24,47 @@ def inspect(role):
     identifier = c.command("ps", "--all", "--quiet", role).strip()
     if not identifier or "\n" in identifier:
         raise RuntimeError("Expected one owned container")
-    value = json.loads(
+    containers = json.loads(
         subprocess.check_output(["docker", "inspect", identifier], text=True)
-    )[0]
-    if (
-        value["Config"]["Labels"].get("com.docker.compose.project")
-        != "seaweedfs-filesystem-cluster"
-    ):
-        raise RuntimeError("Refusing an unrelated container")
-    return {
-        "id": value["Id"],
-        "image": value["Image"],
-        "started_at": value["State"]["StartedAt"],
-        "pid": value["State"]["Pid"],
-        "status": value["State"]["Status"],
-        "exit_code": value["State"]["ExitCode"],
-        "restarts": value["RestartCount"],
-    }
-
-
-def actor(role, args, path):
-    stream = path.open("x")
-    process = subprocess.Popen(
-        [
-            *c.COMPOSE,
-            "exec",
-            "-T",
-            "files-" + role,
-            "timeout",
-            "180",
-            "files-workload",
-            *args,
-        ],
-        cwd=c.ROOT,
-        text=True,
-        stdout=stream,
-        stderr=subprocess.STDOUT,
     )
-    return process, stream
+    return fault_admission("inspect", role=role, containers=containers)
+
+
+def progress(journal, reader, run, seed, protocol, actors):
+    if any(process.poll() is not None for process in actors):
+        raise RuntimeError("Workload actor exited during filer recovery")
+    value = fault_admission(
+        "progress",
+        journal=str(journal),
+        reader=str(reader),
+        run=run,
+        seed=seed,
+        protocol=protocol,
+    )
+    if any(process.poll() is not None for process in actors):
+        raise RuntimeError("Workload actor exited while capturing progress")
+    return value["acks"], value["cycles"]
+
+
+def actor(service, executable, args, path):
+    with path.open("x") as stream:
+        return subprocess.Popen(
+            [*c.COMPOSE, "exec", "-T", service, "timeout", "180", executable, *args],
+            cwd=c.ROOT,
+            text=True,
+            stdout=stream,
+            stderr=subprocess.STDOUT,
+        )
+
+
+def stop_actor(service, process, marker):
+    marker.touch()
+    try:
+        process.wait(timeout=35)
+    except subprocess.TimeoutExpired:
+        # Stop only our workload container; keep the external witness.
+        c.command("stop", service)
+        process.wait(timeout=10)
 
 
 def locks(directory):
@@ -79,16 +73,20 @@ def locks(directory):
         directory / "probe.json",
         {"run": run, "open_mode": "read-only", "lock": "LOCK_EX|LOCK_NB"},
     )
-    process, stream = actor("writer", ["lock-hold", run], directory / "holder.log")
+    process = actor(
+        "files-writer", "files-workload", ["lock-hold", run], directory / "holder.log"
+    )
     try:
         wait_for(
-            lambda: any(
-                r.get("event") == "lock_held" for r in rows(directory / "holder.log")
-            ),
+            lambda: process.poll() is None
+            and fault_admission("lock-held", path=str(directory / "holder.log")),
             timeout=15,
         )
-        contender, output = actor(
-            "reader", ["lock-try", run], directory / "contender.log"
+        contender = actor(
+            "files-reader",
+            "files-workload",
+            ["lock-try", run],
+            directory / "contender.log",
         )
         try:
             code = contender.wait(timeout=25)
@@ -96,21 +94,10 @@ def locks(directory):
             if contender.poll() is None:
                 contender.terminate()
                 contender.wait(timeout=5)
-            output.close()
-        result = (directory / "contender.log").read_text()
         if code:
             raise RuntimeError("Lock contender failed; original output preserved")
-        if not any(
-            r.get("event") == "lock_denied"
-            for r in map(json.loads, result.splitlines())
-        ):
-            raise RuntimeError("No cross-mount exclusion proof")
-        denied = next(
-            r
-            for r in rows(directory / "contender.log")
-            if r.get("event") == "lock_denied"
-        )
-        if denied["flock_ms"] > 5000 or process.poll() is not None:
+        fault_admission("lock-denied", path=str(directory / "contender.log"))
+        if process.poll() is not None:
             raise RuntimeError("No bounded denial while holder was still running")
         identity = {}
         for role in ("writer", "reader"):
@@ -124,13 +111,18 @@ def locks(directory):
             )
             device, inode, size = map(int, raw.split())
             identity[role] = {"device": device, "inode": inode, "size": size}
+        left, right = identity["writer"], identity["reader"]
+        if left["device"] == right["device"] or (left["inode"], left["size"]) != (
+            right["inode"],
+            right["size"],
+        ):
+            raise RuntimeError("Lock probes did not see one file on distinct mounts")
         if process.wait(timeout=25):
             raise RuntimeError("Lock holder failed")
     finally:
         if process.poll() is None:
             process.terminate()
             process.wait(timeout=5)
-        stream.close()
     return {
         "cross_mount_flock": "denied while independent mount held exclusive lock",
         "dlm": True,
@@ -140,56 +132,79 @@ def locks(directory):
 
 
 def outage(directory):
-    fixture_path = c.ROOT / "results/fixture.json"
+    stop_root = c.ROOT / "results"
+    fixture_path = stop_root / "fixture.json"
     fixture = json.loads(fixture_path.read_text())
     if fixture["stage"] != "ready":
         raise RuntimeError("Initial correctness gate has not passed")
     c.audit(directory)
     run = uuid.uuid4().hex
-    fixture["runs"].append(run)
-    c.save(fixture_path, fixture)
     before = {
         role: inspect(role) for role in [*c.STORAGE, "files-writer", "files-reader"]
     }
     c.save(directory / "before.json", before)
-    writer, ws = actor(
-        "writer",
-        ["writer", run, "512", str(fixture["payload_bytes"])],
-        directory / "writer.log",
-    )
-    reader, rs = actor(
-        "reader", ["reader", fixture["runs"][0], run], directory / "reader.log"
-    )
-    restored = False
+    fault_admission("baseline", before=before)
+    fixture["runs"].append(run)
+    c.save(fixture_path, fixture)
+    with ExitStack() as cleanup:
+        writer = actor(
+            "files-writer",
+            "files-workload",
+            ["writer", run, "512", str(fixture["payload_bytes"])],
+            directory / "writer.log",
+        )
+        cleanup.callback(
+            stop_actor, "files-writer", writer, stop_root / ("stop-writer-" + run)
+        )
+        reader = actor(
+            "files-reader",
+            "files-workload",
+            ["reader", fixture["runs"][0], run],
+            directory / "reader.log",
+        )
+        cleanup.callback(
+            stop_actor, "files-reader", reader, stop_root / ("stop-reader-" + run)
+        )
+        return recover_filers(
+            directory, run, fixture["runs"][0], before, writer, reader
+        )
+
+
+def recover_filers(directory, run, seed, before, writer, reader):
+    injected = restored = False
     try:
         witness = c.ROOT / "results/journals" / (run + ".jsonl")
-        ack_count = lambda: sum(r.get("event") == "ack" for r in rows(witness))
-        wait_for(
-            lambda: ack_count() >= 5
-            and any(
-                r.get("event") == "verified" for r in rows(directory / "reader.log")
+
+        def reaches(required_acks, required_cycles):
+            acks, cycles = progress(
+                witness,
+                directory / "reader.log",
+                run,
+                seed,
+                "fuse",
+                (writer, reader),
             )
-        )
+            return acks >= required_acks and cycles >= required_cycles
+
+        wait_for(lambda: reaches(5, 1))
         start = time.monotonic()
+        injected = True
         c.command("kill", "--signal", "SIGKILL", "filer0", "filer1")
         killed = {role: inspect(role) for role in ("filer0", "filer1")}
         c.save(directory / "killed.json", killed)
-        if any(
-            v["pid"] != 0 or v["exit_code"] != 137 or v["status"] != "exited"
-            for v in killed.values()
-        ):
-            raise RuntimeError("Both filer processes were not killed")
+        fault_admission("killed", before=before, observed=killed)
         time.sleep(10)
         c.command("up", "-d", "--wait", "filer0", "filer1")
         restored = True
-        at_restore = ack_count()
-        cycles = lambda: sum(
-            r.get("event") == "read_cycle" for r in rows(directory / "reader.log")
+        at_restore, read_at_restore = progress(
+            witness,
+            directory / "reader.log",
+            run,
+            seed,
+            "fuse",
+            (writer, reader),
         )
-        read_at_restore = cycles()
-        wait_for(
-            lambda: ack_count() >= at_restore + 5 and cycles() >= read_at_restore + 3
-        )
+        wait_for(lambda: reaches(at_restore + 5, read_at_restore + 3))
         (c.ROOT / "results" / ("stop-writer-" + run)).touch()
         if writer.wait(timeout=30):
             raise RuntimeError(
@@ -201,12 +216,7 @@ def outage(directory):
             raise RuntimeError("Live historical reader failed")
         after = {role: inspect(role) for role in before}
         c.save(directory / "after.json", after)
-        if any(
-            before[role] != after[role]
-            for role in before
-            if not role.startswith("filer")
-        ):
-            raise RuntimeError("Unrelated roles changed identity during filer loss")
+        fault_admission("recovered", before=before, observed=after)
         return verified | {
             "fault": "both filer processes SIGKILL",
             "held_s": 10,
@@ -214,23 +224,15 @@ def outage(directory):
             "input_reloaded": False,
         }
     finally:
-        if not restored:
+        if injected and not restored:
             c.command("up", "-d", "--wait", "filer0", "filer1")
-        for role, process, stream in [("writer", writer, ws), ("reader", reader, rs)]:
-            (c.ROOT / "results" / ("stop-" + role + "-" + run)).touch()
-            try:
-                process.wait(timeout=35)
-            except subprocess.TimeoutExpired:
-                # Stop only the owned application container; preserve the external witness.
-                c.command("stop", "files-" + role)
-                process.wait(timeout=10)
-            stream.close()
 
 
 def main():
     mode = sys.argv[1]
     if mode not in ("locks", "filer-failure"):
         raise ValueError(mode)
+    reporter_identity()
     directory = c.ROOT / "results" / (mode + "-" + str(time.time_ns()))
     directory.mkdir(parents=True)
     c.save(directory / "status.json", {"passed": False, "mode": mode})

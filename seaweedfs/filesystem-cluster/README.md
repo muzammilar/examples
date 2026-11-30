@@ -220,5 +220,24 @@ make report-qualification \
 This command makes no Docker or backend calls. Omitting the output override
 accepts only an identical existing `reports/QUALIFICATION.json`; different
 content requires a fresh path. Shared Python cgroup/resource APIs remain in use
-by the other filesystem projects. Runtime lifecycle and failure targets are
-unchanged. Replaying a report does not rerun or relabel the underlying trial.
+by the other filesystem projects.
+
+### Live filer and lock admission
+
+The same C++ checker backs `make locks`, `make filer-failure` and
+`make api-filer-failure`. It requires both owned filer processes to exit
+with SIGKILL and restart, with every other role retaining its process identity.
+Read progress requires a completed body verification, and each write ACK must
+match one preceding durable attempt. The controller owns Docker execution,
+workload shutdown and post-fault readback. Lock qualification also requires
+the same inode on distinct mounts and a complete, bounded denial while the
+holder is running.
+
+Offline replay matched **4** retained filer observations and **7** lock
+observations across **48** unchanged files. The FUSE cases contained
+**12, 6 and 15** ACKs and **2, 196 and 19** verified read cycles. The HTTP
+case contained **27** ACKs and **9** verified read cycles. Both original
+failed FUSE cases and the failed lock attempt remain failed. Historical
+Docker role and OOM fields were reconstructed from the saved compact
+snapshots where absent. The new host gates have not run through a fresh
+Docker fault lifecycle.

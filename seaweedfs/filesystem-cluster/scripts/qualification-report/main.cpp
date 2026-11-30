@@ -28,19 +28,21 @@ int main(int argc, char **argv) {
       return 0;
     }
     if ((argc == 2 && std::string_view(argv[1]) == "--http-metrics") ||
-        (argc == 3 && std::string_view(argv[1]) == "--native-http")) {
+        (argc == 3 && (std::string_view(argv[1]) == "--native-http" ||
+                       std::string_view(argv[1]) == "--fault-admission"))) {
       std::string body;
       char c;
       while (std::cin.get(c)) {
         if (body.size() >= 8 * 1024 * 1024)
-          throw std::runtime_error("HTTP request exceeds 8 MiB");
+          throw std::runtime_error("qualification request exceeds 8 MiB");
         body += c;
       }
       if (std::cin.bad() || body.find('\0') != std::string::npos)
-        throw std::runtime_error("invalid HTTP request transport");
+        throw std::runtime_error("invalid qualification request transport");
       const auto request = nlohmann::json::parse(body);
-      const auto result = argc == 2
-                              ? qualification::http_metrics(request)
+      const auto result = argc == 2 ? qualification::http_metrics(request)
+                          : std::string_view(argv[1]) == "--fault-admission"
+                              ? qualification::fault_admission(argv[2], request)
                               : qualification::http_report(argv[2], request);
       if (!(std::cout << result.dump(2) << '\n' << std::flush))
         throw std::runtime_error("HTTP report write failed");
@@ -50,7 +52,8 @@ int main(int argc, char **argv) {
       throw std::runtime_error(
           "usage: seaweedfs-qualification-report ROOT "
           "CASE RESOURCES NATIVE LOCKS | --resources ROOT WINDOW | "
-          "--journal-proof ROOT | --http-metrics | --native-http ROOT");
+          "--journal-proof ROOT | --http-metrics | --native-http ROOT | "
+          "--fault-admission ROOT");
     std::string body;
     char c;
     while (std::cin.get(c)) {
