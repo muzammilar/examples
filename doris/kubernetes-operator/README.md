@@ -137,3 +137,44 @@ sizing. Scaling and deeper failure cases remain explicitly unrun above.
 [Operator source](https://github.com/apache/doris-operator/tree/26.0.1)
 · [Native Pod entry points](https://github.com/apache/doris-operator/blob/26.0.1/pkg/common/utils/resource/pod.go)
 · [CR/PVC API](https://github.com/apache/doris-operator/blob/26.0.1/api/doris/v1/types.go)
+
+## Offline resource report
+
+`make report` builds the local C++20 `resource-report/` oracle and runs the existing
+Python publisher against saved evidence, atomically writing generated
+`.build/operator-report.json`. It never replaces the tracked
+`reports/INITIAL_RESULTS.json`. Linked output ancestry and linked/nonregular
+output files are refused. It requires CMake 3.25+, nlohmann-json
+3.12+ and the repository's pinned compiler shell. `make check-resource-report`
+exercises the host arithmetic and source/input binding without cluster access.
+Set `PYTHON=/path/to/python3` when the compiler shell does not provide Python.
+The five lifecycle commands and explicit kind context are unchanged.
+
+C++ parses kubelet JSONL by Pod UID in original encounter order. CPU deltas use
+native RFC3339 timestamps (fractional digits beyond microseconds are truncated,
+as in Python); missing counters/times and intervals below 50 ms are suppressed
+before counting resets. A reset contributes zero and starts the next interval
+from its new counter. Memory maxima, CPU sums and per-interval peak rates remain
+separate from native current-container cgroup CPU/memory/lifetime I/O snapshots.
+Python retains `statistics.mean` on the typed interval rates to preserve exact
+float-rational rounding. Native directory sizes retain logical bytes versus
+allocated KiB-to-bytes conversion; missing native I/O remains null.
+
+The source-bound adapter checks the compiled source digest, pins source/binary
+identity and checks regular-file identity around each reduction. Evidence paths
+must be canonical, unlinked and under this example's results. Kubelet records and
+individual native receipts are bounded to 4 MiB; counters and sums must fit
+unsigned 64-bit integers. Invalid/missing native role receipts, torn records and
+nonfinite rates fail closed. No files or cluster state are modified by the oracle.
+The archived `reports/INITIAL_RESULTS.json` is retained byte-for-byte; a replay
+of the current publisher is a separate proof, including its current limitations
+and teardown metadata, rather than a replacement of the historical publication.
+
+Offline qualification matched the complete current publisher output exactly in
+values and JSON types on Python 3.9 and 3.13: five genuine kubelet streams and
+36 actor windows. All 61 frozen raw/provenance hashes, including failed setup and
+the archived report, remained unchanged. Fourteen controls cover atomic
+publication, linked outputs, counter resets, exact mean rounding, native units,
+missing I/O, damaged records, bounds and source/input identity. A failed recovery
+receipt blocks publication even under optimized Python. No live or performance
+trials ran.

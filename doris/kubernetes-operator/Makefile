@@ -79,3 +79,19 @@ test-production:
 	$(MAKE) test
 	$(MAKE) backend-restart
 	$(MAKE) operator-restart
+
+# Saved evidence only; these targets do not contact Kubernetes or Docker.
+PYTHON ?= python3
+.PHONY: report guard-resource-report build-resource-report check-resource-report
+report: build-resource-report
+	$(PYTHON) scripts/report.py
+guard-resource-report:
+	@test ! -L scripts && test ! -L scripts/report.py && test ! -L scripts/resource_evidence.py && test ! -L resource-report && test ! -L .build && test ! -L .build/resource-report || { echo 'Refuse linked resource reporter ancestry' >&2; exit 1; }
+	@for directory in resource-report .build/resource-report; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo 'Refuse linked resource reporter files' >&2; exit 1; }; \
+	done
+build-resource-report: guard-resource-report
+	cmake -S resource-report -B .build/resource-report -DCMAKE_BUILD_TYPE=Release
+	cmake --build .build/resource-report --parallel 1
+check-resource-report: build-resource-report
+	PYTHONPATH=scripts $(PYTHON) -m unittest discover -s tests -p test_resource_report.py

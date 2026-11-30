@@ -2,17 +2,20 @@
 
 import datetime
 import json
-import re
-import statistics
+import os
+from pathlib import Path
+import stat
+import tempfile
 
 import kube
+from resource_evidence import ResourceEvidence
 
 
 def read(path):
     return json.loads(path.read_text())
 
 
-def main():
+def collect_report():
     root = kube.ROOT / "results"
     native = max(
         (
@@ -31,7 +34,9 @@ def main():
         )
         for mode in ("backend", "operator")
     }
-    assert all(r["passed"] for r in recoveries.values())
+    for mode, recovery in recoveries.items():
+        if recovery["passed"] is not True:
+            raise RuntimeError(f"{mode} recovery receipt did not pass")
     verifications = []
     for path in root.glob("verify-*/receipt.json"):
         result = read(path)
@@ -40,7 +45,8 @@ def main():
             for line in (path.parent / "job.log").read_text().splitlines()
             if line.startswith("{")
         ]
-        assert len(bodies) == 1
+        if len(bodies) != 1:
+            raise RuntimeError(f"expected one body verification in {path.parent}")
         result = {
             key: result[key]
             for key in ("mode", "revision", "replica_index", "elapsed_s")
@@ -48,118 +54,27 @@ def main():
         result["body_check"] = bodies[0]
         verifications.append(result)
     for revision in (1, 2):
-        assert {
+        replica_indices = {
             r["replica_index"] for r in verifications if r["revision"] == revision
-        } == {0, 1, 2}
+        }
+        if replica_indices != {0, 1, 2}:
+            raise RuntimeError(f"revision {revision} lacks a complete replica check")
     topology = read(
         max(root.glob("native-topology-*.json"), key=lambda p: p.stat().st_mtime)
     )
     settings = {}
-    storage = {}
-    cgroups = {}
+    evidence = ResourceEvidence()
+    reduced = evidence.check("native", native)
     for path in native.glob("*-effective-config.json"):
         config = {r[0]: r[2] for r in read(path)}
-        assert config["num_cores"] == "1" and config["mem_limit"] == "2G"
+        if config["num_cores"] != "1" or config["mem_limit"] != "2G":
+            raise RuntimeError(f"unexpected native backend limits in {path}")
         settings[path.name.removesuffix("-effective-config.json")] = {
             k: config[k] for k in ("num_cores", "mem_limit")
         }
-    for path in native.glob("*-disk.txt"):
-        lines = path.read_text().splitlines()
-        storage[path.name.removesuffix("-disk.txt")] = {
-            "logical_directory_bytes": int(lines[0].split()[0]),
-            "allocated_directory_bytes": int(lines[1].split()[0]) * 1024,
-        }
-    for path in native.glob("*-cgroup.txt"):
-        text = path.read_text()
-        cgroups[path.name.removesuffix("-cgroup.txt")] = {
-            "current_container_cpu_core_seconds": int(
-                re.search(r"^usage_usec (\d+)", text, re.M)[1]
-            )
-            / 1e6,
-            "current_container_native_charged_memory_peak_bytes": int(
-                re.search(r"^memory.peak\n(\d+)", text, re.M)[1]
-            ),
-            "current_container_lifetime_io": (
-                {
-                    k: sum(map(int, re.findall(r"\b" + k + r"=(\d+)", text)))
-                    for k in ("rbytes", "wbytes", "rios", "wios")
-                }
-                if re.search(r"\brbytes=", text)
-                else None
-            ),
-        }
-    histories = []
-    for path in root.glob("resources-*.jsonl"):
-        actors = {}
-        for line in path.read_text().splitlines():
-            row = json.loads(line)
-            for node in row["nodes"]:
-                for pod in node.get("pods", []):
-                    uid = pod["podRef"]["uid"]
-                    stats = actors.setdefault(
-                        uid, {"pod": pod["podRef"]["name"], "samples": []}
-                    )
-                    stamp = pod.get("cpu", {}).get("time")
-                    native_time = (
-                        datetime.datetime.fromisoformat(
-                            stamp.replace("Z", "+00:00")
-                        ).timestamp()
-                        if stamp
-                        else None
-                    )
-                    stats["samples"].append(
-                        (
-                            native_time,
-                            pod.get("cpu", {}).get("usageCoreNanoSeconds"),
-                            pod.get("memory", {}).get("workingSetBytes"),
-                            pod.get("memory", {}).get("rssBytes"),
-                        )
-                    )
-        summaries = []
-        for uid, actor in actors.items():
-            points = actor.pop("samples")
-            rates = []
-            cpu = 0
-            resets = 0
-            suppressed = 0
-            for a, b in zip(points, points[1:]):
-                if (
-                    a[0] is None
-                    or b[0] is None
-                    or a[1] is None
-                    or b[1] is None
-                    or b[0] - a[0] < 0.05
-                ):
-                    suppressed += 1
-                    continue
-                if b[1] < a[1]:
-                    resets += 1
-                    continue
-                cpu += b[1] - a[1]
-                rates.append((b[1] - a[1]) / (b[0] - a[0]) / 1e7)
-            summaries.append(
-                {
-                    **actor,
-                    "pod_uid": uid,
-                    "samples": len(points),
-                    "observed_cpu_core_seconds_lower_bound": cpu / 1e9,
-                    "sampled_cpu_mean_pct_one_core": (
-                        statistics.mean(rates) if rates else None
-                    ),
-                    "sampled_cpu_peak_pct_one_core": max(rates, default=None),
-                    "sampled_working_set_max_bytes": max(
-                        (p[2] for p in points if p[2] is not None), default=None
-                    ),
-                    "sampled_rss_max_bytes": max(
-                        (p[3] for p in points if p[3] is not None), default=None
-                    ),
-                    "observed_cpu_counter_resets": resets,
-                    "suppressed_stale_or_invalid_cpu_intervals": suppressed,
-                }
-            )
-        histories.append(
-            {"history": str(path.relative_to(kube.ROOT)), "actors": summaries}
-        )
+    histories = [
+        evidence.check("history", path) for path in root.glob("resources-*.jsonl")
+    ]
     docker = read(root / "docker-environment.json")
     environment = {
         k: docker.get(k)
@@ -191,8 +106,8 @@ def main():
         "native_topology": topology,
         "full_body_verifications": verifications,
         "recoveries": recoveries,
-        "native_storage_directories": storage,
-        "native_current_container_cgroups": cgroups,
+        "native_storage_directories": reduced["storage"],
+        "native_current_container_cgroups": reduced["cgroups"],
         "resource_histories": histories,
         "show_data_raw": (native / "data.tsv").read_text(),
         "show_create_table_raw": (native / "table.tsv").read_text(),
@@ -218,9 +133,49 @@ def main():
             "Retained repeated setup, scaling, FE/whole-node/disk/quorum loss, partitions, upgrades, pressure, independent restore and fair comparative performance remain unrun.",
         ],
     }
-    (kube.ROOT / "reports/INITIAL_RESULTS.json").write_text(
-        json.dumps(report, indent=2) + "\n"
-    )
+    return report
+
+
+def publish(report):
+    """Replace only this example's generated report after a durable staging write."""
+    root = kube.ROOT.absolute()
+    directory = root / ".build"
+    if any(path.is_symlink() for path in (directory, *directory.parents)):
+        raise RuntimeError("Refuse linked report output ancestry")
+    directory.mkdir(exist_ok=True)
+    output = directory / "operator-report.json"
+    if output.is_symlink() or (
+        output.exists() and not stat.S_ISREG(output.lstat().st_mode)
+    ):
+        raise RuntimeError("Expected unlinked regular report output")
+    text = json.dumps(report, indent=2) + "\n"
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            prefix=".operator-report-",
+            dir=directory,
+            delete=False,
+        ) as stream:
+            temporary = stream.name
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, output)
+        descriptor = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+    finally:
+        if temporary is not None:
+            Path(temporary).unlink(missing_ok=True)
+    return output
+
+
+def main():
+    return publish(collect_report())
 
 
 if __name__ == "__main__":
