@@ -56,6 +56,28 @@ verify_bundle() {
     [[ $archive_roots == "$roots" ]] || fail "archive roots differ from pinned closure"
 }
 
+verify_installed() {
+    local bundle=$1 helper=$5 seal=/nix/.ducklab-archive-runtime
+    local expected_paths installed_paths path
+    for path in /nix /nix/store "$seal" "$seal/manifest.json" "$seal/runtime-closure.txt" "$seal/expected.txt"; do
+        root_owned "$path"
+    done
+    [[ -d /nix/store && -d $seal ]] || fail "missing runtime seal"
+    for path in "$seal/manifest.json" "$seal/runtime-closure.txt" "$seal/expected.txt"; do
+        [[ -f $path && $(stat -c %a "$path") == 444 ]] || fail "invalid runtime seal file: $path"
+    done
+    check_sha "$seal/manifest.json" "$2"
+    check_sha "$seal/runtime-closure.txt" "$4"
+    cmp "$seal/expected.txt" <(printf '%s\n' "$2" "$3" "$4" "$helper" "$6" "$7") || fail "installed runtime pins differ"
+    expected_paths=$(tar --list --gzip --file "$bundle/runtime.tar.gz" | sed -e 's|^|/|' -e 's|/$||' | LC_ALL=C sort)
+    installed_paths=$(find /nix/store -mindepth 1 -print | LC_ALL=C sort)
+    [[ $installed_paths == "$expected_paths" ]] || fail "installed runtime inventory differs"
+    tar --compare --gzip --file "$bundle/runtime.tar.gz" --directory /
+    check_sha "$helper/bin/ducklab-archive" "$6"
+    check_sha "$helper/lib/libduckdb.so" "$7"
+    printf 'Verified retained guest archive runtime\n'
+}
+
 # Source and target must share a filesystem. Never copy over an existing root.
 publish_nix() {
     local source=$1 target=$2 identity
@@ -68,13 +90,21 @@ publish_nix() {
 
 main() {
     export PATH=/usr/sbin:/usr/bin:/sbin:/bin
-    [[ $# == 7 ]] || fail "usage: BUNDLE MANIFEST_SHA ARCHIVE_SHA ROOTS_SHA HELPER_ROOT BINARY_SHA LIB_SHA"
+    local verify=false
+    if [[ ${1:-} == --verify ]]; then verify=true; shift; fi
+    [[ $# == 7 ]] || fail "usage: [--verify] BUNDLE MANIFEST_SHA ARCHIVE_SHA ROOTS_SHA HELPER_ROOT BINARY_SHA LIB_SHA"
     [[ $(uname -s) == Linux && $(id -u) == 0 ]] || fail "requires the owned Linux guest root"
     local bundle=$1 helper=$5 base=/var/lib/ducklab-archive-runtime stage actual_roots name
-    [[ ! -e /nix && ! -L /nix ]] || fail "existing /nix; initial installer never replaces or repairs it"
+    if ! $verify; then
+        [[ ! -e /nix && ! -L /nix ]] || fail "existing /nix; initial installer never replaces or repairs it"
+    fi
     root_owned "$bundle"
     for name in manifest.json runtime.tar.gz runtime-closure.txt; do root_owned "$bundle/$name"; done
     verify_bundle "$@"
+    if $verify; then
+        verify_installed "$@"
+        return
+    fi
     no_links "$base"
     if [[ ! -e $base ]]; then mkdir -m 0700 "$base"; fi
     [[ -d $base && $(stat -c %a "$base") == 700 ]] || fail "expected private install evidence directory"

@@ -51,6 +51,13 @@ and repeat installation were rejected. Two bind mounts on the same device
 returned a cross-device error and preserved the source. The packaged installer
 also refused the existing boot runtime in the VM image itself.
 
+For a retained runtime, pass `--verify` before the same trusted arguments.
+Verification binds the original installation seal and checks every path in
+`/nix/store` against the archive, including file contents, permissions, ownership
+and symlink targets. The isolated Ubuntu test rejected a changed seal, an extra
+path and a library byte change with the original size and timestamp. The
+retained runtime verified again after the test fixture restored those bytes.
+
 ## Isolated Linux proof
 
 The pinned ARM64 bundle was **37,985,065 bytes** and contained **seven Nix store
@@ -84,6 +91,9 @@ The first CLI check expected a stderr prefix the helper did not emit. The
 corrected check verified the installed bundle before creating either clone.
 The final mirror reported zero read, write or checksum errors. The trial's
 container, volume, image tag and generated SSH key were removed.
-The QEMU trial used a manual installation. The normal controller still needs to
-verify guest ownership, deploy the package, and qualify retained runtime reuse
-before enabling the helper.
+A second isolated QEMU guest ran the installer from the optional image and
+verified the existing runtime with `--verify`. The install command rejected a
+repeat. The unprivileged helper then exported the same three rows from a fresh
+read-only ZFS clone. The original database and WAL digests and ownership
+matched afterward. The normal controller still needs to select and invoke
+this path as part of its complete recovery workflow.
