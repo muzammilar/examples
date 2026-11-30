@@ -613,15 +613,16 @@ checks, failed-suite retirement and volume-deletion guards. The replay must pass
 before the existing ownership, fencing and deletion authorizations continue.
 See [commands, offline evidence and build requirements](docs/archive-replay.md).
 
-Guest workloads and exports still use Python. The default guest boot uses the
-packaged C++ supervisor. The explicit legacy profile retains the Python boot
-file, and historical results retain their original source identities.
+Guest workloads and default exports use Python. The default guest boot uses the
+packaged C++ supervisor. The legacy boot profile retains the Python supervisor,
+and historical results retain their original source identities.
 
-The staged C++ guest exporter passed native DuckDB 1.5.5 checks on ARM64 macOS
-and Linux. It recovered a committed row from an outstanding WAL and verified
-300,000 sorted CSV rows during a forced read-only spill. The helper remains
-separate from the QEMU/ZFS lifecycle.
-[Guest exporter controls](guest-archive/README.md)
+After standby promotion, `make verify-archives ARCHIVE_RUNTIME=cpp` selects the
+C++20 clone recovery and CSV exporter for the current `RESULTS_DIR`. The
+controller pins the native image, checks the former primary's boot and inactive
+service, and installs or verifies the bundled DuckDB 1.5.5 runtime. Only new ZFS
+clones use the helper. The existing Python controller still reconciles the
+exports and reads the promoted standby. See the [runtime and qualification scope](guest-archive/runtime-bundle.md).
 
 ## Read-only fixture identity
 

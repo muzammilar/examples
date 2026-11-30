@@ -56,6 +56,19 @@ services:
   live-controller:
     extends: controller
     entrypoint: [/opt/venv/bin/python, /opt/lab/app/live.py]
+  archive-controller:
+    extends: controller
+    image: ${DUCKLAB_ARCHIVE_IMAGE_REF:-duckdb-zfs-archive-controller:dev}
+    build:
+      context: .
+      dockerfile: vm/Dockerfile
+      target: native-archive-runtime
+      args:
+        LOCAL_UID: ${LOCAL_UID:-1000}
+      labels:
+        examples.duckdb.archive-controller: "true"
+    environment:
+      ARCHIVE_RUNTIME: cpp
 volumes:
   primary:
   standby:

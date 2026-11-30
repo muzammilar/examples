@@ -63,5 +63,7 @@ arguments and a process name containing a closing parenthesis.
 
 The [runtime bundle](runtime-bundle.md) ran in a separate ARM64 Ubuntu container
 and recovered the same three committed rows on two real QEMU/ZFS clones,
-including one recovered and exported by the unprivileged guest user. The normal
-archive controller still needs a verified installation and selection path.
+including one recovered and exported by the unprivileged guest user.
+`make verify-archives ARCHIVE_RUNTIME=cpp` selects this helper after promotion.
+The runtime bundle notes describe the installation controls and remaining
+end-to-end verification.

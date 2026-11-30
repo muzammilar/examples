@@ -95,8 +95,7 @@ A second isolated QEMU guest ran the installer from the optional image and
 verified the existing runtime with `--verify`. The install command rejected a
 repeat. The unprivileged helper then exported the same three rows from a fresh
 read-only ZFS clone. The original database and WAL digests and ownership
-matched afterward. The normal controller still needs to select and invoke
-this path as part of its complete recovery workflow.
+matched afterward.
 
 The opt-in clone dispatcher ran against this installed guest. A wrong boot ID
 and an active primary service both failed before creating a snapshot or clone.
@@ -106,3 +105,25 @@ session before running the helper. It then recovered and exported **three
 rows** as `lab`. The original database and WAL bytes and modes matched, and no
 archive helper was left running. The default archive controller still uses the
 Python helper.
+
+## Optional archive controller
+
+After promotion, use `make verify-archives ARCHIVE_RUNTIME=cpp` with the same
+`RESULTS_DIR` and workload settings. The controller launches the checked local
+image by ID. It binds the root-side install or verification and subsequent pool
+import to the fenced guest boot. It transfers the bundle over SSH to a root-only
+directory, with all five file digests checked in the guest before the installer
+runs. The guest keeps the sealed installed runtime for the next verification.
+After verifying, the controller removes only its checked temporary upload and
+retains the receipts. A failed verification keeps the upload for diagnosis.
+
+The Compose-built image installed the **37,985,065-byte** bundle once and
+verified it on two consecutive transfers in a network-disabled Ubuntu control.
+The control used the real installer and shell commands, with SSH and the
+service check substituted locally. Both successful uploads were removed. An
+active service rejected preparation before upload, and an unrelated `/nix`
+store blocked installation and preserved the failed upload. The independent
+QEMU clone and process-fencing checks above exercised the native guest path.
+
+The complete two-guest lifecycle with this opt-in route remains unrun. The
+original full lifecycle, quoted in the example README, used the Python exporter.

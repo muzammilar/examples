@@ -1,6 +1,7 @@
 """Read back retained native generations before the lab's volumes are deleted."""
 
 import csv
+from functools import partial
 import hashlib
 import json
 import os
@@ -329,26 +330,27 @@ def standby_export(root):
 
 
 def main():
+    archive_mode = os.environ.get("ARCHIVE_RUNTIME", "python")
+    if archive_mode not in ("python", "cpp"):
+        raise ValueError("ARCHIVE_RUNTIME must be python or cpp")
     root = lab.RESULTS / ("archive-verification-" + uuid.uuid4().hex)
     root.mkdir()
-    history.save(
-        root / "started.json",
-        {
-            "utc_ns": time.time_ns(),
-            "source_sha256": {
-                name: hashlib.sha256(
-                    (Path(__file__).parent / name).read_bytes()
-                ).hexdigest()
-                for name in (
-                    "archive_verify.py",
-                    "archive_guest.py",
-                    "export_csv.py",
-                    "history.py",
-                    "lab.py",
-                )
-            },
-        },
+    sources = (
+        "archive_verify.py",
+        "archive_guest.py",
+        "export_csv.py",
+        "history.py",
+        "lab.py",
     )
+    started = {"utc_ns": time.time_ns()}
+    if archive_mode == "cpp":
+        sources += ("archive_native.py", "archive_runtime.py")
+        started["archive_runtime"] = archive_mode
+    started["source_sha256"] = {
+        name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest()
+        for name in sources
+    }
+    history.save(root / "started.json", started)
     try:
         for node in lab.NODES:
             observed = native_processes(node)
@@ -369,10 +371,17 @@ def main():
         ):
             raise RuntimeError("the old primary's writable server must remain fenced")
         lab.ssh("standby", "test -f /var/lib/ducklab-promoted")
-        lab.ssh(
-            "primary",
-            "if ! zpool list ducklab >/dev/null 2>&1; then zpool import -d /dev/disk/by-id ducklab; fi",
-        )
+        clone_exports = native_clone_exports
+        import_pool = "if ! zpool list ducklab >/dev/null 2>&1; then zpool import -d /dev/disk/by-id ducklab; fi"
+        if archive_mode == "cpp":
+            import archive_native
+            import archive_runtime
+
+            runtime = archive_runtime.prepare(root)
+            archive_native.root_command(runtime, import_pool)
+            clone_exports = partial(native_clone_exports, native_runtime=runtime)
+        else:
+            lab.ssh("primary", import_pool)
         lab.healthy_pool("primary")
         raw = lab.ssh("primary", "zfs get -Hpr -o name,value guid ducklab")
         datasets = {
@@ -420,7 +429,7 @@ def main():
             disk_generation = datasets[dataset] == disk_guid
             if disk_generation:
                 tables.append("events")
-            files, observation = native_clone_exports(root, dataset, tables)
+            files, observation = clone_exports(root, dataset, tables)
             native.append(observation)
             for case in cases:
                 config = json.loads((case / "config.json").read_text())
@@ -462,7 +471,7 @@ def main():
                 + "/events.duckdb; then echo present; else echo empty; fi",
             )
             if has_database == "present":
-                files, observation = native_clone_exports(root, dataset, [])
+                files, observation = clone_exports(root, dataset, [])
                 native.append(observation)
             else:
                 native.append(
@@ -480,9 +489,7 @@ def main():
             raise RuntimeError(
                 "unwitnessed retained standby database: " + standby_retained
             )
-        source_files, observation = native_clone_exports(
-            root, "ducklab/data", ["events"]
-        )
+        source_files, observation = clone_exports(root, "ducklab/data", ["events"])
         native.append(observation)
         source = history.reconcile_legacy(
             source_files["events"],

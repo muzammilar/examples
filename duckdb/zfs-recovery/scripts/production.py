@@ -22,11 +22,19 @@ import history
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "duckdb-zfs-recovery"
 COMPOSE = ["docker", "compose", "--profile", "tools"]
+CONTROLLER_SERVICES = ("controller", "live-controller", "archive-controller")
+ARCHIVE_IMAGE = "duckdb-zfs-archive-controller:dev"
 
 
-def run(command, timeout=60):
+def run(command, timeout=60, *, env=None):
     return subprocess.run(
-        command, cwd=ROOT, check=True, text=True, capture_output=True, timeout=timeout
+        command,
+        cwd=ROOT,
+        check=True,
+        text=True,
+        capture_output=True,
+        timeout=timeout,
+        env=env,
     ).stdout.strip()
 
 
@@ -143,7 +151,7 @@ class Resources:
                                         '{{.ID}} {{.Label "com.docker.compose.service"}}',
                                     ]
                                 ).splitlines()
-                                if line.split()[-1] in ("controller", "live-controller")
+                                if line.split()[-1] in CONTROLLER_SERVICES
                             ]
                             if len(candidates) != 1:
                                 raise RuntimeError(
@@ -288,7 +296,7 @@ def resource_summary(root, records=None):
     return output
 
 
-def source_hashes():
+def source_hashes(*, include_guest_archive=False):
     paths = [
         *ROOT.glob("app/*.py"),
         ROOT / "scripts/production.py",
@@ -311,6 +319,20 @@ def source_hashes():
         ROOT / ".dockerignore",
         ROOT / "config/live-contract.json",
     ]
+    if include_guest_archive:
+        paths.extend(
+            ROOT / "guest-archive" / name
+            for name in (
+                "CMakeLists.txt",
+                "archive.cpp",
+                "archive.hpp",
+                "main.cpp",
+                "tests.cpp",
+                "linux-build.nix",
+                "runtime-bundle.nix",
+                "install-runtime.sh",
+            )
+        )
     return {
         str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in sorted(paths)
@@ -791,9 +813,9 @@ def retire_failed_suite(suite):
             "label=com.docker.compose.project=" + PROJECT,
         ]
     ).split():
-        if inspect(identity)["Config"]["Labels"].get("com.docker.compose.service") in (
-            "controller",
-            "live-controller",
+        if (
+            inspect(identity)["Config"]["Labels"].get("com.docker.compose.service")
+            in CONTROLLER_SERVICES
         ):
             raise RuntimeError("stop active controllers before retiring failed state")
     prefixes = verify_failed_prefixes(base, archive)
@@ -852,7 +874,13 @@ def teardown_guard():
             "label=com.docker.compose.project=" + PROJECT,
         ]
     ).split():
-        inspect(identity)
+        container = inspect(identity)
+        if (
+            container["Config"]["Labels"].get("com.docker.compose.service")
+            in CONTROLLER_SERVICES
+            and container["State"]["Running"]
+        ):
+            raise RuntimeError("stop active controllers before deleting lab state")
     active_base = (ROOT / os.environ.get("RESULTS_DIR", "results/manual")).resolve()
     if not active_base.is_relative_to(ROOT / "results"):
         raise RuntimeError("owned results directory required")
@@ -983,6 +1011,16 @@ def verify_teardown():
     remaining["built_image_tag"] = run(
         ["docker", "image", "ls", "-q", "--filter", "reference=duckdb-zfs-lab:dev"]
     ).split()
+    remaining["archive_image_tag"] = run(
+        [
+            "docker",
+            "image",
+            "ls",
+            "-q",
+            "--filter",
+            "reference=" + ARCHIVE_IMAGE,
+        ]
+    ).split()
     remaining["passed"] = not any(remaining.values())
     history.save(
         ROOT / "results" / ("teardown-" + uuid.uuid4().hex + ".json"), remaining
@@ -991,7 +1029,73 @@ def verify_teardown():
         raise RuntimeError("owned resources remain after cleanup: " + str(remaining))
 
 
+def archive_runtime_mode():
+    mode = os.environ.get("ARCHIVE_RUNTIME", "python")
+    if mode not in ("python", "cpp"):
+        raise ValueError("ARCHIVE_RUNTIME must be python or cpp")
+    return mode
+
+
+def archive_image_id():
+    image = run(
+        [
+            "docker",
+            "image",
+            "ls",
+            "-q",
+            "--no-trunc",
+            "--filter",
+            "reference=" + ARCHIVE_IMAGE,
+        ]
+    )
+    if (
+        image
+        and run(
+            [
+                "docker",
+                "image",
+                "inspect",
+                "--format",
+                '{{index .Config.Labels "examples.duckdb.archive-controller"}}',
+                image,
+            ]
+        )
+        != "true"
+    ):
+        raise RuntimeError("refuse to use an unowned archive controller image")
+    return image
+
+
+def archive_launch_identity(name, service, image):
+    ids = run(
+        ["docker", "ps", "-aq", "--no-trunc", "--filter", "name=^/" + name + "$"]
+    ).split()
+    if not ids:
+        return None
+    if len(ids) != 1:
+        raise RuntimeError("archive controller lookup is ambiguous")
+    container = inspect(ids[0])
+    if (
+        container["Id"] != ids[0]
+        or container["Name"] != "/" + name
+        or container["Config"]["Labels"].get("com.docker.compose.service") != service
+        or (image is not None and container["Image"] != image)
+    ):
+        raise RuntimeError("archive controller differs from the registered launch")
+    return container
+
+
 def verify_archives():
+    archive_mode = archive_runtime_mode()
+    service = "controller"
+    selected_image = None
+    if archive_mode == "cpp":
+        service = "archive-controller"
+        selected_image = archive_image_id()
+        if not selected_image:
+            raise RuntimeError(
+                "build the archive controller with make verify-archives ARCHIVE_RUNTIME=cpp"
+            )
     base = (ROOT / os.environ.get("RESULTS_DIR", "results/manual")).resolve()
     if not base.is_relative_to(ROOT / "results"):
         raise RuntimeError("owned results directory required")
@@ -1010,21 +1114,31 @@ def verify_archives():
     name = PROJECT + "-archive-" + uuid.uuid4().hex
     container = None
     failure = None
+    history.save(
+        root / "launch.json", {"name": name, "service": service, "image": selected_image}
+    )
     try:
-        container = run(
-            COMPOSE
-            + [
-                "run",
-                "-d",
-                "--name",
-                name,
-                "--entrypoint",
-                "/opt/venv/bin/python",
-                "controller",
-                "/opt/lab/app/archive_verify.py",
-            ]
-        )
-        history.save(root / "controller-started.json", state(inspect(container)))
+        command = COMPOSE + [
+            "run",
+            "-d",
+            "--pull",
+            "never",
+            "--name",
+            name,
+            "--entrypoint",
+            "/opt/venv/bin/python",
+            service,
+            "/opt/lab/app/archive_verify.py",
+        ]
+        env = None
+        if selected_image is not None:
+            env = dict(os.environ, DUCKLAB_ARCHIVE_IMAGE_REF=selected_image)
+        launched = run(command, env=env)
+        controller = archive_launch_identity(name, service, selected_image)
+        if controller is None or controller["Id"] != launched:
+            raise RuntimeError("archive controller identity differs from Compose output")
+        container = controller["Id"]
+        history.save(root / "controller-started.json", state(controller))
         deadline = time.monotonic() + 1800
         while time.monotonic() < deadline:
             current = inspect(container)
@@ -1039,6 +1153,19 @@ def verify_archives():
     except BaseException:
         failure = traceback.format_exc()
         history.save(root / "failure.json", {"passed": False, "error": failure})
+        if container is None:
+            try:
+                controller = archive_launch_identity(name, service, selected_image)
+                if controller is not None:
+                    container = controller["Id"]
+                history.save(
+                    root / "launch-reconciled.json",
+                    {"controller": state(controller) if controller else None},
+                )
+            except Exception:
+                history.save(
+                    root / "launch-unresolved.json", {"error": traceback.format_exc()}
+                )
         raise
     finally:
         if container:
@@ -1072,16 +1199,20 @@ def verify_archives():
 
 
 def full_test():
+    archive_mode = archive_runtime_mode()
+    include_guest_archive = archive_mode == "cpp"
     base = (ROOT / os.environ.get("RESULTS_DIR", "results/manual")).resolve()
     if not base.is_relative_to(ROOT / "results"):
         raise RuntimeError("owned results directory required")
     root = base / ("full-suite-" + uuid.uuid4().hex)
     root.mkdir(parents=True)
     config = {
-        "source_sha256": source_hashes(),
+        "source_sha256": source_hashes(include_guest_archive=include_guest_archive),
         "targets": ["disk-test", "crash-test", "replica-test", "verify-archives"],
         "rows": int(os.environ.get("ROWS", "2000000")),
     }
+    if include_guest_archive:
+        config["archive_runtime"] = archive_mode
     history.save(root / "config.json", config)
     names = {
         "primary": PROJECT + "-primary-1",
@@ -1123,9 +1254,12 @@ def full_test():
                         ]
                     ).split():
                         container = inspect(identity)
-                        if container["Config"]["Labels"].get(
-                            "com.docker.compose.service"
-                        ) in ("controller", "live-controller"):
+                        if (
+                            container["Config"]["Labels"].get(
+                                "com.docker.compose.service"
+                            )
+                            in CONTROLLER_SERVICES
+                        ):
                             run(["docker", "stop", "-t", "30", identity], timeout=45)
                     raise
                 stream.flush()
@@ -1140,7 +1274,10 @@ def full_test():
             history.save(root / (target + ".json"), steps[-1])
             if process.returncode:
                 raise RuntimeError("full suite failed: " + target)
-        if source_hashes() != config["source_sha256"]:
+        if (
+            source_hashes(include_guest_archive=include_guest_archive)
+            != config["source_sha256"]
+        ):
             raise RuntimeError("source changed during full suite")
     except BaseException:
         history.save(
@@ -1304,6 +1441,7 @@ if __name__ == "__main__":
             "retire-failed-suite",
             "full-test",
             "verify-archives",
+            "archive-image-id",
             "replay-archive",
             "teardown-guard",
             "verify-teardown",
@@ -1326,6 +1464,8 @@ if __name__ == "__main__":
         full_test()
     elif args.action == "verify-archives":
         verify_archives()
+    elif args.action == "archive-image-id":
+        print(archive_image_id())
     elif args.action == "replay-archive":
         if args.case is None:
             parser.error("replay-archive requires an owned archive directory")

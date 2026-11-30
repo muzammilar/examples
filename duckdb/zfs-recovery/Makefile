@@ -20,6 +20,9 @@ LIVE_CASE ?=
 RESULTS_DIR ?= results/manual
 export ROWS CUSTOMERS BATCH_ROWS CLIENTS BATCH_DELAY_MS RESULTS_DIR
 export LIVE_BATCH_ROWS LIVE_WRITE_DELAY_S
+ARCHIVE_RUNTIME ?= python
+export ARCHIVE_RUNTIME
+override export DUCKLAB_ARCHIVE_IMAGE_REF := duckdb-zfs-archive-controller:dev
 RUN := $(COMPOSE) run --rm --name duckdb-zfs-recovery-controller controller
 .NOTPARALLEL:
 .PHONY: docker-up up test disk-test crash-test replica-test benchmark status cli down docker-down keys check-controls test-production report-production verify-archives check-native-export check-native-fencing retire-failed-suite
@@ -43,6 +46,10 @@ test: boot-profile-check check-controls check-native-export check-native-fencing
 	python3 scripts/production.py full-test
 
 verify-archives: boot-profile-check
+ifeq ($(ARCHIVE_RUNTIME),cpp)
+	@python3 scripts/production.py archive-image-id >/dev/null
+	$(COMPOSE) --profile tools build archive-controller
+endif
 	python3 scripts/production.py verify-archives
 
 disk-test: boot-profile-check
@@ -98,7 +105,10 @@ down:
 
 docker-down: native-build
 	python3 scripts/production.py teardown-guard
-	$(COMPOSE) --profile tools down --volumes --remove-orphans
+	@set -e; \
+	  archive_image=$$(python3 scripts/production.py archive-image-id); \
+	  $(COMPOSE) --profile tools down --volumes --remove-orphans; \
+	  if [ -n "$$archive_image" ]; then docker image rm "$$archive_image"; fi
 	@if docker image inspect duckdb-zfs-lab:dev >/dev/null 2>&1; then docker image rm duckdb-zfs-lab:dev; fi
 	python3 scripts/production.py verify-teardown
 	@rm -f state/ssh/id_ed25519 state/ssh/id_ed25519.pub

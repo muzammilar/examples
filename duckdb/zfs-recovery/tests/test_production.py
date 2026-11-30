@@ -46,6 +46,66 @@ class FixtureDirectoryTests(unittest.TestCase):
                 self.assertEqual(list(outside.iterdir()), [])
 
 
+class ArchiveImageTests(unittest.TestCase):
+    def test_ownership_is_checked_on_the_listed_image_id(self):
+        identity = "sha256:" + "a" * 64
+        for label in ("true", "false"):
+            with self.subTest(label=label), patch.object(
+                production, "run", side_effect=[identity, label]
+            ) as run:
+                if label == "true":
+                    self.assertEqual(production.archive_image_id(), identity)
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "unowned"):
+                        production.archive_image_id()
+                self.assertEqual(run.call_args.args[0][-1], identity)
+        with patch.object(production, "run", return_value="") as run:
+            self.assertEqual(production.archive_image_id(), "")
+            self.assertEqual(run.call_count, 1)
+
+    def test_no_guest_is_started_without_a_selected_local_image(self):
+        with (
+            patch.dict(os.environ, ARCHIVE_RUNTIME="cpp"),
+            patch.object(production, "archive_image_id", return_value=""),
+            patch.object(production, "run") as run,
+        ):
+            with self.assertRaisesRegex(RuntimeError, "build the archive controller"):
+                production.verify_archives()
+            run.assert_not_called()
+
+    def test_lost_launch_response_reconciles_and_fences_exact_container(self):
+        primary = {"State": {"Running": True}}
+        controller = {"Id": "controller-id", "State": {"Running": True}}
+        stopped = {**controller, "State": {"Running": False}}
+        identity = "sha256:" + "a" * 64
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(production, "ROOT", Path(directory).resolve()),
+            patch.dict(os.environ, ARCHIVE_RUNTIME="cpp", RESULTS_DIR="results/control"),
+            patch.object(production, "archive_image_id", return_value=identity),
+            patch.object(production, "wait_healthy"),
+            patch.object(production, "state", side_effect=lambda value: value),
+            patch.object(production, "inspect", side_effect=[primary, controller, stopped]),
+            patch.object(production, "archive_launch_identity", return_value=controller) as find,
+            patch.object(production.subprocess, "run"),
+            patch.object(
+                production,
+                "run",
+                side_effect=["primary-id", subprocess.TimeoutExpired("compose run", 60), ""],
+            ) as run,
+        ):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                production.verify_archives()
+            (root,) = (Path(directory) / "results/control").iterdir()
+            launch = json.loads((root / "launch.json").read_text())
+            self.assertEqual(launch["image"], identity)
+            find.assert_called_once_with(launch["name"], "archive-controller", identity)
+            self.assertEqual(run.call_args.args[0], ["docker", "stop", "-t", "30", "controller-id"])
+            self.assertTrue((root / "failure.json").is_file())
+            self.assertTrue((root / "launch-reconciled.json").is_file())
+            self.assertFalse((root / "result.json").exists())
+
+
 class BootProfileTests(unittest.TestCase):
     legacy = ["python3", "/opt/lab/boot.py"]
     native = ["/opt/lab/ducklab-vm-boot", "--run"]
