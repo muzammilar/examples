@@ -64,9 +64,9 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **17,693 original Python lines**, with **10,245 to
-Rust** and **7,448 to C++**. The ledger keeps the provisional owner allocation.
-Actual C++ totals include 147 CephFS lines and 123 SeaweedFS filesystem lines.
+Validated removed source totals **18,157 original Python lines**, with **10,245 to
+Rust** and **7,912 to C++**. The ledger keeps the provisional owner allocation.
+Actual C++ totals include 471 CephFS lines and 123 SeaweedFS filesystem lines.
 Pinot's migration retired its two shared-source aliases and the final 113 SlateDB
 helper lines they referenced.
 
@@ -101,8 +101,10 @@ only after the relevant original Python files can be removed.
 | RustFS S3 cluster | Rust | 2,346 | The default saved report retired 122 original Python lines and matched three retained fixtures. It preserved two failures in the eight-fault archive and verifies witness freshness and physical deployment identity. The Rust report reuses the live Python heal and membership checks. |
 | SeaweedFS S3 cluster | Rust | 2,072 | The default saved report retired 126 Python lines and reproduced five retained fixtures. It preserves the failed production fault and the multipart publication without a client ACK. New guards reject stale journals, invalid crash evidence and incomplete reader proof. |
 | Kafka Strimzi, MirrorMaker and Connect | C++ | 2,684 + 3,005 + 2,867 | The shared C++ reducer retired 409 original Python lines across the two canonical reporters. Each example builds locally. The active adapters matched stored source and enriched reports with 1,001,024 ACKs and zero loss apiece, including Connect wire-byte totals. The same-log policy rejected shifted destination offsets. Fresh live migration qualification remains unrun. |
+| Kafka Strimzi and MirrorMaker CRI | C++ | 2,684 + 3,005 | The shared C++ resource reducer retired 140 original Python lines. Both default adapters matched all 16 retained streams and 2,812 samples, including unavailable counters and per-container memory maxima. It rejects a decreasing counter or a container ID found on multiple nodes. |
 | JuiceFS dependency recovery | Rust | 1,716 | The normal publisher retired 278 Python lines. Its output matched all 20 preserved phases, including three failures, and the original report remained unchanged. Malformed resources reject publication and preserve the previous report. |
-| CephFS backup and restore | C++ | 4,619 | The restore publisher retired 147 Python lines from proof validation, device-epoch accounting and report construction. The normal replay matched all 119,214,080 archived bytes and the legacy reducer's current metrics. A fresh output preserved the historical allocation measurement. The shared Python resource reducer remains in use. |
+| CephFS backup and restore | C++ | 4,619 | The restore publisher retired 147 Python lines from proof validation, device-epoch accounting and report construction. The normal replay matched all 119,214,080 archived bytes and the legacy reducer's current metrics. A fresh output preserved the historical allocation measurement. |
+| CephFS resource and fault reports | C++ | 4,619 | The shared C++ reducer retired another 324 Python lines. It reproduced 42 resource windows, two base fault reports, both kernel reports and one backup report. Both publishers reject two older MDS inputs that lack guest boot IDs. The historical reports stayed byte-identical. |
 | Three-signal incident lab | Rust | 2,010 | The report reader retired 131 Python lines. It matched five saved cases with 16,811 responses, six retained readbacks and nine verified fences. Missing or altered fenced histories and linked readback directories now reject publication. |
 | ClickStack multi-instance | Rust | 1,584 | The retained case reporter retired 204 Python lines. The default replay matched six cases, including two failed collector recoveries, with all 181 original files preserved. Passed fixtures require a stopped source fence and a successful independent readback. |
 | Kubernetes incident platforms | Rust | 2,106 | One shared curator retired 285 Python lines, including replaced tests. Each of the four platforms builds locally. All 12 current replays matched Python, covering 12,240 responses and 41 readbacks. Later captures and metadata fallback explain differences from the original tracked reports. Those reports and their failed verdicts remain preserved. |
