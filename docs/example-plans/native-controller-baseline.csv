@@ -72,7 +72,7 @@ rayforce/duckdb-comparison/projects/duckdb-recovery,4,1157,1100,C++,planned,0
 rayforce/duckdb-comparison/projects/ingestion,3,859,813,C++,planned,0
 rayforce/duckdb-comparison/projects/rayforce-aof,5,1182,1126,C++,planned,0
 rayforce/duckdb-comparison/projects/rayforce-journal,16,3663,3475,C++,planned,0
-rayforce/duckdb-comparison/projects/snapshots,3,516,493,C++,planned,0
+rayforce/duckdb-comparison/projects/snapshots,3,516,493,C++,partial,0
 rust/embedded-databases,2,202,179,Python,planned,0
 rustfs/s3-cluster,16,2346,2155,Rust,planned,0
 seaweedfs/filesystem-cluster,14,1985,1847,Rust,planned,0

@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.25)
+project(snapshot_report LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(nlohmann_json 3.12 REQUIRED)
+find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+
+set(PUBLISHER_INPUTS CMakeLists.txt main.cpp report.cpp report.hpp)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PUBLISHER_INPUTS})
+foreach(INPUT IN LISTS PUBLISHER_INPUTS)
+  file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${INPUT}" INPUT_SHA)
+  string(APPEND PUBLISHER_MANIFEST "${INPUT}:${INPUT_SHA}\n")
+endforeach()
+string(SHA256 PUBLISHER_SHA "${PUBLISHER_MANIFEST}")
+
+add_library(snapshot_reducer report.cpp)
+target_link_libraries(snapshot_reducer PUBLIC nlohmann_json::nlohmann_json PRIVATE OpenSSL::Crypto)
+target_compile_definitions(snapshot_reducer PRIVATE SNAPSHOT_PUBLISHER_SHA256="${PUBLISHER_SHA}")
+target_compile_options(snapshot_reducer PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+add_executable(snapshot-report main.cpp)
+target_link_libraries(snapshot-report PRIVATE snapshot_reducer)
+target_compile_options(snapshot-report PRIVATE -Wall -Wextra -Wpedantic -Werror)
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(snapshot-report-tests tests.cpp)
+  target_link_libraries(snapshot-report-tests PRIVATE snapshot_reducer)
+  target_compile_options(snapshot-report-tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  add_test(NAME snapshot-report-controls COMMAND snapshot-report-tests
+    "${CMAKE_CURRENT_SOURCE_DIR}/../reports/PERSISTENCE_RESULTS.json")
+  set_tests_properties(snapshot-report-controls PROPERTIES TIMEOUT 20)
+endif()
