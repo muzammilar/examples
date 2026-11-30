@@ -1,35 +1,26 @@
 """Bounded paired client-path comparison on this example's shared backend."""
 
 import json
-import math
 import os
 from pathlib import Path
-import statistics
 import time
 import uuid
 
 import http_project as http
+import native_report
+import report
 
 
 def events(output):
     return [json.loads(line) for line in output.splitlines()]
 
 
-def summarize(rows, event, count):
-    values = sorted(row["duration_ms"] for row in rows if row.get("event") == event)
-    if len(values) != count:
-        raise RuntimeError(f"Expected exactly {count} successful timed operations")
-    return {
-        "count": len(values),
-        "operations_per_s": len(values) / (sum(values) / 1000),
-        "p50_ms": values[math.ceil(len(values) * 0.5) - 1],
-        "p95_ms": values[math.ceil(len(values) * 0.95) - 1],
-        "p99_ms": values[math.ceil(len(values) * 0.99) - 1],
-        "max_ms": values[-1],
-    }
+def summarize(rows, event, count, identity=None):
+    return native_report.summarize(rows, event, count, identity)
 
 
 def main():
+    identity = report.reporter_identity()
     count = int(os.environ.get("COMPARE_FILES", "256"))
     if not 1 <= count <= 1024:
         raise ValueError("COMPARE_FILES must be between 1 and 1024")
@@ -77,29 +68,17 @@ def main():
                     "backend": backend,
                     "run": run,
                     "order": list(order),
-                    "write": summarize(rows, "ack", count),
+                    "write": summarize(rows, "ack", count, identity),
                     "read": summarize(
-                        read_rows, "body_read" if backend == "fuse" else "read", count
+                        read_rows, "body_read" if backend == "fuse" else "read", count, identity
                     ),
                 }
             )
     verified = http.lab.audit(directory)
-    aggregate = {}
-    for backend in ("fuse", "http"):
-        aggregate[backend] = {}
-        for operation in ("write", "read"):
-            values = [
-                r[operation]["operations_per_s"]
-                for r in measurements
-                if r["backend"] == backend
-            ]
-            aggregate[backend][operation + "_operations_per_s"] = {
-                "median": statistics.median(values),
-                "min": min(values),
-                "max": max(values),
-            }
+    aggregate = native_report.aggregate(measurements, identity)
     result = {
         "selected_depth": 3,
+        "metric_reducer": {"source_sha256": identity[0], "binary_sha256": identity[1]},
         "files_per_trial": count,
         "payload_bytes": 262144,
         "trials": measurements,

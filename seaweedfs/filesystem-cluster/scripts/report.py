@@ -16,6 +16,7 @@ INPUTS = (
     "CMakeLists.txt",
     "main.cpp",
     "report.cpp",
+    "native_http.cpp",
     "report.hpp",
     "docker-counter-source/resources.cpp",
     "docker-counter-source/resources.hpp",

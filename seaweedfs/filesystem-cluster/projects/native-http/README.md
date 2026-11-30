@@ -150,3 +150,50 @@ journals, failed evidence and resource samples remain ignored locally.
 
 - [Native filer API](https://github.com/seaweedfs/seaweedfs/wiki/Filer-Server-API).
 - [Pinned upload receipt/fsync implementation](https://github.com/seaweedfs/seaweedfs/blob/4.55/weed/server/filer_server_handlers_write.go).
+
+## Offline report and native metric folds
+
+`make check-native-http-report` builds the source-bound C++20 qualification tool
+and runs disposable completed-case, journal, timing, counter and publication
+controls. `compare.py` now delegates only its timed-operation summary and
+three-repeat aggregate to this tool; collection, exact readback, fault injection
+and lifecycle remain unchanged. It refuses missing/stale tooling before starting
+an experiment and records the future metric reducer's source and executable SHA.
+
+For the retained comparison, run from the parent example:
+
+```sh
+make report-native-http \
+  HTTP_COMPARISON=results/native-http/comparison-1795799809453452000 \
+  HTTP_FAULT=results/native-http/filer-failure-1795799509459513000 \
+  HTTP_OBSERVER=results/resources-1795799809407874000.jsonl \
+  HTTP_BEFORE=results/storage-resources-1795799808642282000.json \
+  HTTP_AFTER=results/storage-resources-1795800029528207000.json
+```
+
+The five inputs are explicit, unlinked paths under this example's `results/`.
+The default output is ignored `results/native-http/curated-<comparison-name>-<source-sha-prefix>.json`;
+`HTTP_OUTPUT` can select another fresh results path. Publication uses the existing
+fsynced, atomic, non-replacing publisher. Tracked reports and raw inputs remain
+unchanged. The added `provenance.native_curator` records compiled source identity,
+the exact consumed artifact hashes and workload source events actually observed.
+Fault summaries use the explicitly selected archived passing status/result and
+actor log counts; they do not independently re-reconcile acknowledged bodies.
+This is an **offline curation receipt**, not an attribution of historical runtime
+to the new controller, nor a new body/replica verification or performance run.
+
+The genuine saved six-cell comparison and both live fault journals reproduce all
+old report fields exactly; the genuine failed 1,000-file case is rejected. Twelve
+actual timed logs independently reproduce the timing summaries, with a `1e-12`
+relative bound only for floating-point validation (older Python summation
+can differ by a few ULPs); counts, cell/run/source identity and archived output
+values stay exact. Normal controls use small synthetic inputs when the ignored
+historical freeze is absent, and explicitly report that historical replay skipped.
+
+The native curator additionally refuses failed/missing completion status,
+missing or duplicate trial cells/sequences, missing/torn journals, inconsistent
+workload source events, changed inputs and observed decreasing native counters.
+Native snapshot archives have no cgroup/container epoch identities: deltas retain
+the old snapshot-window scope and cannot prove continuity across an unobserved
+restart. The Docker observer still uses the existing epoch-aware reducer. No new
+live workload, fault recovery or benchmark was run for this migration.

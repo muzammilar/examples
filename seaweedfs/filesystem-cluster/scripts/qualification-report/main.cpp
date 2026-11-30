@@ -5,6 +5,7 @@
 int main(int argc, char **argv) {
   try {
     if (qualification::source_sha256() != REPORT_SOURCE_SHA256 ||
+        qualification::http_source_sha256() != REPORT_SOURCE_SHA256 ||
         recovery_report::resource_source_sha256() != REPORT_SOURCE_SHA256)
       throw std::runtime_error(
           "compiled reporter objects have different source identities");
@@ -21,16 +22,35 @@ int main(int argc, char **argv) {
       return 0;
     }
     if (argc == 3 && std::string_view(argv[1]) == "--journal-proof") {
-      if (!(std::cout << qualification::journal_proof(argv[2]).dump()
-                      << '\n' << std::flush))
+      if (!(std::cout << qualification::journal_proof(argv[2]).dump() << '\n'
+                      << std::flush))
         throw std::runtime_error("journal proof write failed");
+      return 0;
+    }
+    if ((argc == 2 && std::string_view(argv[1]) == "--http-metrics") ||
+        (argc == 3 && std::string_view(argv[1]) == "--native-http")) {
+      std::string body;
+      char c;
+      while (std::cin.get(c)) {
+        if (body.size() >= 8 * 1024 * 1024)
+          throw std::runtime_error("HTTP request exceeds 8 MiB");
+        body += c;
+      }
+      if (std::cin.bad() || body.find('\0') != std::string::npos)
+        throw std::runtime_error("invalid HTTP request transport");
+      const auto request = nlohmann::json::parse(body);
+      const auto result = argc == 2
+                              ? qualification::http_metrics(request)
+                              : qualification::http_report(argv[2], request);
+      if (!(std::cout << result.dump(2) << '\n' << std::flush))
+        throw std::runtime_error("HTTP report write failed");
       return 0;
     }
     if (argc != 6)
       throw std::runtime_error(
           "usage: seaweedfs-qualification-report ROOT "
           "CASE RESOURCES NATIVE LOCKS | --resources ROOT WINDOW | "
-          "--journal-proof ROOT");
+          "--journal-proof ROOT | --http-metrics | --native-http ROOT");
     std::string body;
     char c;
     while (std::cin.get(c)) {

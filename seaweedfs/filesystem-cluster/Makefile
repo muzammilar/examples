@@ -90,7 +90,7 @@ export QUALIFICATION_RESOURCES
 guard-qualification-build:
 	@test ! -L .build && test ! -L "$(QUALIFICATION_BUILD)" || { echo 'Refuse linked qualification build ancestry'; exit 1; }
 	@test ! -L scripts && test ! -L scripts/qualification-report || { echo 'Refuse linked qualification source ancestry'; exit 1; }
-	@for name in CMakeLists.txt main.cpp report.cpp report.hpp tests.cpp; do \
+	@for name in CMakeLists.txt main.cpp report.cpp native_http.cpp report.hpp tests.cpp; do \
 	  test ! -L "scripts/qualification-report/$$name" || { echo 'Refuse linked qualification source'; exit 1; }; \
 	done
 	@test -L scripts/qualification-report/docker-counter-source && \
@@ -115,3 +115,10 @@ resource-report: build-qualification-report
 report-qualification: build-qualification-report
 	@test -n "$(QUALIFICATION_CASE)" && test -n "$(QUALIFICATION_RESOURCES)" && test -n "$(QUALIFICATION_NATIVE)" && test -n "$(QUALIFICATION_LOCKS)" || { echo 'Set QUALIFICATION_CASE, QUALIFICATION_RESOURCES, QUALIFICATION_NATIVE and QUALIFICATION_LOCKS'; exit 1; }
 	$(PYTHON) scripts/report.py "$(QUALIFICATION_CASE)" "$(QUALIFICATION_RESOURCES)" "$(QUALIFICATION_NATIVE)" "$(QUALIFICATION_LOCKS)" $(if $(QUALIFICATION_OUTPUT),--output "$(QUALIFICATION_OUTPUT)",)
+
+.PHONY: report-native-http check-native-http-report
+report-native-http: build-qualification-report
+	@test -n "$(HTTP_COMPARISON)" && test -n "$(HTTP_FAULT)" && test -n "$(HTTP_OBSERVER)" && test -n "$(HTTP_BEFORE)" && test -n "$(HTTP_AFTER)" || { echo 'Set all five HTTP evidence paths'; exit 1; }
+	$(PYTHON) projects/native-http/curate.py "$(HTTP_COMPARISON)" "$(HTTP_FAULT)" "$(HTTP_OBSERVER)" "$(HTTP_BEFORE)" "$(HTTP_AFTER)" $(if $(HTTP_OUTPUT),--output "$(HTTP_OUTPUT)",)
+check-native-http-report: build-qualification-report
+	$(PYTHON) -m unittest discover -s tests -p test_native_http_report.py -v

@@ -9,7 +9,7 @@ find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 set(counter_inputs docker-counter-source/resources.cpp
                    docker-counter-source/resources.hpp
                    docker-counter-source/evidence.hpp)
-set(report_inputs CMakeLists.txt main.cpp report.cpp report.hpp ${counter_inputs})
+set(report_inputs CMakeLists.txt main.cpp report.cpp native_http.cpp report.hpp ${counter_inputs})
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${report_inputs})
 set(input_hashes "")
 foreach(source IN LISTS report_inputs)
@@ -21,11 +21,12 @@ string(SHA256 report_source_sha256 "${input_hashes}")
 # Explicit configure recomputes hashes even when a source keeps its old mtime.
 set(compiled_source "${CMAKE_CURRENT_BINARY_DIR}/source-${report_source_sha256}")
 file(MAKE_DIRECTORY "${compiled_source}")
-foreach(source main.cpp report.cpp report.hpp ${counter_inputs})
+foreach(source main.cpp report.cpp native_http.cpp report.hpp ${counter_inputs})
   configure_file("${CMAKE_CURRENT_SOURCE_DIR}/${source}" "${compiled_source}/${source}" COPYONLY)
 endforeach()
 
 add_library(qualification_report "${compiled_source}/report.cpp"
+                                 "${compiled_source}/native_http.cpp"
                                  "${compiled_source}/docker-counter-source/resources.cpp")
 target_link_libraries(qualification_report PUBLIC nlohmann_json::nlohmann_json PRIVATE OpenSSL::Crypto)
 target_compile_options(qualification_report PRIVATE -Wall -Wextra -Wpedantic -Werror)

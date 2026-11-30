@@ -4,6 +4,10 @@
 #include <string_view>
 namespace qualification {
 std::string_view source_sha256();
+std::string_view http_source_sha256();
+nlohmann::json http_metrics(const nlohmann::json &request);
+nlohmann::json http_report(const std::filesystem::path &root,
+                           const nlohmann::json &request);
 struct Inputs {
   std::filesystem::path root, case_path, resources, native, locks;
 };
