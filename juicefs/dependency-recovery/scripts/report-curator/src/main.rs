@@ -442,12 +442,12 @@ fn summarize(root: &Path) -> io::Result<Value> {
 }
 
 fn publish(root: &Path) -> io::Result<PathBuf> {
-    let reports = root.join("reports");
-    real_directory(&reports)?;
-    let path = reports.join("QUALIFICATION.json");
+    let results = root.join("results");
+    real_directory(&results)?;
+    let path = results.join("current-report.json");
     let existing = regular(&path)?.map(|file| file.metadata()).transpose()?;
     let value = summarize(root)?;
-    let mut output = tempfile::NamedTempFile::new_in(&reports)?;
+    let mut output = tempfile::NamedTempFile::new_in(&results)?;
     serde_json::to_writer_pretty(&mut output, &value).map_err(io::Error::other)?;
     writeln!(output)?;
     if let Some(info) = existing {
@@ -455,7 +455,7 @@ fn publish(root: &Path) -> io::Result<PathBuf> {
     }
     output.as_file().sync_all()?;
     output.persist(&path).map_err(io::Error::other)?;
-    File::open(&reports)?.sync_all()?;
+    File::open(&results)?.sync_all()?;
     Ok(path)
 }
 

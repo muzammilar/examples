@@ -79,12 +79,13 @@ copies share one Docker VM, so this does not prove host/power-loss durability.
 | `make report` | Curate every phase, including rejected and failed probes |
 
 `make report` uses Rust 1.98+ and Cargo. It reads the saved `results/` tree and
-atomically publishes `reports/QUALIFICATION.json` after parsing the evidence.
-`make check-report` runs the offline Rust controls. On copies of the 20 saved
-phases, the Make target matched the original Python and the committed report
-field for field, including all 17 passing and 3 failed phases. No lab ran for
-this comparison. Resource deltas use recorded container start epochs. Historical
-samples recorded identity before collecting counters. For new runs, the Rust
+atomically publishes `results/current-report.json` after parsing the evidence.
+`make check-report` runs the offline Rust controls. Replay of the 20 saved
+phases retains all 17 passes, 3 failures and their measurements. Across four
+resource windows, it now records 12 rejected same-epoch samples with stale
+timestamps or decreasing CPU counters. The archived report is preserved.
+Resource deltas use recorded container start epochs. Historical samples recorded
+identity before collecting counters. For new runs, the Rust
 observer pins the lifecycle command and all samples to one local Unix socket.
 It reads identity before and after counters and records unavailable samples when
 a restart or stale timestamp breaks that association. An interrupted or failed

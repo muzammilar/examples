@@ -135,6 +135,7 @@ struct Rollup {
     cpu_mean: Mean,
     cpu_peak: Option<f64>,
     errors: u64,
+    rejected_epoch_samples: u64,
 }
 
 impl Rollup {
@@ -173,6 +174,13 @@ impl Rollup {
                 string(actor, "id")?.to_owned(),
                 string(config, "started_at")?.to_owned(),
             );
+            if let Some((old_at, old)) = self.previous.get(&epoch)
+                && (at <= *old_at || current["cpu_ns"] < old["cpu_ns"])
+            {
+                self.errors += 1;
+                self.rejected_epoch_samples += 1;
+                continue;
+            }
             self.epochs
                 .entry(role.clone())
                 .or_default()
@@ -218,7 +226,7 @@ impl Rollup {
             .into_iter()
             .map(|(role, epochs)| (role, epochs.len()))
             .collect();
-        json!({
+        let mut report = json!({
             "environment": environment,
             "observed_native_deltas": self.totals,
             "per_role_observed_deltas": self.roles,
@@ -232,7 +240,11 @@ impl Rollup {
             "collector_errors": self.errors,
             "limitation": "First/last sampling tails and short-lived actors can be missed. Epochs are never subtracted across restart. Tool lifetime counters are separate and overlap sampled data; do not add them.",
             "disk_iops_latency": "Docker API does not expose native service counts/latency on this VM; unavailable",
-        })
+        });
+        if self.rejected_epoch_samples != 0 {
+            report["rejected_epoch_samples"] = self.rejected_epoch_samples.into();
+        }
+        report
     }
 }
 

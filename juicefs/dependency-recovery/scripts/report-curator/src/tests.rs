@@ -71,17 +71,21 @@ fn counters_do_not_cross_restarts_and_missing_samples_stay_visible() -> io::Resu
         json!({"environment": {"scope": "test"}}),
         json!({"actors": [actor("first", "1970-01-01T00:00:01Z", 500, 10)]}),
         json!({"actors": [actor("first", "1970-01-01T00:00:02Z", 1_000_000_500, 20)]}),
-        json!({"actors": [actor("restarted", "1970-01-01T00:00:03Z", 10, 40)]}),
+        json!({"actors": [actor("first", "1970-01-01T00:00:01.5Z", 500_000_500, 15)]}),
+        json!({"actors": [actor("first", "1970-01-01T00:00:02.5Z", 750_000_500, 17)]}),
+        json!({"actors": [actor("first", "1970-01-01T00:00:03Z", 1_300_000_500, 23)]}),
+        json!({"actors": [actor("restarted", "1970-01-01T00:00:04Z", 10, 40)]}),
         json!({"actors": [{"id": "gone", "collector_error": "stopped"}]}),
     ];
     let text = rows.iter().map(|v| format!("{v}\n")).collect::<String>();
     fs::write(&path, &text)?;
     let report = resources::summarize(&path)?;
-    assert_eq!(report["samples"], 3);
-    assert_eq!(report["collector_errors"], 1);
+    assert_eq!(report["samples"], 4);
+    assert_eq!(report["collector_errors"], 3);
+    assert_eq!(report["rejected_epoch_samples"], 2);
     assert_eq!(report["epochs_per_role"]["metadata"], 2);
-    assert_eq!(report["observed_native_deltas"]["cpu_ns"], 1_000_000_000);
-    assert_eq!(report["observed_native_deltas"]["write_bytes"], 10);
+    assert_eq!(report["observed_native_deltas"]["cpu_ns"], 1_300_000_000);
+    assert_eq!(report["observed_native_deltas"]["write_bytes"], 13);
     assert_eq!(report["sampled_cpu_peak_percent_one_core_100"], 100.0);
     assert_eq!(report["sampled_working_set_peak_bytes"], 768);
 
@@ -173,7 +177,7 @@ fn rejects_external_links_and_oversized_records_without_replacing_reports() -> i
     fs::create_dir_all(&phase)?;
     fs::create_dir(root.join("reports"))?;
     save(&phase.join("status.json"), json!({"passed": false}))?;
-    let report = root.join("reports/QUALIFICATION.json");
+    let report = root.join("results/current-report.json");
     let outside = root.join("outside.json");
     fs::write(&outside, "untouched")?;
     symlink(&outside, &report)?;
