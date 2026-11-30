@@ -1,11 +1,42 @@
 """Reject cleanup without preserved native storage and verified ownership evidence."""
 
+import json
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import run
+
+
+class ObserverImageTests(unittest.TestCase):
+    def test_requires_owned_image_built_from_exact_observer_sources(self):
+        digest = run.observer_source_digest()
+        for owner, source, expected in [
+            (run.PROJECT, digest, "sha256:local"),
+            (run.PROJECT, None, None),
+            (run.PROJECT, "old", None),
+            ("another-example", digest, None),
+        ]:
+            with self.subTest(owner=owner, source=source):
+                image = {
+                    "Id": "sha256:local",
+                    "Config": {
+                        "Labels": {
+                            "org.examples.owner": owner,
+                            "org.examples.zfs-observer-source": source,
+                        }
+                    },
+                }
+                with patch.object(
+                    run, "docker", return_value=json.dumps([image])
+                ) as inspect:
+                    if expected is None:
+                        with self.assertRaisesRegex(RuntimeError, "run make build"):
+                            run.observer_image()
+                    else:
+                        self.assertEqual(run.observer_image(), expected)
+                    inspect.assert_called_once_with("image", "inspect", run.IMAGE)
 
 
 class CleanupTests(unittest.TestCase):

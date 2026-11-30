@@ -1,3 +1,11 @@
+FROM rust:1.98.1-slim-bookworm@sha256:ff521445a372125ed4f76e1453a1f8098f2d05332d1601d30db1c1f62757e730 AS observer
+WORKDIR /src
+COPY app/zfs-observe/Cargo.toml app/zfs-observe/Cargo.lock ./
+COPY app/zfs-observe/src ./src
+ARG OBSERVER_SOURCE_SHA256
+RUN test "${OBSERVER_SOURCE_SHA256}" = "$(sha256sum Cargo.toml Cargo.lock src/main.rs | awk '{printf "%s", $1}' | sha256sum | cut -d ' ' -f1)" \
+ && cargo build --release --locked --jobs 1
+
 FROM ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -16,7 +24,9 @@ RUN apt-get update && mkdir -p /opt/debs && cd /opt/debs \
  && rm -rf /var/lib/apt/lists/*
 ARG LOCAL_UID=1000
 RUN if ! getent passwd "${LOCAL_UID}" >/dev/null; then useradd --no-create-home --uid "${LOCAL_UID}" labctl; fi
-LABEL org.examples.owner="zfs-storage-lab"
+ARG OBSERVER_SOURCE_SHA256
+LABEL org.examples.owner="zfs-storage-lab" org.examples.zfs-observer-source="${OBSERVER_SOURCE_SHA256}"
 COPY vm/boot.py /opt/lab/boot.py
 COPY app /opt/lab/app
+COPY --from=observer /src/target/release/zfs-observe /opt/lab/bin/zfs-observe
 ENTRYPOINT ["python3", "/opt/lab/boot.py"]

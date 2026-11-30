@@ -148,7 +148,7 @@ def provision():
             scp
             + [
                 "/opt/packages.tar.gz",
-                "/opt/lab/app/observe.py",
+                "/opt/lab/bin/zfs-observe",
                 "lab@" + node + ":/tmp/",
             ],
             check=True,
@@ -156,7 +156,11 @@ def provision():
         )
         ssh(
             node,
-            "mkdir -p /opt/zfslab; cp /tmp/observe.py /opt/zfslab/observe.py; mkdir -p /tmp/zfslab-packages; tar xzf /tmp/packages.tar.gz -C /tmp/zfslab-packages; dpkg --install /tmp/zfslab-packages/*.deb; printf 268435456 > /sys/module/zfs/parameters/zfs_arc_max",
+            "set -e; mkdir -p /opt/zfslab; "
+            "install -m 0755 /tmp/zfs-observe /opt/zfslab/zfs-observe; "
+            "/opt/zfslab/zfs-observe action /usr/bin/true >/dev/null; "
+            "mkdir -p /tmp/zfslab-packages; tar xzf /tmp/packages.tar.gz -C /tmp/zfslab-packages; "
+            "dpkg --install /tmp/zfslab-packages/*.deb; printf 268435456 > /sys/module/zfs/parameters/zfs_arc_max",
             timeout=600,
         )
         print(node + ": storage runtime ready", flush=True)
@@ -312,7 +316,7 @@ def file_info(node, filename):
 
 
 def native_action(case, *arguments):
-    command = shlex.join(["python3", "/opt/zfslab/observe.py", "action", *arguments])
+    command = shlex.join(["/opt/zfslab/zfs-observe", "action", *arguments])
     started = time.time_ns()
     result = json.loads(ssh("source", command, timeout=600))
     result["controller_started_ns"] = started

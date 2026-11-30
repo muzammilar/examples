@@ -103,6 +103,15 @@ fn reconstructed_source_roster_requires_all_hashes_and_regular_owned_paths() -> 
         fs::write(path, name)?;
         roster.insert(name.into(), hex_digest(name.as_bytes()));
     }
+    assert!(cohort::verify_sources(&source, &roster, false).is_err());
+    cohort::verify_sources(&source, &roster, true)?;
+    roster.remove("app/observe.py");
+    for name in cohort::OBSERVER_SOURCES {
+        let path = source.join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        fs::write(path, name)?;
+        roster.insert((*name).into(), hex_digest(name.as_bytes()));
+    }
     cohort::verify_sources(&source, &roster, false)?;
     Ok(())
 }

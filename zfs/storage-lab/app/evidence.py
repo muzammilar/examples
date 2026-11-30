@@ -33,7 +33,7 @@ class Reader:
         self.control = "/run/zfslab-reader-" + uuid.uuid4().hex
         self.records, self.error, self.stopped = [], None, False
         self.phase("baseline")
-        command = "python3 /opt/zfslab/observe.py read "
+        command = "/opt/zfslab/zfs-observe read "
         command += shlex.join([filename, json.dumps(expected), self.control])
         self.errors = (root / "reader.stderr").open("x")
         self.process = subprocess.Popen(
@@ -200,7 +200,8 @@ def archive_pool(node, results, ssh_args, ssh):
     ssh(
         node,
         "if pgrep -x fio >/dev/null; then echo 'fio remains active' >&2; exit 11; fi; "
-        "if pgrep -f '^python3 /opt/zfslab/observe.py read' >/dev/null; then echo 'reader remains active' >&2; exit 12; fi; "
+        "if pgrep -f '^(/opt/zfslab/zfs-observe|python3 /opt/zfslab/observe.py) read ' >/dev/null; "
+        "then echo 'reader remains active' >&2; exit 12; fi; "
         'for ds in $(zfs list -H -r -t filesystem -o name zfslab); do zfs set readonly=on "$ds"; done; zpool sync zfslab',
     )
     if shutil.disk_usage(results).free < 4 * 1024**3:

@@ -12,16 +12,20 @@ use std::{
 };
 
 const MIB: u64 = 1024 * 1024;
-const COMMON_SOURCES: [&str; 9] = [
+const COMMON_SOURCES: [&str; 8] = [
     "Makefile",
     "docker-compose.yml",
     "vm/Dockerfile",
     "vm/boot.py",
     "app/evidence.py",
     "app/lab.py",
-    "app/observe.py",
     "app/test_evidence.py",
     "app/test_lab.py",
+];
+pub(super) const OBSERVER_SOURCES: &[&str] = &[
+    "app/zfs-observe/Cargo.toml",
+    "app/zfs-observe/Cargo.lock",
+    "app/zfs-observe/src/main.rs",
 ];
 pub(super) const NATIVE_RESOURCE_SOURCES: [&str; 7] = [
     "scripts/run.py",
@@ -45,9 +49,15 @@ pub(super) fn verify_sources(
     } else {
         &NATIVE_RESOURCE_SOURCES
     };
+    let observer = if historical && !sources.contains_key(OBSERVER_SOURCES[0]) {
+        &["app/observe.py"]
+    } else {
+        OBSERVER_SOURCES
+    };
     if COMMON_SOURCES
         .into_iter()
         .chain(scripts.iter().copied())
+        .chain(observer.iter().copied())
         .any(|name| !sources.contains_key(name))
     {
         return Err(invalid(

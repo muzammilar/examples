@@ -1,6 +1,5 @@
 """Negative controls for external histories and native recovery evidence."""
 
-import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -11,7 +10,6 @@ from types import SimpleNamespace
 
 import evidence
 import lab
-import observe
 
 
 class EvidenceTests(unittest.TestCase):
@@ -22,17 +20,6 @@ class EvidenceTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 evidence.save(path, {"passed": True})
             self.assertFalse(json.loads(path.read_text())["passed"])
-
-    def test_full_body_change_is_detected(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "body"
-            path.write_bytes(bytes(range(256)) * 100)
-            expected = observe.inspect_file(path)
-            self.assertEqual(
-                expected["sha256"], hashlib.sha256(path.read_bytes()).hexdigest()
-            )
-            path.write_bytes(b"x" + path.read_bytes()[1:])
-            self.assertNotEqual(observe.inspect_file(path), expected)
 
     def test_native_zero_exit_does_not_hide_corruption_or_truncation(self):
         good = b"hdrtype = 1\nhdrtype = 1\nTotal DRR_BEGIN records = 2\nTotal DRR_END records = 2\nTotal stream length = 1024\n"

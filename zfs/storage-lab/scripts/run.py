@@ -18,6 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "zfs-storage-lab"
 REPORT = ROOT / ".build/recovery-report/release/zfs-recovery-report"
 REPORT_SOURCE = ROOT / "scripts/recovery-report"
+OBSERVER_SOURCES = (
+    ROOT / "app/zfs-observe/Cargo.toml",
+    ROOT / "app/zfs-observe/Cargo.lock",
+    ROOT / "app/zfs-observe/src/main.rs",
+)
+IMAGE = "zfs-storage-lab:dev"
 PROBE = r"""
 import json,os
 from pathlib import Path
@@ -68,6 +74,27 @@ def inventory():
         ):
             raise RuntimeError("Docker resource ownership mismatch")
     return values
+
+
+def observer_source_digest():
+    hashes = "".join(
+        hashlib.sha256(path.read_bytes()).hexdigest() for path in OBSERVER_SOURCES
+    )
+    return hashlib.sha256(hashes.encode("ascii")).hexdigest()
+
+
+def observer_image():
+    images = json.loads(docker("image", "inspect", IMAGE))
+    if len(images) == 1:
+        image = images[0]
+        labels = image["Config"].get("Labels") or {}
+        if (
+            labels.get("org.examples.owner") == PROJECT
+            and labels.get("org.examples.zfs-observer-source")
+            == observer_source_digest()
+        ):
+            return image["Id"]
+    raise RuntimeError("ZFS observer image is stale or foreign; run make build")
 
 
 def save(path, value):
@@ -187,6 +214,13 @@ def execute(arguments, run):
 
 
 def main():
+    arguments = sys.argv[1:]
+    if arguments == ["observer-source-sha256"]:
+        print(observer_source_digest())
+        return
+    if arguments == ["check-observer-image"]:
+        observer_image()
+        return
     wall_started, cpu_started = time.monotonic(), time.process_time()
     children_started = resource.getrusage(resource.RUSAGE_CHILDREN)
     reducer_digest = resource_reducer_digest()
@@ -199,6 +233,16 @@ def main():
     state.mkdir(exist_ok=True)
     with (state / "controller.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        image_id = None
+        if arguments and arguments[0] in {
+            "docker-up",
+            "docker-up-source",
+            "docker-up-target",
+            "up",
+            "test",
+            "benchmark",
+        }:
+            image_id = observer_image()
         run = results / "runs" / uuid.uuid4().hex
         run.mkdir(parents=True)
         members = inventory()
@@ -225,6 +269,7 @@ def main():
                     ["git", "rev-parse", "HEAD"], text=True, cwd=ROOT
                 ).strip(),
                 "resource_reducer_sha256": reducer_digest,
+                "observer_image_id": image_id,
                 "scope": "One-host QEMU TCG guests; all roles share Docker VM and host. Other independent functional labs may run concurrently. Diagnostic, not a performance comparison. Images and exact resources recorded; guest versions in versions.json.",
             },
         )
@@ -284,6 +329,7 @@ def main():
                     ROOT / "vm/Dockerfile",
                     ROOT / "vm/boot.py",
                     *sorted((ROOT / "app").glob("*.py")),
+                    *OBSERVER_SOURCES,
                 ]
             },
         )
@@ -302,7 +348,7 @@ def main():
         result = None
         failure = None
         try:
-            result = execute(sys.argv[1:], run)
+            result = execute(arguments, run)
         except BaseException as exception:
             failure = {"type": type(exception).__name__, "error": str(exception)}
             raise

@@ -55,7 +55,7 @@ zfs/
     ├── scripts/run.py        # host lifecycle, ownership and cgroup samples
     ├── scripts/recovery-report/ # Rust recovery and resource evidence
     ├── app/lab.py            # standard-library orchestration; invokes ZFS and fio
-    ├── app/observe.py        # independent guest reader and timed native actions
+    ├── app/zfs-observe/     # Rust guest reader and timed native actions
     ├── app/evidence.py       # fsynced histories and native archive gates
     ├── vm/Dockerfile         # pinned Linux image and offline packages; no DuckDB
     ├── vm/boot.py            # guest kernel and six owned sparse disks per guest
@@ -356,6 +356,22 @@ whole-run totals alone.
 The native sums and rates matched all **12 retained streams**, **10,357 samples**
 and **25 phase windows**, with 41 input hashes unchanged. The five-run archived
 recovery report was also replayed. A fresh Docker/QEMU lifecycle remains unrun.
+
+### Guest observer
+
+`make build` builds the Rust observer for Linux ARM64 and labels the image with
+the digest of its locked source inputs. The controller refuses to start a new
+workload with a stale image. During provisioning, each guest runs an action
+smoke check before installing packages. Cleanup still detects any legacy reader
+left in a retained guest.
+
+`make check-observer` runs five process checks. In an isolated Linux ARM64
+container, the same source verified four full 64 MiB reads, including three
+inside a timed action, and detected a one-byte change on all three subsequent
+reads. The action wrapper preserved stdin and exit status and rejected an
+unwritable journal. The saved five-run recovery report matched apart from the
+new publication time and executable digest. This port has not been exercised in
+a fresh QEMU guest or used for a new benchmark.
 
 ## Benchmark method
 

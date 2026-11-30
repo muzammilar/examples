@@ -1,4 +1,6 @@
 results/
 state/
+.build/
+app/zfs-observe/target/
 **/__pycache__/
 .git/

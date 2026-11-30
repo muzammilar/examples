@@ -20,15 +20,16 @@ keys:
 	@mkdir -p state/ssh "$(RESULTS_DIR)"
 	@test -f state/ssh/id_ed25519 || ssh-keygen -q -t ed25519 -N '' -f state/ssh/id_ed25519
 build: keys build-recovery-report
-	$(COMPOSE) build source
+	@digest=$$($(RUN) observer-source-sha256) && OBSERVER_SOURCE_SHA256="$$digest" $(COMPOSE) build source
 
 docker-up: build
 	$(RUN) docker-up
 up:
 	@mkdir -p "$(RESULTS_DIR)"
 	$(RUN) up
-unit-test: check-report
-	python3 -m unittest test_lifecycle test_observe_process
+unit-test: check-report check-observer
+	python3 -m unittest test_lifecycle
+	$(RUN) check-observer-image
 	$(COMPOSE) run --rm --entrypoint python3 runner -m unittest discover -s /opt/lab/app -p 'test_*.py'
 
 test: unit-test
@@ -59,6 +60,22 @@ report: guard-report-build
 	@$(CARGO) run --quiet --locked --release --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" -- "$$RESULTS_DIR"
 
 CARGO ?= cargo
+override OBSERVER_MANIFEST := app/zfs-observe/Cargo.toml
+override OBSERVER_TARGET := .build/zfs-observe
+.PHONY: build-observer check-observer
+build-observer:
+	@test ! -L app && test ! -L app/zfs-observe && test ! -L .build && test ! -L "$(OBSERVER_TARGET)" || { echo 'Observer source and build directories must be regular paths' >&2; exit 1; }
+	@for directory in app/zfs-observe "$(OBSERVER_TARGET)"; do \
+	  if test -d "$$directory"; then \
+	    links=$$(find "$$directory" -type l -print -quit) && test -z "$$links" || { echo 'Refuse linked observer input' >&2; exit 1; }; \
+	  fi; \
+	done
+	@$(CARGO) build --locked --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_TARGET)"
+check-observer: build-observer
+	$(CARGO) fmt --manifest-path "$(OBSERVER_MANIFEST)" -- --check
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_TARGET)" -- -D warnings
+	python3 -m unittest -v test_observe_process
+
 override REPORT_MANIFEST := scripts/recovery-report/Cargo.toml
 override REPORT_TARGET := .build/recovery-report
 .PHONY: guard-report-build check-report

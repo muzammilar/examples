@@ -6,6 +6,29 @@ from unittest.mock import patch
 import lab
 
 
+class ObserverProvisioning(unittest.TestCase):
+    def test_guest_observer_executes_before_package_installation(self):
+        with (
+            patch.object(lab.subprocess, "run") as copy,
+            patch.object(lab, "ssh", return_value="versions") as ssh,
+            patch.object(lab, "save"),
+            patch("builtins.print"),
+        ):
+            lab.provision()
+        self.assertEqual(copy.call_count, len(lab.NODES))
+        for node, call in zip(lab.NODES, copy.call_args_list, strict=True):
+            self.assertEqual(
+                call.args[0][-2:], ["/opt/lab/bin/zfs-observe", "lab@" + node + ":/tmp/"]
+            )
+        for call in ssh.call_args_list[: len(lab.NODES)]:
+            command = call.args[1]
+            self.assertTrue(command.startswith("set -e; "))
+            self.assertLess(
+                command.index("/opt/zfslab/zfs-observe action /usr/bin/true"),
+                command.index("dpkg --install"),
+            )
+
+
 class FioCompletionTests(unittest.TestCase):
     def test_rejects_short_io_even_without_fio_error(self):
         with self.assertRaisesRegex(RuntimeError, "complete expected byte range"):
