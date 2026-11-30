@@ -9,8 +9,10 @@ WRITE_MIB_S ?= 4
 BENCH_MIB ?= 256
 BENCH_SECONDS ?= 10
 RESULTS_DIR ?= results/manual
+SOURCE_ROOT ?=
 SETUP ?= all
 export LOCAL_UID LOCAL_GID DISK_GIB DATA_MIB WRITE_MIB_S BENCH_MIB BENCH_SECONDS RESULTS_DIR
+export SOURCE_ROOT
 RUN := python3 scripts/run.py
 .NOTPARALLEL:
 .PHONY: report test-production unit-test build keys docker-up up test mirror-test raidz2-test replication-test benchmark status cli down docker-down
@@ -25,8 +27,8 @@ docker-up: build
 up:
 	@mkdir -p "$(RESULTS_DIR)"
 	$(RUN) up
-unit-test:
-	python3 -m unittest test_resources test_lifecycle test_report test_observe_process
+unit-test: check-report
+	python3 -m unittest test_resources test_lifecycle test_observe_process
 	$(COMPOSE) run --rm --entrypoint python3 runner -m unittest discover -s /opt/lab/app -p 'test_*.py'
 
 test: unit-test
@@ -53,5 +55,20 @@ down:
 docker-down:
 	$(RUN) docker-down
 
-report:
-	python3 scripts/report.py "$(RESULTS_DIR)"
+report: guard-report-build
+	@$(CARGO) run --quiet --locked --release --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" -- "$$RESULTS_DIR"
+
+CARGO ?= cargo
+override REPORT_MANIFEST := scripts/recovery-report/Cargo.toml
+override REPORT_TARGET := .build/recovery-report
+.PHONY: guard-report-build check-report
+guard-report-build:
+	@test ! -L .build && test ! -L "$(REPORT_TARGET)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
+	@if test -d "$(REPORT_TARGET)"; then \
+	  links=$$(find "$(REPORT_TARGET)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Report build contains a linked path' >&2; exit 1; }; \
+	fi
+check-report: guard-report-build
+	$(CARGO) fmt --manifest-path "$(REPORT_MANIFEST)" -- --check
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings

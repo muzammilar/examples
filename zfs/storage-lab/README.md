@@ -13,7 +13,8 @@ not production readiness or a capacity comparison.
 
 ## Quick start
 
-Prerequisites: ARM64 Docker with Compose v2, Make, host Python 3.11+ and `ssh-keygen`.
+Prerequisites: ARM64 Docker with Compose v2, Make, host Python 3.11+, `ssh-keygen`,
+and Rust 1.98+ with Cargo for report controls.
 Ensure the `python3` selected by Make meets that version; macOS Python 3.9 is
 insufficient. Allow 8 GiB
 Docker RAM and 12 GiB free Docker disk. QEMU uses TCG software emulation;
@@ -312,6 +313,30 @@ cleanup proofs plus prior-failure references. The earlier explicit 4 MiB/s run
 [OBSERVER_RESULTS_4M_OVERRIDE.json](config/OBSERVER_RESULTS_4M_OVERRIDE.json). The original
 checker-failed run remains failed under `results/continuous-20261122/`; the earlier
 passed raw cohort is `results/continuous-fixed-20261122/`.
+
+### Replay saved recovery evidence
+
+`make report RESULTS_DIR=results/<cohort>` verifies the current source tree
+against every saved run's hash roster before updating `reports/OBSERVER_RESULTS.json`.
+`make check-report` exercises the Rust controls without Docker or QEMU.
+
+The default-rate archive predates the script layout change. To replay it, extract
+the exact historical source as data under `.build/` and select it explicitly:
+
+```sh
+test ! -L .build && mkdir -p .build
+source_dir=$(mktemp -d .build/zfs-source-5cb54d0.XXXXXX)
+git archive 5cb54d0 zfs/storage-lab | tar -xf - -C "$source_dir"
+make report RESULTS_DIR=results/continuous-default-20261122 \
+  SOURCE_ROOT="$source_dir/zfs/storage-lab"
+```
+
+This mode verifies each saved source hash against a regular file in the selected
+tree and prints JSON to stdout. The archive replay matched the Python report
+across all five runs, 297 complete immutable reads and four native streams totaling
+**2,556,621,936 bytes**. The publication timestamp and Rust executable fingerprint
+describe the new replay. The checked-in reports, prior failures and raw archives
+remain intact. This is saved-evidence verification and does not restore a pool.
 
 Remaining: fail-fast host-version/child-error diagnostics, reboot-persistent ARC
 qualification, independent restore of the recursive archives, uncached degraded
