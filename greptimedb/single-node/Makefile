@@ -11,13 +11,18 @@ RUN := $(COMPOSE) run --rm client
 CONTEXT_MANIFEST := context-preparer/Cargo.toml
 CONTEXT_TARGET := .build/context-preparer
 .NOTPARALLEL:
-.PHONY: docker-up up test benchmark status cli down docker-down prepare-rust check-prepare-rust guard-prepare-build
+.PHONY: docker-up up test benchmark status cli down docker-down prepare-rust check-prepare-rust guard-prepare-build archive-lifecycle-rust
+.PHONY: guard-archive-state
 docker-up:
-	python3 scripts/lifecycle.py $(COMPOSE_PROJECT_NAME)
+	python3 scripts/lifecycle.py "$$COMPOSE_PROJECT_NAME"
 	$(MAKE) prepare-rust
 	mkdir -p results
 	$(COMPOSE) build client vlogs
 	$(COMPOSE) up -d --wait greptime victoria vlogs
+up test benchmark down: guard-archive-state
+guard-archive-state:
+	@test ! -L results || { echo 'Results must be a real directory'; exit 1; }
+	@test ! -e results/.archive-pending && test ! -L results/.archive-pending || { echo 'Pending archive: resume with make archive-lifecycle-rust'; exit 1; }
 guard-prepare-build:
 	@test ! -L .build && test ! -L "$(CONTEXT_TARGET)" || { echo 'Build paths must be real directories'; exit 1; }
 	@if [ -d "$(CONTEXT_TARGET)" ]; then \
@@ -26,10 +31,12 @@ guard-prepare-build:
 	fi
 prepare-rust: guard-prepare-build
 	$(CARGO) run --locked --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
+archive-lifecycle-rust: guard-prepare-build
+	$(CARGO) run --locked --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --features archive --bin archive-lifecycle -- "$$COMPOSE_PROJECT_NAME"
 check-prepare-rust: guard-prepare-build
 	$(CARGO) fmt --manifest-path "$(CONTEXT_MANIFEST)" -- --check
-	$(CARGO) test --locked --offline --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
-	$(CARGO) clippy --locked --offline --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --all-targets -- -D warnings
+	$(CARGO) test --locked --offline --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --features archive
+	$(CARGO) clippy --locked --offline --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --features archive --all-targets -- -D warnings
 up:
 	$(RUN) seed
 test:

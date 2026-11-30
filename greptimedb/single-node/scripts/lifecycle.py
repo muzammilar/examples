@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 import json
+from os.path import lexists
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,7 +11,13 @@ import sys
 project = sys.argv[1]
 cluster = sys.argv[2] if len(sys.argv) == 3 else None
 root = Path("results")
+if root.is_symlink():
+    raise RuntimeError("Results must be a real directory")
+if lexists(root / ".archive-pending"):
+    raise RuntimeError("Pending archive: resume with make archive-lifecycle-rust")
 marker = root / "cleanup.json"
+if marker.is_symlink():
+    raise RuntimeError("Cleanup marker must be a regular file")
 if not marker.exists():
     raise SystemExit(0)
 cleanup = json.loads(marker.read_text())
@@ -32,6 +39,13 @@ for command in (
         "-q",
         "--filter",
         "label=com.docker.compose.project=" + project,
+    ],
+    [
+        "docker",
+        "ps",
+        "-aq",
+        "--filter",
+        f"label=com.docker.compose.project.working_dir={Path.cwd().resolve()}",
     ],
 ):
     if subprocess.check_output(command, text=True).strip():

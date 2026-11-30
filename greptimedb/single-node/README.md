@@ -95,6 +95,22 @@ to fit the Docker disk budget. Execution with the tracked Go 1.25.4 builder
 remains pending. The subsequent interrupted-publication fix reproduced the
 live fixture's seven input hashes in an offline check.
 
+The staged Rust archive controller is available through `make archive-lifecycle-rust`.
+It checks the cleanup marker, the selected Compose project's containers and
+volumes, and containers labeled with this checkout's Compose working directory.
+An interrupted move keeps its original file list and staged files in
+`results/.archive-pending`. Resume with the same Compose project after its
+containers and volumes are gone. Keep the lifecycle serial and use the same local
+Docker daemon and project name throughout. Historical cleanup markers lack those
+identities, so a volume retained under another project name cannot be attributed
+to this evidence. The default `make docker-up` still uses the Python archiver.
+
+Eight archive controls passed against a fake Docker CLI. Using read-only queries
+against local Docker 29.5.3, Python and Rust archived copies of three retained
+result sets with matching paths, modes and SHA-256 hashes for all 18 files
+(499,037 bytes). Both preserved evidence when the daemon was unavailable. The
+qualification project remained empty before and after the check.
+
 ## Future work / TODO
 
 Deferred checks for supported configurations; these are **not executed coverage**.
