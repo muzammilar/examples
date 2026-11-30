@@ -475,6 +475,13 @@ json check(std::string_view mode, const fs::path &state_label,
   require(fs::absolute(state_label).lexically_normal() == state,
           "linked state ancestry");
   Evidence files(state);
+  if (mode == "shutdown") {
+    std::istringstream log(files.bytes(case_label));
+    auto result = shutdown(facts.at("previous"), facts.at("stopped"), log,
+                           facts.at("docker_timestamps").get<bool>());
+    files.finish();
+    return result;
+  }
   const auto root = files.owned(case_label, true);
   const auto relative = root.lexically_relative(state / "cases");
   require((mode == "sql" && root == state) ||

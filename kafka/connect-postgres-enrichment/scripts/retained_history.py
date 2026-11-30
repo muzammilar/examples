@@ -9,7 +9,15 @@ import enrichment_lab as lab
 
 PROJECT = Path(__file__).resolve().parents[1]
 BINARY = PROJECT / ".build/retained-history/retained-history"
-INPUTS = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp", "health.cpp", "compression.cpp")
+INPUTS = (
+    "CMakeLists.txt",
+    "main.cpp",
+    "report.cpp",
+    "report.hpp",
+    "health.cpp",
+    "compression.cpp",
+    "shutdown.cpp",
+)
 
 
 def digest(path):

@@ -22,30 +22,128 @@ class LifecycleTests(unittest.TestCase):
             )
 
     def test_jvm_sigterm_requires_native_completion_and_never_accepts_sigkill(self):
-        row = self.row(role="connect-1")
-        row["State"].update(OOMKilled=False, ExitCode=143)
-        self.assertTrue(lifecycle.clean_shutdown(row, "Kafka Connect stopped"))
-        self.assertFalse(lifecycle.clean_shutdown(row, "shutdown started"))
+        row = self.stop_row("connect-1")
+        marker = "2026-11-21T00:00:04,000 INFO || Kafka Connect stopped   [org.apache.kafka.connect.runtime.Connect]\n"
+        self.assertTrue(self.shutdown(row, marker))
+        self.assertFalse(self.shutdown(row, "shutdown started"))
+        self.assertFalse(
+            self.shutdown(row, marker.replace("Kafka Connect", "not Kafka Connect"))
+        )
         row["State"]["ExitCode"] = 137
-        self.assertFalse(lifecycle.clean_shutdown(row, "Kafka Connect stopped"))
+        self.assertFalse(self.shutdown(row, marker))
         row["State"].update(ExitCode=143, OOMKilled=True)
-        self.assertFalse(lifecycle.clean_shutdown(row, "Kafka Connect stopped"))
+        self.assertFalse(self.shutdown(row, marker))
 
     def test_kraft_shutdown_checks_the_actual_role_and_node(self):
         for role, marker in (
-            ("kafka-broker-2", "[BrokerServer id=5] shut down completed"),
-            ("kafka-controller-2", "App info kafka.server for 2 unregistered"),
+            (
+                "kafka-broker-2",
+                "[BrokerServer id=5] shut down completed (kafka.server.BrokerServer)",
+            ),
+            (
+                "kafka-controller-2",
+                "App info kafka.server for 2 unregistered (org.apache.kafka.common.utils.AppInfoParser)",
+            ),
         ):
             with self.subTest(role=role):
-                row = self.row(role=role)
-                row["State"].update(OOMKilled=False, ExitCode=143)
-                self.assertTrue(lifecycle.clean_shutdown(row, marker))
-                self.assertFalse(lifecycle.clean_shutdown(row, "shutting down"))
+                row = self.stop_row(role)
+                line = "[2026-11-21 00:00:04,000] INFO " + marker + "\n"
+                self.assertTrue(self.shutdown(row, line))
+                self.assertFalse(self.shutdown(row, "shutting down"))
                 self.assertFalse(
-                    lifecycle.clean_shutdown(
-                        row, "[BrokerServer id=4] shut down completed"
+                    self.shutdown(
+                        row, line.replace("id=5", "id=4").replace("for 2", "for 1")
                     )
                 )
+                self.assertFalse(self.shutdown(row, line.rstrip("\n")))
+                self.assertFalse(self.shutdown(row, line.replace("INFO ", "INFO")))
+                self.assertFalse(self.shutdown(row, line.replace("2026-", "xxxx-")))
+                self.assertFalse(
+                    self.shutdown(row, line, daemon_time="2026-11-21T00:00:00Z")
+                )
+
+    def test_shutdown_rejects_mismatched_process_incarnations(self):
+        row = self.stop_row("processor", exit_code=0)
+        for field, value in (
+            ("StartedAt", "2026-11-21T00:00:02Z"),
+            ("FinishedAt", "2026-11-21T00:00:00Z"),
+            ("FinishedAt", "2026-11-31T00:00:05Z"),
+            ("Restarting", True),
+            ("Paused", True),
+            ("Pid", 999),
+        ):
+            with self.subTest(field=field):
+                changed = self.stop_row("processor", exit_code=0)
+                changed["State"][field] = value
+                self.assertFalse(self.shutdown(changed, "", previous=row))
+        changed = self.stop_row("processor", exit_code=0)
+        changed["Id"] = "b" * 64
+        self.assertFalse(self.shutdown(changed, "", previous=row))
+        changed = self.stop_row("processor", exit_code=0)
+        changed["RestartCount"] += 1
+        self.assertFalse(self.shutdown(changed, "", previous=row))
+        self.assertFalse(
+            self.shutdown(self.stop_row("another-service", exit_code=0), "")
+        )
+        self.assertTrue(self.shutdown(row, ""))
+
+    def test_stop_retains_raw_log_when_container_changes_during_capture(self):
+        row = self.stop_row("processor", exit_code=0)
+        replaced = row | {"Id": "b" * 64}
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(
+                lifecycle.retained_history,
+                "require_reporter",
+                return_value=("source", "binary"),
+            ),
+            patch.object(lab, "inspect", side_effect=[row, replaced]),
+            patch.object(
+                lifecycle.subprocess, "check_output", return_value=b"raw bytes\r"
+            ),
+            patch.object(lifecycle, "clean_shutdown") as proof,
+        ):
+            destination = Path(directory) / "stopped.json"
+            with self.assertRaisesRegex(
+                RuntimeError, "changed during shutdown log capture"
+            ):
+                lifecycle.stop_process([row], destination)
+            self.assertEqual(json.loads(destination.read_text()), [row])
+            self.assertEqual(
+                destination.with_name("stopped-aaaaaaaaaaaa.log").read_bytes(),
+                b"raw bytes\r",
+            )
+            proof.assert_not_called()
+
+    def stop_row(self, role, *, exit_code=143):
+        row = self.row(role=role)
+        row["Id"] = "a" * 64
+        row["RestartCount"] = 0
+        row["State"].update(
+            OOMKilled=False,
+            Restarting=False,
+            Paused=False,
+            Dead=False,
+            Pid=0,
+            Status="exited",
+            Error="",
+            ExitCode=exit_code,
+            StartedAt="2026-11-21T00:00:01Z",
+            FinishedAt="2026-11-21T00:00:05Z",
+        )
+        return row
+
+    def shutdown(self, row, log, *, previous=None, daemon_time="2026-11-21T00:00:04Z"):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            path = root / "process.log"
+            path.write_text(
+                "".join(
+                    daemon_time + " " + line for line in log.splitlines(keepends=True)
+                )
+            )
+            with patch.object(lab, "STATE", root):
+                return lifecycle.clean_shutdown(previous or row, row, path)
 
     def test_reapply_build_skips_only_matching_sources_and_image_ids(self):
         with (

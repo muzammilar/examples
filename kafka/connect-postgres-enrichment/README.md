@@ -255,6 +255,17 @@ The role-specific shutdown checks follow Kafka 4.3.2's
 and [Raft server](https://github.com/apache/kafka/blob/4.3.2/core/src/main/scala/kafka/server/KafkaRaftServer.scala)
 paths; exit 143 alone is insufficient.
 
+The C++ shutdown gate verifies the same container ID, start time and restart
+count before accepting an exact role-specific completion line. It uses the
+Docker log timestamp to reject markers older than the inspected process. A
+fresh inspection after log capture must agree with the saved terminal state.
+`make check-controls` exercises failed exits, replacement, stale markers,
+malformed log records and partial lines. Offline replay matched 24 saved
+shutdown decisions across 38 unchanged artifacts. Older logs lack Docker's
+outer timestamps, so the timestamped adapter checks use explicit projections.
+The earlier obsolete-marker failure is preserved. A fresh Compose teardown
+with this gate remains unrun.
+
 During the baseline and its original verification, observed container CPU deltas
 totaled **326.816 core-seconds**. The largest sampled individual-container charged
 memory was **1,169,002,496 bytes** (Rust verifier); this is not a simultaneous stack

@@ -5,7 +5,8 @@ int main(int argc, char **argv) {
   try {
     if (retained::source_sha256() != RETAINED_SOURCE_SHA256 ||
         retained::health_source_sha256() != RETAINED_SOURCE_SHA256 ||
-        retained::compression_source_sha256() != RETAINED_SOURCE_SHA256)
+        retained::compression_source_sha256() != RETAINED_SOURCE_SHA256 ||
+        retained::shutdown_source_sha256() != RETAINED_SOURCE_SHA256)
       throw std::runtime_error("compiled retained-history objects differ");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
       if (!(std::cout << RETAINED_SOURCE_SHA256 << '\n' << std::flush))

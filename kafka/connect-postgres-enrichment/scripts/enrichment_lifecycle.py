@@ -14,6 +14,7 @@ import enrichment_control as control
 import enrichment_lab as lab
 import enrichment_probes as probes
 import prepare_workload
+import retained_history
 
 PORTS = dict(
     CONNECT_PORT=8083,
@@ -326,7 +327,8 @@ def configure():
     remember_resources()
     result = lab.wait(
         lambda: control.native(expected_sha=reporter_sha, retained_sha=retained_sha),
-        "native RF3/ISR3, CDC and lookup readiness", 300,
+        "native RF3/ISR3, CDC and lookup readiness",
+        300,
     )
     lab.save(lab.STATE / ("ready-" + str(time.time_ns()) + ".json"), result)
     if (lab.STATE / "cases").exists():
@@ -360,50 +362,61 @@ def verify_history():
 
 
 def stop_process(rows, destination):
+    _, reporter_sha = retained_history.require_reporter()
     running = [r["Id"] for r in rows if r["State"]["Running"]]
     if running:
         lab.call(["docker", "stop", "--time", "60", *running], timeout=180)
     stopped = [lab.inspect(r["Id"]) for r in rows]
     lab.save(destination, stopped)
-    for row in stopped:
+    for previous, row in zip(rows, stopped, strict=True):
         # JVM shutdown hooks normally retain SIGTERM's 128+15 exit status.
         # Require native completion from this incarnation, never an older stop.
         log = subprocess.check_output(
-            ["docker", "logs", "--since", row["State"]["StartedAt"], row["Id"]],
+            [
+                "docker",
+                "logs",
+                "--timestamps",
+                "--since",
+                row["State"]["StartedAt"],
+                row["Id"],
+            ],
             cwd=lab.ROOT,
             env=lab.environment(),
             stderr=subprocess.STDOUT,
-            text=True,
             timeout=30,
         )
-        (
-            destination.parent / (destination.stem + "-" + row["Id"][:12] + ".log")
-        ).write_text(log)
-        if not clean_shutdown(row, log):
+        path = destination.with_name(destination.stem + "-" + row["Id"][:12] + ".log")
+        with path.open("xb") as stream:
+            stream.write(log)
+            stream.flush()
+            os.fsync(stream.fileno())
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+        current = lab.inspect(row["Id"])
+        if (
+            current["Id"] != row["Id"]
+            or current["State"] != row["State"]
+            or current["RestartCount"] != row["RestartCount"]
+        ):
+            raise RuntimeError("container changed during shutdown log capture")
+        if not clean_shutdown(previous, row, path, expected_sha=reporter_sha):
             raise RuntimeError(
                 "unclean shutdown; stopped inspection and logs preserved"
             )
 
 
-def clean_shutdown(row, log):
-    state = row["State"]
-    if state["Running"] or state["OOMKilled"]:
-        return False
-    role = row["Config"]["Labels"]["com.docker.compose.service"]
-    marker = "Kafka Connect stopped" if role.startswith("connect-") else None
-    if role.startswith("kafka-broker-"):
-        marker = (
-            "[BrokerServer id="
-            + str(int(role.rsplit("-", 1)[1]) + 3)
-            + "] shut down completed"
-        )
-    if role.startswith("kafka-controller-"):
-        # KafkaRaftServer unregisters app-info only after controller.shutdown()
-        # returns; ControllerServer has no separate completion log in 4.3.2.
-        marker = "App info kafka.server for " + role.rsplit("-", 1)[1] + " unregistered"
-    if marker:
-        return state["ExitCode"] in {0, 143} and marker in log
-    return state["ExitCode"] == 0
+def clean_shutdown(previous, stopped, log, *, expected_sha=None):
+    return retained_history.check(
+        "shutdown",
+        log,
+        previous=previous,
+        stopped=stopped,
+        docker_timestamps=True,
+        expected_sha=expected_sha,
+    )["clean"]
 
 
 def stop_application():
