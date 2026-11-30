@@ -105,7 +105,7 @@ void require_body(const json &body, const json &fixture, std::string_view file,
               std::string(file) + " fixture");
 }
 
-void require_source_inventory(const json &sources) {
+void require_source_inventory(const json &sources, const json &result) {
   constexpr std::array<std::string_view, 4> common{
       "analytics-workload/native/bridge.c",
       "analytics-workload/native/bridge.h", "analytics-workload/cpp/main.cpp",
@@ -118,12 +118,27 @@ void require_source_inventory(const json &sources) {
   const auto present = [&](std::string_view name) {
     return sources.contains(name);
   };
-  require(sources.is_object() &&
-              sources.size() == common.size() + current.size() &&
-              std::ranges::all_of(common, present) &&
-              (std::ranges::all_of(current, present) ||
-               std::ranges::all_of(historical, present)),
-          "Incomplete or unrecognized snapshot source inventory");
+  constexpr std::string_view verifier =
+      "projects/ingestion/scripts/ingestion.py";
+  if (result.contains("source_manifest_version")) {
+    require(result.at("source_manifest_version").is_number_integer() &&
+                result.at("source_manifest_version") == 2 &&
+                result.value("body_verifier_source", json{}) ==
+                    json{{"callable", "ingestion.verify_export"},
+                         {"path", verifier}},
+            "Invalid imported body-verifier source binding");
+    require(sources.is_object() && sources.size() == 8 &&
+                std::ranges::all_of(common, present) &&
+                std::ranges::all_of(current, present) && present(verifier),
+            "Incomplete version-2 snapshot source inventory");
+  } else {
+    require(!result.contains("body_verifier_source") && sources.is_object() &&
+                sources.size() == common.size() + current.size() &&
+                std::ranges::all_of(common, present) &&
+                (std::ranges::all_of(current, present) ||
+                 std::ranges::all_of(historical, present)),
+            "Incomplete or unrecognized snapshot source inventory");
+  }
 }
 
 void require_actions(const json &record, std::string_view engine, bool saving) {
@@ -182,7 +197,17 @@ json snapshot_case(const fs::path &lab, const fs::path &path) {
                "customers");
 
   const auto &sources = result.at("source_sha256");
-  require_source_inventory(sources);
+  require_source_inventory(sources, result);
+  if (result.contains("source_manifest_version")) {
+    const auto receipt =
+        owned_file(lab, path.parent_path() / "source-manifest.json");
+    require(read_result(receipt) == json{{"source_manifest_version",
+                                          result.at("source_manifest_version")},
+                                         {"body_verifier_source",
+                                          result.at("body_verifier_source")},
+                                         {"source_sha256", sources}},
+            "Snapshot preflight source receipt differs from result");
+  }
   for (const auto &[name, hash] : sources.items()) {
     require(!fs::path(name).is_absolute(),
             "Tested source path must be relative: " + name);

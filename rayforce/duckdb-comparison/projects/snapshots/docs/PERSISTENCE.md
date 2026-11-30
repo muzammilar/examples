@@ -8,10 +8,11 @@ make test-rayforce-snapshot      # two million trades + 10,000 customers
 make test-duckdb-snapshot        # same immutable fixture and oracle
 ```
 
-Each command prints its owned result directory. Publish an explicit pair with
+Each command prints its owned result directory. Replay an explicit pair with
 `make report-persistence RAY_RESULT=results/persistence/<ray-id>/result.json DUCK_RESULT=results/persistence/<duck-id>/result.json`.
-The publisher checks source hashes, image identity, fixture/environment equality,
-resource limits and complete trade/customer proofs. Raw state and diagnostics stay
+C++ checks source hashes, image identity, fixture/environment equality,
+resource limits and complete trade/customer proofs, then prints JSON to stdout.
+The checked-in report stays intact. Raw state and diagnostics stay
 ignored under `results/persistence/`; verified export copies are removed only after
 fsynced proof metadata. Native database files remain available for further checks.
 

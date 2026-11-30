@@ -152,6 +152,57 @@ int main(int argc, char **argv) {
     require(snapshots::report(f.root, f.inputs).at("cases") ==
                 json::array({current[0], current[1]}),
             "Current-layout snapshot sources changed the report");
+    const auto verifier = "projects/ingestion/scripts/ingestion.py";
+    fs::create_directories((f.root / verifier).parent_path());
+    std::ofstream(f.root / verifier) << "abc";
+    for (auto &input : current) {
+      input["source_manifest_version"] = 2;
+      input["body_verifier_source"] =
+          json{{"callable", "ingestion.verify_export"}, {"path", verifier}};
+      input["source_sha256"][verifier] =
+          "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    }
+    const auto save_current = [&] {
+      for (std::size_t i = 0; i < f.inputs.size(); ++i)
+        write(f.inputs[i], current[i]);
+    };
+    const auto receipt = f.inputs[0].parent_path() / "source-manifest.json";
+    const json source_receipt{
+        {"source_manifest_version", 2},
+        {"body_verifier_source", current[0].at("body_verifier_source")},
+        {"source_sha256", current[0].at("source_sha256")}};
+    write(receipt, source_receipt);
+    save_current();
+    require(snapshots::report(f.root, f.inputs).at("cases") ==
+                json::array({current[0], current[1]}),
+            "Version-2 imported verifier evidence did not replay exactly");
+    fs::remove(receipt);
+    rejects([&] { snapshots::report(f.root, f.inputs); });
+    auto altered_receipt = source_receipt;
+    altered_receipt["body_verifier_source"]["path"] = "foreign.py";
+    write(receipt, altered_receipt);
+    rejects([&] { snapshots::report(f.root, f.inputs); });
+    write(receipt, source_receipt);
+    const auto complete = current;
+    for (auto &input : current)
+      input["source_sha256"].erase(verifier);
+    save_current();
+    rejects([&] { snapshots::report(f.root, f.inputs); });
+    current = complete;
+    for (auto &input : current)
+      input["body_verifier_source"]["path"] = "foreign.py";
+    save_current();
+    rejects([&] { snapshots::report(f.root, f.inputs); });
+    current = complete;
+    for (auto &input : current)
+      input.erase("source_manifest_version");
+    save_current();
+    rejects([&] { snapshots::report(f.root, f.inputs); });
+    current = complete;
+    save_current();
+    std::ofstream(f.root / verifier) << "changed verifier";
+    rejects([&] { snapshots::report(f.root, f.inputs); });
+    std::cout << "Version-2 imported verifier controls passed\n";
     std::cout << "Saved-snapshot report parity and 15 rejection cases passed\n";
   } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

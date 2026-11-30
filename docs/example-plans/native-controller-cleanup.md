@@ -64,8 +64,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **12,803 original Python lines**, with **7,300 to
-Rust** and **5,503 to C++**. The ledger records partial owners separately from
+Validated removed source totals **12,906 original Python lines**, with **7,300 to
+Rust** and **5,606 to C++**. The ledger records partial owners separately from
 their original line counts. Pinot's migration retired its two shared-source
 aliases and the final 113 SlateDB helper lines they referenced.
 
@@ -85,7 +85,7 @@ only after the relevant original Python files can be removed.
 | SlateDB writer fencing | Rust | 303 | The default curator reproduced all report values from eight retained cases and ten resource windows, including the failed case. Eight offline Rust checks and three independent reviews passed. The checked-in report stays unchanged and the shared Python resource analyzer remains. |
 | Pinot Kubernetes | Rust | 2,112 | Three independent reviews, 83 offline tests, native lifecycle and repeated cleanup. 40,000 control ACKs and 400,000 fault-case ACKs with exact latest-state reconciliation. Three live queries timed out during the worker pause. Historical trials replayed separately. |
 | GreptimeDB single-node | Rust | 105 | Complete build-context and archive migration. Two canonical Go 1.25.4 lifecycles verified 64 metrics and 72 logs per backend. The Python and Rust archive paths matched six ownership-bound files and 18 historical files. Wrong-project attempts and a retained reseed were rejected. The Rust archiver is now the default. |
-| Rayforce/DuckDB saved snapshots | C++ | 516 | The opt-in C++ report reducer reproduces both historical profiles using the seven source files named in those results. It rejects incomplete recorded source rosters, mismatched results and linked executables. Fresh snapshot qualification and coverage of the transitive body verifier remain open. Zero Python lines retired. |
+| Rayforce/DuckDB saved snapshots | C++ | 516 | The C++ publisher reproduces both historical seven-file profiles and matched a fresh two-million-trade, 10,000-customer pair. New results bind the imported body verifier in an eight-file receipt. The original source publisher was retired, crediting 103 Python lines. The live controller still uses Python. |
 | Iceberg manifest interoperability | C++ | 774 | Opt-in C++ replay matched all four saved lanes on a 2,790,000-row snapshot. It retained DuckDB 1.5.5's aborted run as failed and verified DuckDB 2.0.1's expected SQL error. Live launch, fault injection and source-case validation remain Python. Zero Python lines retired. |
 | DuckDB/ZFS recovery | C++ | 4,260 | Partial. The normal Compose lifecycle selects the [packaged C++ boot profile](../../duckdb/zfs-recovery/reports/NATIVE_VM_PACKAGED_RECOVERY.json). Disk replacement, guest crash, standby promotion, legacy boot handoff and teardown passed. Archive replay checked 1,038,000 rows. Guest operations and the explicit legacy boot path still use Python. Zero lines retired. |
 | Garage and shared S3 workload | Rust | 2,710 + 1,800 | Partial. Earlier healthy API and [retained cold reopen](../../garage/s3-cluster/reports/RUST_COLD_REOPEN.json) passed. The new [disk replacement diagnostic](../../garage/s3-cluster/reports/RUST_DISK_REPLACEMENT.json) verified all 556 new write ACKs and 2,211 required copies. The preceding fresh API suite failed because LIST returned an acknowledged deleted key, then separate retained verification passed. Python supplies the default workload, independent reader, physical audit, fault controller and benchmarks. Zero lines retired. |

@@ -35,5 +35,5 @@ check-native-report: native-report-build
 	ctest --test-dir "$(REPORT_BUILD)" --output-on-failure
 report-native: guard-native-report-path
 	@test -n "$$RAY_RESULT" && test -n "$$DUCK_RESULT" || { echo 'Set RAY_RESULT and DUCK_RESULT to explicit result.json paths'; exit 1; }
-	@test -f "$(REPORT_BUILD)/snapshot-report" && test -x "$(REPORT_BUILD)/snapshot-report" || { echo 'Build the native reporter with make native-report-build'; exit 1; }
+	@$(MAKE) --no-print-directory -s native-report-build >&2
 	@"$(REPORT_BUILD)/snapshot-report" "$(LAB_DIR)" "$$RAY_RESULT" "$$DUCK_RESULT"

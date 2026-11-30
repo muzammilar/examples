@@ -3,6 +3,7 @@
 import argparse
 import fcntl
 import hashlib
+import inspect
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,81 @@ import uuid
 
 import experiment as bench
 import ingestion
+
+
+VERIFIER_SOURCE = "projects/ingestion/scripts/ingestion.py"
+
+
+def snapshot_sources():
+    """Bind preflight disk sources to the imported verifier, without old backfill."""
+    root = bench.ROOT.resolve(strict=True)
+    imported = inspect.getsourcefile(ingestion.verify_export)
+    if (
+        imported is None
+        or Path(imported).resolve(strict=True) != root / VERIFIER_SOURCE
+    ):
+        raise RuntimeError("snapshot body verifier imported from an unexpected source")
+    paths = [
+        Path(__file__),
+        root / "scripts/experiment.py",
+        *sorted((root / "analytics-workload/native").glob("bridge.*")),
+        root / "analytics-workload/cpp/main.cpp",
+        root / "docker-compose.yml",
+        root / "config/persistence-contract.json",
+        root / VERIFIER_SOURCE,
+    ]
+    sources = {}
+    for path in paths:
+        path = path.absolute()
+        relative = path.relative_to(root)
+        for ancestor in [path, *path.parents]:
+            if ancestor == root:
+                break
+            if ancestor.is_symlink():
+                raise RuntimeError("linked snapshot source: " + str(path))
+        if not path.is_file():
+            raise RuntimeError("missing snapshot source: " + str(path))
+        sources[str(relative)] = hashlib.sha256(path.read_bytes()).hexdigest()
+    expected = {
+        "projects/snapshots/scripts/persistence.py",
+        "scripts/experiment.py",
+        "analytics-workload/native/bridge.c",
+        "analytics-workload/native/bridge.h",
+        "analytics-workload/cpp/main.cpp",
+        "docker-compose.yml",
+        "config/persistence-contract.json",
+        VERIFIER_SOURCE,
+    }
+    if set(sources) != expected:
+        raise RuntimeError("unexpected snapshot source inventory")
+    return {
+        "source_manifest_version": 2,
+        "body_verifier_source": {
+            "callable": "ingestion.verify_export", "path": VERIFIER_SOURCE
+        },
+        "source_sha256": sources,
+    }
+
+
+def validate_snapshot_sources(case, receipt=None):
+    if "source_manifest_version" not in case:
+        if (
+            "body_verifier_source" in case
+            or VERIFIER_SOURCE in case.get("source_sha256", {})
+        ):
+            raise RuntimeError("snapshot verifier binding lacks its manifest version")
+        return  # Historical seven-file evidence has no imported-verifier binding.
+    expected = snapshot_sources()
+    if type(case["source_manifest_version"]) is not int or any(
+        case.get(key) != value for key, value in expected.items()
+    ):
+        raise RuntimeError("snapshot source inventory or imported body verifier changed")
+    if receipt is not None:
+        if receipt.is_symlink() or receipt.parent.is_symlink() or not receipt.is_file():
+            raise RuntimeError("snapshot preflight source receipt must be an owned file")
+        recorded = json.loads(receipt.read_text())
+        if recorded != expected:
+            raise RuntimeError("snapshot preflight source receipt differs from result")
 
 
 def encoded_headers(storage, rows):
@@ -54,12 +130,15 @@ def run_probe(full_snapshot=False, engine="duckdb"):
     started = time.perf_counter_ns()
     before = resource.getrusage(resource.RUSAGE_SELF)
     children_before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    source_evidence = snapshot_sources()
     bench.RESULTS.mkdir(exist_ok=True)
     with (bench.RESULTS / "controller.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         root = bench.RESULTS / "persistence" / uuid.uuid4().hex
         storage = root / "storage"
         storage.mkdir(parents=True)
+        source_receipt = root / "source-manifest.json"
+        ingestion.save(source_receipt, source_evidence)
         plans = bench.RESULTS / "plans"
         plans.mkdir(exist_ok=True)
         plan = plans / (engine + "-" + root.name + ".tsv")
@@ -304,21 +383,7 @@ def run_probe(full_snapshot=False, engine="duckdb"):
             if (storage / "storage-info.csv").exists()
             else None,
             "native_compression_scope": "DuckDB storage_info reports codecs; Rayforce explicitly requests compressed durable column saves, with native files retained. File footprints include metadata; no pure codec ratio is inferred from a whole-database size. CSV gzip is a separate measured layer.",
-            "source_sha256": {
-                str(p.relative_to(bench.ROOT)): hashlib.sha256(
-                    p.read_bytes()
-                ).hexdigest()
-                for p in [
-                    Path(__file__),
-                    bench.ROOT / "scripts/experiment.py",
-                    *sorted(
-                        (bench.ROOT / "analytics-workload/native").glob("bridge.*")
-                    ),
-                    bench.ROOT / "analytics-workload/cpp/main.cpp",
-                    bench.ROOT / "docker-compose.yml",
-                    bench.ROOT / "config/persistence-contract.json",
-                ]
-            },
+            **source_evidence,
             "host_controller": {
                 "wall_ns": time.perf_counter_ns() - started,
                 "cpu_seconds": resource.getrusage(resource.RUSAGE_SELF).ru_utime
@@ -337,6 +402,7 @@ def run_probe(full_snapshot=False, engine="duckdb"):
             },
             "disk_scope": "Owned directory began empty. Per-process samples retain native state, observable WAL/temp files and CSV exports separately. Final file sizes are settled after graceful close/reopen; sampling can miss shorter peaks and records rename races.",
         }
+        validate_snapshot_sources(result, source_receipt)
         ingestion.save(root / "result.json", result)
         if full_snapshot:
             (storage / "trades.csv").unlink()

@@ -51,7 +51,7 @@ DUCK_RESULT ?=
 .PHONY: report-persistence
 report-persistence:
 	@test -n "$(RAY_RESULT)" -a -n "$(DUCK_RESULT)" || { echo 'Set RAY_RESULT and DUCK_RESULT to explicit result.json paths'; exit 1; }
-	python3 projects/snapshots/scripts/write_persistence_results.py "$(RAY_RESULT)" "$(DUCK_RESULT)"
+	@$(MAKE) --no-print-directory -s -C projects/snapshots report-native RAY_RESULT="$(RAY_RESULT)" DUCK_RESULT="$(DUCK_RESULT)"
 
 .PHONY: test-journal-capability
 test-journal-capability: check-controls
