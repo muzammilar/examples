@@ -286,7 +286,7 @@ impl Lab {
             completed.validate_source(&self.results)?;
             completed.inventory.verify(&self.engine, true).await?;
             self.reject_unreceipted_resources().await?;
-            return completed.finish(&self.results, &self.engine.root.join("reports/SMOKE.json"));
+            return completed.finish(&self.results, &self.results.join("SMOKE.json"));
         }
         let intent = if pending.exists() {
             state::read_json::<Intent>(&pending)?
@@ -345,7 +345,7 @@ impl Lab {
         intent.inventory.verify(&self.engine, true).await?;
         self.reject_unreceipted_resources().await?;
         intent.archive_sources(&self.results)?;
-        intent.finish(&self.results, &self.engine.root.join("reports/SMOKE.json"))
+        intent.finish(&self.results, &self.results.join("SMOKE.json"))
     }
 }
 

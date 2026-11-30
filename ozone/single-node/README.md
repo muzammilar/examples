@@ -63,8 +63,10 @@ archive before deleting anything. `make docker-down` can resume after partial
 native removal or partially moved evidence, checking exact surviving resources
 and the unchanged original ACK journal. Repeating completed cleanup verifies the
 archive and absence of owned resources. Completion is recorded only after the
-archive's immutable result is atomically published to `reports/SMOKE.json`; a
-retry repairs interrupted publication. Unexpected resources or changed evidence
+archive's immutable result is atomically published to ignored `results/SMOKE.json`.
+A retry repairs interrupted publication. A fresh ten-object lifecycle and repeat
+cleanup verified exact bodies, generated a new ignored report and preserved the
+tracked `reports/SMOKE.json` byte for byte. Unexpected resources or changed evidence
 block cleanup rather than being adopted or deleted. Raw evidence is retained in
 `results/retired/`.
 Interrupted publication may leave regular files with reserved staging names in
