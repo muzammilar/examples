@@ -13,10 +13,10 @@ VictoriaMetrics and VictoriaLogs baselines receive exactly the same generated da
 5. `make docker-down` — remove this project's infrastructure, volumes, network and built images.
 
 Requires ARM64 Docker (tested native aarch64), Compose with `include` support,
-Python 3 and at least 24 GiB Docker RAM for the complete local comparison. No host
-ports are published. Native dependencies and clients run in Docker; the host
-orchestration uses Python's standard library. Full teardown precedes a clean rerun;
-old results are archived when a new empty database is seeded.
+Python 3, Rust 1.98+ with Cargo, and at least 24 GiB Docker RAM for the complete
+local comparison. Services and the Go workload run in Docker. The host uses
+Python for orchestration and Rust to prepare the build context. After teardown,
+seeding a fresh database archives the old results.
 
 ## Setup
 
@@ -172,12 +172,17 @@ matched-event-time fixture, not an earlier identity-pipeline run.
 
 ## Source and build
 
-`telemetry-workload/` is a tracked symlink to this system’s workload source.
-The first lifecycle command runs `prepare.py` to materialize regular files in
-`.build/telemetry-workload/`, which is the local Docker build context. `.build/` is
-gitignored and is never committed. The application runs as this example’s
-Compose service or Kubernetes workload Pod; its lifecycle needs no sibling
-example’s running services or generated state.
+`make docker-up` uses `make build-workload` to prepare and build `client` and
+`vlogs`. The tracked `context-preparer/` link reuses the single-node Rust
+source. It stages this project's tracked `telemetry-workload/` inputs under
+the ignored `.build/telemetry-workload/` and restores the previous context
+after an interrupted publish. Cargo builds in `.build/context-preparer/`.
+
+The Rust preparer matched the prior Python output for all **nine** workload
+paths, file contents and modes. `make check-prepare-rust` passed five Rust
+controls and strict Clippy. Both images built through `make build-workload`,
+and their health binaries returned the expected connection refusal in isolated
+containers. This validation covered context preparation and image execution.
 
 `make test-production` runs correctness, process crash, empty-cache replacement,
 scale-out, scale-in and final historical reconciliation serially. Faults require

@@ -64,7 +64,7 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **12,945 original Python lines**, with **7,339 to
+Validated removed source totals **12,999 original Python lines**, with **7,393 to
 Rust** and **5,606 to C++**. The ledger records partial owners separately from
 their original line counts. Pinot's migration retired its two shared-source
 aliases and the final 113 SlateDB helper lines they referenced.
@@ -85,6 +85,7 @@ only after the relevant original Python files can be removed.
 | SlateDB writer fencing | Rust | 303 | The default curator reproduced all report values from eight retained cases and ten resource windows, including the failed case. Eight offline Rust checks and three independent reviews passed. The checked-in report stays unchanged and the shared Python resource analyzer remains. |
 | Pinot Kubernetes | Rust | 2,112 | Three independent reviews, 83 offline tests, native lifecycle and repeated cleanup. 40,000 control ACKs and 400,000 fault-case ACKs with exact latest-state reconciliation. Three live queries timed out during the worker pause. Historical trials replayed separately. |
 | GreptimeDB single-node | Rust | 105 | Complete build-context and archive migration. Two canonical Go 1.25.4 lifecycles verified 64 metrics and 72 logs per backend. The Python and Rust archive paths matched six ownership-bound files and 18 historical files. Wrong-project attempts and a retained reseed were rejected. The Rust archiver is now the default. |
+| GreptimeDB Compose cluster | Rust | 766 | The shared Rust preparer retired 54 Python lines and matched all nine context files. Both workload images built and ran their normal health commands in isolated containers. The Python runtime, archive and fault controllers remain. |
 | GreptimeDB WAL bootstrap reproducer | Rust | 194 | Default Rust controller passed two pinned native lifecycles. The unsafe restart lost 100 acknowledged rows and remained failed after manual repair. The healthy restart retained all 100. Python remains available for existing legacy fixtures, so no Python lines were retired. |
 | Rayforce/DuckDB saved snapshots | C++ | 516 | The C++ publisher reproduces both historical seven-file profiles and matched a fresh two-million-trade, 10,000-customer pair. New results bind the imported body verifier in an eight-file receipt. The original source publisher was retired, crediting 103 Python lines. The live controller still uses Python. |
 | Iceberg manifest interoperability | C++ | 774 | Opt-in C++ replay matched all four saved lanes on a 2,790,000-row snapshot. It retained DuckDB 1.5.5's aborted run as failed and verified DuckDB 2.0.1's expected SQL error. Live launch, fault injection and source-case validation remain Python. Zero Python lines retired. |

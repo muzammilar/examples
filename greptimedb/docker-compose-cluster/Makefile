@@ -18,8 +18,7 @@ config:
 	mkdir -p results
 dependencies: config
 	python3 scripts/lifecycle.py $(COMPOSE_PROJECT_NAME)
-	python3 scripts/prepare.py telemetry-workload
-	$(COMPOSE) build client vlogs
+	$(MAKE) build-workload
 	$(COMPOSE) up -d --wait garage0 garage1 garage2 garage3 garage4 garage5 garage6 garage7 garage8 s3 meta-store0 meta-store1 meta-store2 wal0 wal1 wal2
 	python3 scripts/garage_bootstrap.py
 	$(COMPOSE) exec -T wal0 rpk cluster config set write_caching_default false
@@ -68,3 +67,27 @@ docker-down:
 # Local build context is generated from the tracked source link.
 clean-build:
 	rm -rf .build
+
+# Reuse tracked Rust source, with this example's own context and Cargo outputs.
+CARGO ?= cargo
+override CONTEXT_MANIFEST := context-preparer/Cargo.toml
+override CONTEXT_TARGET := .build/context-preparer
+.PHONY: guard-prepare-build prepare-rust check-prepare-rust build-workload
+guard-prepare-build:
+	@test -L context-preparer && test "$$(readlink context-preparer)" = ../single-node/context-preparer || { echo 'Expected the tracked Greptime context-preparer source link'; exit 1; }
+	@test "$$(cd context-preparer && pwd -P)" = "$$(cd .. && pwd -P)/single-node/context-preparer" || { echo 'Context-preparer source escaped the tracked checkout path'; exit 1; }
+	@links=$$(find ../single-node/context-preparer -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Context-preparer source contains a linked path'; exit 1; }
+	@test ! -L .build && test ! -L "$(CONTEXT_TARGET)" || { echo 'Build paths must be real directories'; exit 1; }
+	@if test -d "$(CONTEXT_TARGET)"; then \
+	  links=$$(find "$(CONTEXT_TARGET)" -type l -print -quit) || exit 1; \
+	  test -z "$$links" || { echo 'Cargo target contains a linked path'; exit 1; }; \
+	fi
+build-workload: prepare-rust
+	$(COMPOSE) build client vlogs
+prepare-rust: guard-prepare-build
+	$(CARGO) run --locked --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
+check-prepare-rust: guard-prepare-build
+	$(CARGO) fmt --manifest-path "$(CONTEXT_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --all-targets -- -D warnings
