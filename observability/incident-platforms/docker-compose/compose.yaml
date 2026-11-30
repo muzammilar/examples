@@ -127,7 +127,17 @@ volumes:
   signoz-collector:
   signoz-keeper-image-data:
   grafana-prometheus:
+    labels:
+      lab.incident-platforms.grafana-checkout: '${GRAFANA_BOOTSTRAP_ROOT:-}'
   grafana-loki:
+    labels:
+      lab.incident-platforms.grafana-checkout: '${GRAFANA_BOOTSTRAP_ROOT:-}'
   grafana-tempo:
+    labels:
+      lab.incident-platforms.grafana-checkout: '${GRAFANA_BOOTSTRAP_ROOT:-}'
   grafana-app:
+    labels:
+      lab.incident-platforms.grafana-checkout: '${GRAFANA_BOOTSTRAP_ROOT:-}'
   grafana-queue:
+    labels:
+      lab.incident-platforms.grafana-checkout: '${GRAFANA_BOOTSTRAP_ROOT:-}'

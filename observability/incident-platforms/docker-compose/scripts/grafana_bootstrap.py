@@ -1,0 +1,121 @@
+"""Source-bound launch of the local native Grafana bootstrap/admission tool."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "scripts/grafana-bootstrap"
+BINARY = ROOT / ".build/grafana-bootstrap/debug/grafana-native-bootstrap"
+INPUTS = (
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "src/main.rs",
+    "src/workflow.rs",
+    "src/docker.rs",
+)
+SOURCE_LINKS = {
+    "admission-history.go": "../../three-signal-incident/incident-workload/history.go",
+    "corpus.go": "../../three-signal-incident/incident-workload/corpus.go",
+    "logs_reader.go": "../../three-signal-incident/incident-workload/logs_reader.go",
+    "metrics_reader.go": "../../three-signal-incident/incident-workload/metrics_reader.go",
+    "storage-observer.go": "../../greptime-victoria/telemetry-workload/disk.go",
+    "traces_reader.go": "../../three-signal-incident/incident-workload/traces_reader.go",
+}
+
+
+def digest(path):
+    if not path.is_file() or any(part.is_symlink() for part in (path, *path.parents)):
+        raise RuntimeError("Missing or linked Grafana bootstrap input: " + str(path))
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def identity():
+    combined = "".join(digest(SOURCE / name) for name in INPUTS)
+    return hashlib.sha256(combined.encode()).hexdigest(), digest(BINARY)
+
+
+def preflight():
+    before = identity()
+    actual = subprocess.check_output(
+        [BINARY, "--source-sha256"], text=True, timeout=10, env={}
+    ).strip()
+    if actual != before[0] or identity() != before:
+        raise RuntimeError(
+            "Grafana bootstrap is stale; run make build-grafana-bootstrap"
+        )
+    return before
+
+
+def sources():
+    link = ROOT / "incident-workload"
+    source = ROOT.parent / "incident-workload"
+    if (
+        not link.is_symlink()
+        or link.readlink() != Path("../incident-workload")
+        or link.resolve() != source
+    ):
+        raise RuntimeError("Unexpected Grafana workload source link")
+    files = {p.name: p for p in source.glob("*.go")}
+    files.update({name: source / name for name in ("go.mod", "go.sum")})
+    result = {}
+    for name, path in sorted(files.items()):
+        if name in SOURCE_LINKS:
+            relative = Path(SOURCE_LINKS[name])
+            target = Path(os.path.normpath(source / relative))
+            if not path.is_symlink() or path.readlink() != relative:
+                raise RuntimeError("Unexpected tracked workload link: " + name)
+            # Validate the declared target's ancestry before reading its bytes.
+            result[name] = digest(target)
+            if path.resolve() != target:
+                raise RuntimeError("Workload link escaped its declared source")
+        else:
+            result[name] = digest(path)
+    return result
+
+
+def run(mode):
+    if mode not in {"bootstrap", "active"}:
+        raise ValueError(mode)
+    before = preflight()
+    from control import ROOT as caller_root, ENDPOINT, PROJECT
+
+    if caller_root != ROOT or PROJECT != "obs-incident-platforms":
+        raise RuntimeError("Unexpected Grafana bootstrap checkout/project")
+    docker = shutil.which("docker")
+    if docker is None:
+        raise RuntimeError("Docker CLI is required")
+    manifest = sources() if mode == "bootstrap" else {}
+    result = subprocess.run(
+        [BINARY, mode],
+        cwd=ROOT,
+        env={},
+        text=True,
+        input=json.dumps(
+            {
+                "endpoint": ENDPOINT,
+                "project": PROJECT,
+                "docker": docker,
+                "uid": int(os.environ.get("LAB_UID", os.getuid())),
+                "attempt": uuid.uuid4().hex,
+                "sources": manifest,
+            }
+        ),
+        capture_output=True,
+    )
+    if identity() != before or (mode == "bootstrap" and sources() != manifest):
+        raise RuntimeError(
+            "Grafana controller/workload source changed during bootstrap"
+        )
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or "Native Grafana bootstrap failed")
+    value = json.loads(result.stdout)
+    if mode == "bootstrap":
+        print(value["evidence"])
+    return value

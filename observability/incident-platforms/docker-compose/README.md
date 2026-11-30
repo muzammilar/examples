@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Run from this directory. Requires local Docker Compose and Python 3.13; workload
+Run from this directory. Requires local Docker Compose, Python 3.13 and Rust 1.98; workload
 Go, official OTLP protobufs, vet and tests build inside Docker. The default is the
 separate OpenObserve **synchronous-WAL** profile. Select the native
 [ClickStack component](deploy/clickstack/) with `export PLATFORM=clickstack` before
@@ -42,6 +42,46 @@ tests cover the refusal path. See [lifecycle evidence](reports/LIFECYCLE.json).
 - `make queries`: three fresh workers, three incident queries, ten warm repeats
   per query; requires healthy and recovery gates first.
 - `make status`: owned service states.
+
+### Grafana bootstrap admission
+
+`PLATFORM=grafana make bootstrap-case` builds and runs the source-bound Rust
+`grafana-bootstrap` tool. `scripts/grafana.py` keeps the existing public commands;
+its startup and active-profile checks delegate through `grafana_bootstrap.py`.
+The tool checks checkout labels before initialization, pinned images, available
+space, the five roles' image/CPU/memory settings and whole-profile health. It
+uses an anonymous Docker configuration and an explicit local Unix endpoint;
+installed system/Desktop Compose plugins remain available without registry
+credential discovery. Every native Compose invocation pins this checkout's
+`compose.yaml`, project directory and `--env-file /dev/null`; override files and
+automatic `.env` discovery cannot redirect it. Each attempt keeps bounded raw command output, tooling,
+source/configuration observations and failure evidence. Native readiness still
+sets `source_qualified: false`: the subsequent witnessed workload owns that gate.
+
+`make check-grafana-bootstrap` is a host-only check with fake Docker processes,
+including refusal before mutations, partial initialization, pull/space failures,
+stale source and a live-child deadline. Calls have a 660-second deadline and
+4 MiB retained-output limits per stdout/stderr stream (bounded pipes fence the
+command on overflow). The health poll retains the original 180-second polling
+budget, which can be exceeded by an in-flight bounded call. Timeout/error cleanup
+fences an active command leader's process group; a custom wrapper that exits
+successfully while leaving background descendants is outside this transport's
+qualification. No fresh Compose bootstrap was run for this migration.
+
+Offline replay preserved eight genuine archived startup envelopes: three
+complete and five partial, with 56 exact produced artifacts and all 87 raw/report
+hashes unchanged. Mutated genuine attempts with failed initialization, filesystem
+probe or image pull are refused. The saved configuration, source manifest, filesystem values,
+role observations and logs are authentic. Missing Config/State details, command
+exit/cache state, exclusivity, time and unavailable-stage errors are explicitly
+projected replay inputs; they do not establish why a partial attempt failed.
+New Grafana volumes carry the creating checkout label. Existing unlabeled volumes
+are admitted only when attached at the exact data mount to an already-owned
+role container; detached unproven volumes are preserved and refused before any
+workload/tool or initializer runs. These new ownership and bounded-output guards
+have offline fake-command controls; archived envelopes do not qualify them live.
+The ancillary `tempo-first-start.log` remains preserved. Historical reports and
+original failed workload verdicts are unchanged.
 
 ### Replay retained reports
 

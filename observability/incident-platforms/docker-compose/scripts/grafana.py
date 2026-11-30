@@ -2,15 +2,12 @@
 
 import json
 import os
-import subprocess
 import time
 import uuid
 
 from control import (
     ROOT,
     assert_exclusive_project,
-    ALL_BACKENDS,
-    DOCKER,
     command,
     owned,
     save,
@@ -18,101 +15,19 @@ from control import (
     tool,
 )
 
-ROLES = {
-    "prometheus": (2_000_000_000, 3 * 2**30),
-    "loki": (2_000_000_000, 4 * 2**30),
-    "tempo": (2_000_000_000, 3 * 2**30),
-    "grafana": (1_500_000_000, 1536 * 2**20),
-    "grafana-collector": (500_000_000, 512 * 2**20),
-}
+ROLES = ("prometheus", "loki", "tempo", "grafana", "grafana-collector")
 
 
 def active():
-    assert_exclusive_project()
-    config = json.loads(
-        command("--profile", "grafana", "config", "--format", "json").stdout
-    )
-    for role in ALL_BACKENDS:
-        if role not in ROLES and command("ps", "--quiet", role).stdout.strip():
-            raise RuntimeError("A competing platform is active: " + role)
-    for role, budget in ROLES.items():
-        row = owned(role)
-        if (
-            row["Config"]["Image"] != config["services"][role]["image"]
-            or not row["State"]["Running"]
-            or row["State"]["Paused"]
-            or (row["HostConfig"]["NanoCpus"], row["HostConfig"]["Memory"]) != budget
-        ):
-            raise RuntimeError("Effective native role/budget differs: " + role)
+    from grafana_bootstrap import run
+
+    run("active")
 
 
 def bootstrap():
-    assert_exclusive_project()
-    from experiments import running_actors
+    from grafana_bootstrap import run
 
-    if running_actors():
-        raise RuntimeError("Live actors prevent setup")
-    for role in ALL_BACKENDS:
-        if role not in ROLES and command("ps", "--quiet", role).stdout.strip():
-            raise RuntimeError("Stop/preserve previous platform first: " + role)
-    path = ROOT / "results/platforms/grafana/bootstrap" / uuid.uuid4().hex
-    path.mkdir(parents=True)
-    source_manifest(path)
-    config = json.loads(
-        command("--profile", "grafana", "config", "--format", "json").stdout
-    )
-    save(path / "configuration.json", config)
-    anonymous = ROOT / ".build/anonymous-docker"
-    anonymous.mkdir(parents=True, exist_ok=True)
-    (anonymous / "config.json").write_text("{}\n")
-    for role in ROLES:
-        image = config["services"][role]["image"]
-        if subprocess.run(
-            [*DOCKER, "image", "inspect", image], capture_output=True
-        ).returncode:
-            with (path / (role + "-pull.log")).open("w") as log:
-                subprocess.run(
-                    ["docker", "--config", str(anonymous), *DOCKER[1:], "pull", image],
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    check=True,
-                    timeout=660,
-                )
-    capacity = json.loads(tool("--mode=filesystem").stdout)
-    save(path / "filesystem.json", capacity)
-    if capacity["filesystem_available_bytes"] < 8 * 2**30:
-        raise RuntimeError("Fewer than 8 GiB free after artifact download; no input")
-    for role in [
-        "grafana-prometheus-init",
-        "grafana-loki-init",
-        "grafana-tempo-init",
-        "grafana-app-init",
-    ]:
-        response = command("run", "--rm", "--no-deps", role)
-        (path / (role + ".log")).write_text(response.stdout + response.stderr)
-    command("up", "--detach", "--no-recreate", "--pull", "never", *ROLES)
-    active()
-    save(
-        path / "effective-roles.json",
-        {
-            role: {k: row[k] for k in ["Id", "Image", "Mounts", "HostConfig"]}
-            for role in ROLES
-            for row in [owned(role)]
-        },
-    )
-    until = time.monotonic() + 180
-    while time.monotonic() < until:
-        result = tool("--mode=health", "--backend=grafana", check=False)
-        (path / "health.log").write_text(result.stdout + result.stderr)
-        if result.returncode == 0:
-            save(
-                path / "status.json",
-                {"native_roles_ready": True, "source_qualified": False},
-            )
-            print(path)
-            return
-        time.sleep(1)
-    raise TimeoutError("Whole native Grafana profile not ready; preserve setup logs")
+    run("bootstrap")
 
 
 def cases():
