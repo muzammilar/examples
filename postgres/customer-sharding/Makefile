@@ -45,3 +45,22 @@ down:
 docker-down:
 	$(COMPOSE) --profile tools down --volumes --remove-orphans --rmi local
 	@if docker image inspect postgres-customer-workload:dev >/dev/null 2>&1; then docker image rm postgres-customer-workload:dev; fi
+
+CARGO ?= cargo
+override SHARD_REPORT_SOURCE := scripts/shard-observation-report
+override SHARD_REPORT_BUILD := .build/shard-observation-report
+.PHONY: guard-shard-observation-report build-shard-observation-report check-shard-observation-report
+test failover chaos-replica-lag benchmark unit-test: build-shard-observation-report
+guard-shard-observation-report:
+	@test ! -L scripts && test -f scripts/control.py && test ! -L scripts/control.py && test ! -L scripts/report.py && test ! -L scripts/shard_observations.py || { echo 'Expected local sharding controller sources' >&2; exit 1; }
+	@test ! -L .build && test ! -L "$(SHARD_REPORT_SOURCE)" && test ! -L "$(SHARD_REPORT_BUILD)" || { echo 'Shard reporter source and build paths must be real directories' >&2; exit 1; }
+	@for directory in "$(SHARD_REPORT_SOURCE)" "$(SHARD_REPORT_BUILD)"; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo "Refuse linked shard reporter contents in $$directory" >&2; exit 1; }; \
+	done
+build-shard-observation-report: guard-shard-observation-report
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(SHARD_REPORT_SOURCE)/Cargo.toml" --target-dir "$(SHARD_REPORT_BUILD)"
+check-shard-observation-report: build-shard-observation-report
+	$(CARGO) fmt --manifest-path "$(SHARD_REPORT_SOURCE)/Cargo.toml" -- --check
+	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(SHARD_REPORT_SOURCE)/Cargo.toml" --target-dir "$(SHARD_REPORT_BUILD)" -- -D warnings
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(SHARD_REPORT_SOURCE)/Cargo.toml" --target-dir "$(SHARD_REPORT_BUILD)"
+	python3 -m unittest discover -s tests -p 'test_*.py'

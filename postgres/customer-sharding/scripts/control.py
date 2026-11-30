@@ -13,6 +13,7 @@ import tomllib
 import uuid
 
 from report import observations, timestamp
+from shard_observations import require_reporter
 
 PROJECT = "postgres-customer-sharding"
 ROOT = Path("results")
@@ -434,6 +435,7 @@ def snapshot():
 
 
 def scenario(mode):
+    require_reporter()
     validate_routing_config()
     folder, config = fixture()
     # Do not allow a later fault to conceal already missing historical ACKs.

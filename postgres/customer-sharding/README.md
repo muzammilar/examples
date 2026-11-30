@@ -67,6 +67,15 @@ Before another fault, all older histories must pass. After restoration, every sh
 
 ## Evidence and measurement
 
+`make test` and the benchmark and fault targets build the Rust phase reporter
+using Cargo. The controller pins it before contacting the lab. It accounts for
+the three declared shards, separates success and error timings, and reads only
+complete journal records. `make check-shard-observation-report` runs host-only
+checks.
+
+Replay reproduced all ten retained phase reports for this example. Two earlier
+failed status receipts were preserved. No Compose fault or benchmark was rerun.
+
 `results/<dataset-UUID>/fixture.json` binds the external witness to the native identity table and three physical system identifiers. Setup refuses legacy tables without this witness. `routing.json` contains the independent native hash mapping. Each unique `runs/<RUN_ID>/` retains:
 
 - `run.json`, fsynced `writes.jsonl` attempts/ACKs/errors, independent `reads.jsonl`, and workload logs;
