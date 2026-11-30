@@ -237,6 +237,8 @@ first-query observations, source fingerprints, exact image ID, cgroup memory
 counters, runtime inspection and resource samples live in ignored `results/runs/`.
 [Committed benchmark results](reports/BENCHMARK_RESULTS.json) retain per-trial resources,
 query summaries, fixture/source hashes, environment and instrumentation limits.
+Use `make report-json` to publish a fresh compact report from two retained runs.
+The inputs and replay limits are documented in the [JSON publication guide](docs/JSON_PUBLICATION.md).
 Three trials are a local comparison, not confidence intervals or a universal
 leaderboard. Both engines are in-memory for these runs; the CSV input is cache
 warm. No global cache eviction is performed on the shared Docker VM.

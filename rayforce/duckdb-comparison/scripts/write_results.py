@@ -255,72 +255,28 @@ def render(runs):
     return "\n\n".join(output) + "\n"
 
 
-def publish_json(runs):
-    profiles = []
-    for run in runs:
-        setup = json.loads((run / "setup.json").read_text())
-        info = setup["docker_info"]
-        cases = [json.loads(p.read_text()) for p in sorted(run.glob("*-result.json"))]
-        summaries = json.loads((run / "summary.json").read_text())
-        for cell in summaries:
-            values = sorted(t["p50_ms"] for t in cell["trials"])
-            quartiles = statistics.quantiles(values, n=4, method="inclusive")
-            cell.update(
-                min_trial_p50_ms=min(values),
-                max_trial_p50_ms=max(values),
-                iqr_trial_p50_ms=quartiles[2] - quartiles[0],
-            )
-        profiles.append(
-            {
-                "run_id": run.name,
-                "date_utc": setup["date_utc"],
-                "threads": setup["threads"],
-                "repeats": setup["repeats"],
-                "trials": setup["trials"],
-                "fixture": setup["fixture"],
-                "environment": {
-                    key: info[key]
-                    for key in (
-                        "Architecture",
-                        "NCPU",
-                        "MemTotal",
-                        "KernelVersion",
-                        "ServerVersion",
-                        "OperatingSystem",
-                    )
-                },
-                "storage": setup["storage"],
-                "sources": setup["sources"],
-                "source_sha256": setup["source_sha256"],
-                "cases": [
-                    {k: v for k, v in case.items() if k != "records"} for case in cases
-                ],
-                "query_summary": summaries,
-                "controller": json.loads(
-                    (run / "controller-resources.json").read_text()
-                ),
-            }
-        )
-    (ROOT / "reports/BENCHMARK_RESULTS.json").write_text(
-        json.dumps(
-            {
-                "format_version": 1,
-                "profiles": profiles,
-                "scope": "Same native engines and C ABI in Python, C++ and Rust; two million seeded trades and ten thousand customers. Three fresh processes per cell; warm 15-query samples, not sustained capacity, OS-cold storage, persistence or native-language implementation comparisons.",
-                "limits": "Cgroup I/O can omit host-side Docker file sharing. Sample means/peaks can miss fast transitions; native cgroup/RSS peaks are separate. Native storage compression is not applicable: both engines are in memory and /tmp is tmpfs. Host controller CPU and peak RSS are separate; controller average RSS/time series and Docker daemon/VM costs are not collected.",
-            },
-            indent=2,
-        )
-        + "\n"
-    )
+def publish_json(runs, output=None):
+    from benchmark_report import publish
+    return publish(runs, output)
 
 
 if __name__ == "__main__":
-    runs = [ROOT / "results/runs" / name for name in sys.argv[1:]]
-    if len(runs) != 2:
-        raise SystemExit("usage: write_results.py ONE_CPU_RUN FOUR_CPU_RUN")
-    path = ROOT / "README.md"
-    marker = "<!-- measured-results -->"
-    text = path.read_text().split(marker)[0]
-    path.write_text(text + marker + "\n\n" + render(runs))
-    publish_json(runs)
+    if "--json-only" in sys.argv:
+        import argparse
+        parser = argparse.ArgumentParser(description="Publish retained JSON inputs; no Markdown/raw-record replay")
+        parser.add_argument("--json-only", action="store_true")
+        parser.add_argument("--output", type=Path)
+        parser.add_argument("runs", type=Path, nargs=2)
+        args = parser.parse_args()
+        print(publish_json(args.runs, args.output))
+    else:
+        runs = [ROOT / "results/runs" / name for name in sys.argv[1:]]
+        if len(runs) != 2:
+            raise SystemExit("usage: write_results.py ONE_CPU_RUN FOUR_CPU_RUN")
+        path = ROOT / "README.md"
+        marker = "<!-- measured-results -->"
+        text = path.read_text().split(marker)[0]
+        rendered = render(runs)
+        published = publish_json(runs)
+        path.write_text(text + marker + "\n\n" + rendered)
+        print(published)
