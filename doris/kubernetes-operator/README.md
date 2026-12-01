@@ -207,3 +207,39 @@ publication, linked outputs, counter resets, exact mean rounding, native units,
 missing I/O, damaged records, bounds and source/input identity. A failed recovery
 receipt blocks publication even under optimized Python. No live or performance
 trials ran.
+
+## Saved report curation
+
+`make report` builds the source-bound C++ `resource-report` and atomically
+publishes the current report under ignored `.build/operator-report.json`.
+The historical `reports/INITIAL_RESULTS.json` remains unchanged. Run
+`make check-report-curation` for the new offline admission controls; existing
+resource, topology and recovery checks remain separate targets.
+
+The native curator selects the latest native/config and recovery captures by
+mtime, as the previous publisher did, and refuses an equal maximum mtime tie. It
+keeps every completed verification
+receipt. Repeated revision/index checks are legitimate; repeated Job names/UIDs
+are rejected. Each body result must agree with its Job revision/replica selectors,
+complete million-row count, expected amount sum and zero missing/wrong counts.
+Both revisions still require all three fixed replica indexes. Failed latest
+recovery receipts block publication without falling back to an earlier success.
+
+Topology uses the existing native topology validator and the selected capture's
+actual Pod/worker/PVC inventory. Native addresses must match those Pods' IPs or
+exact StatefulSet FQDNs, and FE cluster IDs must agree. This rejects stale/foreign
+ring observations; it does not prove real-time cluster state after capture.
+Retained filenames/mtime and Pod addresses do not establish uninterrupted lineage
+through a recreated namespace. Report curation does not authorize cleanup.
+Existing native storage/cgroup and kubelet lifetime reducers remain authoritative;
+Python retains its exact float-rational `statistics.mean` and durable publication.
+Inputs, candidate inventories and the checker are bound across collection; linked,
+changed and ambiguous evidence is refused. No live API or cleanup operation runs.
+
+Original/native replay matched all report fields and numeric types/float bits:
+12 genuine body Jobs, two recovery receipts and five resource histories with
+36 actor windows. All 134 frozen raw/provenance hashes and the checked-in report
+remain unchanged, including failed setup evidence. Only the report-generation
+timestamp is projected to the original value for exact replay. Fresh workloads,
+benchmarks, power-loss/continuous-write recovery and production qualification
+remain unrun.

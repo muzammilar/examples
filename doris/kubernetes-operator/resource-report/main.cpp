@@ -1,5 +1,6 @@
 // Offline reduction of the operator example's captured kubelet and cgroup
 // evidence.
+#include "curation.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -318,6 +319,36 @@ json native(const fs::path &root, const fs::path &directory) {
   return {{"storage", storage}, {"cgroups", cgroups}};
 }
 } // namespace
+namespace operator_evidence {
+nlohmann::json json_text(std::string_view text) { return parse(text); }
+std::string text_file(const fs::path &path) {
+  try {
+    const auto raw = read(path);
+    std::string text;
+    text.reserve(raw.size());
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+      if (raw[i] == '\r') {
+        text += '\n';
+        if (i + 1 < raw.size() && raw[i + 1] == '\n')
+          ++i;
+      } else
+        text += raw[i];
+    }
+    return text;
+  } catch (const std::exception &error) {
+    throw std::runtime_error(path.string() + ": " + error.what());
+  }
+}
+nlohmann::json json_file(const fs::path &path) {
+  return parse(text_file(path));
+}
+nlohmann::json native_resources(const fs::path &root, const fs::path &path) {
+  return native(root, path);
+}
+nlohmann::json resource_history(const fs::path &root, const fs::path &path) {
+  return history(root, path);
+}
+} // namespace operator_evidence
 nlohmann::json verify_topology(const nlohmann::json &request);
 nlohmann::json verify_recovery(const nlohmann::json &request);
 
@@ -325,8 +356,13 @@ int main(int argc, char **argv) {
   try {
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256")
       std::cout << DORIS_OPERATOR_RESOURCE_SOURCE_SHA256 << '\n';
-    else if (argc == 2 && (std::string_view(argv[1]) == "topology" ||
-                           std::string_view(argv[1]) == "recovery")) {
+    else if (argc == 4 && std::string_view(argv[1]) == "curate") {
+      const auto root = fs::path(argv[2]);
+      unlinked(root);
+      need(fs::canonical(root) == root, "Expected physical operator checkout");
+      std::cout << operator_evidence::curate(root, argv[3]).dump(2) << '\n';
+    } else if (argc == 2 && (std::string_view(argv[1]) == "topology" ||
+                             std::string_view(argv[1]) == "recovery")) {
       constexpr std::size_t limit = 2 * 1024 * 1024;
       std::string frame(limit + 1, '\0');
       std::cin.read(frame.data(), static_cast<std::streamsize>(frame.size()));
@@ -341,7 +377,7 @@ int main(int argc, char **argv) {
       std::cout << value.dump() << '\n';
     } else {
       need(argc == 4, "Usage: doris-operator-resources history|native ROOT "
-                      "PATH | topology | recovery");
+                      "PATH | topology | recovery | curate ROOT TESTED_AT");
       const auto root = fs::absolute(argv[2]), path = fs::absolute(argv[3]);
       json result;
       if (std::string_view(argv[1]) == "history")

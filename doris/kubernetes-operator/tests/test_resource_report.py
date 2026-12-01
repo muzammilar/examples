@@ -252,7 +252,17 @@ class ReportPublication(unittest.TestCase):
             directory = results / f"{mode}-recovery-control"
             directory.mkdir()
             (directory / "result.json").write_text(json.dumps({"passed": passed}))
-        with self.assertRaisesRegex(RuntimeError, "backend recovery receipt did not pass"):
+        for name in (
+            "results/docker-environment.json",
+            "config/upstream.json",
+            ".build/source-inventory.json",
+        ):
+            path = self.root / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text("{}")
+        with self.assertRaisesRegex(
+            RuntimeError, "backend recovery receipt did not pass"
+        ):
             self.publisher.main()
         self.assertFalse((self.root / ".build/operator-report.json").exists())
 

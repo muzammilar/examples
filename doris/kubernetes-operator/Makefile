@@ -101,3 +101,7 @@ check-topology: build-resource-report
 	PYTHONPATH=scripts $(PYTHON) -m unittest discover -s tests -p test_topology.py
 check-recovery: build-resource-report
 	PYTHONPATH=scripts $(PYTHON) -m unittest discover -s tests -p test_recovery.py
+
+.PHONY: check-report-curation
+check-report-curation: build-resource-report
+	PYTHONPATH=scripts:tests $(PYTHON) -m unittest discover -s tests -p test_report_curation.py

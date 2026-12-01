@@ -10,7 +10,14 @@ import subprocess
 ROOT = Path(__file__).absolute().parents[1]
 SOURCE = ROOT / "resource-report"
 BINARY = ROOT / ".build/resource-report/doris-operator-resources"
-INPUTS = ("CMakeLists.txt", "main.cpp", "topology.cpp", "recovery.cpp")
+INPUTS = (
+    "CMakeLists.txt",
+    "main.cpp",
+    "topology.cpp",
+    "recovery.cpp",
+    "curation.cpp",
+    "curation.hpp",
+)
 
 
 def regular(path):
@@ -71,6 +78,58 @@ class ResourceEvidence:
                 "Stale resource reporter; run make build-resource-report"
             )
 
+    def curate(self, tested_at, root=ROOT):
+        def snapshot():
+            paths = [
+                root / "config/upstream.json",
+                root / ".build/source-inventory.json",
+                root / "results/docker-environment.json",
+            ]
+            for path in (root / "results").iterdir():
+                if path.name.startswith(
+                    ("native-", "verify-", "backend-recovery-", "operator-recovery-")
+                ):
+                    if path.is_symlink():
+                        raise RuntimeError("Linked report candidate")
+                    paths.extend(path.iterdir() if path.is_dir() else [path])
+                elif path.name.startswith("resources-") and path.name.endswith(
+                    ".jsonl"
+                ):
+                    paths.append(path)
+            return {
+                str(p): (regular(p), digest(p))
+                for p in paths
+                if p.is_file() or p.is_symlink()
+            }
+
+        if identity() != self.pin:
+            raise RuntimeError("Resource reporter changed before curation")
+        before = snapshot()
+        result = subprocess.run(
+            [BINARY, "curate", root, tested_at],
+            env={},
+            text=True,
+            capture_output=True,
+            timeout=120,
+        )
+        if identity() != self.pin or snapshot() != before:
+            raise RuntimeError("Report evidence or reporter changed during curation")
+        if result.returncode:
+            raise RuntimeError(result.stderr.strip() or "Native report curation failed")
+        report = json.loads(result.stdout)
+        for history in report["resource_histories"]:
+            self.finish_history(history)
+        return report
+
+    @staticmethod
+    def finish_history(value):
+        for actor in value["actors"]:
+            rates = actor.pop("cpu_interval_rates")
+            # Preserve statistics.mean's exact float-rational rounding.
+            actor["sampled_cpu_mean_pct_one_core"] = (
+                statistics.mean(rates) if rates else None
+            )
+
     def topology(self, request):
         return self.verify("topology", request)
 
@@ -116,10 +175,5 @@ class ResourceEvidence:
             raise RuntimeError("Resource evidence or reporter changed during reduction")
         value = json.loads(result.stdout)
         if mode == "history":
-            for actor in value["actors"]:
-                rates = actor.pop("cpu_interval_rates")
-                # statistics.mean uses exact float ratios; preserve its final rounding.
-                actor["sampled_cpu_mean_pct_one_core"] = (
-                    statistics.mean(rates) if rates else None
-                )
+            self.finish_history(value)
         return value
