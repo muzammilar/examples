@@ -404,6 +404,21 @@ All 12 saved diagnostics matched the original state with 14 input hashes
 unchanged. The case still records 574,474 ACKs and 10,427 duplicate logical
 records and remains failed. A fresh kind replay and teardown remain unrun.
 
+### Teardown archive checks
+
+`make kind-down` checks the owned image IDs and references and inventories
+the witness and production evidence before deleting kind. It checks the moved
+tree against the original inventory before publishing checksums. A linked
+destination, missing receipt or changed archive blocks publication. Both
+teardown commands also require the same regular, unlinked private kubeconfig
+before inspecting the cluster and before deleting its resources.
+
+Offline replay matched **1,505 of 1,535** archived file hashes and the two
+recorded workload image IDs. **30** producer/reader gzip journals are absent
+from the retained archive, which prevents a complete archive recheck. The
+original checksum manifest and four failure records stayed unchanged. Image
+inspections and runtime absence checks were projected for the tests.
+
 ### Native process and progress admission
 
 The source-bound C++ checker verifies the selected running CRI process, an

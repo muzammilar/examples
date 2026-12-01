@@ -50,7 +50,7 @@ images: check-order-history-report build-images
 	$(CLUSTER) assert-owned
 	kind load docker-image --name $(CLUSTER_NAME) --nodes $(CLUSTER_NAME)-control-plane $(PRODUCER_IMAGE) $(CONSUMER_IMAGE)
 check-controls: check-order-history-report
-	python3 -m unittest test_controls test_job test_owner
+	python3 -m unittest test_controls test_job test_owner test_retirement
 test: check-controls images
 	$(CONTROL) correctness
 demo: test

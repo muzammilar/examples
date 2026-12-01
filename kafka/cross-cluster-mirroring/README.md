@@ -98,6 +98,8 @@ inventories all active history before removing images or the cluster. It checks
 the moved files and directories again before publishing the manifest. Linked or
 special files refuse cleanup. If the archive comparison fails, keep both the
 active and moved evidence and the owner receipt for inspection.
+`make kind-down` checks the private kubeconfig before runtime contact and again
+before passing its explicit path to kind.
 
 For a failed setup that stopped before starting any workloads, run `CASE_ID=<case>
 python3 scripts/replication_control.py seal-empty-setup` after building the host

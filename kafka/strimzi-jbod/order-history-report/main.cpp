@@ -12,7 +12,7 @@ int main(int argc, char **argv) {
         orders::process_source_sha256() != ORDER_REPORT_SOURCE_SHA256 ||
         orders::job_source_sha256() != ORDER_REPORT_SOURCE_SHA256 ||
         orders::mirror_process_source_sha256() != ORDER_REPORT_SOURCE_SHA256 ||
-        orders::mirror_archive_source_sha256() != ORDER_REPORT_SOURCE_SHA256)
+        orders::archive_source_sha256() != ORDER_REPORT_SOURCE_SHA256)
       throw std::runtime_error("reporter library source identity differs");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
       if (!(std::cout << ORDER_REPORT_SOURCE_SHA256 << '\n' << std::flush))
@@ -91,10 +91,16 @@ int main(int argc, char **argv) {
                                         request.at("topic").get<std::string>());
       else if (mode == "mirror-recovery-receipt")
         result = orders::mirror_recovery_receipt(request);
-      else if (mode == "mirror-witness-digest")
+      else if (mode == "sealed-file-digest")
         result = orders::sealed_file_sha256(request.at("path").get<std::string>());
       else if (mode == "mirror-archive")
         result = orders::mirror_archive(request);
+      else if (mode == "jbod-retirement-archive")
+        result = orders::jbod_archive(request);
+      else if (mode == "jbod-retirement-images")
+        result = orders::jbod_image_plan(request);
+      else if (mode == "jbod-retirement-image")
+        result = orders::jbod_image_custody(request);
       else if (mode == "jbod-diagnostic-state")
         result = orders::jbod_diagnostic_state(
             request.at("proof"), request.at("run_id").get<std::string>());

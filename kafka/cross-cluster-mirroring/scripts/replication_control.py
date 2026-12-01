@@ -166,7 +166,7 @@ def owned_file(path):
 
 def witness_digest(path):
     try:
-        return native_topology("mirror-witness-digest", path=str(owned_file(path)))
+        return native_topology("sealed-file-digest", path=str(owned_file(path)))
     except ValueError as error:
         raise RuntimeError(str(error)) from error
 

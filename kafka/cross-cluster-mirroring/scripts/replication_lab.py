@@ -689,9 +689,14 @@ def archive_plan(root, *, owner=None, expected_sha):
 
 def archive_data(receipt, plan, *, expected_sha):
     archive = DATA / "archives" / receipt["owner"]
+    if archive.parent.resolve() != archive.parent:
+        raise RuntimeError("archive destination became linked; preserve evidence")
     archive.mkdir(parents=True, exist_ok=False)
     for name in plan["entries"]:
-        (DATA / name).rename(archive / name)
+        source = DATA / name
+        if source.is_symlink():
+            raise RuntimeError("archive input became linked; preserve evidence")
+        source.rename(archive / name)
     if (
         archive_plan(archive, expected_sha=expected_sha) != plan
         or {path.name for path in DATA.iterdir()} - {"archives", "cleanups"}
@@ -703,6 +708,16 @@ def archive_data(receipt, plan, *, expected_sha):
 
 def kind_down():
     _, reporter_sha = require_reporter()
+
+    def config_digest():
+        try:
+            return native_topology(
+                "sealed-file-digest", expected_sha=reporter_sha, path=str(CONFIG)
+            )
+        except ValueError as error:
+            raise RuntimeError(str(error)) from error
+
+    config = config_digest()
     receipt = owner()
     namespaces = kube("get", "namespace", "-o", "json")["items"]
     if any(row["metadata"]["name"] == "kafka" for row in namespaces):
@@ -726,7 +741,12 @@ def kind_down():
             call(["docker", "image", "rm", tag])
             del remaining[tag]
             save(inventory, remaining, replace=True)
-    call(["kind", "delete", "cluster", "--name", CLUSTER], timeout=180)
+    if config_digest() != config:
+        raise RuntimeError("private kubeconfig changed before kind deletion")
+    call(
+        ["kind", "delete", "cluster", "--name", CLUSTER, "--kubeconfig", str(CONFIG)],
+        timeout=180,
+    )
     if CLUSTER in call(["kind", "get", "clusters"]).splitlines():
         raise RuntimeError("kind cluster still exists")
     archive = archive_data(receipt, plan, expected_sha=reporter_sha)

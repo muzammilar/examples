@@ -853,7 +853,37 @@ class Experiment:
                 )
 
 
+def check_retirement_image(image, expected_id, reporter_sha):
+    inspections = json.loads(lab.call(["docker", "image", "inspect", image]))
+    references = lab.call(
+        [
+            "docker",
+            "ps",
+            "-a",
+            "--filter",
+            "ancestor=" + image,
+            "--format",
+            "{{.ID}}",
+        ]
+    ).split()
+    lab.owner_decision(
+        "jbod-retirement-image",
+        expected_sha=reporter_sha,
+        id=expected_id,
+        rows=inspections,
+        references=references,
+    )
+
+
 def teardown(action):
+    _, reporter_sha = report.require_reporter()
+
+    def config_digest():
+        return lab.owner_decision(
+            "sealed-file-digest", expected_sha=reporter_sha, path=str(lab.CONFIG)
+        )
+
+    config = config_digest()
     ownership = lab.owner()
     if action == "down":
         cases = list(lab.WITNESS.glob("*/case.json"))
@@ -883,6 +913,8 @@ def teardown(action):
         namespace = lab.json_kube("get", "namespace", lab.NAMESPACE, "-o", "json")
         if namespace["metadata"].get("labels", {}).get(lab.LABEL) != ownership["owner"]:
             raise RuntimeError("namespace ownership differs")
+        if config_digest() != config:
+            raise RuntimeError("private kubeconfig changed before teardown")
         lab.call(
             lab.KUBE
             + [
@@ -952,7 +984,17 @@ def teardown(action):
             },
         )
         return
-    receipt = json.loads((lab.STATE / "down.json").read_text())
+    plan = lab.owner_decision(
+        "jbod-retirement-archive",
+        expected_sha=reporter_sha,
+        root=str(lab.STATE),
+        owner=ownership["owner"],
+        archived=False,
+    )
+    down_receipt = (lab.STATE / "down.json").read_bytes()
+    if hashlib.sha256(down_receipt).hexdigest() != plan["sha256"]["down.json"]:
+        raise RuntimeError("down receipt changed after archive admission")
+    receipt = json.loads(down_receipt)
     if receipt["owner"] != ownership["owner"]:
         raise RuntimeError("down receipt belongs to another lab")
     if lab.call(
@@ -960,6 +1002,18 @@ def teardown(action):
         + ["get", "namespace", lab.NAMESPACE, "--ignore-not-found", "-o", "name"]
     ).strip():
         raise RuntimeError("example namespace still exists; run down first")
+    image_receipt = (lab.STATE / "build-images.json").read_bytes()
+    if hashlib.sha256(image_receipt).hexdigest() != plan["sha256"]["build-images.json"]:
+        raise RuntimeError("image receipt changed after archive admission")
+    images = lab.owner_decision(
+        "jbod-retirement-images",
+        expected_sha=reporter_sha,
+        images=json.loads(image_receipt)["images"],
+    )
+    for image, expected_id in images.items():
+        check_retirement_image(image, expected_id, reporter_sha)
+    if config_digest() != config:
+        raise RuntimeError("private kubeconfig changed before kind deletion")
     lab.call(
         [
             "kind",
@@ -977,58 +1031,25 @@ def teardown(action):
     ).splitlines()
     if any(node in remaining for node in ownership["nodes"].values()):
         raise RuntimeError("kind node containers remain")
-    for role, info in json.loads((lab.STATE / "build-images.json").read_text())[
-        "images"
-    ].items():
-        image = "kafka-strimzi-" + role + ":dev"
-        value = json.loads(lab.call(["docker", "image", "inspect", image]))[0]
-        if (
-            value["Id"] != info["id"]
-            or value["Config"].get("Labels", {}).get("lab.example.system")
-            != lab.CLUSTER
-        ):
-            raise RuntimeError("workload image ownership changed")
-        if lab.call(
-            [
-                "docker",
-                "ps",
-                "-a",
-                "--filter",
-                "ancestor=" + image,
-                "--format",
-                "{{.ID}}",
-            ]
-        ).strip():
-            raise RuntimeError("workload image remains in use")
+    for image, expected_id in images.items():
+        check_retirement_image(image, expected_id, reporter_sha)
         lab.call(["docker", "image", "rm", image])
     archive = lab.STATE / "archives" / ownership["owner"]
+    if archive.parent.resolve() != archive.parent:
+        raise RuntimeError("archive destination became linked; preserve evidence")
     archive.mkdir(parents=True, exist_ok=False)
-    for path in [
-        lab.WITNESS,
-        lab.RESULTS,
-        lab.STATE / "owner.json",
-        lab.STATE / "creation-intent.json",
-        lab.STATE / "down.json",
-        lab.STATE / "build-images.json",
-    ]:
-        path.rename(archive / path.name)
-    extras = [
-        lab.STATE / name
-        for name in [
-            "benchmark-platform.json",
-            "clock-offset-probe.json",
-            "core-production-numbers.json",
-            "benchmark-numbers.json",
-            "foreign-volumes-before-cleanup.json",
-            "retained-setup-before.json",
-            "retained-setup-after.json",
-        ]
-    ]
-    extras += sorted(lab.STATE.glob("build-*.log"))
-    extras += sorted(lab.STATE.glob("build-images-*.json"))
-    for path in extras:
-        if path.exists():
-            path.rename(archive / path.name)
+    for name in plan["entries"]:
+        source = lab.STATE / name
+        if source.is_symlink():
+            raise RuntimeError("archive input became linked; preserve evidence")
+        source.rename(archive / name)
+    if lab.owner_decision(
+        "jbod-retirement-archive",
+        expected_sha=reporter_sha,
+        root=str(archive),
+        archived=True,
+    ) != plan:
+        raise RuntimeError("archive evidence changed before publishing cleanup")
     if lab.CONFIG.exists():
         lab.CONFIG.unlink()
     generated = lab.STATE / "kind-config.yaml"
@@ -1044,18 +1065,14 @@ def teardown(action):
         },
     )
 
-    checksums = {}
-    for path in sorted(archive.rglob("*")):
-        if path.is_file():
-            with path.open("rb") as stream:
-                checksums[str(path.relative_to(archive))] = hashlib.file_digest(
-                    stream, "sha256"
-                ).hexdigest()
+    checksums = plan["sha256"] | {
+        "cleanup.json": report.native_topology(
+            "sealed-file-digest",
+            expected_sha=reporter_sha,
+            path=str(archive / "cleanup.json"),
+        )
+    }
     lab.save(archive / "checksums.json", checksums)
-    for name, digest in checksums.items():
-        with (archive / name).open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
-                raise RuntimeError("archived evidence hash differs: " + name)
     print(
         "Archived and hash-verified " + str(len(checksums)) + " files: " + str(archive),
         flush=True,

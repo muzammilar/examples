@@ -394,8 +394,11 @@ class CleanupTests(unittest.TestCase):
             witness = root / "outside"
             witness.write_text("preserved")
             (evidence / "journal").symlink_to(witness)
+            config = root / "kubeconfig"
+            config.write_text("private configuration")
             with (
                 patch.object(lab, "DATA", data),
+                patch.object(lab, "CONFIG", config),
                 patch.object(lab, "owner", return_value={"owner": "a" * 32}),
                 patch.object(lab, "kube", return_value={"items": []}),
                 patch.object(lab, "call") as command,
@@ -405,6 +408,24 @@ class CleanupTests(unittest.TestCase):
             command.assert_not_called()
             self.assertFalse((data / "archives").exists())
             self.assertEqual(witness.read_text(), "preserved")
+
+    def test_linked_private_kubeconfig_refuses_before_runtime_contact(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            sentinel = root / "foreign-kubeconfig"
+            sentinel.write_text("preserved")
+            config = root / "kubeconfig"
+            config.symlink_to(sentinel)
+            with (
+                patch.object(lab, "CONFIG", config),
+                patch.object(lab, "owner") as owned,
+                patch.object(lab, "call") as command,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "linked history evidence"):
+                    lab.kind_down()
+            owned.assert_not_called()
+            command.assert_not_called()
+            self.assertEqual(sentinel.read_text(), "preserved")
 
     def test_changed_archive_does_not_publish_manifest(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -421,6 +442,23 @@ class CleanupTests(unittest.TestCase):
             archive = data / "archives" / receipt["owner"]
             self.assertEqual((archive / "journal").read_text(), "changed")
             self.assertFalse((archive / "manifest.json").exists())
+
+    def test_archive_refuses_destination_redirected_after_preflight(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            data = Path(temporary).resolve()
+            witness = data / "journal"
+            witness.write_text("preserved")
+            receipt = {"owner": "b" * 32}
+            _, pin = lab.require_reporter()
+            plan = lab.archive_plan(data, owner=receipt["owner"], expected_sha=pin)
+            outside = data / "redirected"
+            outside.mkdir()
+            (data / "archives").symlink_to(outside, target_is_directory=True)
+            with patch.object(lab, "DATA", data):
+                with self.assertRaisesRegex(RuntimeError, "destination became linked"):
+                    lab.archive_data(receipt, plan, expected_sha=pin)
+            self.assertEqual(witness.read_text(), "preserved")
+            self.assertEqual(list(outside.iterdir()), [])
 
 
 class MountOwnershipTests(unittest.TestCase):
