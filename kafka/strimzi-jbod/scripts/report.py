@@ -1,10 +1,8 @@
 """Bounded-memory complete live-delivery reconciliation and phase histograms."""
 
-from collections import Counter
 import gzip
 import hashlib
 import json
-import math
 import os
 from pathlib import Path
 import subprocess
@@ -20,47 +18,6 @@ def events(path):
     with gzip.open(path, "rt") as stream:
         for line in stream:
             yield json.loads(line)
-
-
-class Histogram:
-    def __init__(self):
-        self.bins = Counter()
-        self.count = 0
-        self.first = None
-        self.last = None
-        self.longest_gap = 0
-
-    def add(self, seconds, timestamp):
-        if not math.isfinite(seconds) or seconds < 0:
-            raise ValueError("invalid measured latency")
-        self.bins[math.ceil(seconds * 1_000_000)] += 1
-        self.count += 1
-        if self.first is None:
-            self.first = timestamp
-        if self.last is not None:
-            self.longest_gap = max(self.longest_gap, timestamp - self.last)
-        self.last = timestamp
-
-    def summary(self, duration):
-        ordered = sorted(self.bins.items())
-
-        def percentile(fraction):
-            threshold = math.ceil(self.count * fraction)
-            accumulated = 0
-            for bucket, count in ordered:
-                accumulated += count
-                if accumulated >= threshold:
-                    return bucket / 1000
-            return None
-
-        return {
-            "count": self.count,
-            "rate_per_second": self.count / duration if duration else None,
-            "p50_ms": percentile(0.5),
-            "p99_ms": percentile(0.99),
-            "longest_completion_gap_seconds": self.longest_gap,
-            "latency_resolution_microseconds": 1,
-        }
 
 
 def source_hashes():
