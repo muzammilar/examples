@@ -81,3 +81,39 @@ recovery cases and earlier failed reports stay as recorded.
 Host controller wall time includes the verifier. Parent-process CPU and memory
 counters exclude the verifier subprocess, so those values have a narrower
 scope than before this port. No fresh performance trial ran.
+
+## Persisted body reconciliation
+
+The existing `journal-report` executable also verifies the complete persisted
+trade export for journal, restore, tail/corruption and DuckDB recovery callers.
+`live_journal.reconcile` delegates to `--reconcile-bodies SEED EXPORT` with the
+complete typed witness on stdin. Normal test targets build the checker before
+mutation; direct controllers preflight its compiled source receipt first.
+`report-duckdb-recovery` builds both native helpers before reading the selected
+saved result. The body verifier runs on the host.
+
+This is the native exporters' fixed six signed-BIGINT schema
+`id,customer,symbol,day,qty,price`, with canonical decimal fields and unique,
+ascending seed IDs. The seed must match the beginning of the export exactly.
+Live IDs cannot overlap the seed. Each exported live body must match one unique
+preceding intent. Every write completion must be unique, and every ACK must be
+present. An applied intent without an ACK remains explicitly unacknowledged.
+The proof fields retain their prior meanings and integer types.
+
+Both files are regular, unlinked physical paths. The checker streams each
+opened descriptor's initial length, rejects changed inode/size/mtime/ctime, and
+hashes the exact export bytes from that same descriptor, including original line
+endings. The fixed row buffer admits six canonical BIGINT fields. The witness is
+limited to 64 MiB and 64 JSON levels. Memory scales with the witness, while both
+CSV files stream through fixed-size buffers. Each workflow records the admitted
+verifier source and executable hashes. A changed verifier refuses reconciliation.
+SQL, engine replay, customer readback, cleanup and server/fault proof stay in their
+existing controllers.
+
+The original and native checks matched six saved body proofs covering
+12,000,000 seed records and 14,096 ACKs, with 13 original raw input hashes
+unchanged. Offline replay used the original histories, including recorded faults.
+Existing published good
+and failed results remain unchanged. New negative controls reject malformed or
+misbound witnesses, missing ACK bodies, corrupt/duplicate/unknown rows, duplicate
+seed IDs, seed/live overlap, wrong schema, unsafe paths and oversized witnesses.

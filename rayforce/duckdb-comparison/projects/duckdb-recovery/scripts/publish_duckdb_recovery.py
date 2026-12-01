@@ -11,6 +11,7 @@ import stat
 import uuid
 
 import experiment as bench
+import write_journal_results as native_evidence
 import benchmark_report
 from live_journal import reconcile
 from journal_restore import fingerprint
@@ -89,6 +90,7 @@ def counters(text, elapsed):
 
 
 def publish(root):
+    body_pin = native_evidence.preflight()
     pin = benchmark_report.preflight()
     root = root.absolute()
     if (
@@ -114,7 +116,10 @@ def publish(root):
                 raise RuntimeError("fixture differs: " + name)
     events, history_sha = read_history(root / "history.jsonl")
     if reconcile(
-        bench.RESULTS / "data/trades.csv", root / "state/recovered.csv", events
+        bench.RESULTS / "data/trades.csv",
+        root / "state/recovered.csv",
+        events,
+        expected_pin=body_pin,
     ) != {key: value for key, value in result["proof"].items() if key != "customers"}:
         raise RuntimeError("replayed persisted witness proof differs")
     if (root / "state/customers.csv").read_bytes() != (
@@ -235,6 +240,7 @@ def publish(root):
         "publisher_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "activity_tool_source_sha256": pin[0],
         "activity_tool_binary_sha256": pin[1],
+        "publication_body_verifier": native_evidence.body_verifier(body_pin),
     }
     published = benchmark_report.publish_new(
         report, root / f"recovery-publication-{uuid.uuid4().hex}.json"

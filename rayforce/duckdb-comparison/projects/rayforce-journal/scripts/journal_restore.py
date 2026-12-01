@@ -15,6 +15,7 @@ import zlib
 
 import experiment as bench
 import ingestion
+import write_journal_results as native_evidence
 from journal import inspect_owned
 from live_journal import reconcile
 
@@ -78,6 +79,7 @@ def archive_compressibility(paths):
 
 
 def restore(source):
+    body_pin = native_evidence.preflight()
     host_started = time.monotonic_ns()
     host_before = resource.getrusage(resource.RUSAGE_SELF)
     source = source.resolve(strict=True)
@@ -239,7 +241,10 @@ def restore(source):
             for line in (source / "history.jsonl").read_text().splitlines()
         ]
         proof = reconcile(
-            bench.RESULTS / "data/trades.csv", state / "restored.csv", events
+            bench.RESULTS / "data/trades.csv",
+            state / "restored.csv",
+            events,
+            expected_pin=body_pin,
         )
         dimension = bench.RESULTS / "data/customers.csv"
         customers = ingestion.verify_export(
@@ -266,6 +271,7 @@ def restore(source):
                 metrics["cgroup"]["io.stat"], metrics["wall_ns"] / 1e9
             ),
             "archive_compressibility": compressed,
+            "body_verifier": native_evidence.body_verifier(body_pin),
             "source_sha256": {
                 str(p.relative_to(bench.ROOT)): hashlib.sha256(
                     p.read_bytes()

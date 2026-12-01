@@ -16,6 +16,7 @@ import uuid
 
 import experiment as bench
 import ingestion
+import write_journal_results as native_evidence
 from journal import NativeIPC, inspect_owned
 
 
@@ -51,53 +52,8 @@ class Witness:
         self.stream.close()
 
 
-def reconcile(seed, exported, events):
-    intents, completed, acknowledged = {}, set(), set()
-    for event in events:
-        if event["kind"] == "intent":
-            if event["id"] in intents:
-                raise RuntimeError("witness reused an operation ID")
-            intents[event["id"]] = event["row"]
-        elif event["kind"] == "write":
-            identity = event["id"]
-            if identity not in intents or identity in completed:
-                raise RuntimeError("write has no unique preceding intent")
-            completed.add(identity)
-            if event["status"] == "ok":
-                acknowledged.add(identity)
-    seen = set()
-    with seed.open() as expected, exported.open() as actual:
-        source, output = csv.reader(expected), csv.reader(actual)
-        if next(source) != next(output):
-            raise RuntimeError("export schema differs")
-        seed_rows = 0
-        for row in source:
-            if next(output, None) != row:
-                raise RuntimeError("seed body lost, duplicated or changed at " + row[0])
-            seed_rows += 1
-        for raw in output:
-            row = list(map(int, raw))
-            identity = row[0]
-            if identity in seen or intents.get(identity) != row:
-                raise RuntimeError(
-                    "unexpected, duplicate or corrupt live body: " + str(row)
-                )
-            seen.add(identity)
-    missing = acknowledged - seen
-    if missing:
-        raise RuntimeError("acknowledged bodies missing: " + str(sorted(missing)[:10]))
-    with exported.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    return {
-        "seed_rows_verified": seed_rows,
-        "intents": len(intents),
-        "acknowledged": len(acknowledged),
-        "live_rows_verified": len(seen),
-        "applied_unacknowledged_intents": len(seen - acknowledged),
-        "acknowledged_loss": 0,
-        "wrong_or_duplicate_bodies": 0,
-        "export_sha256": digest,
-    }
+def reconcile(seed, exported, events, *, expected_pin=None):
+    return native_evidence.reconcile(seed, exported, events, expected_pin=expected_pin)
 
 
 def summarize(events):
@@ -147,6 +103,7 @@ def recovery_observations(events):
 
 
 def run():
+    body_pin = native_evidence.preflight()
     started = time.monotonic_ns()
     host_before = resource.getrusage(resource.RUSAGE_SELF)
     scenario = os.environ.get("JOURNAL_SCENARIO", "process-crash")
@@ -219,11 +176,15 @@ def run():
                     )
                 ),
                 "host": list(os.uname()),
-                "cpu_model": bench.capture(
-                    ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], text=True
-                ).strip()
-                if os.uname().sysname == "Darwin"
-                else "See native host CPU inventory; not resolved by this controller",
+                "cpu_model": (
+                    bench.capture(
+                        ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"],
+                        text=True,
+                    ).strip()
+                    if os.uname().sysname == "Darwin"
+                    else "See native host CPU inventory; not resolved by this controller"
+                ),
+                "body_verifier": native_evidence.body_verifier(body_pin),
                 "source_sha256": {
                     str(p.relative_to(bench.ROOT)): hashlib.sha256(
                         p.read_bytes()
@@ -619,6 +580,7 @@ def run():
                 bench.RESULTS / "data/trades.csv",
                 state / "recovered.csv",
                 events,
+                expected_pin=body_pin,
             )
             dimension = bench.RESULTS / "data/customers.csv"
             proof["customers"] = ingestion.verify_export(

@@ -168,7 +168,7 @@ test-duckdb-recovery: check-controls
 
 DUCKDB_RECOVERY_RESULT ?=
 .PHONY: report-duckdb-recovery
-report-duckdb-recovery: build-benchmark-report
+report-duckdb-recovery: build-journal-report build-benchmark-report
 	@test -n "$(DUCKDB_RECOVERY_RESULT)" || { echo 'Set DUCKDB_RECOVERY_RESULT to an explicit duckdb-live result directory'; exit 1; }
 	python3 projects/duckdb-recovery/scripts/publish_duckdb_recovery.py "$(DUCKDB_RECOVERY_RESULT)"
 

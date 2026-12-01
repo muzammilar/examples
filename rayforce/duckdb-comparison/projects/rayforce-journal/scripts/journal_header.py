@@ -55,7 +55,7 @@ def compare_prefix_restore(good, truncated, expected_missing):
 
 
 def run(source):
-    native_evidence.preflight()
+    body_pin = native_evidence.preflight()
     started, cpu = time.monotonic_ns(), time.process_time_ns()
     source = source.resolve(strict=True)
     if not source.is_relative_to((bench.RESULTS / "journal-live").resolve()):
@@ -102,6 +102,7 @@ def run(source):
             "docker_info": json.loads(
                 bench.capture(["docker", "info", "--format", "{{json .}}"], text=True)
             ),
+            "body_verifier": native_evidence.body_verifier(body_pin),
             "source_sha256": {
                 str(p.relative_to(bench.ROOT)): hashlib.sha256(
                     p.read_bytes()
@@ -181,7 +182,10 @@ def run(source):
     ):
         raise RuntimeError("pristine backup failed native replay")
     proof = reconcile(
-        bench.RESULTS / "data/trades.csv", backup / "state/restored.csv", events
+        bench.RESULTS / "data/trades.csv",
+        backup / "state/restored.csv",
+        events,
+        expected_pin=body_pin,
     )
     dimension = bench.RESULTS / "data/customers.csv"
     customers = ingestion.verify_export(
@@ -210,8 +214,13 @@ def run(source):
         )
     try:
         reconcile(
-            bench.RESULTS / "data/trades.csv", unsafe / "state/restored.csv", events
+            bench.RESULTS / "data/trades.csv",
+            unsafe / "state/restored.csv",
+            events,
+            expected_pin=body_pin,
         )
+    except native_evidence.ReporterChanged:
+        raise
     except RuntimeError as error:
         oracle_error = str(error)
     else:

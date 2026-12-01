@@ -18,8 +18,13 @@ INPUTS = (
     "report.hpp",
     "evidence.hpp",
     "faults.cpp",
+    "bodies.cpp",
 )
 SOURCES = (Path(__file__), *(PROJECT / "journal-report" / name for name in INPUTS))
+
+
+class ReporterChanged(RuntimeError):
+    pass
 
 
 def digest(path):
@@ -45,8 +50,17 @@ def preflight():
     return before
 
 
-def run_native(*arguments, data=None, rejection=None):
-    before = preflight()
+def run_native(*arguments, data=None, rejection=None, expected_pin=None):
+    try:
+        before = preflight()
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        if expected_pin is not None:
+            raise ReporterChanged(
+                "Could not reverify the admitted journal reporter"
+            ) from error
+        raise
+    if expected_pin is not None and before != expected_pin:
+        raise ReporterChanged("Journal reporter changed since workflow admission")
     finished = subprocess.run(
         [BINARY, *map(str, arguments)],
         input=data,
@@ -55,8 +69,14 @@ def run_native(*arguments, data=None, rejection=None):
         env={},
         timeout=300,
     )
-    if identity() != before:
-        raise RuntimeError("Journal reporter changed during verification")
+    try:
+        unchanged = identity() == before
+    except (OSError, RuntimeError) as error:
+        raise ReporterChanged(
+            "Could not reverify the journal reporter after use"
+        ) from error
+    if not unchanged:
+        raise ReporterChanged("Journal reporter changed during verification")
     if finished.returncode and rejection:
         raise rejection(finished.stderr.decode(errors="replace").strip())
     finished.check_returncode()
@@ -75,6 +95,22 @@ def fault_plan(data, history):
         "--fault-plan", history.absolute(), data=data, rejection=ValueError
     )
     return result
+
+
+def reconcile(seed, exported, events, *, expected_pin=None):
+    result, _ = run_native(
+        "--reconcile-bodies",
+        seed.absolute(),
+        exported.absolute(),
+        data=json.dumps(events, allow_nan=False).encode("utf-8"),
+        rejection=RuntimeError,
+        expected_pin=expected_pin,
+    )
+    return result
+
+
+def body_verifier(pin):
+    return {"source_sha256": pin[0], "binary_sha256": pin[1]}
 
 
 def apply_edit(data, details):

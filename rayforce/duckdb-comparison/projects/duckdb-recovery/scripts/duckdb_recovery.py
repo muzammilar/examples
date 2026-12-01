@@ -13,6 +13,7 @@ import uuid
 
 import duckdb_live as lab
 import experiment as bench
+import write_journal_results as native_evidence
 import ingestion
 from journal import NativeIPC
 from journal_restore import archive_compressibility, fingerprint
@@ -41,6 +42,7 @@ def require_progress(events, phase):
 
 
 def run():
+    body_pin = native_evidence.preflight()
     lab.require_empty()
     fixture = bench.prepare()
     root = bench.RESULTS / "duckdb-live" / uuid.uuid4().hex
@@ -92,7 +94,10 @@ def run():
             "docker": json.loads(
                 bench.capture(["docker", "info", "--format", "{{json .}}"], text=True)
             ),
-            "sources": json.loads((bench.ROOT / "config/quack-sources.json").read_text()),
+            "sources": json.loads(
+                (bench.ROOT / "config/quack-sources.json").read_text()
+            ),
+            "body_verifier": native_evidence.body_verifier(body_pin),
             "source_sha256": {
                 name: hashlib.sha256((bench.ROOT / name).read_bytes()).hexdigest()
                 for name in tracked
@@ -415,7 +420,10 @@ def run():
             for line in (root / "history.jsonl").read_text().splitlines()
         ]
         proof = reconcile(
-            bench.RESULTS / "data/trades.csv", state / "recovered.csv", events
+            bench.RESULTS / "data/trades.csv",
+            state / "recovered.csv",
+            events,
+            expected_pin=body_pin,
         )
         dimension = bench.RESULTS / "data/customers.csv"
         proof["customers"] = ingestion.verify_export(

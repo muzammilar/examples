@@ -244,7 +244,7 @@ def native_job(root, validate_only=False, aof_mode=None):
 
 
 def run(source):
-    native_evidence.preflight()
+    body_pin = native_evidence.preflight()
     started, cpu = time.monotonic_ns(), time.process_time_ns()
     source = source.resolve(strict=True)
     if not source.is_relative_to((bench.RESULTS / "journal-live").resolve()):
@@ -275,6 +275,7 @@ def run(source):
             "docker_info": json.loads(
                 bench.capture(["docker", "info", "--format", "{{json .}}"], text=True)
             ),
+            "body_verifier": native_evidence.body_verifier(body_pin),
             "source_sha256": {
                 str(p.relative_to(bench.ROOT)): hashlib.sha256(
                     p.read_bytes()
@@ -358,7 +359,10 @@ def run(source):
         json.loads(line) for line in (source / "history.jsonl").read_text().splitlines()
     ]
     proof = reconcile(
-        bench.RESULTS / "data/trades.csv", repaired / "restored.csv", events
+        bench.RESULTS / "data/trades.csv",
+        repaired / "restored.csv",
+        events,
+        expected_pin=body_pin,
     )
     dimension = bench.RESULTS / "data/customers.csv"
     customers = ingestion.verify_export(
