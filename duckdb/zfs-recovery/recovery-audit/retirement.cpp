@@ -102,6 +102,63 @@ public:
   }
 };
 
+// Selection admits only local evidence paths. The caller must still replay
+// every returned obligation before a teardown; this is not a verification
+// receipt.
+fs::path selection_path(const fs::path &owner, const fs::path &requested) {
+  const auto path =
+      fs::absolute(requested.is_absolute() ? requested : owner / requested)
+          .lexically_normal();
+  const auto base = owner / "results";
+  require(path == base || within(path, base),
+          "registered results escape owned directory");
+  for (auto current = path;; current = current.parent_path()) {
+    require(!fs::is_symlink(fs::symlink_status(current)),
+            "linked fixture selection evidence: " + current.string());
+    if (current == current.root_path())
+      return path;
+  }
+}
+
+json selection_document(const Evidence &evidence, const fs::path &path,
+                        json &hashes) {
+  require(fs::file_size(evidence.file(path)) <= 4 * 1024 * 1024,
+          "oversized fixture selection metadata");
+  const auto before = evidence.digest(path);
+  const auto value = evidence.document(path, before);
+  require(evidence.digest(path) == before,
+          "fixture selection metadata changed");
+  hashes[evidence.relative(path)] = before;
+  return value;
+}
+
+std::set<fs::path> registration_bases(const Evidence &evidence,
+                                      const fs::path &owner,
+                                      const json &identity, json &hashes) {
+  std::set<fs::path> bases;
+  const auto results = selection_path(owner, "results");
+  if (!fs::exists(results))
+    return bases;
+  require(fs::is_directory(results), "owned results directory required");
+  for (const auto &entry : fs::directory_iterator(results)) {
+    const auto name = entry.path().filename().string();
+    if (!name.starts_with("fixture-registration-") || !name.ends_with(".json"))
+      continue;
+    const auto value = selection_document(evidence, entry.path(), hashes);
+    if (value.at("volumes") != identity)
+      continue;
+    const auto reference = value.at("results_base").get<std::string>();
+    require(!reference.empty() && reference.find('\0') == reference.npos,
+            "invalid registered results reference");
+    // Check lexical ancestry before normalization can erase a linked component.
+    const fs::path requested(reference);
+    for (const auto &part : requested)
+      require(part != "..", "registered results escape owned directory");
+    bases.insert(selection_path(owner, requested));
+  }
+  return bases;
+}
+
 bool live_id(std::string_view id) {
   return id.size() == 32 && id.find_first_not_of("0123456789abcdef") == id.npos;
 }
@@ -317,6 +374,102 @@ void verify_fences(const json &fences) {
   }
 }
 } // namespace
+
+json fixture_selection(const fs::path &requested_owner, const json &request) {
+  const auto owner = fs::absolute(requested_owner);
+  require(owner == owner.lexically_normal() && fs::canonical(owner) == owner,
+          "fixture selection requires physical owner");
+  const Evidence evidence(owner);
+  json hashes = json::object();
+  auto bases =
+      registration_bases(evidence, owner, request.at("volumes"), hashes);
+  json registered = json::array();
+  for (const auto &base : bases)
+    registered.push_back(base.string());
+  const auto mode = request.at("mode").get<std::string>();
+  if (mode == "registered-bases")
+    return {{"bases", registered}, {"evidence_sha256", hashes}};
+  require(mode == "teardown", "unknown fixture selection mode");
+  const auto reference = request.at("active_base").get<std::string>();
+  require(!reference.empty() && reference.find('\0') == reference.npos,
+          "owned results directory required");
+  for (const auto &part : fs::path(reference))
+    require(part != "..", "owned results directory required");
+  const auto active = selection_path(owner, reference);
+  json histories = json::array();
+  if (fs::exists(active)) {
+    require(fs::is_directory(active), "owned results directory required");
+    const std::set<std::string> prefixes{"disk",  "seed",     "live",
+                                         "fault", "promoted", "benchmark"};
+    for (const auto &entry : fs::directory_iterator(active)) {
+      const auto name = entry.path().filename().string();
+      if (name.ends_with(".jsonl") &&
+          prefixes.contains(name.substr(0, name.find('-')))) {
+        evidence.file(entry.path());
+        bases.insert(active);
+        histories.push_back(evidence.relative(entry.path()));
+      }
+    }
+  }
+  std::sort(histories.begin(), histories.end());
+  json obligations = json::array();
+  const auto archive = [&](const fs::path &base) {
+    const auto selected = latest_archive(evidence, base);
+    selection_document(evidence, selected / "result.json", hashes);
+    obligations.push_back({{"kind", "archive"}, {"path", selected.string()}});
+  };
+  for (const auto &base : bases) {
+    require(fs::is_directory(base),
+            "legacy ACK histories require a complete all-history export");
+    archive(base);
+  }
+  std::vector<fs::path> suites, live;
+  const auto results = selection_path(owner, "results");
+  if (fs::exists(results)) {
+    for (const auto &entry : fs::recursive_directory_iterator(results)) {
+      require(!entry.is_symlink(), "linked teardown selection evidence");
+      if (entry.path().filename() != "config.json")
+        continue;
+      if (entry.path().parent_path().filename().string().starts_with(
+              "full-suite-"))
+        suites.push_back(entry.path());
+      else if (entry.path().parent_path().parent_path().filename() == "live")
+        live.push_back(entry.path());
+    }
+  }
+  std::sort(suites.begin(), suites.end());
+  std::sort(live.begin(), live.end());
+  for (const auto &config : suites) {
+    selection_document(evidence, config, hashes);
+    const auto suite = config.parent_path();
+    const auto present = [&](const char *name) {
+      const auto path = suite / name;
+      if (!fs::exists(fs::symlink_status(path)))
+        return false;
+      selection_document(evidence, path, hashes);
+      return true;
+    };
+    const bool complete = present("result.json");
+    const bool failed = present("failure.json");
+    const bool finalization_failed = present("finalization-failure.json");
+    if (!complete || failed || finalization_failed) {
+      require(present("retirement.json"),
+              "incomplete full suite must preserve native state");
+      obligations.push_back({{"kind", "retirement"}, {"path", suite.string()}});
+    } else {
+      archive(suite.parent_path());
+    }
+  }
+  for (const auto &config : live) {
+    selection_document(evidence, config, hashes);
+    obligations.push_back(
+        {{"kind", "live"}, {"path", config.parent_path().string()}});
+  }
+  return {{"bases", registered},
+          {"obligations", obligations},
+          {"active_histories", histories},
+          {"evidence_sha256", hashes}};
+}
 
 json prepare_retirement(const fs::path &owner, const fs::path &requested) {
   const Evidence evidence(owner);
@@ -559,12 +712,17 @@ json live_publication(const fs::path &owner, const fs::path &requested,
         {"after_reopen_actors_live", dataset_storage(recovered)},
         {"after_actors_stopped", dataset_storage(settled)}}},
       {"scope",
-       run_size + " retained-disk QEMU/TCG crash observation; not "
-       "native capacity, independent-host durability or HA. Standby inactive. "
-       "Failed setup and all raw histories remain preserved. Successful/error "
-       "latencies separate; p99 from small phase counts is near a maximum, not "
-       "an established production tail. Cold-cache, physical disk loss, "
-       "partitions, pressure, repeated recovery-performance comparisons and "
-       "remaining deployment matrices are unrun."}};
+       run_size +
+           " retained-disk QEMU/TCG crash observation; not "
+           "native capacity, independent-host durability or HA. Standby "
+           "inactive. "
+           "Failed setup and all raw histories remain preserved. "
+           "Successful/error "
+           "latencies separate; p99 from small phase counts is near a maximum, "
+           "not "
+           "an established production tail. Cold-cache, physical disk loss, "
+           "partitions, pressure, repeated recovery-performance comparisons "
+           "and "
+           "remaining deployment matrices are unrun."}};
 }
 } // namespace ducklab

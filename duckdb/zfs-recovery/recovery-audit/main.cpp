@@ -35,7 +35,8 @@ int main(int argc, char **argv) {
     const bool publication = action == "live-publication" && argc == 4;
     const bool suite =
         (action == "suite-completion" || action == "suite-replay") && argc == 4;
-    if (live_reconcile || publication || suite ||
+    const bool selection = action == "fixture-selection" && argc == 3;
+    if (selection || live_reconcile || publication || suite ||
         (argc == 2 &&
          (action == "resource-summary" || action == "availability" ||
           action == "runtime-admission"))) {
@@ -50,7 +51,9 @@ int main(int argc, char **argv) {
       if (!std::cin.eof() || std::cin.bad() || body.find('\0') != body.npos)
         throw std::runtime_error("audit input read failed");
       const auto request = ducklab::json::parse(body);
-      if (live_reconcile)
+      if (selection)
+        result = ducklab::fixture_selection(argv[2], request);
+      else if (live_reconcile)
         result = action == "reconcile-request"
                      ? ducklab::reconcile(argv[2], argv[3], request)
                      : ducklab::reconcile_legacy(argv[2], argv[3], request);
@@ -92,12 +95,14 @@ int main(int argc, char **argv) {
           "prepare-retirement OWNER SUITE | validate-retirement OWNER SUITE | "
           "verify-live-case OWNER CASE | "
           "live-publication OWNER CASE < OBJECT | "
-          "suite-completion OWNER SUITE < OBJECT | suite-replay OWNER SUITE < OBJECT | "
+          "suite-completion OWNER SUITE < OBJECT | suite-replay OWNER SUITE < "
+          "OBJECT | "
           "reconcile-request CSV HISTORY < CONFIG | legacy-request CSV HISTORY "
           "< OPTIONS | "
           "phase-summary HISTORY NOW_NS | replica-witnesses HISTORY ROWS | "
           "resource-summary < ARRAY | availability < OBJECT | "
-          "runtime-admission < OBJECT | source-sha256");
+          "runtime-admission < OBJECT | fixture-selection OWNER < OBJECT | "
+          "source-sha256");
     const auto output = result.dump(2);
     if ((live_reconcile || action == "phase-summary") &&
         output.size() >= 4 * 1024 * 1024)

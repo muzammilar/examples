@@ -596,16 +596,12 @@ def fixture_identity():
 
 
 def registered_bases(identity):
-    bases = set()
-    for path in (ROOT / "results").glob("fixture-registration-*.json"):
-        value = json.loads(path.read_text())
-        if value["volumes"] != identity:
-            continue
-        base = (ROOT / value["results_base"]).resolve()
-        if not base.is_relative_to(ROOT / "results"):
-            raise RuntimeError("registered results escape owned directory")
-        bases.add(base)
-    return bases
+    value = reduce_audit(
+        "fixture-selection",
+        {"mode": "registered-bases", "volumes": identity},
+        paths=(ROOT,),
+    )
+    return {Path(path) for path in value["bases"]}
 
 
 def register_fixture():
@@ -741,43 +737,21 @@ def teardown_guard():
             and container["State"]["Running"]
         ):
             raise RuntimeError("stop active controllers before deleting lab state")
-    active_base = (ROOT / os.environ.get("RESULTS_DIR", "results/manual")).resolve()
-    if not active_base.is_relative_to(ROOT / "results"):
-        raise RuntimeError("owned results directory required")
-    legacy_bases = registered_bases(fixture_identity())
-    if any(
-        path.name.split("-")[0]
-        in {"disk", "seed", "live", "fault", "promoted", "benchmark"}
-        for path in active_base.glob("*.jsonl")
-    ):
-        legacy_bases.add(active_base)
-    for base in legacy_bases:
-        archives = list(base.glob("archive-verification-*/result.json"))
-        if not archives:
-            raise RuntimeError(
-                "legacy ACK histories require a complete all-history export: "
-                + str(base)
-            )
-        replay_archive(max(archives, key=lambda path: path.stat().st_mtime_ns).parent)
-    for suite in (ROOT / "results").glob("**/full-suite-*/config.json"):
-        if (
-            not (suite.parent / "result.json").exists()
-            or (suite.parent / "failure.json").exists()
-            or (suite.parent / "finalization-failure.json").exists()
-        ):
-            if not (suite.parent / "retirement.json").exists():
-                raise RuntimeError(
-                    "incomplete full suite must preserve native state: "
-                    + str(suite.parent)
-                )
-            validate_retirement(suite.parent)
-            continue
-        archives = list(suite.parent.parent.glob("archive-verification-*/result.json"))
-        if not archives:
-            raise RuntimeError("full suite has no complete native all-history export")
-        replay_archive(max(archives, key=lambda path: path.stat().st_mtime_ns).parent)
-    for config_path in (ROOT / "results").glob("**/live/*/config.json"):
-        verify_live_case(config_path.parent)
+    request = {
+        "mode": "teardown",
+        "volumes": fixture_identity(),
+        "active_base": os.environ.get("RESULTS_DIR", "results/manual"),
+    }
+    plan = reduce_audit("fixture-selection", request, paths=(ROOT,))
+    for obligation in plan["obligations"]:
+        path = Path(obligation["path"])
+        {
+            "archive": replay_archive,
+            "retirement": validate_retirement,
+            "live": verify_live_case,
+        }[obligation["kind"]](path)
+    if reduce_audit("fixture-selection", request, paths=(ROOT,)) != plan:
+        raise RuntimeError("teardown evidence selection changed during verification")
 
 
 def native_audit_binary():

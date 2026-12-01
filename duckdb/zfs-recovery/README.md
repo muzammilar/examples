@@ -107,6 +107,20 @@ available for those checks. This establishes offline admission parity, not a
 fresh guest lifecycle or fencing proof. Duplicate volume roles, mismatched named
 volumes and empty working-directory identities now fail closed.
 
+The host checker selects current-fixture registered result bases and every
+teardown archive, failed-suite retirement and live-case verification obligation.
+Registration files and selected evidence must remain within unlinked local
+`results/` ancestry. Selection is read-only: Python still collects the owned
+Docker identities, checks active controllers and invokes each authoritative
+archive/live-body/retirement replay before deletion. It then repeats the native
+selection and rejects changed metadata or new obligations. A selected archive or
+retirement filename alone never proves that its contents passed.
+
+Offline replay compares four authentic registrations, four successful selection
+traces and four preserved default-base failures, retaining 43 raw/curated JSON
+hashes. Native transport responses are mocked; no Docker, guest, archive-body or
+new teardown qualification is implied by the selector controls.
+
 The lifecycle commands pin the `duckdb-zfs-recovery` Compose project and the
 example directory. Before `down` or `docker-down` can change state, the host
 checker validates the rendered project, volume role names and mounts, and

@@ -300,6 +300,23 @@ class ResourceTests(unittest.TestCase):
 
 
 class FixtureTests(unittest.TestCase):
+    def setUp(self):
+        self.binary = production.native_audit_binary()
+        self.source = production.audit_source_sha256()
+        self.original_run = production.run
+        self.enterContext(
+            patch.object(production, "native_audit_binary", return_value=self.binary)
+        )
+        self.enterContext(
+            patch.object(production, "audit_source_sha256", return_value=self.source)
+        )
+
+    def transport(self, command, **kwargs):
+        if str(command[0]) == str(self.binary):
+            return self.original_run(command, **kwargs)
+        self.assertEqual(command[0], "docker")
+        return ""
+
     def test_other_results_base_is_not_skipped_for_current_fixture(self):
         with fixture_directory() as directory:
             base = Path(directory)
@@ -317,7 +334,7 @@ class FixtureTests(unittest.TestCase):
             )
             with (
                 patch.object(production, "ROOT", base),
-                patch.object(production, "run", return_value=""),
+                patch.object(production, "run", side_effect=self.transport),
                 patch.object(production, "cleanup_compose_check"),
                 patch.object(production, "fixture_identity", return_value=current),
                 patch.dict(production.os.environ, {"RESULTS_DIR": "results/manual"}),

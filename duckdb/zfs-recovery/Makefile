@@ -69,7 +69,7 @@ crash-test: native-build boot-profile-check
 
 check-controls: native-build
 	python3 -m unittest discover -s app -p 'test_*.py'
-	python3 -m unittest test_production test_runtime_admission test_suite_completion
+	python3 -m unittest test_production test_runtime_admission test_suite_completion test_fixture_selection
 
 check-native-export: key-path-check
 	$(COMPOSE) run --rm --entrypoint /opt/venv/bin/python controller /opt/lab/app/export_control.py
