@@ -1,11 +1,12 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .NOTPARALLEL:
+override PROJECT_DIR := $(shell pwd -P)
 override CLUSTER := doris-kubernetes-operator
-override KUBECONFIG := $(CURDIR)/results/kubeconfig
-TMPDIR := $(CURDIR)/results/tmp
+override KUBECONFIG := $(PROJECT_DIR)/results/kubeconfig
+TMPDIR := $(PROJECT_DIR)/results/tmp
 export KUBECONFIG TMPDIR
-override KUBECTL := "$(CURDIR)/results/tools/kubectl" --context kind-$(CLUSTER)
+override KUBECTL := "$(PROJECT_DIR)/results/tools/kubectl" --kubeconfig "$(KUBECONFIG)" --context kind-$(CLUSTER)
 REVISION ?= 1
 NODES := $(CLUSTER)-worker $(CLUSTER)-worker2 $(CLUSTER)-worker3
 FE := apache/doris:fe-4.0.8@sha256:390413325a93d9121768bda153ccaa3c7a8da4aa0fd2a466406cddc14a6399b2

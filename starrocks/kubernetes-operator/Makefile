@@ -4,13 +4,13 @@ override PYTHONPATH := $(PROJECT_DIR)/scripts:$(PROJECT_DIR)/tests
 override CLUSTER_NAME := starrocks-operator
 override KUBECONFIG := $(PROJECT_DIR)/results/kubeconfig
 export PYTHONPATH KUBECONFIG
-override KUBECTL := kubectl --context kind-$(CLUSTER_NAME) -n starrocks-lab
-override HELM := helm --kube-context kind-$(CLUSTER_NAME)
+override KUBECTL := kubectl --kubeconfig "$(KUBECONFIG)" --context kind-$(CLUSTER_NAME) -n starrocks-lab
+override HELM := helm --kubeconfig "$(KUBECONFIG)" --kube-context kind-$(CLUSTER_NAME)
 COUNT ?= 1000000
 FAULT_BATCH_ROWS ?= 1000
 FAULT_PAUSE_MS ?= 1000
 export COUNT FAULT_BATCH_ROWS FAULT_PAUSE_MS
-RUN := $(KUBECTL) exec orders-workload -- client
+override RUN := $(KUBECTL) exec orders-workload -- client
 OPERATIONS := scale-out scale-in scale-up scale-down rolling-restart failover chaos-fe-leader chaos-node chaos-operator disk-failure chaos-network chaos-write-quorum drain-test
 .NOTPARALLEL:
 .PHONY: kind-up up test benchmark status down kind-down test-production $(OPERATIONS)

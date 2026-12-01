@@ -1,11 +1,15 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 STORAGE_PROFILE ?= base
+override PROJECT_DIR := $(shell pwd -P)
 override CLUSTER_NAME := flink-kubernetes-operator
-override KUBECONFIG := $(CURDIR)/results/kubeconfig
-export KUBECONFIG
-override KUBECTL := "$(CURDIR)/results/tools/kubectl" --context kind-$(CLUSTER_NAME)
-override HELM := helm --kube-context kind-$(CLUSTER_NAME)
+override KUBECONFIG := $(PROJECT_DIR)/results/kubeconfig
+override HELM_CONFIG_HOME := $(PROJECT_DIR)/results/helm/config
+override HELM_CACHE_HOME := $(PROJECT_DIR)/results/helm/cache
+override HELM_DATA_HOME := $(PROJECT_DIR)/results/helm/data
+export KUBECONFIG HELM_CONFIG_HOME HELM_CACHE_HOME HELM_DATA_HOME
+override KUBECTL := "$(PROJECT_DIR)/results/tools/kubectl" --kubeconfig "$(KUBECONFIG)" --context kind-$(CLUSTER_NAME)
+override HELM := helm --kubeconfig "$(KUBECONFIG)" --kube-context kind-$(CLUSTER_NAME)
 NODE_IMAGE := kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 CHART_URL := https://downloads.apache.org/flink/flink-kubernetes-operator-1.16.1/flink-kubernetes-operator-1.16.1-helm.tgz
 CHART_SHA := c10d08e6246c987bc4513fb198112a52903eccec5616161e429c4f4a466c9181266c226509f591ec26e45a3ffb104febd5bb7c371c3c8132fe58cac40603d4fe

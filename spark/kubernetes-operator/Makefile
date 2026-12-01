@@ -1,12 +1,16 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .NOTPARALLEL:
+override PROJECT_DIR := $(shell pwd -P)
 override CLUSTER_NAME := spark-kubernetes-operator
-override KUBECONFIG := $(CURDIR)/results/kubeconfig
-TMPDIR := $(CURDIR)/results/tmp
-export KUBECONFIG TMPDIR
-override KUBECTL := "$(CURDIR)/results/tools/kubectl" --context kind-$(CLUSTER_NAME)
-override HELM := helm --kube-context kind-$(CLUSTER_NAME)
+override KUBECONFIG := $(PROJECT_DIR)/results/kubeconfig
+TMPDIR := $(PROJECT_DIR)/results/tmp
+override HELM_CONFIG_HOME := $(PROJECT_DIR)/results/helm/config
+override HELM_CACHE_HOME := $(PROJECT_DIR)/results/helm/cache
+override HELM_DATA_HOME := $(PROJECT_DIR)/results/helm/data
+export KUBECONFIG TMPDIR HELM_CONFIG_HOME HELM_CACHE_HOME HELM_DATA_HOME
+override KUBECTL := "$(PROJECT_DIR)/results/tools/kubectl" --kubeconfig "$(KUBECONFIG)" --context kind-$(CLUSTER_NAME)
+override HELM := helm --kubeconfig "$(KUBECONFIG)" --kube-context kind-$(CLUSTER_NAME)
 NODES := $(CLUSTER_NAME)-worker,$(CLUSTER_NAME)-worker2,$(CLUSTER_NAME)-worker3
 NODE_IMAGE := kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 CHART_SHA256 := a8bc69c6f69a794cdf6a00b43907501a88682ca977719a51d33be74def7a75a8
