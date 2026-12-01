@@ -31,7 +31,7 @@ iceberg/multi-system/projects/duckdb-iceberg,7,1966,1849,C++,partial,356
 iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,177
 iceberg/trino-minio,2,269,240,C++,planned,0
 juicefs/dependency-recovery,11,1716,1607,Rust,partial,627
-kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,470
+kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,489
 kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,685
 kafka/strimzi-jbod,6,2684,2530,C++,partial,620
 lancedb/versioned-product-search,9,2380,2206,Python,partial,62
@@ -40,7 +40,7 @@ mysql/ndb-cluster-docker-compose-cluster,4,1204,1123,Python,partial,87
 mysql/vitess-docker-compose-cluster,4,1117,1037,Python,partial,87
 object-storage,13,1800,1659,Rust,partial,0
 observability/clickstack-multi-instance,9,1584,1477,Rust,partial,291
-observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,1034
+observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,1192
 observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,551
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,partial,100
 observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,445
@@ -87,6 +87,6 @@ starrocks/docker-compose-cluster,8,1020,964,Python,partial,197
 starrocks/kubernetes-operator,7,1325,1245,Python,partial,205
 starrocks/single-node,4,344,331,Python,partial,105
 tools,1,121,118,Python,planned,0
-typesense/product-search,13,2996,2759,Python,partial,423
+typesense/product-search,13,2996,2759,Python,partial,452
 vespa/phased-product-search,13,3163,2955,Python,planned,0
 zfs/storage-lab,13,2581,2374,Rust,partial,794
