@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-import grafana_bootstrap as native
+import platform_bootstrap as native
 
 ROLES = [
     ("prometheus", 2_000_000_000, 3 * 2**30),

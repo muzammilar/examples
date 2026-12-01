@@ -122,28 +122,37 @@ check-resource-reducer: guard-report-build
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(RESOURCE_MANIFEST)" --target-dir "$(RESOURCE_BUILD)"
 	$(CARGO) clippy --locked --jobs 1 --manifest-path "$(RESOURCE_MANIFEST)" --target-dir "$(RESOURCE_BUILD)" --all-targets -- -D warnings
 
-# Native Grafana setup is separate from the read-only case publisher.
-override GRAFANA_BOOTSTRAP_MANIFEST := scripts/grafana-bootstrap/Cargo.toml
-override GRAFANA_BOOTSTRAP_BUILD := .build/grafana-bootstrap
-.PHONY: guard-grafana-bootstrap build-grafana-bootstrap check-grafana-bootstrap
-guard-grafana-bootstrap:
-	@test ! -L scripts && test ! -L scripts/grafana-bootstrap && test ! -L .build && test ! -L "$(GRAFANA_BOOTSTRAP_BUILD)" || { echo 'Refuse linked Grafana bootstrap ancestry' >&2; exit 1; }
-	@for directory in scripts/grafana-bootstrap "$(GRAFANA_BOOTSTRAP_BUILD)"; do \
+# Native platform startup is separate from the read-only case publisher.
+override PLATFORM_BOOTSTRAP_MANIFEST := scripts/platform-bootstrap/Cargo.toml
+override PLATFORM_BOOTSTRAP_BUILD := .build/platform-bootstrap
+.PHONY: guard-platform-bootstrap build-platform-bootstrap check-platform-bootstrap build-grafana-bootstrap check-grafana-bootstrap build-clickstack-bootstrap check-clickstack-bootstrap
+guard-platform-bootstrap:
+	@test ! -L scripts && test ! -L scripts/platform-bootstrap && test ! -L .build && test ! -L "$(PLATFORM_BOOTSTRAP_BUILD)" || { echo 'Refuse linked platform bootstrap ancestry' >&2; exit 1; }
+	@for directory in scripts/platform-bootstrap "$(PLATFORM_BOOTSTRAP_BUILD)"; do \
 	  if test -d "$$directory"; then \
 	    links=$$(find "$$directory" -type l -print -quit) || exit 1; \
-	    test -z "$$links" || { echo 'Refuse linked Grafana bootstrap source/build contents' >&2; exit 1; }; \
+	    test -z "$$links" || { echo 'Refuse linked platform bootstrap source/build contents' >&2; exit 1; }; \
 	  fi; \
 	done
-build-grafana-bootstrap: guard-grafana-bootstrap
-	$(CARGO) build --locked --jobs 1 --manifest-path "$(GRAFANA_BOOTSTRAP_MANIFEST)" --target-dir "$(GRAFANA_BOOTSTRAP_BUILD)"
-check-grafana-bootstrap: build-grafana-bootstrap
-	$(CARGO) fmt --manifest-path "$(GRAFANA_BOOTSTRAP_MANIFEST)" -- --check
-	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(GRAFANA_BOOTSTRAP_MANIFEST)" --target-dir "$(GRAFANA_BOOTSTRAP_BUILD)"
-	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(GRAFANA_BOOTSTRAP_MANIFEST)" --target-dir "$(GRAFANA_BOOTSTRAP_BUILD)" --all-targets -- -D warnings
+build-platform-bootstrap: guard-platform-bootstrap
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(PLATFORM_BOOTSTRAP_MANIFEST)" --target-dir "$(PLATFORM_BOOTSTRAP_BUILD)"
+build-grafana-bootstrap build-clickstack-bootstrap: build-platform-bootstrap
+check-platform-bootstrap: build-platform-bootstrap
+	$(CARGO) fmt --manifest-path "$(PLATFORM_BOOTSTRAP_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(PLATFORM_BOOTSTRAP_MANIFEST)" --target-dir "$(PLATFORM_BOOTSTRAP_BUILD)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(PLATFORM_BOOTSTRAP_MANIFEST)" --target-dir "$(PLATFORM_BOOTSTRAP_BUILD)" --all-targets -- -D warnings
+check-grafana-bootstrap: check-platform-bootstrap
 	GRAFANA_BOOTSTRAP_TEST_REQUIRED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts:tests $(PYTHON) -m unittest -v test_grafana_bootstrap
 ifeq ($(PLATFORM),grafana)
 check: check-grafana-bootstrap
-bootstrap-case driver-control driver-case up setup-case test test-case verify-control verify-case full full-case ingress-crash ingress-case: build-grafana-bootstrap
+bootstrap-case driver-control driver-case up setup-case test test-case verify-control verify-case full full-case ingress-crash ingress-case: build-platform-bootstrap
+endif
+
+check-clickstack-bootstrap: check-platform-bootstrap
+	CLICKSTACK_BOOTSTRAP_TEST_REQUIRED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts:tests $(PYTHON) -m unittest -v test_clickstack_bootstrap
+ifeq ($(PLATFORM),clickstack)
+check: check-clickstack-bootstrap
+bootstrap-case: build-platform-bootstrap
 endif
 
 .PHONY: check-lifecycle-custody

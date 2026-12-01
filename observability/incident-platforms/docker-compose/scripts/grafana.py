@@ -19,13 +19,13 @@ ROLES = ("prometheus", "loki", "tempo", "grafana", "grafana-collector")
 
 
 def active():
-    from grafana_bootstrap import run
+    from platform_bootstrap import run
 
     run("active")
 
 
 def bootstrap():
-    from grafana_bootstrap import run
+    from platform_bootstrap import run
 
     run("bootstrap")
 

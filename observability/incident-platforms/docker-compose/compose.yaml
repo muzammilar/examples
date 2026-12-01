@@ -118,9 +118,17 @@ volumes:
   openobserve:
   openobserve-sync:
   clickstack-clickhouse:
+    labels:
+      lab.incident-platforms.clickstack-checkout: '${PLATFORM_BOOTSTRAP_ROOT:-}'
   clickstack-mongo:
+    labels:
+      lab.incident-platforms.clickstack-checkout: '${PLATFORM_BOOTSTRAP_ROOT:-}'
   clickstack-mongo-config:
+    labels:
+      lab.incident-platforms.clickstack-checkout: '${PLATFORM_BOOTSTRAP_ROOT:-}'
   clickstack-supervisor:
+    labels:
+      lab.incident-platforms.clickstack-checkout: '${PLATFORM_BOOTSTRAP_ROOT:-}'
   signoz-clickhouse:
   signoz-keeper:
   signoz-postgres:

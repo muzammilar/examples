@@ -42,6 +42,12 @@ pub trait Runtime {
     fn volumes(&mut self, config: &Value) -> io::Result<()>;
     fn actors(&mut self) -> io::Result<bool>;
     fn compose(&mut self, args: &[&str]) -> io::Result<Output>;
+    fn probe(&mut self, args: &[&str]) -> io::Result<Output> {
+        self.compose(args)
+    }
+    fn logs(&mut self, _id: &str) -> io::Result<Output> {
+        Err(invalid("Native runtime does not support container logs"))
+    }
     fn tool(&mut self, args: &[&str], check: bool) -> io::Result<Output>;
     fn owned(&mut self, role: &str) -> io::Result<Value>;
     fn image_available(&mut self, image: &str) -> io::Result<bool>;
@@ -233,6 +239,22 @@ pub fn replay(request: &Value) -> io::Result<Value> {
             Ok(())
         }
         fn actors(&mut self) -> io::Result<bool> {
+            if self.request["platform"] == "clickstack" {
+                let output = self.output(
+                    "compose",
+                    &[
+                        "ps",
+                        "--quiet",
+                        "incident-workload",
+                        "incident-publisher",
+                        "incident-reader",
+                    ],
+                )?;
+                if output.exit != 0 {
+                    return Err(invalid(output.log()));
+                }
+                return Ok(!output.stdout.trim().is_empty());
+            }
             Ok(false)
         }
         fn volumes(&mut self, _: &Value) -> io::Result<()> {
@@ -244,6 +266,12 @@ pub fn replay(request: &Value) -> io::Result<Value> {
                 return Err(invalid(output.log()));
             }
             Ok(output)
+        }
+        fn probe(&mut self, args: &[&str]) -> io::Result<Output> {
+            self.output("probe", args)
+        }
+        fn logs(&mut self, id: &str) -> io::Result<Output> {
+            self.output("logs", &[id])
         }
         fn tool(&mut self, args: &[&str], check: bool) -> io::Result<Output> {
             let output = self.output("tool", args)?;
@@ -311,7 +339,11 @@ pub fn replay(request: &Value) -> io::Result<Value> {
         files: Default::default(),
         tick: Default::default(),
     };
-    let outcome = match bootstrap(&mut saved) {
+    let outcome = match if request["platform"] == "clickstack" {
+        crate::clickstack::run(&mut saved)
+    } else {
+        bootstrap(&mut saved)
+    } {
         Ok(()) => json!({"passed":true}),
         Err(e) => {
             json!({"passed":false,"error":e.to_string(),"type":if e.to_string().starts_with("Whole native Grafana"){"TimeoutError"}else{"RuntimeError"}})

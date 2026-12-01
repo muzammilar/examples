@@ -1,4 +1,4 @@
-"""Source-bound launch of the local native Grafana bootstrap/admission tool."""
+"""Source-bound launch of this lab's native Grafana/ClickStack bootstrap."""
 
 import hashlib
 import json
@@ -9,8 +9,8 @@ import subprocess
 import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "scripts/grafana-bootstrap"
-BINARY = ROOT / ".build/grafana-bootstrap/debug/grafana-native-bootstrap"
+SOURCE = ROOT / "scripts/platform-bootstrap"
+BINARY = ROOT / ".build/platform-bootstrap/debug/incident-platform-bootstrap"
 INPUTS = (
     "Cargo.toml",
     "Cargo.lock",
@@ -19,6 +19,7 @@ INPUTS = (
     "src/workflow.rs",
     "src/docker.rs",
     "src/tempo.rs",
+    "src/clickstack.rs",
 )
 SOURCE_LINKS = {
     "admission-history.go": "../../three-signal-incident/incident-workload/history.go",
@@ -32,7 +33,7 @@ SOURCE_LINKS = {
 
 def digest(path):
     if not path.is_file() or any(part.is_symlink() for part in (path, *path.parents)):
-        raise RuntimeError("Missing or linked Grafana bootstrap input: " + str(path))
+        raise RuntimeError("Missing or linked platform bootstrap input: " + str(path))
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
@@ -49,7 +50,7 @@ def preflight():
     ).strip()
     if actual != before[0] or identity() != before:
         raise RuntimeError(
-            "Grafana bootstrap is stale; run make build-grafana-bootstrap"
+            "Platform bootstrap is stale; run make build-platform-bootstrap"
         )
     return before
 
@@ -83,7 +84,7 @@ def sources():
         or link.readlink() != Path("../incident-workload")
         or link.resolve() != source
     ):
-        raise RuntimeError("Unexpected Grafana workload source link")
+        raise RuntimeError("Unexpected platform workload source link")
     files = {p.name: p for p in source.glob("*.go")}
     files.update({name: source / name for name in ("go.mod", "go.sum")})
     result = {}
@@ -102,20 +103,31 @@ def sources():
     return result
 
 
-def run(mode):
+def run(mode, *, platform="grafana"):
     if mode not in {"bootstrap", "active"}:
         raise ValueError(mode)
+    if platform not in {"grafana", "clickstack"} or (
+        platform == "clickstack" and mode != "bootstrap"
+    ):
+        raise ValueError("Unsupported native platform bootstrap")
     before = preflight()
     from control import ROOT as caller_root, ENDPOINT, PROJECT
+    from ingress_mode import selected_mode
 
-    if caller_root != ROOT or PROJECT != "obs-incident-platforms":
-        raise RuntimeError("Unexpected Grafana bootstrap checkout/project")
+    ingress = selected_mode()
+    expected_project = "obs-incident-platforms"
+    if ingress == "persistent-queue":
+        if platform != "clickstack":
+            raise RuntimeError("Unsupported bootstrap ingress mode")
+        expected_project += "-clickstack-persistent-queue"
+    if caller_root != ROOT or PROJECT != expected_project:
+        raise RuntimeError("Unexpected native bootstrap checkout/project")
     docker = shutil.which("docker")
     if docker is None:
         raise RuntimeError("Docker CLI is required")
     manifest = sources() if mode == "bootstrap" else {}
     result = subprocess.run(
-        [BINARY, mode],
+        [BINARY, "clickstack-bootstrap" if platform == "clickstack" else mode],
         cwd=ROOT,
         env={},
         text=True,
@@ -127,16 +139,17 @@ def run(mode):
                 "uid": int(os.environ.get("LAB_UID", os.getuid())),
                 "attempt": uuid.uuid4().hex,
                 "sources": manifest,
+                "ingress_mode": ingress,
             }
         ),
         capture_output=True,
     )
     if identity() != before or (mode == "bootstrap" and sources() != manifest):
         raise RuntimeError(
-            "Grafana controller/workload source changed during bootstrap"
+            "Platform controller/workload source changed during bootstrap"
         )
     if result.returncode:
-        raise RuntimeError(result.stderr.strip() or "Native Grafana bootstrap failed")
+        raise RuntimeError(result.stderr.strip() or "Native platform bootstrap failed")
     value = json.loads(result.stdout)
     if mode == "bootstrap":
         print(value["evidence"])

@@ -14,24 +14,142 @@ use std::{
         process::{CommandExt, ExitStatusExt},
     },
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, Command, ExitStatus, Stdio},
     sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
 const CAP: u64 = 4 * 1024 * 1024;
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+static FENCE_FAILED: AtomicBool = AtomicBool::new(false);
 extern "C" fn interrupt(_: libc::c_int) {
     INTERRUPTED.store(true, Ordering::Relaxed);
 }
-struct ChildGroup(Child);
+struct ChildGroup {
+    child: Child,
+    reaped: bool,
+    cleanup_attempted: bool,
+}
+impl ChildGroup {
+    fn new(child: Child) -> Self {
+        Self {
+            child,
+            reaped: false,
+            cleanup_attempted: false,
+        }
+    }
+
+    fn exited(&self) -> io::Result<bool> {
+        // Keep the leader waitable so its PID/process-group ID cannot be reused
+        // before descendants have been fenced, even when the leader exits first.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        loop {
+            let status = unsafe {
+                libc::waitid(
+                    libc::P_PID,
+                    self.child.id() as libc::id_t,
+                    &mut info,
+                    libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+                )
+            };
+            if status == 0 {
+                return Ok(unsafe { info.si_pid() } != 0);
+            }
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn zombie_only_group(&self) -> bool {
+        if self.exited().ok() != Some(true) {
+            return false;
+        }
+        // Darwin killpg returns EPERM for a group containing only its zombie
+        // leader. libproc's PROC_PGRP_ONLY query includes that waitable zombie.
+        // Two slots distinguish exactly that leader from any other member;
+        // errors, truncated/multiple entries or unfamiliar PIDs never authorize
+        // ignoring a failed signal. The unreaped leader still reserves its ID.
+        const PROC_PGRP_ONLY: u32 = 2; // macOS SDK sys/proc_info.h
+        let mut members = [0 as libc::pid_t; 2];
+        let bytes = unsafe {
+            libc::proc_listpids(
+                PROC_PGRP_ONLY,
+                self.child.id(),
+                members.as_mut_ptr().cast(),
+                std::mem::size_of_val(&members) as libc::c_int,
+            )
+        };
+        bytes == std::mem::size_of::<libc::pid_t>() as libc::c_int
+            && members[0] == self.child.id() as libc::pid_t
+    }
+
+    fn finish(&mut self) -> io::Result<ExitStatus> {
+        self.cleanup_attempted = true;
+        let result = (|| {
+            let exited = self.exited()?;
+            let status = unsafe { libc::kill(-(self.child.id() as i32), libc::SIGKILL) };
+            let failure = (status != 0)
+                .then(io::Error::last_os_error)
+                .filter(|error| error.raw_os_error() != Some(libc::ESRCH));
+            #[cfg(target_os = "macos")]
+            let failure = failure.filter(|error| {
+                error.raw_os_error() != Some(libc::EPERM) || !self.zombie_only_group()
+            });
+            self.reap(exited, failure, Child::kill)
+        })();
+        if result.is_err() {
+            FENCE_FAILED.store(true, Ordering::Relaxed);
+        }
+        result
+    }
+
+    fn reap(
+        &mut self,
+        mut exited: bool,
+        failure: Option<io::Error>,
+        kill_leader: fn(&mut Child) -> io::Result<()>,
+    ) -> io::Result<ExitStatus> {
+        if !exited
+            && let Err(error) = kill_leader(&mut self.child)
+            && self.exited().ok() != Some(true)
+        {
+            return Err(invalid(format!(
+                "group signal: {}; owned leader signal failed: {error}",
+                failure
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .unwrap_or_else(|| "accepted".into())
+            )));
+        }
+        let start = Instant::now();
+        while !exited {
+            exited = self.exited()?;
+            if !exited {
+                if start.elapsed() >= Duration::from_secs(1) {
+                    return Err(invalid(
+                        "Native command leader did not exit within the cleanup deadline",
+                    ));
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        // waitid established an exited, unreaped leader; this wait cannot block
+        // on a live process, including when both permission checks failed.
+        let waited = self.child.wait();
+        self.reaped = waited.is_ok();
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        waited
+    }
+}
 impl Drop for ChildGroup {
     fn drop(&mut self) {
-        if self.0.try_wait().ok().flatten().is_none() {
-            unsafe {
-                libc::kill(-(self.0.id() as i32), libc::SIGKILL);
-            }
-            let _ = self.0.wait();
+        if !self.reaped && !self.cleanup_attempted {
+            let _ = self.finish();
         }
     }
 }
@@ -112,7 +230,7 @@ fn pinned(image: &str) -> io::Result<()> {
             .bytes()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
     {
-        return Err(invalid("Native Grafana images must be digest-pinned"));
+        return Err(invalid("Native platform images must be digest-pinned"));
     }
     Ok(())
 }
@@ -123,6 +241,8 @@ pub struct Docker {
     binary: PathBuf,
     endpoint: String,
     project: String,
+    platform: &'static str,
+    ingress: &'static str,
     uid: u32,
     manifest: Value,
     anonymous: PathBuf,
@@ -144,10 +264,25 @@ impl Docker {
             .filter(|s| s.starts_with("unix:///") && !s.contains(['\n', '\0']))
             .ok_or_else(|| invalid("Local Unix Docker endpoint required"))?
             .to_owned();
+        let platform = if mode == "clickstack-bootstrap" {
+            "clickstack"
+        } else {
+            "grafana"
+        };
+        let ingress = match request["ingress_mode"].as_str().unwrap_or("native") {
+            "native" => "native",
+            "persistent-queue" if platform == "clickstack" => "persistent-queue",
+            _ => return Err(invalid("Unsupported bootstrap ingress mode")),
+        };
+        let expected_project = if ingress == "native" {
+            "obs-incident-platforms".to_owned()
+        } else {
+            format!("obs-incident-platforms-{platform}-persistent-queue")
+        };
         let project = request["project"]
             .as_str()
-            .filter(|s| *s == "obs-incident-platforms")
-            .ok_or_else(|| invalid("Unexpected native Grafana project"))?
+            .filter(|s| *s == expected_project)
+            .ok_or_else(|| invalid("Unexpected native bootstrap project"))?
             .to_owned();
         let binary = PathBuf::from(
             request["docker"]
@@ -169,14 +304,11 @@ impl Docker {
                         .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
             })
             .ok_or_else(|| invalid("Invalid native attempt ID"))?;
-        let mut parent = root.join(if mode == "bootstrap" {
-            "results"
-        } else {
-            ".build"
-        });
+        let bootstrap = mode.ends_with("bootstrap");
+        let mut parent = root.join(if bootstrap { "results" } else { ".build" });
         directory(&parent)?;
-        for part in if mode == "bootstrap" {
-            vec!["platforms", "grafana", "bootstrap"]
+        for part in if bootstrap {
+            vec!["platforms", platform, "bootstrap"]
         } else {
             vec!["grafana-active"]
         } {
@@ -215,6 +347,8 @@ impl Docker {
             binary,
             endpoint,
             project,
+            platform,
+            ingress,
             uid,
             manifest: request["sources"].clone(),
             anonymous,
@@ -232,13 +366,16 @@ impl Docker {
         if INTERRUPTED.load(Ordering::Relaxed) {
             return Err(invalid("Native bootstrap interrupted"));
         }
+        if FENCE_FAILED.load(Ordering::Relaxed) {
+            return Err(invalid("Prior native command group could not be fenced"));
+        }
         self.sequence += 1;
         let prefix = format!("command-{:03}", self.sequence);
         let stdout = self.destination.join(format!("{prefix}.stdout"));
         let stderr = self.destination.join(format!("{prefix}.stderr"));
         let mut stdout_file = fresh(&stdout)?;
         let mut stderr_file = fresh(&stderr)?;
-        let mut child = ChildGroup(
+        let mut child = ChildGroup::new(
             Command::new(&self.binary)
                 .arg("--config")
                 .arg(&self.anonymous)
@@ -248,33 +385,31 @@ impl Docker {
                 .env_clear()
                 .env("LAB_UID", self.uid.to_string())
                 .env("COMPOSE_PROJECT_NAME", &self.project)
-                .env("PLATFORM", "grafana")
-                .env("INGRESS_MODE", "native")
+                .env("PLATFORM", self.platform)
+                .env("INGRESS_MODE", self.ingress)
                 .env("GRAFANA_BOOTSTRAP_ROOT", &self.root)
+                .env("PLATFORM_BOOTSTRAP_ROOT", &self.root)
                 .process_group(0)
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .spawn()?,
         );
-        let mut output = child.0.stdout.take().unwrap();
-        let mut errors = child.0.stderr.take().unwrap();
+        let mut output = child.child.stdout.take().unwrap();
+        let mut errors = child.child.stderr.take().unwrap();
         nonblocking(&output)?;
         nonblocking(&errors)?;
         let start = Instant::now();
+        let (mut out_count, mut err_count) = (0, 0);
         let result = (|| {
-            let (mut out_count, mut err_count) = (0, 0);
             loop {
                 if INTERRUPTED.load(Ordering::Relaxed) {
                     return Err(invalid("Native bootstrap interrupted"));
                 }
                 drain(&mut output, &mut stdout_file, &mut out_count)?;
                 drain(&mut errors, &mut stderr_file, &mut err_count)?;
-                if let Some(status) = child.0.try_wait()? {
-                    // The leader has closed its pipes; collect all buffered bytes.
-                    drain(&mut output, &mut stdout_file, &mut out_count)?;
-                    drain(&mut errors, &mut stderr_file, &mut err_count)?;
-                    return Ok(status);
+                if child.exited()? {
+                    return Ok(());
                 }
                 if start.elapsed() >= limit {
                     return Err(io::Error::new(
@@ -285,8 +420,18 @@ impl Docker {
                 thread::sleep(Duration::from_millis(25));
             }
         })();
-        // Fence/reap a live leader before returning any I/O/deadline failure.
-        drop(child);
+        // Fence the original group on success, nonzero exit and every error,
+        // then reap its still-reserved leader and collect remaining output.
+        let fenced = child.finish();
+        let result = match (result, fenced) {
+            (Ok(()), status) => status,
+            (Err(primary), Ok(_)) => Err(primary),
+            (Err(primary), Err(cleanup)) => {
+                Err(invalid(format!("{primary}; group fencing: {cleanup}")))
+            }
+        };
+        drain(&mut output, &mut stdout_file, &mut out_count)?;
+        drain(&mut errors, &mut stderr_file, &mut err_count)?;
         stdout_file.sync_all()?;
         stderr_file.sync_all()?;
         let status = result?;
@@ -310,6 +455,39 @@ impl Docker {
             "failure.json",
             &json!({"native_roles_ready":false,"source_qualified":false,"error":error.to_string()}),
         )
+    }
+    fn compose_output(&mut self, args: &[&str], check: bool) -> io::Result<Output> {
+        let mut argv = vec![
+            "compose".to_owned(),
+            "--project-name".into(),
+            self.project.clone(),
+            "--project-directory".into(),
+            self.root.to_string_lossy().into_owned(),
+            "--env-file".into(),
+            "/dev/null".into(),
+            "--file".into(),
+            self.root
+                .join("compose.yaml")
+                .to_string_lossy()
+                .into_owned(),
+        ];
+        if self.ingress == "persistent-queue" {
+            let override_file = self
+                .root
+                .join("deploy/clickstack/persistent-queue/compose.yaml");
+            unlinked(&override_file, false)?;
+            argv.extend([
+                "--file".into(),
+                override_file.to_string_lossy().into_owned(),
+            ]);
+        }
+        argv.extend(args.iter().map(|v| (*v).to_owned()));
+        let refs: Vec<_> = argv.iter().map(String::as_str).collect();
+        if check {
+            self.checked(&refs)
+        } else {
+            self.capture(&refs)
+        }
     }
 }
 impl Runtime for Docker {
@@ -380,16 +558,40 @@ impl Runtime for Docker {
     fn volumes(&mut self, config: &Value) -> io::Result<()> {
         let output = self.checked(&["volume", "ls", "--quiet"])?;
         let names: BTreeSet<_> = output.stdout.lines().collect();
-        for (key, role, destination) in [
+        let grafana = [
             ("grafana-prometheus", "prometheus", "/prometheus"),
             ("grafana-loki", "loki", "/data"),
             ("grafana-tempo", "tempo", "/var/tempo"),
             ("grafana-app", "grafana", "/var/lib/grafana"),
             ("grafana-queue", "grafana-collector", "/data/queue"),
-        ] {
+        ];
+        let clickstack = [
+            (
+                "clickstack-clickhouse",
+                "clickstack-clickhouse",
+                "/var/lib/clickhouse",
+            ),
+            ("clickstack-mongo", "clickstack-mongo", "/data/db"),
+            (
+                "clickstack-mongo-config",
+                "clickstack-mongo",
+                "/data/configdb",
+            ),
+            (
+                "clickstack-supervisor",
+                "clickstack-collector",
+                "/etc/otel/supervisor-data",
+            ),
+        ];
+        let mounts = if self.platform == "grafana" {
+            &grafana[..]
+        } else {
+            &clickstack[..]
+        };
+        for &(key, role, destination) in mounts {
             let expected = format!("{}_{}", self.project, key);
             if config["volumes"][key]["name"] != expected {
-                return Err(invalid("Unexpected Grafana volume configuration"));
+                return Err(invalid("Unexpected native volume configuration"));
             }
             if !names.contains(expected.as_str()) {
                 continue;
@@ -399,10 +601,11 @@ impl Runtime for Docker {
             let row = rows
                 .as_array()
                 .filter(|rows| rows.len() == 1)
-                .ok_or_else(|| invalid("Expected one Grafana volume"))?
+                .ok_or_else(|| invalid("Expected one native volume"))?
                 .first()
                 .unwrap();
-            let label = &row["Labels"]["lab.incident-platforms.grafana-checkout"];
+            let label_key = format!("lab.incident-platforms.{}-checkout", self.platform);
+            let label = &row["Labels"][&label_key];
             let legacy = label.is_null() || label == "";
             let attached = self.existing.iter().any(|container| {
                 container["Config"]["Labels"]["com.docker.compose.service"] == role
@@ -418,8 +621,38 @@ impl Runtime for Docker {
                 || !(label == self.root.to_str().unwrap() || (legacy && attached))
             {
                 return Err(invalid(format!(
-                    "Unproven Grafana volume ownership: {expected}"
+                    "Unproven {} volume ownership: {expected}",
+                    if self.platform == "grafana" {
+                        "Grafana"
+                    } else {
+                        "ClickStack"
+                    }
                 )));
+            }
+        }
+        if self.platform == "clickstack" {
+            for (role, _, _) in crate::clickstack::ROLES {
+                for mount in config["services"][role]["volumes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    if mount["type"] == "bind" {
+                        let source = Path::new(
+                            mount["source"]
+                                .as_str()
+                                .ok_or_else(|| invalid("Missing native bind source"))?,
+                        );
+                        if !source.starts_with(&self.root)
+                            || source
+                                .components()
+                                .any(|c| c == std::path::Component::ParentDir)
+                        {
+                            return Err(invalid("Native bind source leaves this checkout"));
+                        }
+                        unlinked(source, false)?;
+                    }
+                }
             }
         }
         Ok(())
@@ -438,48 +671,18 @@ impl Runtime for Docker {
             .is_empty())
     }
     fn compose(&mut self, args: &[&str]) -> io::Result<Output> {
-        let project = self.project.clone();
-        let file = self.root.join("compose.yaml");
-        let root = self.root.clone();
-        let mut argv = vec![
-            "compose",
-            "--project-name",
-            &project,
-            "--project-directory",
-            root.to_str().unwrap(),
-            "--env-file",
-            "/dev/null",
-            "--file",
-            file.to_str().unwrap(),
-        ];
-        argv.extend_from_slice(args);
-        self.checked(&argv)
+        self.compose_output(args, true)
+    }
+    fn probe(&mut self, args: &[&str]) -> io::Result<Output> {
+        self.compose_output(args, false)
+    }
+    fn logs(&mut self, id: &str) -> io::Result<Output> {
+        self.capture_bounded(&["logs", id], Duration::from_secs(30))
     }
     fn tool(&mut self, args: &[&str], check: bool) -> io::Result<Output> {
-        let project = self.project.clone();
-        let file = self.root.join("compose.yaml");
-        let root = self.root.clone();
-        let mut argv = vec![
-            "compose",
-            "--project-name",
-            &project,
-            "--project-directory",
-            root.to_str().unwrap(),
-            "--env-file",
-            "/dev/null",
-            "--file",
-            file.to_str().unwrap(),
-            "run",
-            "--rm",
-            "--no-deps",
-            "incident-workload",
-        ];
+        let mut argv = vec!["run", "--rm", "--no-deps", "incident-workload"];
         argv.extend_from_slice(args);
-        if check {
-            self.checked(&argv)
-        } else {
-            self.capture(&argv)
-        }
+        self.compose_output(&argv, check)
     }
     fn owned(&mut self, role: &str) -> io::Result<Value> {
         let id = self
@@ -583,6 +786,109 @@ impl Runtime for Docker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn denied_signals_never_wait_for_a_live_leader() -> io::Result<()> {
+        fn denied(_: &mut Child) -> io::Result<()> {
+            Err(io::Error::from_raw_os_error(libc::EPERM))
+        }
+        fn ignored(_: &mut Child) -> io::Result<()> {
+            Ok(())
+        }
+        for (signal, limit) in [
+            (Child::kill as fn(&mut Child) -> io::Result<()>, 2),
+            (denied, 1),
+            (ignored, 3),
+        ] {
+            let mut child = ChildGroup::new(
+                Command::new("/bin/sleep")
+                    .arg("10")
+                    .process_group(0)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()?,
+            );
+            let start = Instant::now();
+            let result = child.reap(
+                false,
+                Some(io::Error::from_raw_os_error(libc::EPERM)),
+                signal,
+            );
+            assert!(result.is_err());
+            assert!(start.elapsed() < Duration::from_secs(limit));
+            if !child.reaped {
+                // Synthetic permission failures must not leak the real fixture.
+                assert!(!child.exited()?);
+                child.finish()?;
+            }
+        }
+        Ok(())
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn zombie_exception_requires_the_waitable_leader_to_be_the_only_group_member() -> io::Result<()>
+    {
+        for descendant in [false, true] {
+            let temporary = tempfile::tempdir()?;
+            let marker = temporary.path().join("escaped");
+            let script = if descendant {
+                format!(
+                    "(sleep 0.6; echo escaped > '{}') </dev/null >/dev/null 2>&1 &\nexit 42",
+                    marker.display()
+                )
+            } else {
+                "exit 42".into()
+            };
+            let mut child = ChildGroup::new(
+                Command::new("/bin/sh")
+                    .args(["-c", &script])
+                    .process_group(0)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()?,
+            );
+            let start = Instant::now();
+            while !child.exited()? {
+                if start.elapsed() > Duration::from_secs(3) {
+                    return Err(invalid("Disposable leader did not exit"));
+                }
+                thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!(child.zombie_only_group(), !descendant);
+            assert_eq!(child.finish()?.code(), Some(42));
+            thread::sleep(Duration::from_millis(900));
+            assert!(!marker.exists());
+        }
+        Ok(())
+    }
+    #[test]
+    fn exited_leader_cannot_leave_a_background_writer_on_success_or_failure() -> io::Result<()> {
+        for code in [0, 42] {
+            let temporary = tempfile::tempdir()?;
+            let root = temporary.path().join("docker-compose");
+            fs::create_dir(&root)?;
+            fs::write(root.join("compose.yaml"), "services: {}\n")?;
+            let program = root.join("fake-docker");
+            fs::write(
+                &program,
+                format!(
+                    "#!/bin/sh\n(sleep 0.6; echo escaped > \"$PLATFORM_BOOTSTRAP_ROOT/escaped\") </dev/null >/dev/null 2>&1 &\necho retained-leader-output\nexit {code}\n"
+                ),
+            )?;
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o700))?;
+            let root = root.canonicalize()?;
+            let mut driver = Docker::open(
+                &root,
+                &json!({"docker":program,"endpoint":"unix:///synthetic.sock","project":"obs-incident-platforms","uid":501,"attempt":"b".repeat(32),"sources":{}}),
+                "bootstrap",
+            )?;
+            let output = driver.capture_bounded(&["ps"], Duration::from_secs(3))?;
+            assert_eq!(output.exit, code);
+            assert_eq!(output.stdout, "retained-leader-output\n");
+            thread::sleep(Duration::from_millis(900));
+            assert!(!root.join("escaped").exists());
+        }
+        Ok(())
+    }
     #[test]
     fn timeout_fences_live_leader_and_keeps_output() -> io::Result<()> {
         let temporary = tempfile::tempdir()?;

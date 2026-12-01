@@ -65,11 +65,49 @@ Docker mutations are outside the controller lock protocol.
   per query; requires healthy and recovery gates first.
 - `make status`: owned service states.
 
+### ClickStack bootstrap admission
+
+`PLATFORM=clickstack make bootstrap-case` builds and runs this example's
+`scripts/platform-bootstrap` Rust tool through `platform_bootstrap.py`.
+`clickstack.py` retains its public commands and separate workload/readback and
+lifecycle operations. The native bootstrap owns pinned image preparation,
+effective role budgets, ClickHouse/Mongo startup, native registration/login,
+authenticated metadata APIs and empty collector authentication probes. It
+publishes the same metadata-only status; workload qualification remains false.
+
+Both native ingress and `INGRESS_MODE=persistent-queue` retain their explicit
+project names. The queue variant also pins its checkout-owned Compose override.
+Every command uses the selected local Unix endpoint, anonymous registry config,
+explicit Compose files/project directory and `--env-file /dev/null`. The shared
+transport keeps the Grafana 660-second per-command deadline and 4 MiB retained
+stdout/stderr bounds. Native HTTP requests have a five-second deadline and a
+1 MiB response-byte limit enforced while streaming. These are individual-call
+bounds, not an overall bootstrap deadline.
+
+Each attempt keeps private command output and source/configuration observations.
+Diagnostics run before a passing terminal status is published; failures preserve
+partial evidence. New ClickStack volumes carry the exact checkout label. An
+unlabeled historical volume is admitted only through its exact attachment to an
+already-inspected owned role; detached unproven volumes are preserved and refused.
+
+`make check-clickstack-bootstrap` exercises fake Docker/API commands without a
+daemon. Offline replay covers ten genuine saved attempts and 182 unchanged raw
+files: three complete metadata successes (including persistent queue), five
+failed statuses and two attempts without terminal status. The pre-edit Python
+and native workflow emit 166 matching saved artifacts on available responses.
+Missing responses remain unavailable prefix cutpoints. Ownership envelopes,
+image-cache availability, log stream separation and command timing are projected;
+this does not replay historical Docker mutations or establish why older partial
+attempts failed. The original failed/interrupted dispositions and all reports
+remain unchanged. No fresh Docker bootstrap or performance run was made.
+
 ### Grafana bootstrap admission
 
 `PLATFORM=grafana make bootstrap-case` builds and runs the source-bound Rust
-`grafana-bootstrap` tool. `scripts/grafana.py` keeps the existing public commands;
-its startup and active-profile checks delegate through `grafana_bootstrap.py`.
+`scripts/platform-bootstrap` tool. `scripts/grafana.py` keeps the existing public
+commands; startup and active-profile checks delegate through `platform_bootstrap.py`.
+The source directory was renamed from `grafana-bootstrap` when ClickStack reused
+the same local transport; historical archived paths and source hashes stay intact.
 The tool checks checkout labels before initialization, pinned images, available
 space, the five roles' image/CPU/memory settings and whole-profile health. It
 uses an anonymous Docker configuration and an explicit local Unix endpoint;
@@ -85,10 +123,19 @@ including refusal before mutations, partial initialization, pull/space failures,
 stale source and a live-child deadline. Calls have a 660-second deadline and
 4 MiB retained-output limits per stdout/stderr stream (bounded pipes fence the
 command on overflow). The health poll retains the original 180-second polling
-budget, which can be exceeded by an in-flight bounded call. Timeout/error cleanup
-fences an active command leader's process group; a custom wrapper that exits
-successfully while leaving background descendants is outside this transport's
-qualification. No fresh Compose bootstrap was run for this migration.
+budget, which can be exceeded by an in-flight bounded call. Every completion path
+fences the original process group while its leader remains waitable, then reaps
+the leader without changing its original exit status. This also covers wrappers
+whose leader exits before a background writer with closed output pipes.
+On macOS, signaling a zombie-only group returns `EPERM`; that exception is accepted
+only when the native group inventory contains exactly the same waitable leader.
+Unknown or additional group members keep the failure closed.
+Reaping has a one-second cleanup margin and only waits after confirming leader
+exit. A denied group signal falls back to the directly owned child; if neither
+signal can terminate it, the command fails without an unbounded wait and blocks
+further native calls.
+Descendants that deliberately leave the original process group remain outside
+this transport's qualification. No fresh Compose bootstrap was run for this migration.
 
 Offline replay preserved eight genuine archived startup envelopes: three
 complete and five partial, with 56 exact produced artifacts and all 87 raw/report

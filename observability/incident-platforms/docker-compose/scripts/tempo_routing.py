@@ -9,7 +9,7 @@ import re
 import time
 import uuid
 
-from grafana_bootstrap import ROOT, preflight, tempo_routing
+from platform_bootstrap import ROOT, preflight, tempo_routing
 
 
 def main():

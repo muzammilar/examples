@@ -1,3 +1,4 @@
+mod clickstack;
 mod docker;
 mod tempo;
 mod workflow;
@@ -17,18 +18,26 @@ fn main() -> io::Result<()> {
     }
     let [mode] = args.as_slice() else {
         return Err(invalid(
-            "Expected bootstrap, active, replay or tempo-routing",
+            "Expected bootstrap, clickstack-bootstrap, active, replay or tempo-routing",
         ));
     };
-    if !["bootstrap", "active", "replay", "tempo-routing"].contains(&mode.as_str()) {
-        return Err(invalid("Unknown native Grafana operation"));
+    if ![
+        "bootstrap",
+        "clickstack-bootstrap",
+        "active",
+        "replay",
+        "tempo-routing",
+    ]
+    .contains(&mode.as_str())
+    {
+        return Err(invalid("Unknown native platform operation"));
     }
     let mut body = Vec::new();
     io::stdin()
         .take(4 * 1024 * 1024 + 1)
         .read_to_end(&mut body)?;
     if body.len() > 4 * 1024 * 1024 {
-        return Err(invalid("Oversized native Grafana request"));
+        return Err(invalid("Oversized native platform request"));
     }
     let request: Value = serde_json::from_slice(&body).map_err(io::Error::other)?;
     let value = if mode == "tempo-routing" {
@@ -37,7 +46,9 @@ fn main() -> io::Result<()> {
         workflow::replay(&request)?
     } else {
         let mut driver = docker::Docker::open(&env::current_dir()?, &request, mode)?;
-        let result = if mode == "bootstrap" {
+        let result = if mode == "clickstack-bootstrap" {
+            clickstack::run(&mut driver)
+        } else if mode == "bootstrap" {
             workflow::bootstrap(&mut driver)
         } else {
             workflow::active(&mut driver)
