@@ -22,6 +22,35 @@ NODES = {CONTROL: "c" * 64, "kafka-cross-cluster-mirroring-worker": "d" * 64}
 OWNER = {"owner": "b" * 32, "nodes": NODES}
 
 
+class MakeContext(unittest.TestCase):
+    def test_operator_keeps_private_namespace_and_context_under_overrides(self):
+        command = ["make", "-n", "operator"]
+        original = subprocess.check_output(command, cwd=lab.ROOT, text=True)
+        changed = subprocess.check_output(
+            [
+                *command,
+                "CURDIR=/outside-fixture",
+                "PROJECT_DIR=/outside-fixture",
+                "CLUSTER_NAME=foreign",
+                "KUBECONFIG=/outside-fixture/kubeconfig",
+                "NAMESPACE=foreign",
+                "KUBECTL=unqualified-kubectl",
+                "HELM=unqualified-helm",
+            ],
+            cwd=lab.ROOT,
+            text=True,
+        )
+        self.assertEqual(changed, original)
+        config = lab.ROOT / "results/kubeconfig"
+        self.assertIn(
+            f'kubectl --kubeconfig "{config}" --context {lab.CONTEXT} -n kafka create namespace kafka',
+            changed,
+        )
+        self.assertIn(
+            f'helm --kubeconfig "{config}" --kube-context {lab.CONTEXT} upgrade', changed
+        )
+
+
 def request(profile="actor", role="producer", side="east"):
     if profile == "retained":
         return {

@@ -1,10 +1,15 @@
-export PYTHONPATH := $(CURDIR)/scripts:$(CURDIR)/tests
-CLUSTER_NAME := kafka-cross-cluster-mirroring
-KUBECONFIG := $(CURDIR)/results/kubeconfig
-export KUBECONFIG
-NAMESPACE := kafka
-KUBECTL := kubectl --context kind-$(CLUSTER_NAME) -n $(NAMESPACE)
-HELM := helm --kube-context kind-$(CLUSTER_NAME)
+override PROJECT_DIR := $(shell pwd -P)
+override PYTHONPATH := $(PROJECT_DIR)/scripts:$(PROJECT_DIR)/tests
+export PYTHONPATH
+override CLUSTER_NAME := kafka-cross-cluster-mirroring
+override KUBECONFIG := $(PROJECT_DIR)/results/kubeconfig
+override HELM_CONFIG_HOME := $(PROJECT_DIR)/results/helm/config
+override HELM_CACHE_HOME := $(PROJECT_DIR)/results/helm/cache
+override HELM_DATA_HOME := $(PROJECT_DIR)/results/helm/data
+export KUBECONFIG HELM_CONFIG_HOME HELM_CACHE_HOME HELM_DATA_HOME
+override NAMESPACE := kafka
+override KUBECTL := kubectl --kubeconfig "$(KUBECONFIG)" --context kind-$(CLUSTER_NAME) -n $(NAMESPACE)
+override HELM := helm --kubeconfig "$(KUBECONFIG)" --kube-context kind-$(CLUSTER_NAME)
 KIND ?= kind
 STRIMZI_VERSION := 1.3.1
 SOURCE_ALIAS := east
@@ -50,7 +55,7 @@ kind-cluster:
 	python3 scripts/replication_control.py kind-up
 
 namespace:
-	$(KUBECTL) get namespace $(NAMESPACE) >/dev/null 2>&1 || kubectl --context kind-$(CLUSTER_NAME) create namespace $(NAMESPACE)
+	$(KUBECTL) get namespace $(NAMESPACE) >/dev/null 2>&1 || $(KUBECTL) create namespace $(NAMESPACE)
 
 operator: namespace
 	$(HELM) repo add strimzi https://strimzi.io/charts/ >/dev/null 2>&1 || true
@@ -130,7 +135,7 @@ verify-mirror:
 	$(KUBECTL) logs job/kafka-consumer
 
 check-controls: check-order-history-report
-	PYTHONPYCACHEPREFIX=$(CURDIR)/results/pycache python3 -m unittest test_checkpoint_probe test_replication test_process test_jobs
+	PYTHONPYCACHEPREFIX="$(PROJECT_DIR)/results/pycache" python3 -m unittest test_checkpoint_probe test_replication test_process test_jobs
 
 checkpoint-proof: check-controls images
 	python3 scripts/checkpoint_probe.py --topic "$(TOPIC)" --target-topic "$(TARGET_TOPIC)" --group "dr-$(RUN_ID)" --image "$(CONSUMER_IMAGE)"

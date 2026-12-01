@@ -18,8 +18,10 @@ CMake, a C++20 compiler, nlohmann JSON, Boost headers, zlib and OpenSSL 3 from
 Every run uses a unique topic such as `orders-20261114070120` and run ID, so it does not need to erase existing topic data. Override `COUNT`, `TOPIC`, or `RUN_ID` with Make variables. `TOPIC` must match `^orders-[0-9]+$`, the configured MM2 filter; setup rejects excluded names before creating a topic or producing records. The C++ producer accepts counts up to 2,000,000. The default test validates 4,000,000 unique orders across the initial source batch and producer cutover batch, and also validates the mirrored copy of the initial batch.
 
 Make exports the example-owned `results/kubeconfig` before kind creation and
-removes it at `kind-down`; kubectl and Helm always specify the full kind context.
-The default user context is not changed. Docker Desktop may report macOS bind
+removes it at `kind-down`. Kubectl and Helm explicitly use that file and the
+`kind-kafka-cross-cluster-mirroring` context. Helm stores its local state under
+`results/helm`. An offline Make check verifies the namespace and context under
+conflicting command-line overrides. Docker Desktop may report macOS bind
 sources under `/host_mnt`; ownership accepts that exact translated path only on
 macOS, still requiring a writable bind to this example's witness directory. Fresh
 recreation exposed this path-check failure; after correction, a host-written
