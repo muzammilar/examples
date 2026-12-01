@@ -21,7 +21,7 @@ An owner is the nearest lexical ancestor containing both README and Makefile;
 explicit shared workload/controller directories remain separately identified.
 These are source groups, not 91 independent deployments.
 
-| Provisional destination | Original Python lines | Share |
+| Initial proposed destination | Original Python lines | Share |
 |---|---:|---:|
 | Rust | 46,373 | 32.95% |
 | C++ | 48,783 | 34.66% |
@@ -65,8 +65,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **32,624 original Python lines**, with **17,048 to
-Rust** and **15,576 to C++**. The ledger keeps the provisional owner allocation.
+Validated removed source totals **33,314 original Python lines**, with **17,465 to
+Rust** and **15,849 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
 The Neon and Typesense evidence migrations count toward the Rust total.
@@ -268,6 +268,11 @@ only after the relevant original Python files can be removed.
 | ZFS pool archive evidence | Rust | 2,581 | Native archive admission and publication replaced 13 lines. Nine retained receipts matched, with 5,718,762,272 bytes hashed in place. One failed receipt and all 20 original input hashes remained intact. The replay mapped guest paths to saved local copies. |
 | Kafka Strimzi retirement evidence | C++ | 2,684 | Native archive checks replaced 43 lines. The manifest matched 1,505 of 1,535 entries. Thirty previously removed gzip files remain unavailable. Four failures and all 1,506 remaining hashes were preserved. The image labels and absence checks use projected runtime metadata. |
 | Orders Lakehouse reports | C++ | 2,118 | Native parsing and evidence assembly replaced 233 lines. All 15 phase results and resource counters matched exactly, including two failures. The replay preserved the checked-in report and all 214 retained hashes and required no runtime projections. |
+| Kafka Connect build provenance | C++ | 2,867 | Native source and image receipt checks replaced 26 lines. The 22-file fingerprint matched both retained receipts. Projected Docker responses covered six reuse/rebuild decisions and verified a rebuild for older receipts without build-definition provenance. |
+| Garage resource collection | Rust | 2,710 | The 148-line Python collector was retired. Nine saved summaries and 4,749 projected counter/configuration records matched exactly. The shared Greptime/Victoria collector's 28 retained streams also matched. Garage's new socket handshake remains unrun. |
+| Orders CDC project reports | C++ | 1,222 + 595 | Native evidence assembly replaced 216 original lines across ClickHouse control and historical replay. Twelve phases, including five failures, and ten resource streams matched exactly. Both checked-in reports and 250 retained hashes stayed unchanged. |
+| Iceberg cold restore process custody | C++ | 4,863 | Native process and network checks replaced 31 original lines. Fifteen captured process outcomes and 48 original hashes matched. The original exit 137 still rejects verifier qualification. Runtime identity and label envelopes were projected. |
+| ClickStack Compose bootstrap | Rust | 3,637 | Native bootstrap replaced 269 Python lines. Replay matched 166 saved artifacts and preserved 182 raw hashes and 30 curated reports. The offline suite also verified bounded cleanup when an exited CLI leader leaves descendants. Fresh Compose bootstrap remains unrun. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
