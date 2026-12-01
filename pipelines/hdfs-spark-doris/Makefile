@@ -29,7 +29,7 @@ CMAKE ?= cmake
 report check docker-up test verify executor-failure datanode-failure observe-repair resources: build-phase-evidence
 guard-phase-evidence:
 	@test ! -L scripts && test ! -L phase-evidence && test ! -L .build && test ! -L .build/phase-evidence || { echo 'Refuse linked phase evidence ancestry' >&2; exit 1; }
-	@for source in scripts/curate.py scripts/resource_report.py scripts/phase_evidence.py scripts/lifecycle.py scripts/topology.py; do test -f "$$source" && test ! -L "$$source" || { echo 'Expected local phase controller' >&2; exit 1; }; done
+	@for source in scripts/curate.py scripts/resource_report.py scripts/phase_evidence.py scripts/lifecycle.py scripts/topology.py scripts/failure.py; do test -f "$$source" && test ! -L "$$source" || { echo 'Expected local phase controller' >&2; exit 1; }; done
 	@for directory in phase-evidence .build/phase-evidence; do \
 	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo 'Refuse linked phase evidence files' >&2; exit 1; }; \
 	done

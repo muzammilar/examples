@@ -9,7 +9,7 @@ import subprocess
 ROOT = Path(__file__).absolute().parents[1]
 SOURCE = ROOT / "phase-evidence"
 BINARY = ROOT / ".build/phase-evidence/hdfs-phase-evidence"
-INPUTS = ("CMakeLists.txt", "main.cpp", "topology.cpp")
+INPUTS = ("CMakeLists.txt", "main.cpp", "topology.cpp", "fault.cpp")
 _checker = None
 
 

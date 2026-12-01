@@ -81,6 +81,33 @@ same destructive target is intentionally rejected unless a new owned fixture is
 created: an existing batch would skip computation and could not prove a new fault.
 The one-million-row workload is not a capacity or saturation benchmark.
 
+Fault decisions use this lab's existing C++ `phase-evidence/` checker, built before
+either fault entry point can launch a driver. Python retains Docker/HDFS/REST
+transport, hold timing and restart/driver cleanup. A matching RUNNING publication
+job and an active non-driver executor must be observed before selecting a victim;
+executor faults accept only the two owned workers, including their observed IPv4
+addresses. The SIGKILL command uses the inspected immutable container ID. A fresh
+`fault-intent.json` precedes dispatch and `fault-observed.json` preserves the
+response before admission. An uncertain dispatch is retained without claiming a
+proven kill.
+Cleanup still attempts to stop its driver if restarting the victim fails, while
+retaining the original error and a separate cleanup-error receipt.
+
+The final native event fold selects the same application and preserves every
+failed-task record. Executor qualification additionally requires an
+`ExecutorLostFailure` for the selected executor/host at or after the recorded
+Docker process-end time, floored to Spark's integer millisecond resolution.
+This cannot establish ordering within that one millisecond. A DataNode
+job can correctly recover without an executor loss; its later failed RF3 repair
+deadline remains failed. JSON requests retain the existing 8-MiB bound and
+64-level nesting bound; event/sample storage scales with the selected history.
+The two retained controllers replayed exactly over 1,187 raw events, with one
+executor failed task and no DataNode failed task. Missing victim-ID/full REST
+envelopes, CLI effects, baseline-reader invocation and host clocks are projected
+for this offline replay; retained selected executor/job payloads, process states,
+driver logs/inspection, event journals and original overall verdicts are genuine.
+No live fault, IPv6 mapping, physical power-loss or availability claim is added.
+
 ## Results and limitations
 
 Executed on ARM64 Docker Desktop (11 CPUs, 24.42 GiB RAM), with all service and
