@@ -168,6 +168,69 @@ void restored_volume(const json &request) {
           "restore volume identity or local ownership differs");
 }
 
+bool lower_hex(std::string_view value, std::size_t length) {
+  return value.size() == length &&
+         value.find_first_not_of("0123456789abcdef") == value.npos;
+}
+
+std::string restore_project(const json &request) {
+  const auto project = string(request.at("project"));
+  constexpr std::string_view prefix = "iceberg-cold-readback-";
+  require(project.starts_with(prefix) &&
+              lower_hex(std::string_view(project).substr(prefix.size()), 32),
+          "unexpected cold readback project");
+  return project;
+}
+
+void restore_container(const fs::path &root, const json &request) {
+  const auto id = string(request.at("id"));
+  const auto role = string(request.at("role"));
+  require(role == "storage" || role == "clickhouse" || role == "verifier",
+          "unexpected cold readback role");
+  require(lower_hex(id, 64) && request.at("inspected_id") == id,
+          "sealed restore container identity changed");
+  const auto &labels = request.at("labels");
+  require(labels.at("com.docker.compose.project") == restore_project(request) &&
+              labels.at("com.docker.compose.service") == role &&
+              labels.at("com.docker.compose.project.working_dir") ==
+                  root.string(),
+          "foreign or unproven restore container");
+}
+
+bool restore_running(const json &state) {
+  const auto running = state.at("Running").get<bool>();
+  const auto pid = integer(state.at("Pid"));
+  const auto status = string(state.at("Status"));
+  const auto start = string(state.at("StartedAt"));
+  require(state.at("Restarting") == false && state.at("Paused") == false &&
+              state.at("Dead") == false && !start.empty() &&
+              (running
+                   ? pid > 0 && status == "running"
+                   : pid == 0 && (status == "exited" || status == "created")),
+          "restore container fencing is unknown");
+  require(status == "created" || start != "0001-01-01T00:00:00Z",
+          "restore process has no start timestamp");
+  return running;
+}
+
+std::string restore_network_id(const json &links) {
+  require(links.is_object() && links.size() == 1,
+          "restore requires exactly one private network");
+  const auto id = string(links.begin()->at("NetworkID"));
+  require(lower_hex(id, 64), "require exact restore network ID");
+  return id;
+}
+
+void restore_network(const json &request) {
+  const auto &network = request.at("network");
+  const auto project = restore_project(request);
+  require(lower_hex(string(request.at("id")), 64) &&
+              network.at("Id") == request.at("id") &&
+              network.at("Internal") == true &&
+              network.at("Labels").at("com.docker.compose.project") == project,
+          "restore network is not isolated and owned");
+}
+
 json storage_selection(const fs::path &path, const json &request) {
   const auto baseline = string(
       request.at("invocation").at("services").at("storage").at("image_id"));
@@ -214,7 +277,39 @@ nlohmann::json check_cold_readback(const std::filesystem::path &input,
     restored_volume(request);
     return true;
   }
+  if (operation == "restore-network-id")
+    return restore_network_id(request.at("links"));
+  if (operation == "restore-network") {
+    restore_network(request);
+    return true;
+  }
+  if (operation == "restore-state") {
+    const auto &state = request.at("state");
+    const auto running = restore_running(state);
+    const auto restarts = integer(request.at("restarts"));
+    require(restarts >= 0, "invalid restore restart count");
+    if (request.contains("previous_start"))
+      require(!running &&
+                  state.at("StartedAt") == request.at("previous_start") &&
+                  restarts == integer(request.at("previous_restarts")),
+              "restore process changed before fencing completed");
+    return running;
+  }
+  if (operation == "restore-verifier-exit") {
+    const auto &state = request.at("state");
+    require(!restore_running(state) && state.at("Status") == "exited" &&
+                state.at("OOMKilled") == false &&
+                string(state.at("Error")).empty() &&
+                integer(state.at("ExitCode")) ==
+                    (request.at("diagnostic").get<bool>() ? 1 : 0),
+            "native verifier did not complete with its declared outcome");
+    return true;
+  }
   const auto path = evidence_files::owned(input, input);
+  if (operation == "restore-container") {
+    restore_container(path, request);
+    return true;
+  }
   if (operation == "checkpoint")
     return checkpoint(path, evidence_files::string(request.at("label")));
   if (operation == "baseline")

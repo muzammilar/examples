@@ -219,6 +219,35 @@ class CheckpointDecisions(unittest.TestCase):
 
 
 class RestoreDecisions(unittest.TestCase):
+    project = "iceberg-cold-readback-" + "a" * 32
+
+    def container(self, *, role="storage", running=False):
+        return {
+            "Id": "a" * 64,
+            "RestartCount": 0,
+            "Config": {
+                "Labels": {
+                    "com.docker.compose.project": self.project,
+                    "com.docker.compose.service": role,
+                    "com.docker.compose.project.working_dir": str(
+                        readback.control.ROOT
+                    ),
+                }
+            },
+            "State": {
+                "Running": running,
+                "Pid": 7 if running else 0,
+                "Status": "running" if running else "exited",
+                "Paused": False,
+                "Restarting": False,
+                "Dead": False,
+                "StartedAt": "2026-11-22T17:09:42.551430711Z",
+                "OOMKilled": False,
+                "Error": "",
+                "ExitCode": 0,
+            },
+        }
+
     def test_volume_recreation_foreign_labels_or_driver_change_is_rejected(self):
         expected = VOLUME | {
             "Name": "restored",
@@ -287,32 +316,51 @@ class RestoreDecisions(unittest.TestCase):
 
     def test_fencing_refuses_replacement_even_with_matching_project_labels(self):
         owner = "a" * 64
-        replacement = {"Id": "b" * 64, "State": {"Running": True, "Pid": 7}}
+        replacement = self.container(role="verifier", running=True) | {"Id": "b" * 64}
         with (
-            patch.object(readback, "observed", return_value=replacement) as observe,
+            patch.object(readback.cold, "inspect", return_value=replacement) as inspect,
             patch.object(readback.control, "call") as call,
             self.assertRaisesRegex(RuntimeError, "sealed restore container identity"),
         ):
-            readback.fence_container(owner, "owned-project", "verifier", 20)
-        observe.assert_called_once_with(owner, "owned-project", "verifier")
+            readback.fence_container(owner, self.project, "verifier", 20)
+        inspect.assert_called_once_with(owner)
         call.assert_not_called()
 
     def test_fencing_stops_and_checks_only_the_sealed_container_id(self):
         owner = "a" * 64
-        running = {"Id": owner, "State": {"Running": True, "Pid": 7}}
-        stopped = {"Id": owner, "State": {"Running": False, "Pid": 0}}
+        running = self.container(running=True)
+        stopped = self.container()
         with (
-            patch.object(readback, "observed", side_effect=[running, stopped]) as observe,
+            patch.object(
+                readback.cold, "inspect", side_effect=[running, stopped]
+            ) as inspect,
             patch.object(readback.control, "call") as call,
         ):
-            result = readback.fence_container(owner, "owned-project", "storage", 30)
+            result = readback.fence_container(owner, self.project, "storage", 30)
         self.assertEqual(result, stopped)
-        self.assertEqual([args.args[0] for args in observe.call_args_list], [owner] * 2)
-        call.assert_called_once_with(["docker", "stop", "--timeout", "30", owner], timeout=40)
+        self.assertEqual([args.args[0] for args in inspect.call_args_list], [owner] * 2)
+        call.assert_called_once_with(
+            ["docker", "stop", "--timeout", "30", owner], timeout=40
+        )
+
+    def test_fencing_rejects_restarted_process_even_when_original_id_is_retained(self):
+        running, stopped = self.container(running=True), self.container()
+        stopped["State"]["StartedAt"] = "2026-11-22T17:09:42.551430712Z"
+        with (
+            patch.object(readback.cold, "inspect", side_effect=[running, stopped]),
+            patch.object(readback.control, "call"),
+            self.assertRaisesRegex(RuntimeError, "restore process changed"),
+        ):
+            readback.fence_container(running["Id"], self.project, "storage", 30)
 
     def test_network_must_be_internal_and_owned(self):
-        value = {"NetworkSettings": {"Networks": {"one": {"NetworkID": "network-id"}}}}
-        for internal, project in ((False, "owned"), (True, "foreign")):
+        identifier = "b" * 64
+        value = {"NetworkSettings": {"Networks": {"one": {"NetworkID": identifier}}}}
+        for internal, project, found in (
+            (False, self.project, identifier),
+            (True, "foreign", identifier),
+            (True, self.project, "c" * 64),
+        ):
             with (
                 self.subTest(internal=internal, project=project),
                 patch.object(
@@ -321,6 +369,7 @@ class RestoreDecisions(unittest.TestCase):
                     return_value=json.dumps(
                         [
                             {
+                                "Id": found,
                                 "Internal": internal,
                                 "Labels": {"com.docker.compose.project": project},
                             }
@@ -329,22 +378,51 @@ class RestoreDecisions(unittest.TestCase):
                 ),
                 self.assertRaises(RuntimeError),
             ):
-                readback.internal_network(value, "owned")
+                readback.internal_network(value, self.project)
+
+    def test_network_rejects_extra_attachment_before_inspection(self):
+        links = {name: {"NetworkID": "b" * 64} for name in ("default", "extra")}
+        with (
+            patch.object(readback.control, "call") as call,
+            self.assertRaisesRegex(RuntimeError, "exactly one private network"),
+        ):
+            readback.internal_network(
+                {"NetworkSettings": {"Networks": links}}, self.project
+            )
+        call.assert_not_called()
 
     def test_foreign_restore_container_is_never_treated_as_owned(self):
-        value = {
-            "Config": {
-                "Labels": {
-                    "com.docker.compose.project": "foreign",
-                    "com.docker.compose.service": "verifier",
-                }
-            }
-        }
+        value = self.container(role="verifier")
+        value["Config"]["Labels"]["com.docker.compose.project"] = "foreign"
         with (
             patch.object(readback.cold, "inspect", return_value=value),
             self.assertRaises(RuntimeError),
         ):
-            readback.observed("id", "wanted", "verifier")
+            readback.observed(value["Id"], self.project, "verifier")
+
+    def test_exit_status_is_typed_and_diagnostic_verdict_stays_distinct(self):
+        state = self.container(role="verifier")["State"]
+        for diagnostic, code, valid in (
+            (False, 0, True),
+            (True, 1, True),
+            (True, 0, False),
+            (False, False, False),
+        ):
+            with self.subTest(diagnostic=diagnostic, code=code):
+                arguments = dict(
+                    state=state | {"ExitCode": code}, diagnostic=diagnostic
+                )
+                if valid:
+                    self.assertTrue(
+                        readback.check_readback(
+                            "restore-verifier-exit", readback.control.ROOT, **arguments
+                        )
+                    )
+                else:
+                    with self.assertRaises(RuntimeError):
+                        readback.check_readback(
+                            "restore-verifier-exit", readback.control.ROOT, **arguments
+                        )
 
 
 if __name__ == "__main__":

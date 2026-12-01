@@ -100,40 +100,53 @@ def original_plane():
 def observed(identifier, project, role):
     value = cold.inspect(identifier)
     labels = value["Config"].get("Labels", {})
-    if (
-        labels.get("com.docker.compose.project") != project
-        or labels.get("com.docker.compose.service") != role
-        or Path(labels.get("com.docker.compose.project.working_dir", "/")).resolve()
-        != control.ROOT
-    ):
-        raise RuntimeError("foreign or unproven restore container")
+    check_readback(
+        "restore-container",
+        control.ROOT,
+        id=identifier,
+        inspected_id=value["Id"],
+        project=project,
+        role=role,
+        labels={
+            key: labels.get(key)
+            for key in (
+                "com.docker.compose.project",
+                "com.docker.compose.service",
+                "com.docker.compose.project.working_dir",
+            )
+        },
+    )
     return value
 
 
 def service(compose, env, project, role):
-    identifiers = control.call(compose + ["ps", "--all", "-q", role], env=env).split()
+    identifiers = control.call(
+        compose + ["ps", "--all", "--no-trunc", "-q", role], env=env
+    ).split()
     if len(identifiers) != 1:
         raise RuntimeError("require exactly one restore " + role)
     return observed(identifiers[0], project, role)
 
 
-def sealed_container(identifier, project, role):
-    value = observed(identifier, project, role)
-    if value["Id"] != identifier:
-        raise RuntimeError("sealed restore container identity changed")
-    return value
-
-
 def fence_container(identifier, project, role, grace):
-    value = sealed_container(identifier, project, role)
-    if value["State"]["Running"]:
-        control.call(
-            ["docker", "stop", "--timeout", str(grace), identifier], timeout=grace + 10
-        )
-        value = sealed_container(identifier, project, role)
-    if value["State"]["Running"] or value["State"]["Pid"] != 0:
-        raise RuntimeError("restore container fencing is unknown")
-    return value
+    value = observed(identifier, project, role)
+    if not check_readback(
+        "restore-state", control.ROOT, state=value["State"], restarts=value["RestartCount"]
+    ):
+        return value
+    control.call(
+        ["docker", "stop", "--timeout", str(grace), identifier], timeout=grace + 10
+    )
+    stopped = observed(identifier, project, role)
+    check_readback(
+        "restore-state",
+        control.ROOT,
+        state=stopped["State"],
+        previous_start=value["State"]["StartedAt"],
+        previous_restarts=value["RestartCount"],
+        restarts=stopped["RestartCount"],
+    )
+    return stopped
 
 
 def planned_verifier(name, project):
@@ -185,20 +198,13 @@ def verify_exports(directory, proof, root):
 
 
 def internal_network(value, project):
-    identifiers = {
-        n["NetworkID"] for n in value["NetworkSettings"]["Networks"].values()
-    }
-    if len(identifiers) != 1:
-        raise RuntimeError("restore requires exactly one private network")
-    (network,) = json.loads(
-        control.call(["docker", "network", "inspect", *identifiers])
+    identifier = check_readback(
+        "restore-network-id", control.ROOT, links=value["NetworkSettings"]["Networks"]
     )
-    if (
-        not network["Internal"]
-        or network.get("Labels", {}).get("com.docker.compose.project") != project
-    ):
-        raise RuntimeError("restore network is not isolated and owned")
-    return identifiers
+    (network,) = json.loads(control.call(["docker", "network", "inspect", identifier]))
+    check_readback("restore-network", control.ROOT, network=network, project=project,
+                   id=identifier)
+    return {identifier}
 
 
 def validate_proof(proof, baseline, run_id, verification, binary_sha):
@@ -350,8 +356,8 @@ def run(
             control.save(
                 root / "native-settings.json",
                 control.current_settings(
-                    sealed_container(started["storage"], project, "storage"),
-                    sealed_container(started["clickhouse"], project, "clickhouse"),
+                    observed(started["storage"], project, "storage"),
+                    observed(started["clickhouse"], project, "clickhouse"),
                 ),
             )
         if cold.volume_users(name) != {started["storage"]}:
@@ -422,19 +428,15 @@ def run(
         )
         control.save_text(root / "release", "release\n")
         control.call(["docker", "wait", client], timeout=360)
-        value = sealed_container(client, project, "verifier")
+        value = observed(client, project, "verifier")
         control.save(root / "verifier-ended.json", control.state(value))
         save_logs(root, client, "verifier")
-        state = value["State"]
-        if (
-            state["Running"]
-            or state["Pid"] != 0
-            or state["OOMKilled"]
-            or state["ExitCode"] != (1 if baseline["diagnostic"] else 0)
-        ):
-            raise RuntimeError(
-                "native verifier did not complete with its declared outcome"
-            )
+        check_readback(
+            "restore-verifier-exit",
+            control.ROOT,
+            state=value["State"],
+            diagnostic=baseline["diagnostic"],
+        )
         directory = destination / "verifications" / vid
         result = cleanup.load(directory / "verified.json", root)
         validate_proof(result, baseline, case.name, vid, built["binary_sha256"])

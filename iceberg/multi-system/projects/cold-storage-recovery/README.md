@@ -62,6 +62,19 @@ files are rejected before opening. JSON proof inputs are bounded at 32 MiB; larg
 in 64 KiB blocks. Its own `compound-archives/` receipts remain excluded from the
 original fingerprint. The checked-in reports and raw history are never rewritten.
 
+Cold readback uses the same checker for its Docker process and network admission.
+It requires full container IDs, the expected checkout and Compose role, one internal
+network with the matching ID, and an unchanged process start time and restart count
+across a stop. A completed verifier must exit 0 for a normal restore or 1 for a
+diagnostic restore, with no OOM or runtime error. Python still owns the Docker
+commands and saves their evidence.
+
+Offline replay matched **15 process outcomes** across five retained runs, including
+one verifier that exited 137. Two earlier-format runs and all **48 saved input
+hashes** were preserved. Replay used the original process state and Compose network
+configuration, with reconstructed Docker identity and label envelopes. Fresh
+network inspection, process stops and restore are unrun for this migration.
+
 The latest compound preservation receipt also uses the C++ checker. It binds the
 exact invocation and receipt bytes, verifies all 17 stopped or absent actors,
 and compares the full-width snapshot ID, storage identity and fixture stamp.
