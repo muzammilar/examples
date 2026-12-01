@@ -113,3 +113,26 @@ check-report-native: build-report-native
 .PHONY: multipart-failure
 multipart-failure:
 	python3 scripts/multipart_control.py
+
+# Optional resource observation uses this example's own binary and state.
+override OBSERVER_ROOT := $(shell pwd -P)
+override OBSERVER_SOURCE := scripts/resource-observer
+override OBSERVER_TARGET := .build/resource-observer
+OBSERVE_TARGET ?= verify
+.PHONY: guard-resource-observer build-resource-observer check-resource-observer observe
+guard-resource-observer:
+	@test ! -L scripts && test "$$(readlink "$(OBSERVER_SOURCE)")" = '../../../observability/greptime-victoria/single-node/scripts/resource-observer' || { echo 'Expected the tracked SeaweedFS observer link' >&2; exit 1; }
+	@source=$$(cd "$(OBSERVER_SOURCE)" && pwd -P) && test "$$source" = "$$(cd ../.. && pwd -P)/observability/greptime-victoria/single-node/scripts/resource-observer" || { echo 'Observer source escaped the checkout' >&2; exit 1; }
+	@test ! -L .build && test ! -L "$(OBSERVER_TARGET)" || { echo 'Refuse linked observer build ancestry' >&2; exit 1; }
+	@for directory in "$(OBSERVER_SOURCE)/" "$(OBSERVER_TARGET)"; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo 'Refuse linked observer source/build contents' >&2; exit 1; }; \
+	done
+build-resource-observer: guard-resource-observer
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(OBSERVER_SOURCE)/Cargo.toml" --target-dir "$(OBSERVER_TARGET)"
+check-resource-observer: build-resource-observer build-report-native
+	$(CARGO) fmt --manifest-path "$(OBSERVER_SOURCE)/Cargo.toml" -- --check
+	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(OBSERVER_SOURCE)/Cargo.toml" --target-dir "$(OBSERVER_TARGET)" -- -D warnings
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(OBSERVER_SOURCE)/Cargo.toml" --target-dir "$(OBSERVER_TARGET)"
+	python3 -m unittest -v test_resource_observer
+observe: build-resource-observer build-report-native
+	"$(OBSERVER_TARGET)/debug/comparison-resource-observer" --seaweedfs "$(OBSERVER_ROOT)" "$(COMPOSE_PROJECT_NAME)" "$(RESULTS_DIR)" -- "$(OBSERVE_TARGET)"

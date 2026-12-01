@@ -516,3 +516,32 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+### Resource observation
+
+`make observe OBSERVE_TARGET=verify RESULTS_DIR=results/<fixture>` builds and uses
+this example's native resource observer around the selected local Make command.
+`OBSERVE_TARGET=--observe-only` samples for 180 seconds without a child command.
+The tracked `scripts/resource-observer` link exposes the maintained collector
+source; the binary and observations stay under this example's `.build/` and
+selected `results/` directory. `make check-resource-observer` runs offline source,
+projection and command admission controls. The native tool replaces the former
+Python collector, `scripts/observe.py`.
+
+The observer admits only this checkout's Compose project/working-directory labels
+and immutable container IDs. Native actor epochs include the complete Docker
+StartedAt value; counters from different process incarnations are never joined.
+New native journals require their exact successful completion receipt and stream
+SHA before resource reduction. Their summaries expose the completion receipt SHA
+as `observer_completion_sha256`; earlier untagged summaries have no added field.
+Existing untagged journals retain their earlier numeric interpretation and failed
+outcomes. Compose receives a checked relative
+RESULTS_DIR even when the observer's input is an absolute owned path.
+
+Six genuine retained multipart resource streams (3,799,780 bytes, 194 samples
+and 2,201 actor observations) provide the old collector/reducer replay baseline.
+Offline controls and reconstructed native counter envelopes establish compatibility; no SeaweedFS daemon collection or
+workload was run for this migration. Sampled counters can miss short-lived work,
+startup/exit or peaks; disk bytes do not establish device latency. Tools continue
+to run as the invoking host UID/GID and existing output directory permissions are
+preserved. Native pre-exit counters remain a separate diagnostic source.

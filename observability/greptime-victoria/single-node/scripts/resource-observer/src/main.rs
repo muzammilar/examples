@@ -27,6 +27,7 @@ enum Profile {
     Comparison,
     Garage,
     ThreeSignal,
+    Seaweed,
 }
 fn three_signal_target(target: &str) -> bool {
     [
@@ -106,7 +107,7 @@ fn source_pin(root: &Path, profile: Profile) -> Result<(String, String)> {
     let mut source = root.join("scripts/resource-observer");
     if profile != Profile::Comparison {
         let target = Path::new(match profile {
-            Profile::Garage => {
+            Profile::Garage | Profile::Seaweed => {
                 "../../../observability/greptime-victoria/single-node/scripts/resource-observer"
             }
             Profile::ThreeSignal => {
@@ -122,7 +123,7 @@ fn source_pin(root: &Path, profile: Profile) -> Result<(String, String)> {
             .and_then(Path::parent)
             .ok_or_else(|| invalid("Missing observer checkout root"))?;
         let expected = repository.join(match profile {
-            Profile::Garage => {
+            Profile::Garage | Profile::Seaweed => {
                 "observability/greptime-victoria/single-node/scripts/resource-observer"
             }
             Profile::ThreeSignal => "greptime-victoria/single-node/scripts/resource-observer",
@@ -240,7 +241,7 @@ fn controller_command(
         format!("{path}/Makefile"),
     ];
     command.extend(args.iter().cloned());
-    if profile == Profile::Garage {
+    if matches!(profile, Profile::Garage | Profile::Seaweed) {
         let relative = results
             .strip_prefix(root)?
             .to_str()
@@ -260,11 +261,19 @@ fn observe(args: &[String]) -> Result<u8> {
     let profile = match args.first().map(String::as_str) {
         Some("--garage") => Profile::Garage,
         Some("--three-signal") => Profile::ThreeSignal,
+        Some("--seaweedfs") => Profile::Seaweed,
         _ => Profile::Comparison,
     };
-    let (project, results, args) = if profile == Profile::Garage {
+    let (project, results, args) = if matches!(profile, Profile::Garage | Profile::Seaweed) {
         if args.len() < 6 || args[4] != "--" || Path::new(&args[1]) != root {
-            return Err(invalid("Expected --garage ROOT PROJECT RESULTS -- TARGET").into());
+            let option = if profile == Profile::Garage {
+                "--garage"
+            } else {
+                "--seaweedfs"
+            };
+            return Err(
+                invalid(format!("Expected {option} ROOT PROJECT RESULTS -- TARGET")).into(),
+            );
         }
         let project = &args[2];
         if project.is_empty()
@@ -273,7 +282,7 @@ fn observe(args: &[String]) -> Result<u8> {
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
             || !project.as_bytes()[0].is_ascii_alphanumeric()
         {
-            return Err(invalid("Unexpected Garage observer project").into());
+            return Err(invalid("Unexpected observer project").into());
         }
         let results = root.join(&args[3]);
         if !results.starts_with(root.join("results"))
@@ -281,7 +290,7 @@ fn observe(args: &[String]) -> Result<u8> {
                 .components()
                 .any(|p| matches!(p, Component::ParentDir | Component::CurDir))
         {
-            return Err(invalid("Garage observations must remain in owned results").into());
+            return Err(invalid("Storage observations must remain in owned results").into());
         }
         (project.as_str(), results, &args[5..])
     } else if profile == Profile::ThreeSignal {
@@ -310,7 +319,30 @@ fn observe(args: &[String]) -> Result<u8> {
     let only = args == ["--observe-only"];
     if !only
         && (args.is_empty()
-            || !(if profile == Profile::Garage {
+            || !(if profile == Profile::Seaweed {
+                [
+                    "docker-up",
+                    "build",
+                    "up",
+                    "test",
+                    "verify",
+                    "repair",
+                    "failover",
+                    "disk-failure",
+                    "metadata-failure",
+                    "control-failure",
+                    "filer-failure",
+                    "gateway-failure",
+                    "cold-reopen",
+                    "multipart-failure",
+                    "replica-test",
+                    "benchmark",
+                    "status",
+                    "down",
+                    "docker-down",
+                ]
+                .contains(&args[0].as_str())
+            } else if profile == Profile::Garage {
                 [
                     "config",
                     "docker-up",
@@ -404,7 +436,7 @@ fn observe(args: &[String]) -> Result<u8> {
                 .env_remove("DOCKER_TLS")
                 .env_remove("DOCKER_TLS_VERIFY")
                 .env_remove("DOCKER_CERT_PATH")
-                .envs(if profile == Profile::Garage {
+                .envs(if matches!(profile, Profile::Garage | Profile::Seaweed) {
                     vec![("RESULTS_DIR", relative_results.as_os_str())]
                 } else {
                     Vec::new()
@@ -542,6 +574,21 @@ fn main() -> ExitCode {
 mod command_tests {
     use super::*;
 
+    #[test]
+    fn seaweed_compose_uses_relative_results_and_explicit_project() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let command = controller_command(
+            root,
+            &["verify".into()],
+            Profile::Seaweed,
+            "seaweedfs-custom",
+            &root.join("results/retained"),
+        )
+        .unwrap();
+        assert!(command.contains(&"RESULTS_DIR=results/retained".into()));
+        assert!(command.contains(&"COMPOSE_PROJECT_NAME=seaweedfs-custom".into()));
+    }
     #[test]
     fn garage_make_receives_relative_results_even_with_inherited_absolute_override() {
         let tmp = tempfile::tempdir().unwrap();
