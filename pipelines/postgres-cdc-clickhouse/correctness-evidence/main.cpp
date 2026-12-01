@@ -13,8 +13,10 @@
 
 #include <nlohmann/json.hpp>
 
+nlohmann::ordered_json reconcile_witness(const nlohmann::ordered_json &request);
+
 namespace {
-using Json = nlohmann::json;
+using Json = nlohmann::ordered_json;
 using Partition = std::pair<std::string, std::uint64_t>;
 using Offsets = std::map<Partition, std::uint64_t>;
 
@@ -143,14 +145,13 @@ nlohmann::ordered_json fence(const Offsets &ends) {
   return {{"positions", std::move(positions)}};
 }
 
-Json read_request() {
-  constexpr std::size_t max_request_bytes = 64 * 1024;
+Json read_request(std::size_t max_request_bytes) {
   std::string frame(max_request_bytes + 1, '\0');
   std::cin.read(frame.data(), static_cast<std::streamsize>(frame.size()));
   frame.resize(static_cast<std::size_t>(std::cin.gcount()));
   if (std::cin.bad() || frame.size() > max_request_bytes ||
       frame.find('\0') != std::string::npos) {
-    throw std::runtime_error("Invalid offset evidence request frame");
+    throw std::runtime_error("Invalid CDC evidence request frame");
   }
   return Json::parse(frame);
 }
@@ -160,13 +161,18 @@ int main(int argc, char **argv) {
   try {
     const std::string_view action = argc == 2 ? argv[1] : "";
     if (action == "--source-sha256") {
-      std::cout << CDC_OFFSET_SOURCE_SHA256 << '\n';
+      std::cout << CDC_EVIDENCE_SOURCE_SHA256 << '\n';
+      return 0;
+    }
+    if (action == "witness") {
+      std::cout << reconcile_witness(read_request(16 * 1024 * 1024)).dump()
+                << '\n';
       return 0;
     }
     if (action != "ends" && action != "history" && action != "groups") {
-      throw std::runtime_error("Expected ends, history or groups");
+      throw std::runtime_error("Expected ends, history, groups or witness");
     }
-    const auto input = read_request();
+    const auto input = read_request(64 * 1024);
     const auto ends = broker_ends(input.at("ends"));
     if (action == "history") {
       std::cout << Json(history_matches(input.at("history"), ends)).dump()

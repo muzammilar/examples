@@ -14,8 +14,8 @@ the earlier [settled-input comparison](../orders-cdc-analytics/projects/clickhou
 4. `make down` — verify the complete saved ACK history and drop owned application state.
 5. `make docker-down` — remove the owned containers, network, volumes and local workload image.
 
-Requires Docker Compose, Python 3.10+, CMake 3.25+, a C++20 compiler and
-nlohmann-json 3.12+, 11 Docker CPUs, about 20 GiB Docker RAM
+Requires Docker Compose, Python 3.10+, CMake 3.25+, a C++20 compiler,
+nlohmann-json 3.12+ and OpenSSL 3, 11 Docker CPUs, about 20 GiB Docker RAM
 including reserve, and at least 12 GiB free Docker disk **after pulling images**.
 Default fixture: **1,000,000 orders / 10,000 customers**; override `ORDER_COUNT`
 and `CUSTOMER_COUNT` through Make. Source replicas/HA are not part of this case.
@@ -81,8 +81,7 @@ Sources: [Debezium compatibility](https://debezium.io/releases/),
 - `orders-workload/`: Go source, exact streaming oracle, decoder controls and Dockerfile.
 - `config/`, `sql/`, `compose.yaml`: owned source, Kafka and ClickHouse topology.
 - `scripts/`: lifecycle, fault control, native observations and resource sampling.
-- `offset-evidence/`: native acceptance checks for the broker, ClickHouse and
-  consumer-group partition cut.
+- `correctness-evidence/`: native partition-cut and source-witness checks.
 - `tests/`: false-success HTTP and foreign-ownership rejection controls.
 - `reports/`: compact curated outcomes; `results/` is ignored raw evidence and witnesses.
 
@@ -169,4 +168,17 @@ consumer outputs. The older runs did not retain the intermediate ClickHouse
 counters, so replay reconstructed them from the saved fences. The prior code
 accepted an empty broker roster, a partial consumer roster and reported zero
 lag before the captured cut; the native check rejected all 15 modified cases.
-No new pipeline run was made for this change.
+
+`make check-witness-evidence` verifies that the three named ClickHouse replicas
+agree, that each completed intent has exactly one matching ACK and that every live
+PostgreSQL receipt has an exact witnessed body. Verification saves the source
+receipt rows before the native check. A missing, cancelled or revised live order
+has no matching immutable body. Ambiguous writes, missing bodies and a declared
+current-fixture case with a missing journal all block successful reconciliation.
+
+Offline replay matched all five saved reconciliations using the two retained
+journals and 3,116 original ACKs. The earlier failed run remains failed. Replay
+used the original replica summaries and reconstructed PostgreSQL receipt rows
+from ACK bodies because the old controller did not save that query. Duplicate
+replica identities and unwitnessed source receipts that previously passed now
+reject. Neither check reran the pipeline.

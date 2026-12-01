@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import correctness
-from offset_evidence import BINARY, OffsetEvidence
+from correctness_evidence import BINARY, CorrectnessEvidence
 
 CUSTOMERS = "cdc.public.customers"
 ORDERS = "cdc.public.orders"
@@ -39,7 +39,7 @@ GROUPS = {
 class OffsetFence(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.native = OffsetEvidence()
+        cls.native = CorrectnessEvidence()
 
     def test_complete_cut_is_independent_of_row_order(self):
         self.assertEqual(

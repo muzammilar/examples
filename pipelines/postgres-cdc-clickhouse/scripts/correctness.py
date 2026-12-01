@@ -1,95 +1,77 @@
 """Exact body/witness reconciliation and native Kafka fences."""
 
-import hashlib
 import json
+import stat
 from lab import ROOT, app, fixture, pg, sql, kafka, wait, save
-from offset_evidence import OffsetEvidence
+from correctness_evidence import CorrectnessEvidence
+
+
+def current_cases(fixture_id):
+    current = {}
+    cases = ROOT / "results/cases"
+    for case in sorted(path for path in cases.glob("*") if path.is_dir()):
+        metadata_path = case / "case.json"
+        if metadata_path.resolve() != metadata_path or not metadata_path.is_file():
+            raise RuntimeError("Expected unlinked case metadata")
+        metadata = json.loads(metadata_path.read_text())
+        if metadata["fixture"] != fixture_id:
+            continue
+        if metadata["run"] != case.name:
+            raise RuntimeError("Witness run differs from its case directory")
+        journal = case / "witness.jsonl"
+        if journal.resolve() != journal or not journal.is_file():
+            raise RuntimeError(f"Missing or linked source witness for {case.name}")
+        current[journal] = metadata
+    return current
+
+
+def witness_identity(journal):
+    info = journal.lstat()
+    if journal.resolve() != journal or not stat.S_ISREG(info.st_mode):
+        raise RuntimeError(f"Expected unlinked regular witness {journal}")
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
 def reconcile(path):
+    fixture_id = fixture()["id"]
+    cases = current_cases(fixture_id)
+    if not cases:
+        raise RuntimeError("No external source witness")
+    evidence = CorrectnessEvidence()
     summaries = app("verify", path)
-    bodies = [r for r in summaries if r.get("event") == "verified"]
-    if len(bodies) != 3 or len({r["body_sha256"] for r in bodies}) != 1:
-        raise RuntimeError("Incomplete fixed-replica body checks")
-    cases = []
     source_receipts = json.loads(
         pg(
             "SELECT coalesce(json_agg(json_build_array(o.id,o.customer_id,o.amount_cents,o.event_second,r.id)), '[]') "
-            "FROM receipts r JOIN orders o ON o.id=r.first_id WHERE r.operation='live'"
+            "FROM receipts r LEFT JOIN orders o ON o.id=r.first_id "
+            "AND o.revision=1 AND NOT o.cancelled WHERE r.operation='live'"
         )
     )
-    receipt_bodies = {row[4]: row for row in source_receipts}
-    if len(receipt_bodies) != len(source_receipts):
-        raise RuntimeError("Duplicate source receipts")
-    seen_receipts = set()
-    for journal in sorted((ROOT / "results/cases").glob("*/witness.jsonl")):
-        metadata = json.loads((journal.parent / "case.json").read_text())
-        if metadata["fixture"] != fixture()["id"]:
-            continue
-        attempts = {}
-        acked = []
-        for row in map(json.loads, journal.read_text().splitlines()):
-            seq = row["sequence"]
-            if row["event"] == "intent":
-                if seq in attempts:
-                    raise RuntimeError("Repeated intent")
-                attempts[seq] = row
-            elif row["event"] == "ack":
-                if seq not in attempts or row["receipt"] in seen_receipts:
-                    raise RuntimeError("Invalid ACK history")
-                if any(
-                    row[k] != attempts[seq][k]
-                    for k in [
-                        "receipt",
-                        "id",
-                        "customer_id",
-                        "amount_cents",
-                        "event_second",
-                        "sha256",
-                    ]
-                ):
-                    raise RuntimeError("ACK differs from intent")
-                seen_receipts.add(row["receipt"])
-                acked.append(row)
-            else:
-                raise RuntimeError("Ambiguous source write needs diagnosis")
-        if len(attempts) != len(acked):
-            raise RuntimeError("Incomplete source witness")
-        for row in acked:
-            expected_hash = hashlib.sha256(
-                f"{row['id']}:{row['customer_id']}:{row['amount_cents']}:{row['event_second']}".encode()
-            ).hexdigest()
-            if expected_hash != row["sha256"]:
-                raise RuntimeError("Witness checksum differs from declared body")
-            receipt = row["receipt"]
-            if len(receipt) > 64 or any(c not in "0123456789abcdef:" for c in receipt):
-                raise RuntimeError("Invalid receipt identity")
-            observed = receipt_bodies.get(receipt)
-            if observed != [
-                row["id"],
-                row["customer_id"],
-                row["amount_cents"],
-                row["event_second"],
-                receipt,
-            ]:
-                raise RuntimeError("Acknowledged insert/receipt missing or changed")
-        cases.append({"journal": str(journal.relative_to(ROOT)), "acks": len(acked)})
-    if not cases:
-        raise RuntimeError("No external source witness")
-    save(
-        path / "reconciled.json",
-        {
-            "replicas": bodies,
-            "histories": cases,
-            "total_acks": sum(c["acks"] for c in cases),
-            "wrong_or_missing": 0,
-        },
+    save(path / "source-receipts.json", source_receipts)
+    identities = {journal: witness_identity(journal) for journal in cases}
+    histories = [
+        {"run": metadata["run"], "body": journal.read_text()}
+        for journal, metadata in cases.items()
+    ]
+    result = evidence.check(
+        "witness", replicas=summaries, receipts=source_receipts, histories=histories
     )
-    return cases
+    if (
+        fixture()["id"] != fixture_id
+        or current_cases(fixture_id) != cases
+        or any(
+            witness_identity(journal) != before
+            for journal, before in identities.items()
+        )
+    ):
+        raise RuntimeError(
+            "Source case inventory or witness changed during reconciliation"
+        )
+    save(path / "reconciled.json", result)
+    return result["histories"]
 
 
 def offset_fence(path):
-    evidence = OffsetEvidence()
+    evidence = CorrectnessEvidence()
     ends = {}
     for topic in ["cdc.public.customers", "cdc.public.orders"]:
         raw = kafka(
