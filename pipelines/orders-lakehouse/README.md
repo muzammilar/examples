@@ -159,3 +159,45 @@ ran serially; the convenience `test-production` wrapper was not replayed afterwa
 - [Iceberg maintenance and orphan-retention warnings](https://iceberg.apache.org/docs/latest/maintenance/)
 - [Pinned PyIceberg snapshot model/serializer](https://github.com/apache/iceberg-python/blob/pyiceberg-0.12.0/pyiceberg/table/snapshots.py)
 - [SeaweedFS replication placement](https://github.com/seaweedfs/seaweedfs/wiki/Replication)
+
+## Offline native evidence report
+
+`make report` reads the preserved observations and atomically publishes a fresh
+`.build/qualification.json`; it leaves the tracked `reports/QUALIFICATION.json`
+and all original success/failure evidence unchanged. The existing controller
+lock prevents report publication during an active lifecycle command. Host report/check
+requirements are Python 3.11+, CMake 3.25+, C++20, nlohmann JSON 3.12+ and OpenSSL
+3; use the repository's pinned compiler shell and `PYTHON=/path/to/python3.13`
+when needed. `make check-report-evidence` and ordinary offline unittest discovery
+exercise the same source-bound helper without starting services.
+
+The local `report-evidence/` helper selects phase/receipt inputs and parses native
+cgroup counters, actor lifetimes and sampled Docker counters. Same-incarnation
+and newly created roles preserve their original different baselines; restarted,
+stopped and unavailable roles stay separate. Input object order is retained for
+those role arrays. A pre-stop snapshot explicitly excludes the shutdown tail.
+Combined native/actor counters remain an observed lower bound. Python retains
+its exact `statistics.mean`/`median` and fault timedelta formatting, including
+integer versus float results; source manifests and saved measurements are reused.
+The new `native_reporter` field binds current native and adapter sources/binary.
+
+Before publication, descriptor/path identity and input timestamps must remain
+unchanged, including directory membership and originally absent optional files.
+Publication uses a private synced file in an anchored build-directory descriptor,
+atomic replacement and directory sync; linked source/output ancestry is refused.
+The helper streams logs/resource lines, bounds each line to 64 MiB and metadata
+files to 32 MiB, and refuses native-counter overflow/nonfinite samples. Duplicate
+CPU/I/O fields and repeated I/O devices are rejected; the same container ID must
+retain its service role. Distinct fields/devices in repeated metric sections keep
+the original joined-section semantics. Compact
+samples and metadata still use memory proportional to the report. Container
+incarnations use native UTC timestamps with Python's microsecond truncation.
+
+Offline replay reproduced all 15 original phase records, including two failed
+attempts, with every original numeric type/float value unchanged. All 214 retained
+input hashes and the historical report remained unchanged. Real snapshot,
+checkpoint, recovery, compaction and retention receipts are replayed as recorded;
+there are no projected SQL, service or storage responses in this report port.
+This does not add a live Iceberg/Arrow/Spark check, qualify an interrupted cleanup,
+or introduce a new workload or benchmark. Those engine and lifecycle paths remain
+in their existing controllers and guest images.
