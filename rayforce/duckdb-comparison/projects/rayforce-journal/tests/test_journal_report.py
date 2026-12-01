@@ -264,6 +264,11 @@ class JournalPublisher(unittest.TestCase):
                 ],
                 0,
             )
+            peak = result["phase_sample_summaries"]["outage"]["server"][
+                "cpu_utilization_peak_percent_one_core_100"
+            ]
+            self.assertIs(type(peak), int)
+            self.assertEqual(peak, 0)
             self.assertEqual(result["sampled_native_file_bytes_max"], 70)
             rate = result["observed_completion_rates"]["baseline/write"]
             self.assertEqual(rate["successful_per_second"], 0.5)

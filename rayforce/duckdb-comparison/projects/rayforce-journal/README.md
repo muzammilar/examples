@@ -54,9 +54,12 @@ measurements stay unavailable.
 
 `make check-journal-report` ran 16 offline controls. Bind-mount crash,
 volume crash and volume lock fixtures matched the previous Python calculations.
-The native report records its own compiled source identity. Historical raw
-inputs were unavailable, so replay against those runs and fresh engine
-validation remain pending. All nine existing reports retain their results.
+The archived bind-mount crash run also replayed from its original inputs. Eight
+source files were reconstructed byte-for-byte from Git and verified against the
+run's source manifest. The native reporter now preserves the integer zero for
+four idle peak CPU values, matching the original Python result. All measured
+fields and the saved verdict match. Fresh engine validation remains unrun and
+the nine checked-in reports retain their original results.
 
 ## Offline fault and tail controls
 

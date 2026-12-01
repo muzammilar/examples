@@ -324,7 +324,8 @@ json reduce(const fs::path &root_label, const fs::path &case_label) {
       phases[phase][role] = {
           {"cpu_observed_core_seconds", cell.cpu},
           {"cpu_observed_window_s", cell.window},
-          {"cpu_utilization_peak_percent_one_core_100", cell.peak},
+          {"cpu_utilization_peak_percent_one_core_100",
+           cell.peak == 0 ? json(0) : json(cell.peak)},
           {"network_bytes_at_last_sample", cell.network},
           {"sample_count", cell.samples},
           {"sampled_memory_mean_bytes", average},
