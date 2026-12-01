@@ -173,13 +173,9 @@ fn file_length(entry: &Value) -> io::Result<u64> {
     integer(attr, "length")
 }
 
-pub(super) fn plan(root: &Path, fixture_path: &Path, dump_path: &Path) -> io::Result<Value> {
-    real_directory(root)?;
-    let mut inputs = BTreeMap::new();
-    let fixture = parse(&read(root, fixture_path, &mut inputs)?, fixture_path)?;
-    let dump = parse(&read(root, dump_path, &mut inputs)?, dump_path)?;
-    let settings = field(&dump, "Setting")?;
-    let uuid = text(&fixture, "uuid")?;
+pub(super) fn validate_identity(dump: &Value, fixture: &Value) -> io::Result<()> {
+    let settings = field(dump, "Setting")?;
+    let uuid = text(fixture, "uuid")?;
     if uuid.is_empty()
         || text(settings, "UUID")? != uuid
         || text(settings, "Name")? != "juicefs-lab"
@@ -191,6 +187,15 @@ pub(super) fn plan(root: &Path, fixture_path: &Path, dump_path: &Path) -> io::Re
             "Unexpected filesystem identity or storage settings",
         ));
     }
+    Ok(())
+}
+
+pub(super) fn plan(root: &Path, fixture_path: &Path, dump_path: &Path) -> io::Result<Value> {
+    real_directory(root)?;
+    let mut inputs = BTreeMap::new();
+    let fixture = parse(&read(root, fixture_path, &mut inputs)?, fixture_path)?;
+    let dump = parse(&read(root, dump_path, &mut inputs)?, dump_path)?;
+    validate_identity(&dump, &fixture)?;
     let files = limit(&fixture, "files", 1024)? as usize;
     let live_files = limit(&fixture, "live_files", 1024)? as usize;
     let size = limit(&fixture, "payload_bytes", 1_048_576)? as usize;

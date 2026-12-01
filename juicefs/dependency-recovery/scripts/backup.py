@@ -2,13 +2,69 @@
 
 import hashlib
 import json
-from pathlib import Path
 import subprocess
-import tarfile
 import lab
+
+SOURCES = lab.ROOT / "scripts/report-curator"
+REPORTER = lab.ROOT / ".build/report-curator/release/juicefs-qualification-report"
+INPUTS = (
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "src/audit.rs",
+    "src/logical_copy.rs",
+    "src/main.rs",
+    "src/readiness.rs",
+    "src/resources.rs",
+    "src/teardown.rs",
+)
+
+
+def digest(path):
+    if path.resolve() != path or not path.is_file():
+        raise RuntimeError(f"Missing or linked logical copy input: {path}")
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            value.update(block)
+    return value.hexdigest()
+
+
+def identity():
+    sources = "".join(digest(SOURCES / name) for name in INPUTS)
+    return hashlib.sha256(sources.encode("ascii")).hexdigest(), digest(REPORTER)
+
+
+def preflight():
+    pin = identity()
+    declared = subprocess.check_output(
+        [REPORTER, "--source-sha256"], env={}, text=True, timeout=15
+    ).strip()
+    if declared != pin[0] or identity() != pin:
+        raise RuntimeError("Stale logical copy verifier; run make build-report")
+    return pin
+
+
+def native(mode, *paths, request, pin):
+    if identity() != pin:
+        raise RuntimeError("Logical copy verifier changed during backup")
+    report = subprocess.run(
+        [REPORTER, mode, lab.ROOT / "results", *paths],
+        input=json.dumps(request, allow_nan=False),
+        env={},
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    if report.returncode:
+        raise ValueError(report.stderr.strip() or "Logical copy verification failed")
+    if identity() != pin:
+        raise RuntimeError("Logical copy verifier changed during backup")
+    return json.loads(report.stdout)
 
 
 def preserve(path, fixture):
+    pin = preflight()
     for role in ("files-writer", "files-reader", "cold-reader"):
         identifiers = lab.output(
             "docker",
@@ -39,21 +95,9 @@ def preserve(path, fixture):
             raise ValueError(
                 "Cannot prove workload fencing before logical copy: " + role
             )
-    metadata, tree = lab.dump(path)
-    expected = {}
-    directories = list(fixture["runs"])
-    for run in directories:
-        entries = tree["FSTree"]["entries"][run].get("entries") or {}
-        for name, entry in entries.items():
-            if entry["attr"]["type"] != "regular":
-                raise ValueError("Unexpected backup entry type")
-            expected[run + "/" + name] = entry["attr"]["length"]
-    locks = [
-        name
-        for name, entry in tree["FSTree"]["entries"].items()
-        if name.endswith(".lock") and len(name) == 37 and entry["attr"]["length"] == 0
-    ]
-    expected.update({name: 0 for name in locks})
+    metadata, _ = lab.dump(path)
+    selection = {"runs": fixture["runs"], "uuid": fixture["uuid"]}
+    plan = native("--logical-copy-plan", metadata, request=selection, pin=pin)
     archive = path / "logical-files.tar"
     lab.compose(
         "exec",
@@ -65,58 +109,18 @@ def preserve(path, fixture):
         "-cf",
         "/results/" + str(archive.relative_to(lab.ROOT / "results")),
         "--",
-        *directories,
-        *locks,
-        timeout=180
+        *plan["directories"],
+        *plan["locks"],
+        timeout=180,
     )
-    observed = {}
-    with tarfile.open(archive, "r:") as tar:
-        for member in tar:
-            name = member.name.rstrip("/")
-            if member.isdir():
-                if name not in directories:
-                    raise ValueError("Unexpected archive directory")
-                continue
-            if (
-                not member.isfile()
-                or name not in expected
-                or name in observed
-                or member.size != expected[name]
-            ):
-                raise ValueError("Unexpected, duplicate or changed archive file")
-            digest = hashlib.sha256()
-            with tar.extractfile(member) as source:
-                for value in iter(lambda: source.read(1024 * 1024), b""):
-                    digest.update(value)
-            observed[name] = dict(bytes=member.size, sha256=digest.hexdigest())
-    if set(observed) != set(expected):
-        raise ValueError("Archive incomplete")
-    for run in fixture["runs"]:
-        rows = [
-            json.loads(line)
-            for line in (lab.ROOT / "results/journals" / (run + ".jsonl"))
-            .read_text()
-            .splitlines()
-        ]
-        for row in rows:
-            if row["event"] == "ack":
-                copied = observed[run + "/" + str(row["sequence"])]
-                if copied["bytes"] != row["bytes"] or copied["sha256"] != row["sha256"]:
-                    raise ValueError("Archived ACK body differs from witness")
-    digest = hashlib.sha256()
-    with archive.open("rb") as source:
-        for value in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(value)
-    lab.save(path / "logical-copy-files.json", observed)
-    receipt = dict(
-        passed=True,
-        files=len(observed),
-        logical_bytes=sum(r["bytes"] for r in observed.values()),
-        archive_bytes=archive.stat().st_size,
-        archive_sha256=digest.hexdigest(),
-        metadata_file=metadata.name,
-        metadata_sha256=hashlib.sha256(metadata.read_bytes()).hexdigest(),
-        limitation="Fenced plaintext logical evidence copy; native restore and object-orphan coverage not tested",
+    report = native(
+        "--logical-copy-verify",
+        archive,
+        metadata,
+        request={**selection, "metadata_sha256": plan["metadata_sha256"]},
+        pin=pin,
     )
+    lab.save(path / "logical-copy-files.json", report["files"])
+    receipt = report["receipt"]
     lab.save(path / "logical-copy.json", receipt)
     return receipt

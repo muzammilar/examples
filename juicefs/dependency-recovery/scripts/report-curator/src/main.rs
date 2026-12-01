@@ -1,5 +1,6 @@
 //! Publish saved JuiceFS evidence and plan native object readback.
 mod audit;
+mod logical_copy;
 mod readiness;
 mod resources;
 mod teardown;
@@ -75,9 +76,17 @@ fn parse(data: &[u8], path: &Path) -> io::Result<Value> {
     serde_json::from_slice(data).map_err(|error| invalid(format!("{}: {error}", path.display())))
 }
 
-fn lines(path: &Path, mut visitor: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
+fn lines(path: &Path, visitor: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {
     let file =
         regular(path)?.ok_or_else(|| invalid(format!("Missing journal: {}", path.display())))?;
+    read_lines(file, path, visitor)
+}
+
+fn read_lines(
+    file: impl Read,
+    path: &Path,
+    mut visitor: impl FnMut(&[u8]) -> io::Result<()>,
+) -> io::Result<()> {
     let mut reader = BufReader::new(file);
     let mut line = Vec::new();
     loop {
@@ -462,6 +471,16 @@ fn publish(root: &Path) -> io::Result<PathBuf> {
     Ok(path)
 }
 
+fn read_evidence_request() -> io::Result<Value> {
+    const LIMIT: u64 = 8 * 1024 * 1024;
+    let mut input = Vec::new();
+    io::stdin().lock().take(LIMIT + 1).read_to_end(&mut input)?;
+    if input.len() as u64 > LIMIT {
+        return Err(invalid("Oversized recovery evidence request"));
+    }
+    serde_json::from_slice(&input).map_err(io::Error::other)
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
@@ -470,19 +489,17 @@ fn main() -> io::Result<()> {
             println!("{}", path.display());
             Ok(())
         }
+        [mode] if mode == "--source-sha256" => {
+            println!("{}", env!("JUICEFS_REPORT_SOURCE_SHA256"));
+            Ok(())
+        }
         [mode, root, fixture, dump] if mode == "--audit-plan" => {
             let plan = audit::plan(Path::new(root), Path::new(fixture), Path::new(dump))?;
             serde_json::to_writer(io::stdout().lock(), &plan)?;
             Ok(())
         }
         [mode] if mode == "--readiness" || mode == "--teardown" => {
-            const LIMIT: u64 = 8 * 1024 * 1024;
-            let mut input = Vec::new();
-            io::stdin().lock().take(LIMIT + 1).read_to_end(&mut input)?;
-            if input.len() as u64 > LIMIT {
-                return Err(invalid("Oversized recovery evidence request"));
-            }
-            let request = serde_json::from_slice(&input)?;
+            let request = read_evidence_request()?;
             let report = if mode == "--teardown" {
                 teardown::check(&request)?
             } else {
@@ -491,8 +508,25 @@ fn main() -> io::Result<()> {
             serde_json::to_writer(io::stdout().lock(), &report)?;
             Ok(())
         }
+        [mode, root, metadata] if mode == "--logical-copy-plan" => {
+            let request = read_evidence_request()?;
+            let result = logical_copy::plan(Path::new(root), Path::new(metadata), &request)?;
+            serde_json::to_writer(io::stdout().lock(), &result)?;
+            Ok(())
+        }
+        [mode, root, archive, metadata] if mode == "--logical-copy-verify" => {
+            let request = read_evidence_request()?;
+            let result = logical_copy::verify(
+                Path::new(root),
+                Path::new(archive),
+                Path::new(metadata),
+                &request,
+            )?;
+            serde_json::to_writer(io::stdout().lock(), &result)?;
+            Ok(())
+        }
         _ => Err(invalid(
-            "Usage: juicefs-qualification-report [--audit-plan ROOT FIXTURE DUMP | --readiness | --teardown]",
+            "Usage: juicefs-qualification-report [--audit-plan ROOT FIXTURE DUMP | --readiness | --teardown | --logical-copy-plan ROOT DUMP | --logical-copy-verify ROOT ARCHIVE DUMP]",
         )),
     }
 }

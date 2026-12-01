@@ -116,6 +116,18 @@ contain three successful 128-body readbacks and two transient failures. Replay
 inferred the older cold exit codes from terminal events. A fresh dependency
 failure with these checks remains unrun.
 
+`make backup` runs the full publication audit before copying logical files. The
+Rust checker binds the export plan to the metadata dump, hashes regular tar
+members without extracting them and compares archived ACK bodies with the
+stopped journals. A changed input, duplicate member or nonregular archive
+entry blocks the copy receipt.
+
+Offline replay matched **1,665 members** and **1,652 ACK bodies** in the
+**433,920,000-byte** archive. Ten original hashes were unchanged, including the
+earlier failed backup status. A replaced metadata dump and a regular tar member
+with a directory name now refuse verification. The replay made no Docker calls
+and does not qualify restoration.
+
 `make docker-down` rechecks the stopped service roster and the journal hashes
 from `make down`. Starting or operating the lab again revokes that cleanup
 receipt. Repeating `make down` on the same verified stopped fixture reuses it.
