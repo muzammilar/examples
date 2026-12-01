@@ -59,6 +59,35 @@ All load cases use `COUNT=2000000` by default, allowing **1–2 million** minimu
 orders. Keep operational cases serial. Extended partition/disk/quorum/scaling,
 pressure, upgrade and independent restore cases are not implemented by these targets.
 
+## Persistent mount observations
+
+Phase snapshots keep Docker capture in `enrichment_metrics.storage_snapshot` and
+use the existing source-bound `retained-history` C++ health checker for admission.
+The case's pinned native binary is passed at both snapshot call sites. Ten serial
+pre-inspections are planned in one native call; running roles with volume mounts
+are measured serially using `docker exec` with the full immutable container ID.
+Only IDs, the three Compose ownership labels, `StartedAt`/`Running`, and mounts
+are sent to the checker; container environment variables are excluded. Each
+measurement is followed by inspection of that same ID, then one native fold
+checks the complete captured cohort. These extra sampled inspections and helper
+calls add controller overhead; no new timing or performance claim is made.
+
+The fold requires the same container ID, `StartedAt`, running state and complete
+mount inventory before and after `du -sk`. It refuses duplicate destinations or
+output paths, foreign/missing paths, malformed/negative counts and uint64 byte
+overflow. Counts remain exact unsigned KiB multiplied by 1024. Stopped containers
+remain unavailable, with no du call; roles without persistent volumes are omitted.
+This is sampled allocated mount usage, not host capacity or a transient peak.
+The resource recorder and its CPU/memory collection are unchanged.
+
+Offline replay matched all 55 retained snapshots exactly (495 role observations,
+including four stopped/unavailable observations), preserving every saved raw hash.
+The saved byte allocations and timestamps are genuine; du stdout and full Docker
+ownership/incarnation before/after envelopes are explicitly projected because the
+archives did not retain them. Offline controls exercise altered IDs, restarts,
+mounts, output rosters and stale native pins. These tests do not qualify a live
+Docker run or change any prior successful or failed case verdict.
+
 ## What it demonstrates
 
 - Kafka Connect distributed mode with shared, replicated config, offset, and status topics.

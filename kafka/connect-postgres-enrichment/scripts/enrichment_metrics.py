@@ -13,6 +13,7 @@ import urllib.parse
 
 import enrichment_lab as lab
 import order_report
+import retained_history
 
 
 class DockerHTTP(http.client.HTTPConnection):
@@ -26,27 +27,42 @@ class DockerHTTP(http.client.HTTPConnection):
         self.sock.connect(self.path)
 
 
-def storage_snapshot():
-    """Allocated bytes in each owned persistent service mount, without host scans."""
-    rows = {}
+def storage_snapshot(*, expected_sha=None):
+    """Capture owned mounts serially; native admission fences each du result."""
+
+    def capture(row):
+        labels = row["Config"]["Labels"]
+        return {
+            "Id": row["Id"],
+            "Config": {
+                "Labels": {
+                    key: labels[key]
+                    for key in (
+                        "com.docker.compose.project",
+                        "com.docker.compose.service",
+                        "com.docker.compose.project.working_dir",
+                    )
+                }
+            },
+            "State": {key: row["State"][key] for key in ("StartedAt", "Running")},
+            "Mounts": row["Mounts"],
+        }
+
+    before = {role: capture(lab.service(role)) for role in lab.BASE}
+    facts = {"root": str(lab.ROOT), "before": before}
+    plan = retained_history.health("storage-plan", expected_sha=expected_sha, **facts)
+    after, outputs = {}, {}
     for role in lab.BASE:
-        state = lab.service(role)
-        paths = [m["Destination"] for m in state["Mounts"] if m["Type"] == "volume"]
-        if not paths:
-            continue
-        if not state["State"]["Running"]:
-            rows[role] = {"available": False, "reason": "container stopped"}
-            continue
-        output = lab.call(
-            ["docker", "exec", state["Id"], "du", "-sk", *paths], timeout=20
-        )
-        mounts = {}
-        for line in output.splitlines():
-            size, path = line.split(maxsplit=1)
-            mounts[path] = int(size) * 1024
-        if set(mounts) != set(paths):
-            raise RuntimeError("incomplete persistent-volume usage")
-        rows[role] = {"available": True, "allocated_bytes": mounts}
+        entry = plan.get(role)
+        if entry and entry["running"]:
+            identity = before[role]["Id"]
+            outputs[role] = lab.call(
+                ["docker", "exec", identity, "du", "-sk", *entry["paths"]], timeout=20
+            )
+            after[role] = capture(lab.inspect(identity))
+    rows = retained_history.health(
+        "storage", expected_sha=expected_sha, after=after, outputs=outputs, **facts
+    )
     return {
         "time": time.time(),
         "roles": rows,

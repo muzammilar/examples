@@ -1,5 +1,8 @@
 #include "report.hpp"
+#include <algorithm>
 #include <charconv>
+#include <filesystem>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -170,6 +173,122 @@ bool connector(const json &value) {
          count(tasks.at(0).at("id")) == 0 &&
          tasks.at(0).at("state") == "RUNNING";
 }
+const std::set<std::string> storage_roles{
+    "kafka-controller-1", "kafka-controller-2", "kafka-controller-3",
+    "kafka-broker-1",     "kafka-broker-2",     "kafka-broker-3",
+    "postgres",           "connect-1",          "connect-2",
+    "processor"};
+json mounts(const json &row) {
+  require(row.at("Mounts").is_array(), "invalid persistent mount inventory");
+  json result = json::object();
+  for (const auto &mount : row.at("Mounts")) {
+    const auto path = mount.at("Destination").get<std::string>();
+    const std::filesystem::path parsed(path);
+    require(!path.empty() && path.find('\0') == path.npos &&
+                path.find_first_of("\t\r\n") == path.npos &&
+                parsed.is_absolute() && parsed == parsed.lexically_normal() &&
+                std::find(parsed.begin(), parsed.end(), "..") == parsed.end() &&
+                !result.contains(path),
+            "duplicate or invalid persistent mount destination");
+    require(mount.at("Type").is_string(), "invalid persistent mount type");
+    result[path] = mount;
+  }
+  return result;
+}
+void storage_owner(const json &row, const std::string &role,
+                   const std::string &root) {
+  const auto id = row.at("Id").get<std::string>();
+  const auto &labels = row.at("Config").at("Labels");
+  require(id.size() == 64 &&
+              id.find_first_not_of("0123456789abcdef") == id.npos &&
+              labels.at("com.docker.compose.project") ==
+                  "kafka-connect-postgres-enrichment" &&
+              labels.at("com.docker.compose.service") == role &&
+              labels.at("com.docker.compose.project.working_dir") == root,
+          "foreign persistent storage container");
+  const auto started = row.at("State").at("StartedAt").get<std::string>();
+  require(!started.empty() && started.find('\0') == started.npos &&
+              row.at("State").at("Running").is_boolean(),
+          "invalid persistent storage incarnation");
+}
+json storage_plan(const json &request) {
+  const auto root = request.at("root").get<std::string>();
+  require(!root.empty(), "missing persistent storage checkout");
+  const auto &before = request.at("before");
+  require(before.is_object() && before.size() == storage_roles.size(),
+          "incomplete persistent storage role roster");
+  json result = json::object();
+  std::set<std::string> identities;
+  for (const auto &role : storage_roles) {
+    const auto &row = before.at(role);
+    storage_owner(row, role, root);
+    require(identities.insert(row.at("Id").get<std::string>()).second,
+            "duplicate persistent storage container ID");
+    const auto inventory = mounts(row);
+    json paths = json::array();
+    for (const auto &[path, mount] : inventory.items())
+      if (mount.at("Type") == "volume")
+        paths.push_back(path);
+    if (!paths.empty())
+      result[role] = {{"paths", paths},
+                      {"running", row.at("State").at("Running")}};
+  }
+  return result;
+}
+json storage(const json &request) {
+  const auto plan = storage_plan(request);
+  const auto &after = request.at("after"), &outputs = request.at("outputs");
+  require(after.is_object() && outputs.is_object(),
+          "invalid persistent storage captures");
+  json result = json::object();
+  std::size_t measured = 0;
+  for (const auto &[role, entry] : plan.items()) {
+    if (entry.at("running") == false) {
+      result[role] = {{"available", false}, {"reason", "container stopped"}};
+      continue;
+    }
+    ++measured;
+    const auto &before = request.at("before").at(role),
+               &current = after.at(role);
+    storage_owner(current, role, request.at("root").get<std::string>());
+    require(current.at("Id") == before.at("Id") &&
+                current.at("State").at("Running") == true &&
+                current.at("State").at("StartedAt") ==
+                    before.at("State").at("StartedAt") &&
+                mounts(current) == mounts(before),
+            "persistent storage incarnation or mounts changed during du");
+    std::set<std::string> wanted;
+    for (const auto &path : entry.at("paths"))
+      wanted.insert(path.get<std::string>());
+    const auto text = outputs.at(role).get<std::string>();
+    require(text.find('\0') == text.npos, "NUL in persistent storage output");
+    std::istringstream stream(text);
+    json allocated = json::object();
+    for (std::string line; std::getline(stream, line);) {
+      if (!line.empty() && line.back() == '\r')
+        line.pop_back();
+      const auto separator = line.find_first_of(" \t");
+      require(separator != line.npos, "invalid persistent du row");
+      const auto begin = line.find_first_not_of(" \t", separator);
+      require(begin != line.npos, "missing persistent du path");
+      const auto path = line.substr(begin);
+      std::uint64_t kib{};
+      const auto parsed =
+          std::from_chars(line.data(), line.data() + separator, kib);
+      require(separator > 0 && parsed.ec == std::errc{} &&
+                  parsed.ptr == line.data() + separator &&
+                  kib <= std::numeric_limits<std::uint64_t>::max() / 1024 &&
+                  wanted.erase(path) == 1 && !allocated.contains(path),
+              "invalid, duplicate or foreign persistent du row");
+      allocated[path] = kib * 1024;
+    }
+    require(wanted.empty(), "incomplete persistent-volume usage");
+    result[role] = {{"available", true}, {"allocated_bytes", allocated}};
+  }
+  require(after.size() == measured && outputs.size() == measured,
+          "extra persistent storage capture");
+  return result;
+}
 bool cdc(const json &postgres, const json &processor) {
   const auto &slot = postgres.at("slot_active");
   require((slot.is_null() || slot.is_boolean()) &&
@@ -185,6 +304,10 @@ bool cdc(const json &postgres, const json &processor) {
 } // namespace
 nlohmann::json native_health(const nlohmann::json &request) {
   const auto mode = request.at("mode").get<std::string>();
+  if (mode == "storage-plan")
+    return storage_plan(request);
+  if (mode == "storage")
+    return storage(request);
   if (mode == "partitions")
     return partitions(request.at("partitions"));
   if (mode == "quorum")

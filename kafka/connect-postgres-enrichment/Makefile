@@ -83,5 +83,5 @@ docker-up down docker-down verify-history workload-images: build-retained-histor
 up status: build-retained-history check-order-history-report
 .PHONY: check-native-health
 check-native-health: build-retained-history check-order-history-report
-	python3 -m unittest -v test_native_health
+	python3 -m unittest -v test_native_health test_storage_snapshot
 check-controls: check-native-health

@@ -181,7 +181,10 @@ class Experiment:
         if self.recorder is not None and name != "failed":
             lab.save(
                 self.root / ("storage-" + str(time.time_ns()) + ".json"),
-                {"phase": name, "snapshot": metrics.storage_snapshot()},
+                {
+                    "phase": name,
+                    "snapshot": metrics.storage_snapshot(expected_sha=self.retained_sha),
+                },
             )
         print(json.dumps({"case": self.id} | marker), flush=True)
 
@@ -419,7 +422,10 @@ class Experiment:
         self.phase("setup")
         self.recorder = metrics.Recorder(self.root)
         self.recorder.start()
-        lab.save(self.root / "storage-before.json", metrics.storage_snapshot())
+        lab.save(
+            self.root / "storage-before.json",
+            metrics.storage_snapshot(expected_sha=self.retained_sha),
+        )
         for topic in (self.input, self.output):
             lab.cli(
                 "kafka-topics.sh",
