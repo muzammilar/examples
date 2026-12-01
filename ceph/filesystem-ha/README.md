@@ -46,7 +46,7 @@ kernel-client results below remain separate.
 | `make guest-failure` / `make disk-failure` | Hold an owned guest or disk down with live clients, then reconcile ACKs and native redundancy |
 | `make backup` / `make restore BACKUP_MANIFEST=...` | Actual-byte file backup and fresh-FSID restore; see the [storage runbook](docs/STORAGE_RECOVERY.md) |
 | `make resources` | Save guest daemon/cgroup counters, Ceph storage statistics and sparse-disk usage |
-| `python3 scripts/observe.py test-production` | Also sample owned Docker CPU/memory/disk/network during the serial test |
+| `make observe OBSERVE_TARGET=test-production` | Also sample owned Docker CPU/memory/disk/network during the serial test |
 | `make recover-keyrings` | Narrow recovery for the diagnosed empty-keyring bootstrap bug, followed by old-ACK reconciliation |
 | `make unit-test` | Offline corrupted/truncated/misordered witness and fixture-ownership controls |
 | `make kernel-up` / `make kernel-test` | Prepare secure guest kernel mounts; verify matched bodies |
@@ -393,3 +393,32 @@ receipts while preserving 25 raw inputs. Running systemd statuses were
 projected for the archived log replay. Controls rejected inconsistent ranks,
 duplicate ACKs, changed process identity and abnormal exits. The changed
 admission path has not run against fresh guests.
+
+### Host resource observation
+
+`make observe OBSERVE_TARGET=verify` uses the source-bound Rust collector linked
+at `scripts/resource-observer`; its binary stays in this example's ignored
+`.build/resource-observer`. Cargo/Rust 1.98+ is required for this optional host
+command and the full `unit-test` target. It replaces the former Python collector. The five lifecycle commands
+and guest/kernel workload tools retain their existing paths. Select one documented
+Make target; `OBSERVE_TARGET=--observe-only` samples for 180 seconds without a
+child command. `make check-resource-observer` exercises the host policy and native
+resource admission offline.
+
+The native profile fixes this checkout, project `ceph-filesystem-ha` and local
+`results/`. It checks owned Docker labels and immutable IDs before collecting.
+Actor keys include the entire Docker StartedAt value, separating counter epochs.
+The C++ resource reporter validates those keys against each configuration,
+requires a complete LF-framed capture and its exact successful completion receipt,
+and binds both parsed stream bytes and receipt bytes to their SHA-256 values.
+Native summaries include `observer_completion_sha256`; missing native network
+counters remain unavailable rather than becoming measured zero. Earlier untagged
+streams retain their original arithmetic and report fields. Kernel reports retain
+the legacy command selector and also admit the fixed native Make command shape.
+
+The observer migration is qualified offline against the 42 retained resource
+windows and their old typed outputs. Original failed reports and curated evidence
+remain unchanged. Native receipt/epoch and full-command controls use explicitly
+projected observations, not a new Docker, QEMU, Ceph or fault run. Native live
+collection remains unrun; container, guest and physical-host resource scopes
+remain distinct. Collector samples can miss short-lived work and transient peaks.

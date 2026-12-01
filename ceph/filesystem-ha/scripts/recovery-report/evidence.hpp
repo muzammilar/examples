@@ -16,11 +16,16 @@ inline void require(bool valid, const char *message) {
     throw std::runtime_error(message);
 }
 // Match Python text-mode CR/LF framing while bounding a single record.
-inline bool read_line(std::istream &input, std::string &line) {
+inline bool read_line(std::istream &input, std::string &line,
+                      bool *complete_lf = nullptr) {
   line.clear();
+  if (complete_lf)
+    *complete_lf = false;
   char c;
   while (input.get(c)) {
     if (c == '\n' || c == '\r') {
+      if (complete_lf)
+        *complete_lf = c == '\n';
       if (c == '\r' && input.peek() == '\n')
         input.get(c);
       return true;

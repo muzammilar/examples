@@ -10,8 +10,8 @@ remain in the parent README and curated reports.
 After the normal baseline, run independent commands serially:
 
 ```sh
-python3 scripts/observe.py guest-failure
-python3 scripts/observe.py disk-failure
+make observe OBSERVE_TARGET=guest-failure
+make observe OBSERVE_TARGET=disk-failure
 ```
 
 Use `PYTHON=python3.13` when the host default is too old. The executed follow-up
@@ -52,13 +52,13 @@ No cephadm-managed cluster, host block device or foreign Docker volume is target
 Stop workload writers, verify all current ACKs, then:
 
 ```sh
-python3 scripts/observe.py backup
+make observe OBSERVE_TARGET=backup
 # Record the printed results/backups/<id>/manifest.json path.
 make down
 KEEP_IMAGE=1 make docker-down
 make -o build-guests docker-up
 make -o build-workload up
-BACKUP_MANIFEST=results/backups/<id>/manifest.json python3 scripts/observe.py restore
+BACKUP_MANIFEST=results/backups/<id>/manifest.json make observe OBSERVE_TARGET=restore
 make down
 make docker-down
 ```

@@ -250,7 +250,31 @@ json kernel_resources(Inputs &in, const fs::path &root,
                       const fs::path &observer, std::string_view command) {
   in.sha(observer);
   auto report = resources(root, observer);
+  if (report.contains("observer_completion_evidence")) {
+    const auto receipt =
+        root / report.at("observer_completion_evidence").get<std::string>();
+    require(in.sha(receipt) ==
+                report.at("observer_completion_sha256").get<std::string>(),
+            "native resource completion changed before kernel report");
+  }
   const auto &argv = report.at("environment").at("command");
+  if (report.at("environment").contains("observer")) {
+    const auto selected = fs::canonical(root).string();
+    require(argv.is_array() && (argv.size() == 7 || argv.size() == 8) &&
+                argv[0] == "make" && argv[1] == "--directory" &&
+                argv[2] == selected && argv[3] == "--file" &&
+                argv[4] == (fs::path(selected) / "Makefile").string() &&
+                argv[5] == command &&
+                argv.back() == "COMPOSE_PROJECT_NAME=ceph-filesystem-ha",
+            "native Docker resource window belongs to a different kernel "
+            "operation");
+    if (argv.size() == 8) {
+      const auto option = argv[6].get<std::string>();
+      require(option.starts_with("PYTHON=") && option.size() > 7 &&
+                  option.find_first_of("\n\0", 0, 2) == option.npos,
+              "unexpected native observer Make option");
+    }
+  }
   require(
       argv.is_array() && argv.size() >= 2 && argv.front() == "make" &&
           std::count(argv.begin(), argv.end(), "kernel-compare") +

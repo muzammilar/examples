@@ -217,6 +217,15 @@ json fault(const std::filesystem::path &root,
       pinned[path.lexically_normal()] = digest(path, root);
   }
   const auto metrics = resources(root, resource), storage = load(native, root);
+  if (metrics.contains("observer_completion_evidence")) {
+    const auto receipt =
+        (root / metrics.at("observer_completion_evidence").get<std::string>())
+            .lexically_normal();
+    const auto sha = digest(receipt, root);
+    require(sha == metrics.at("observer_completion_sha256").get<std::string>(),
+            "native resource completion changed before fault report");
+    pinned[receipt] = sha;
+  }
   json pools = json::object();
   for (const auto &pool : storage.at("df").at("pools"))
     pools[pool.at("name").get<std::string>()] = pool.at("stats");
@@ -296,6 +305,9 @@ json fault(const std::filesystem::path &root,
            native_label})
     evidence[label.generic_string()] = pinned.at(
         (label.is_absolute() ? label : root / label).lexically_normal());
+  if (metrics.contains("observer_completion_evidence"))
+    evidence[metrics.at("observer_completion_evidence").get<std::string>()] =
+        metrics.at("observer_completion_sha256");
   json result{
       {"classification", "correctness/recovery diagnostic; no comparative "
                          "performance qualification"},
@@ -330,6 +342,12 @@ json fault(const std::filesystem::path &root,
       {"evidence_sha256", evidence},
       {"application_source_sha256",
        pinned.at((root / "files-workload/main.cpp").lexically_normal())}};
+  if (metrics.contains("observer_completion_sha256")) {
+    result["docker_observation"]["observer_completion_sha256"] =
+        metrics.at("observer_completion_sha256");
+    result["docker_observation"]["counter_epoch_scope"] =
+        metrics.at("counter_epoch_scope");
+  }
   if (fs::exists(case_path / "reboot.json"))
     result["guest_reboot"] = load(case_path / "reboot.json", root);
   if (fs::exists(case_path / "replacement.json")) {

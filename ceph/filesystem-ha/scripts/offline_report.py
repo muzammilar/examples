@@ -26,7 +26,10 @@ def digest(path):
     if not path.is_file() or any(p.is_symlink() for p in [path, *path.parents]):
         raise RuntimeError("Missing or linked report input: " + str(path))
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        value = hashlib.sha256()
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            value.update(block)
+        return value.hexdigest()
 
 
 def identity():

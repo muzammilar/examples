@@ -28,6 +28,7 @@ enum Profile {
     Garage,
     ThreeSignal,
     Seaweed,
+    Ceph,
 }
 fn three_signal_target(target: &str) -> bool {
     [
@@ -107,7 +108,7 @@ fn source_pin(root: &Path, profile: Profile) -> Result<(String, String)> {
     let mut source = root.join("scripts/resource-observer");
     if profile != Profile::Comparison {
         let target = Path::new(match profile {
-            Profile::Garage | Profile::Seaweed => {
+            Profile::Garage | Profile::Seaweed | Profile::Ceph => {
                 "../../../observability/greptime-victoria/single-node/scripts/resource-observer"
             }
             Profile::ThreeSignal => {
@@ -123,7 +124,7 @@ fn source_pin(root: &Path, profile: Profile) -> Result<(String, String)> {
             .and_then(Path::parent)
             .ok_or_else(|| invalid("Missing observer checkout root"))?;
         let expected = repository.join(match profile {
-            Profile::Garage | Profile::Seaweed => {
+            Profile::Garage | Profile::Seaweed | Profile::Ceph => {
                 "observability/greptime-victoria/single-node/scripts/resource-observer"
             }
             Profile::ThreeSignal => "greptime-victoria/single-node/scripts/resource-observer",
@@ -262,6 +263,7 @@ fn observe(args: &[String]) -> Result<u8> {
         Some("--garage") => Profile::Garage,
         Some("--three-signal") => Profile::ThreeSignal,
         Some("--seaweedfs") => Profile::Seaweed,
+        Some("--cephfs") => Profile::Ceph,
         _ => Profile::Comparison,
     };
     let (project, results, args) = if matches!(profile, Profile::Garage | Profile::Seaweed) {
@@ -293,6 +295,11 @@ fn observe(args: &[String]) -> Result<u8> {
             return Err(invalid("Storage observations must remain in owned results").into());
         }
         (project.as_str(), results, &args[5..])
+    } else if profile == Profile::Ceph {
+        if args.len() < 4 || args[2] != "--" || Path::new(&args[1]) != root {
+            return Err(invalid("Expected --cephfs ROOT -- TARGET").into());
+        }
+        ("ceph-filesystem-ha", root.join("results"), &args[3..])
     } else if profile == Profile::ThreeSignal {
         if args.len() < 4 || args[2] != "--" || Path::new(&args[1]) != root {
             return Err(invalid("Expected --three-signal ROOT -- TARGET").into());
@@ -306,7 +313,12 @@ fn observe(args: &[String]) -> Result<u8> {
         (PROJECT, root.join("results"), args)
     };
     unlinked(&root)?;
-    for name in ["Makefile", "scripts/control.py"] {
+    let controller = if profile == Profile::Ceph {
+        "scripts/guard.py"
+    } else {
+        "scripts/control.py"
+    };
+    for name in ["Makefile", controller] {
         unlinked(&root.join(name))?;
         if !fs::symlink_metadata(root.join(name))?.is_file() {
             return Err(invalid("Run observer from this example checkout").into());
@@ -319,7 +331,36 @@ fn observe(args: &[String]) -> Result<u8> {
     let only = args == ["--observe-only"];
     if !only
         && (args.is_empty()
-            || !(if profile == Profile::Seaweed {
+            || !(if profile == Profile::Ceph {
+                [
+                    "build-guests",
+                    "docker-up",
+                    "build-workload",
+                    "up",
+                    "test",
+                    "verify",
+                    "failover",
+                    "test-production",
+                    "guest-failure",
+                    "disk-failure",
+                    "backup",
+                    "restore",
+                    "kernel-up",
+                    "kernel-test",
+                    "kernel-verify",
+                    "kernel-reopen",
+                    "kernel-compare",
+                    "kernel-mds-failure",
+                    "kernel-test-production",
+                    "resources",
+                    "recover-keyrings",
+                    "down",
+                    "docker-down",
+                    "build-kernel",
+                    "status",
+                ]
+                .contains(&args[0].as_str())
+            } else if profile == Profile::Seaweed {
                 [
                     "docker-up",
                     "build",
@@ -574,6 +615,23 @@ fn main() -> ExitCode {
 mod command_tests {
     use super::*;
 
+    #[test]
+    fn ceph_fixed_results_and_project_preserve_kernel_target() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let command = controller_command(
+            root,
+            &["kernel-compare".into()],
+            Profile::Ceph,
+            "ceph-filesystem-ha",
+            &root.join("results"),
+        )
+        .unwrap();
+        assert_eq!(
+            &command[5..],
+            &["kernel-compare", "COMPOSE_PROJECT_NAME=ceph-filesystem-ha"]
+        );
+    }
     #[test]
     fn seaweed_compose_uses_relative_results_and_explicit_project() {
         let directory = tempfile::tempdir().unwrap();

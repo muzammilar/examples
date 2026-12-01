@@ -60,7 +60,7 @@ docker-down:
 	$(PYTHON) scripts/cleanup.py docker-down
 
 .PHONY: unit-test
-unit-test: build-recovery-report build-backup-report
+unit-test: build-recovery-report build-backup-report build-resource-observer
 	$(PYTHON) -m unittest discover -s tests -v
 
 .PHONY: recover-keyrings
@@ -188,3 +188,28 @@ test verify failover guest-failure disk-failure down recover-keyrings kernel-up 
 .PHONY: check-history
 check-history: build-recovery-report
 	$(PYTHON) -m unittest discover -s tests -p test_history.py -v
+
+# Optional host observation; this example owns the binary and all captured state.
+CARGO ?= cargo
+override OBSERVER_ROOT := $(shell pwd -P)
+override OBSERVER_SOURCE := scripts/resource-observer
+override OBSERVER_BUILD := .build/resource-observer
+OBSERVE_TARGET ?= verify
+.PHONY: guard-resource-observer build-resource-observer check-resource-observer observe
+guard-resource-observer:
+	@test ! -L scripts && test "$$(readlink "$(OBSERVER_SOURCE)")" = '../../../observability/greptime-victoria/single-node/scripts/resource-observer' || { echo 'Expected the tracked CephFS observer link' >&2; exit 1; }
+	@source=$$(cd "$(OBSERVER_SOURCE)" && pwd -P) && test "$$source" = "$$(cd ../.. && pwd -P)/observability/greptime-victoria/single-node/scripts/resource-observer" || { echo 'Observer source escaped the checkout' >&2; exit 1; }
+	@test ! -L .build && test ! -L "$(OBSERVER_BUILD)" || { echo 'Refuse linked observer build ancestry' >&2; exit 1; }
+	@for directory in "$(OBSERVER_SOURCE)/" "$(OBSERVER_BUILD)"; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo 'Refuse linked observer source/build contents' >&2; exit 1; }; \
+	done
+build-resource-observer: guard-resource-observer
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(OBSERVER_SOURCE)/Cargo.toml" --target-dir "$(OBSERVER_BUILD)"
+check-resource-observer: build-resource-observer build-recovery-report
+	$(CARGO) fmt --manifest-path "$(OBSERVER_SOURCE)/Cargo.toml" -- --check
+	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(OBSERVER_SOURCE)/Cargo.toml" --target-dir "$(OBSERVER_BUILD)" -- -D warnings
+	$(CARGO) test --locked --jobs 1 --manifest-path "$(OBSERVER_SOURCE)/Cargo.toml" --target-dir "$(OBSERVER_BUILD)"
+	$(PYTHON) -m unittest discover -s tests -p 'test_resource_observer.py' -v
+	$(PYTHON) -m unittest discover -s tests -p 'test_native_resource_windows.py' -v
+observe: build-resource-observer build-recovery-report
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" --cephfs "$(OBSERVER_ROOT)" -- "$(OBSERVE_TARGET)"
