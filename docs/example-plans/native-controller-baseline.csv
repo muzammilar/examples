@@ -7,7 +7,7 @@ ceph/s3-cluster,21,2699,2460,Rust,partial,494
 clickhouse/iceberg,4,1543,1410,Python,planned,0
 clickhouse/s3-tiered-storage,4,702,645,Python,planned,0
 datasets/esci,7,1372,1262,Python,planned,0
-doris/docker-compose-cluster,4,340,307,Python,partial,50
+doris/docker-compose-cluster,4,340,307,Python,partial,80
 doris/kubernetes-operator,12,1185,1106,Python,partial,122
 doris/single-node,1,63,59,Python,planned,0
 duckdb/zfs-recovery,13,4260,4006,C++,partial,442
@@ -32,7 +32,7 @@ iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,177
 iceberg/trino-minio,2,269,240,C++,planned,0
 juicefs/dependency-recovery,11,1716,1607,Rust,partial,627
 kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,489
-kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,685
+kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,704
 kafka/strimzi-jbod,6,2684,2530,C++,partial,620
 lancedb/versioned-product-search,9,2380,2206,Python,partial,62
 mysql/customer-sharding,4,1160,1078,Python,partial,87
@@ -58,9 +58,9 @@ pipelines/orders-cdc-analytics/projects/clickhouse-control,5,1222,1161,Python,pl
 pipelines/orders-cdc-analytics/projects/historical-replay,5,595,560,Python,planned,0
 pipelines/orders-lakehouse,14,2118,1954,Python,planned,0
 pipelines/postgres-cdc-clickhouse,10,1484,1384,Python,partial,307
-postgres/citus-docker-compose-cluster,5,1298,1210,Python,partial,133
+postgres/citus-docker-compose-cluster,5,1298,1210,Python,partial,159
 postgres/customer-sharding,5,1045,971,Python,partial,87
-postgres/neon/branching-recovery,8,669,619,Python,partial,250
+postgres/neon/branching-recovery,8,669,619,Python,partial,300
 postgres/neon/kubernetes-statefulset,16,2311,2188,Python,partial,272
 postgres/neon/orders-workload,2,414,372,Python,planned,0
 postgres/neon/single-node,3,183,173,Python,partial,105
