@@ -65,7 +65,7 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **33,890 original Python lines**, with **17,727 to
+Validated removed source totals **34,263 original Python lines**, with **18,100 to
 Rust** and **16,163 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
@@ -282,6 +282,8 @@ only after the relevant original Python files can be removed.
 | Three-signal resource collection | Rust | 2,010 | The 158-line Python collector was retired. All 16 saved windows and five phase-filtered replays matched exactly, and all 13 tracked reports stayed unchanged. New captures bind the byte stream to its completion receipt and separate restart epochs. Those controls run offline. Fresh Docker collection remains unrun. |
 | DuckDB WAL recovery activity | C++ | 1,157 | Native phase metrics replaced 77 original lines. Five archived runs matched over 829 resource snapshots, 34,474 history events and 61 operation windows. The full selected report matched its original measurements and 330 input hashes remained unchanged. A synthetic 70,000-operation control verified support for larger histories without adding benchmark results. |
 | pgvector product-search recovery history | C++ | 2,715 | The native verifier replaced 86 original lines. Eight saved cases matched across 16,934 events, 43 phase windows and 86 progress decisions. Both prior failures and all 64 files remained unchanged. The final phase cutoff and actor liveness were projected. SQL and full-copy verification remain unchanged. |
+| SeaweedFS S3 resource collection | Rust | 2,072 | The 148-line Python observer was retired. Six saved multipart windows with 194 samples and 2,201 actor observations reproduced the original summaries, with the prior failed case preserved. Completion receipts bind new native captures. Fresh SeaweedFS collection remains unrun. |
+| SigNoz Compose bootstrap | Rust | 3,637 | Native orchestration replaced 225 original lines. Four archived attempts reproduced 86 stage artifacts and preserved all 87 raw files. The collector DNS/readiness timeout remains failed. Offline CLI controls covered both ingress profiles. Fresh Compose bootstrap remains unrun. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
