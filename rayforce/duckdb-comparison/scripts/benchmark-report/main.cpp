@@ -3,16 +3,16 @@
 #include <iostream>
 #include <stdexcept>
 namespace {
-nlohmann::json case_request() {
+nlohmann::json request() {
   std::string body;
   std::array<char, 65536> buffer{};
   while (std::cin.read(buffer.data(), buffer.size()) || std::cin.gcount()) {
     if (body.size() + std::cin.gcount() > 8 * 1024 * 1024)
-      throw std::runtime_error("native case-log request exceeds 8 MiB");
+      throw std::runtime_error("native measurement request exceeds 8 MiB");
     body.append(buffer.data(), std::cin.gcount());
   }
   if (!std::cin.eof() || std::cin.bad() || body.find('\0') != body.npos)
-    throw std::runtime_error("invalid native case-log request");
+    throw std::runtime_error("invalid native measurement request");
   return nlohmann::json::parse(body);
 }
 } // namespace
@@ -27,12 +27,16 @@ int main(int argc, char **argv) {
       return 0;
     }
     const bool decode = argc == 2 && std::string_view(argv[1]) == "--case-log";
-    if (!decode && argc != 4)
+    const bool recovery =
+        argc == 2 && std::string_view(argv[1]) == "--duckdb-recovery-activity";
+    if (!decode && !recovery && argc != 4)
       throw std::runtime_error(
-          "usage: benchmark-report ROOT OWNED_RUN OWNED_RUN | --case-log");
+          "usage: benchmark-report ROOT OWNED_RUN OWNED_RUN | --case-log | "
+          "--duckdb-recovery-activity");
     const auto result =
-        decode ? benchmark_report::case_log(case_request())
-               : benchmark_report::publish(argv[1], {argv[2], argv[3]});
+        decode     ? benchmark_report::case_log(request())
+        : recovery ? benchmark_report::duckdb_recovery_activity(request())
+                   : benchmark_report::publish(argv[1], {argv[2], argv[3]});
     if (!(std::cout << result.dump(2) << '\n' << std::flush))
       throw std::runtime_error("publication output failed");
     return 0;

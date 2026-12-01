@@ -9,6 +9,11 @@ make test-duckdb-recovery
 make report-duckdb-recovery DUCKDB_RECOVERY_RESULT=results/duckdb-live/<explicit-run-id>
 ```
 
+The report target writes a fresh `recovery-publication-*.json` beside the selected
+run in ignored `results/`. It builds the same source-bound C++ host tool as the
+[parent report](../../../README.md#measurement-and-limits). The checked-in run remains
+available at its original path.
+
 The serial `make test-production-recovery` now runs these two DuckDB gates plus
 the six existing Rayforce recovery cases. `make test-production` also retains the
 Rayforce header, payload and AOF corruption diagnostics; their documented integrity
@@ -81,6 +86,13 @@ native file hashes, compression and witness digest. The table below is generated
 from the selected final run, not the earlier bootstrap probe.
 The [qualification receipt](../reports/DUCKDB_RECOVERY_QUALIFICATION.json) identifies the
 final TLS controls, regression/lifecycle run and full suite's failed integrity cases.
+
+The C++ phase reducer matched the original Python computations across five
+archived recovery runs, 829 resource snapshots, 34,474 history events, 145
+role/phase cells and 61 read/write windows. The selected run's full report also
+matched, including its independent body verification and native storage evidence.
+The replay checked 330 original artifact hashes. These are saved observations
+from the original runs.
 
 <!-- measured-results -->
 

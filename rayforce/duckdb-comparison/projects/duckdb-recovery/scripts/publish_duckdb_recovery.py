@@ -4,18 +4,44 @@ import argparse
 from datetime import datetime
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
-import statistics
+import stat
+import uuid
 
 import experiment as bench
-import ingestion
+import benchmark_report
 from live_journal import reconcile
 from journal_restore import fingerprint
 
 
 def load(path):
     return json.loads(path.read_text())
+
+
+def read_history(path):
+    limit = 8 * 1024 * 1024
+    with os.fdopen(
+        os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+    ) as stream:
+        before = os.fstat(stream.fileno())
+        if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
+            raise ValueError(f"Expected a bounded regular history: {path}")
+        data = stream.read(limit + 1)
+        after = os.fstat(stream.fileno())
+        if (
+            len(data) != before.st_size
+            or before.st_mtime_ns != after.st_mtime_ns
+            or before.st_ctime_ns != after.st_ctime_ns
+            or not os.path.samestat(after, path.lstat())
+        ):
+            raise RuntimeError(f"History changed during capture: {path}")
+    if not data.endswith(b"\n"):
+        raise ValueError(f"Incomplete history: {path}")
+    return [json.loads(line) for line in data.splitlines()], hashlib.sha256(
+        data
+    ).hexdigest()
 
 
 def counters(text, elapsed):
@@ -46,14 +72,18 @@ def counters(text, elapsed):
 
 
 def publish(root):
-    root = root.resolve(strict=True)
-    if not root.is_relative_to((bench.RESULTS / "duckdb-live").resolve()):
+    pin = benchmark_report.preflight()
+    root = root.absolute()
+    if (
+        root.resolve(strict=True) != root
+        or root.parent != bench.RESULTS / "duckdb-live"
+    ):
         raise ValueError("select an owned duckdb-live result directory")
     result, setup, controller = (
         load(root / name) for name in ("result.json", "setup.json", "controller.json")
     )
     if (
-        not result["passed"]
+        result["passed"] is not True
         or controller["cleanup_errors"]
         or (root / "failure.json").exists()
     ):
@@ -65,9 +95,7 @@ def publish(root):
         with (bench.RESULTS / "data" / name).open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
                 raise RuntimeError("fixture differs: " + name)
-    events = [
-        json.loads(line) for line in (root / "history.jsonl").read_text().splitlines()
-    ]
+    events, history_sha = read_history(root / "history.jsonl")
     if reconcile(
         bench.RESULTS / "data/trades.csv", root / "state/recovered.csv", events
     ) != {key: value for key, value in result["proof"].items() if key != "customers"}:
@@ -151,83 +179,12 @@ def publish(root):
             "counters": counters(text, elapsed),
             "scope": "after native handles close; server only final generation, killed generations remain lower bounds",
         }
-    samples = [
-        json.loads(line) for line in (root / "resources.jsonl").read_text().splitlines()
-    ]
-    cells, previous, disk = {}, {}, []
-    for snapshot in samples:
-        storage = snapshot.get("disk", {})
-        if "files" in storage:
-            disk.append(
-                sum(
-                    value["bytes"]
-                    for name, value in storage["files"].items()
-                    if name.startswith("events.duckdb")
-                )
-            )
-        for role, observation in snapshot["roles"].items():
-            value = observation.get("sample")
-            if not value:
-                continue
-            cell = cells.setdefault(snapshot["phase"], {}).setdefault(
-                role,
-                {
-                    "memory": [],
-                    "cpu_core_seconds": 0,
-                    "window_s": 0,
-                    "cpu_peak_percent_one_core_100": None,
-                },
-            )
-            cell["memory"].append(value["charged_memory_bytes"])
-            before = previous.get(role)
-            if before and before[:2] == (snapshot["phase"], observation["started_at"]):
-                elapsed = value["time"] - before[2]["time"]
-                cpu = (value["cpu_ns"] - before[2]["cpu_ns"]) / 1e9
-                if elapsed <= 0 or cpu < 0:
-                    raise RuntimeError("sample counters moved backwards")
-                cell["cpu_core_seconds"] += cpu
-                cell["window_s"] += elapsed
-                peak = cell["cpu_peak_percent_one_core_100"]
-                cell["cpu_peak_percent_one_core_100"] = max(
-                    peak or 0, 100 * cpu / elapsed
-                )
-            previous[role] = (snapshot["phase"], observation["started_at"], value)
-            cell["network_bytes_last_sample"] = value["network_bytes"]
-    for roles in cells.values():
-        for cell in roles.values():
-            memory = cell.pop("memory")
-            cell.update(
-                memory_samples=len(memory),
-                memory_mean_bytes=statistics.mean(memory),
-                memory_max_bytes=max(memory),
-                cpu_mean_percent_one_core_100=100
-                * cell["cpu_core_seconds"]
-                / cell["window_s"]
-                if cell["window_s"]
-                else None,
-            )
-    rates = {}
-    for phase in {
-        event["phase"] for event in events if event["kind"] in {"read", "write"}
-    }:
-        for kind in ("read", "write"):
-            operations = [
-                event
-                for event in events
-                if event["kind"] == kind and event["phase"] == phase
-            ]
-            if not operations:
-                continue
-            duration = (
-                max(e["monotonic_ns"] for e in operations)
-                - min(e["invocation_ns"] for e in operations)
-            ) / 1e9
-            rates[phase + "/" + kind] = {
-                "window_s": duration,
-                "attempted": len(operations),
-                "ok_per_s": sum(e["status"] == "ok" for e in operations) / duration,
-                "error_per_s": sum(e["status"] != "ok" for e in operations) / duration,
-            }
+    samples, resource_history_sha = read_history(root / "resources.jsonl")
+    activity = benchmark_report.invoke(
+        ["--duckdb-recovery-activity"],
+        pin,
+        request={"resources": samples, "events": events},
+    )
     report = {
         "source_directory": str(root.relative_to(bench.ROOT)),
         "setup": setup,
@@ -245,15 +202,9 @@ def publish(root):
         "initialization": load(root / "initialization.json"),
         "image_id": next(iter(images)),
         "native_resources": native,
-        "phase_sample_summaries": cells,
-        "operation_rates": rates,
-        "sampled_native_file_bytes_max": max(disk),
-        "history_sha256": hashlib.sha256(
-            (root / "history.jsonl").read_bytes()
-        ).hexdigest(),
-        "resource_history_sha256": hashlib.sha256(
-            (root / "resources.jsonl").read_bytes()
-        ).hexdigest(),
+        **activity,
+        "history_sha256": history_sha,
+        "resource_history_sha256": resource_history_sha,
         "limits": [
             "one functional trial, no performance ranking",
             "checkpoint/resource-exec overhead included",
@@ -265,9 +216,13 @@ def publish(root):
             "historical-resident reads are not OS-cold",
         ],
         "publisher_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+        "activity_tool_source_sha256": pin[0],
+        "activity_tool_binary_sha256": pin[1],
     }
-    ingestion.save(bench.ROOT / "projects/duckdb-recovery/reports/DUCKDB_RECOVERY_RESULTS.json", report)
-    print("Published verified DuckDB live recovery evidence:", root)
+    published = benchmark_report.publish_new(
+        report, root / f"recovery-publication-{uuid.uuid4().hex}.json"
+    )
+    print("Published verified DuckDB live recovery evidence:", published)
 
 
 if __name__ == "__main__":

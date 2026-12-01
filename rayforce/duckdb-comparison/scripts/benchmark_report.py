@@ -12,6 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "scripts/benchmark-report"
 BINARY = ROOT / ".build/benchmark-report/benchmark-report"
 INPUTS = ("CMakeLists.txt", "main.cpp", "report.cpp", "report.hpp", "case_log.cpp")
+RECOVERY_ACTIVITY = (
+    ROOT / "projects/duckdb-recovery/recovery-report/recovery_activity.cpp"
+)
 
 
 def digest(path):
@@ -25,7 +28,9 @@ def digest(path):
 
 def identity():
     return hashlib.sha256(
-        "".join(digest(SOURCE / n) for n in INPUTS).encode()
+        (
+            "".join(digest(SOURCE / n) for n in INPUTS) + digest(RECOVERY_ACTIVITY)
+        ).encode()
     ).hexdigest(), digest(BINARY)
 
 
@@ -78,6 +83,10 @@ def publish(runs, output=None):
         if output
         else ROOT / "results/benchmark-publications" / (uuid.uuid4().hex + ".json")
     )
+    return publish_new(result, target)
+
+
+def publish_new(result, target):
     if (
         ".." in target.parts
         or not target.is_relative_to(ROOT / "results")

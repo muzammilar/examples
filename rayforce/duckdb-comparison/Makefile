@@ -168,7 +168,7 @@ test-duckdb-recovery: check-controls
 
 DUCKDB_RECOVERY_RESULT ?=
 .PHONY: report-duckdb-recovery
-report-duckdb-recovery:
+report-duckdb-recovery: build-benchmark-report
 	@test -n "$(DUCKDB_RECOVERY_RESULT)" || { echo 'Set DUCKDB_RECOVERY_RESULT to an explicit duckdb-live result directory'; exit 1; }
 	python3 projects/duckdb-recovery/scripts/publish_duckdb_recovery.py "$(DUCKDB_RECOVERY_RESULT)"
 
@@ -182,7 +182,8 @@ export JSON_RUN_ONE JSON_RUN_TWO JSON_OUTPUT
 .PHONY: guard-benchmark-report build-benchmark-report check-benchmark-report report-json
 guard-benchmark-report:
 	@test ! -L .build && test ! -L .build/benchmark-report && test ! -L scripts/benchmark-report || { echo 'Refuse linked benchmark-report build ancestry'; exit 1; }
-	@for directory in scripts/benchmark-report .build/benchmark-report; do \
+	@test ! -L projects && test ! -L projects/duckdb-recovery || { echo 'Refuse linked recovery report ancestry'; exit 1; }
+	@for directory in scripts/benchmark-report projects/duckdb-recovery/recovery-report .build/benchmark-report; do \
 	  if test -d "$$directory"; then links=$$(find "$$directory" -type l -print -quit) || exit 1; \
 	  test -z "$$links" || { echo 'Refuse linked benchmark-report inputs'; exit 1; }; fi; \
 	done
@@ -190,7 +191,7 @@ build-benchmark-report: guard-benchmark-report
 	$(CMAKE) -S scripts/benchmark-report -B .build/benchmark-report -DCMAKE_BUILD_TYPE=Release
 	$(CMAKE) --build .build/benchmark-report --parallel 1
 check-benchmark-report: build-benchmark-report
-	$(PYTHON) -m unittest test_write_results test_controller
+	$(PYTHON) -m unittest test_write_results test_controller test_duckdb_recovery
 report-json: build-benchmark-report
 	@set -- --json-only "$${JSON_RUN_ONE:?Set JSON_RUN_ONE to an owned run path}" "$${JSON_RUN_TWO:?Set JSON_RUN_TWO to an owned run path}"; \
 	  if test -n "$${JSON_OUTPUT:-}"; then set -- "$$@" --output "$$JSON_OUTPUT"; fi; \
