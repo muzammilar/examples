@@ -14,7 +14,8 @@ the earlier [settled-input comparison](../orders-cdc-analytics/projects/clickhou
 4. `make down` — verify the complete saved ACK history and drop owned application state.
 5. `make docker-down` — remove the owned containers, network, volumes and local workload image.
 
-Requires Docker Compose, Python 3.10+, 11 Docker CPUs, about 20 GiB Docker RAM
+Requires Docker Compose, Python 3.10+, CMake 3.25+, a C++20 compiler and
+nlohmann-json 3.12+, 11 Docker CPUs, about 20 GiB Docker RAM
 including reserve, and at least 12 GiB free Docker disk **after pulling images**.
 Default fixture: **1,000,000 orders / 10,000 customers**; override `ORDER_COUNT`
 and `CUSTOMER_COUNT` through Make. Source replicas/HA are not part of this case.
@@ -80,6 +81,8 @@ Sources: [Debezium compatibility](https://debezium.io/releases/),
 - `orders-workload/`: Go source, exact streaming oracle, decoder controls and Dockerfile.
 - `config/`, `sql/`, `compose.yaml`: owned source, Kafka and ClickHouse topology.
 - `scripts/`: lifecycle, fault control, native observations and resource sampling.
+- `offset-evidence/`: native acceptance checks for the broker, ClickHouse and
+  consumer-group partition cut.
 - `tests/`: false-success HTTP and foreign-ownership rejection controls.
 - `reports/`: compact curated outcomes; `results/` is ignored raw evidence and witnesses.
 
@@ -153,3 +156,17 @@ The reducer matched all three retained streams, covering 410 snapshots and
 6,137 actor observations. Replay preserved the earlier failed recovery case and
 the tracked qualification file. The comparison reused saved evidence without
 rerunning the pipeline.
+
+`make check-offset-evidence` checks the native fence offline. Recovery,
+verification and teardown require the complete configured roster of one customer
+partition and four order partitions. Each consumer group must report the
+expected partitions at the captured broker ends, and the ClickHouse history
+must contain every position from zero to that exclusive end. The controller
+saves the matching ClickHouse counters alongside the broker and group outputs.
+
+All five saved fences matched byte-for-byte with their original broker and
+consumer outputs. The older runs did not retain the intermediate ClickHouse
+counters, so replay reconstructed them from the saved fences. The prior code
+accepted an empty broker roster, a partial consumer roster and reported zero
+lag before the captured cut; the native check rejected all 15 modified cases.
+No new pipeline run was made for this change.

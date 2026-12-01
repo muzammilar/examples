@@ -3,6 +3,7 @@
 import hashlib
 import json
 from lab import ROOT, app, fixture, pg, sql, kafka, wait, save
+from offset_evidence import OffsetEvidence
 
 
 def reconcile(path):
@@ -88,7 +89,8 @@ def reconcile(path):
 
 
 def offset_fence(path):
-    expected = {}
+    evidence = OffsetEvidence()
+    ends = {}
     for topic in ["cdc.public.customers", "cdc.public.orders"]:
         raw = kafka(
             "/opt/kafka/bin/kafka-get-offsets.sh",
@@ -100,21 +102,20 @@ def offset_fence(path):
             "-1",
         )
         (path / (topic + "-ends.txt")).write_text(raw)
-        for line in raw.splitlines():
-            name, part, end = line.split(":")
-            expected[(name, int(part))] = int(end)
+        ends[topic] = raw
+    evidence.check("ends", ends=ends)
 
     def caught_up():
         rows = sql(
             "SELECT topic,partition,uniqExact(offset) AS positions,max(offset)+1 AS end FROM pipeline.cdc_history GROUP BY topic,partition"
         )
-        actual = {
-            (r["topic"], int(r["partition"])): (int(r["positions"]), int(r["end"]))
-            for r in rows
-        }
-        return all(actual.get(key) == (end, end) for key, end in expected.items())
+        if evidence.check("history", ends=ends, history=rows) is True:
+            save(path / "clickhouse-positions.json", rows)
+            return True
+        return False
 
     wait(caught_up, 300)
+    groups = {}
     for group in ["postgres-handoff-orders", "postgres-handoff-customers"]:
         raw = kafka(
             "/opt/kafka/bin/kafka-consumer-groups.sh",
@@ -125,19 +126,5 @@ def offset_fence(path):
             group,
         )
         (path / (group + ".txt")).write_text(raw)
-        rows = [
-            line.split()
-            for line in raw.splitlines()
-            if line.split() and line.split()[0] == group
-        ]
-        if not rows or any(r[3] != r[4] or r[5] != "0" for r in rows):
-            raise RuntimeError("Native consumer offsets did not reach the fence")
-    save(
-        path / "input-fence.json",
-        {
-            "positions": [
-                {"topic": t, "partition": p, "end": end}
-                for (t, p), end in expected.items()
-            ]
-        },
-    )
+        groups[group] = raw
+    save(path / "input-fence.json", evidence.check("groups", ends=ends, groups=groups))

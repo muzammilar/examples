@@ -18,20 +18,20 @@ up:
 	$(PYTHON) scripts/observe.py initialize PYTHON=$(PYTHON)
 initialize:
 	$(PYTHON) scripts/control.py up
-test:
+test: build-offset-evidence
 	$(PYTHON) scripts/observe.py snapshot-recovery PYTHON=$(PYTHON)
-snapshot-recovery:
+snapshot-recovery: build-offset-evidence
 	$(PYTHON) scripts/control.py test
 test-production: test
-verify:
+verify: build-offset-evidence
 	$(PYTHON) scripts/control.py verify
 status:
 	$(COMPOSE) ps --all
 cli:
 	$(COMPOSE) exec ch1 clickhouse-client --user lab --password local-control-only
-down:
+down: build-offset-evidence
 	$(PYTHON) scripts/observe.py remove PYTHON=$(PYTHON)
-remove:
+remove: build-offset-evidence
 	$(PYTHON) scripts/control.py down
 docker-down:
 	$(PYTHON) scripts/control.py docker-down
@@ -56,3 +56,18 @@ build-resource-evidence: guard-resource-evidence
 	cmake --build "$(RESOURCE_BUILD)" --parallel 1
 check-resource-evidence: build-resource-evidence
 	CDC_CHECK_RESOURCE_EVIDENCE=1 $(PYTHON) -m unittest discover -s tests -p test_resource_report.py
+
+override OFFSET_SOURCE := offset-evidence
+override OFFSET_BUILD := .build/offset-evidence
+.PHONY: guard-offset-evidence build-offset-evidence check-offset-evidence
+guard-offset-evidence:
+	@test ! -L scripts && test -f scripts/offset_evidence.py && test ! -L scripts/offset_evidence.py || { echo 'Expected the local offset verifier' >&2; exit 1; }
+	@test -d "$(OFFSET_SOURCE)" && test ! -L "$(OFFSET_SOURCE)" && test ! -L .build && test ! -L "$(OFFSET_BUILD)" || { echo 'Expected unlinked offset verifier paths' >&2; exit 1; }
+	@for directory in "$(OFFSET_SOURCE)" "$(OFFSET_BUILD)"; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo "Refuse linked offset verifier files in $$directory" >&2; exit 1; }; \
+	done
+build-offset-evidence: guard-offset-evidence
+	cmake -S "$(OFFSET_SOURCE)" -B "$(OFFSET_BUILD)" -DCMAKE_BUILD_TYPE=Release
+	cmake --build "$(OFFSET_BUILD)" --parallel 1
+check-offset-evidence: build-offset-evidence
+	CDC_CHECK_OFFSET_EVIDENCE=1 $(PYTHON) -m unittest discover -s tests -p test_offset_evidence.py
