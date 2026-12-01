@@ -69,12 +69,35 @@ per customer group on each replica. Final full verification checks all four
 collections. Phase reports separate successful/failed request latency and counts.
 A frozen acknowledged-ID barrier proves catch-up while new writes continue.
 
-The three fault targets build a local Rust phase reporter before contacting
-Docker. They require Cargo and Python 3.11 or newer. The tracked links in
-`scripts/` use the existing GreptimeDB reporter and Neon host bridge, and this
-example owns the binary under `.build/observation-report`. `make recover`
-resumes disk replacement without starting workload actors or requiring the
-reporter. Run `make check-observation-report` for offline reporter controls.
+The fault targets build the local Rust shard-recovery policy and the phase
+reporter before contacting Docker. They require Cargo and Python 3.11 or newer.
+The tracked links in `scripts/` use the existing GreptimeDB phase reporter and
+Neon host bridge; this example owns both binaries under `.build/`.
+`make recover` builds the shard policy and resumes disk replacement without
+starting workload actors or requiring the phase reporter. Run
+`make check-shard-recovery check-observation-report` for offline controls.
+
+[`shard-recovery/`](shard-recovery/) owns native peer/shard admission, fault target
+selection, ordered lost-replica/re-replication plans and the frozen ACK-ID barrier.
+[`scripts/recovery_evidence.py`](scripts/recovery_evidence.py) binds the current
+compiled source and binary before each policy call, including direct `recover`.
+Python retains API transport, fault injection, pending replacement state and
+cleanup; the Go verifier still checks complete vectors and payloads independently.
+The barrier now requires all nine customer-shard copies and rejects duplicate
+point IDs. Readiness requires one common Raft leader. ACK capture inventories only
+the descriptor's initial bounded length; later append records belong to the next
+capture, while truncation or pathname replacement is refused. The former Python predicate could accept empty shard inventories
+without issuing a physical point read; this does not show a historical wrong-data
+pass through the later independent Go verifier.
+
+Offline qualification replayed the four retained fault journals (1,200 complete
+records, 593 ACK records), their exact saved frozen ACK maps, and 25 disk-repair
+API actions. All 67 retained evidence hashes and four recorded results stayed
+unchanged, including earlier failed benchmark/artifact observations. Full native
+API envelopes were not retained: topology and point-response envelopes used in
+these controls are explicitly reconstructed from the 36 saved physical placements
+and peer IDs. This qualifies policy compatibility and rejection controls, not a
+new live recovery run, Docker custody, or fault/cleanup transport.
 
 ## Measured results
 
@@ -209,6 +232,7 @@ a separately selected depth; this list does not restart paused experiments.
 ## File organization
 
 - [`scripts/`](scripts/): lifecycle, fault and report controllers.
+- [`shard-recovery/`](shard-recovery/): source-pinned native shard/ACK recovery policy.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.

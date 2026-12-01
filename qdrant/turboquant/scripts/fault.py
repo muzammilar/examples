@@ -7,11 +7,12 @@ from pathlib import Path
 import subprocess
 import sys
 import time
-from urllib.parse import urlsplit
 
+from recovery_evidence import RecoveryEvidence
 from live_observer import LiveObserver
 from production_observations import require_reporter, timestamp
 
+policy = RecoveryEvidence()
 ROOT = Path("results")
 project = os.environ["COMPOSE_PROJECT_NAME"]
 compose = ["docker", "compose"]
@@ -74,19 +75,15 @@ def wait(predicate, description, timeout=300):
 
 def native_ready():
     def healthy():
-        for host in hosts:
-            graph = api(host, "GET", "/cluster")
-            if len(graph["peers"]) != 3 or graph["raft_info"].get("leader") is None:
-                return False
-            for name in collections:
-                info = api(host, "GET", f"/collections/{name}/cluster")
-                if (
-                    len(info["local_shards"]) != 3
-                    or info["shard_transfers"]
-                    or any(s["state"] != "Active" for s in info["local_shards"])
-                ):
-                    return False
-        return True
+        graphs = {host: api(host, "GET", "/cluster") for host in hosts}
+        state = {
+            host: {
+                name: api(host, "GET", f"/collections/{name}/cluster")
+                for name in collections
+            }
+            for host in hosts
+        }
+        return policy.check("ready", graphs=graphs, collections=state)
 
     wait(
         healthy,
@@ -118,34 +115,28 @@ def progress(after):
 
 
 def ack_barrier():
-    frozen = {}
-    for event in journal():
-        if event["stage"] == "ack":
-            frozen[event["shard_key"]] = event["ids"]
-    if len(frozen) != 3:
-        raise RuntimeError("no witnessed ACKs for every customer group")
+    frozen = policy.check(
+        "freeze", path=str((ROOT / ("fault-" + case + ".jsonl")).absolute())
+    )
     (ROOT / (case + "-ack-barrier.json")).write_text(
         json.dumps(frozen, indent=2) + "\n"
     )
 
     def caught_up():
-        for host in hosts:
-            info = api(host, "GET", "/collections/turbo4/cluster")
-            for shard in info["local_shards"]:
-                expected = set(frozen[shard["shard_key"]])
-                points = api(
-                    host,
-                    "POST",
-                    f"/collections/turbo4/shards/{shard['shard_id']}/points",
-                    {
-                        "ids": sorted(expected),
-                        "with_payload": True,
-                        "with_vector": False,
-                    },
-                )
-                if {point["id"] for point in points} != expected:
-                    return False
-        return True
+        state = {
+            host: api(host, "GET", "/collections/turbo4/cluster") for host in hosts
+        }
+        requests = policy.check("barrier-plan", frozen=frozen, clusters=state)
+        points = [
+            api(
+                request["host"],
+                "POST",
+                f"/collections/turbo4/shards/{request['shard_id']}/points",
+                {"ids": request["ids"], "with_payload": True, "with_vector": False},
+            )
+            for request in requests
+        ]
+        return policy.check("barrier", requests=requests, points=points)
 
     wait(caught_up, "frozen acknowledged IDs physically present on every replica")
 
@@ -157,57 +148,48 @@ def recover_disk():
     if target != "q2" or not pending.get("volume_removed"):
         raise RuntimeError("replacement marker does not prove an owned empty disk")
     source = live_host()
-    # Remove each lost owner through native metadata; RF3 and write quorum 2
-    # remain configured throughout. Surviving copies are never reseeded.
-    for name in collections:
-        info = api(source, "GET", f"/collections/{name}/cluster")
-        for shard in info["remote_shards"]:
-            if shard["peer_id"] == old:
-                api(
-                    source,
-                    "POST",
-                    f"/collections/{name}/cluster",
-                    {"drop_replica": {"shard_id": shard["shard_id"], "peer_id": old}},
-                )
+    # Native policy plans only lost q2 replicas; transport remains here.
     graph = api(source, "GET", "/cluster")
-    if str(old) in graph["peers"]:
+    state = {
+        name: api(source, "GET", f"/collections/{name}/cluster") for name in collections
+    }
+    plan = policy.check("drop-plan", old=old, graph=graph, collections=state)
+    for action in plan["actions"]:
+        api(
+            source,
+            "POST",
+            f"/collections/{action['collection']}/cluster",
+            action["body"],
+        )
+    if plan["remove_peer"]:
         api(source, "DELETE", f"/cluster/peer/{old}")
     run(*compose, "up", "-d", "--no-deps", target)
 
     def joined():
-        graph = api(source, "GET", "/cluster")
-        return len(graph["peers"]) == 3 and any(
-            urlsplit(p["uri"]).hostname == target for p in graph["peers"].values()
+        return (
+            policy.check("joined", old=old, graph=api(source, "GET", "/cluster"))
+            is not None
         )
 
     wait(joined, "empty replacement joined Raft")
-    graph = api(source, "GET", "/cluster")
-    new = next(
-        int(key)
-        for key, value in graph["peers"].items()
-        if urlsplit(value["uri"]).hostname == target
-    )
-    if new == old:
-        raise RuntimeError("replacement reused the lost disk peer identity")
-    for name in collections:
-        source_info = api(source, "GET", f"/collections/{name}/cluster")
-        target_info = api(target, "GET", f"/collections/{name}/cluster")
-        assigned = {s["shard_id"] for s in target_info["local_shards"]}
-        for shard in source_info["local_shards"]:
-            if shard["shard_id"] not in assigned:
-                api(
-                    source,
-                    "POST",
-                    f"/collections/{name}/cluster",
-                    {
-                        "replicate_shard": {
-                            "shard_id": shard["shard_id"],
-                            "from_peer_id": source_info["peer_id"],
-                            "to_peer_id": new,
-                            "method": "snapshot",
-                        }
-                    },
-                )
+    new = policy.check("joined", old=old, graph=api(source, "GET", "/cluster"))
+    if new is None:
+        raise RuntimeError("replacement disappeared before repair")
+    source_info = {
+        name: api(source, "GET", f"/collections/{name}/cluster") for name in collections
+    }
+    target_info = {
+        name: api(target, "GET", f"/collections/{name}/cluster") for name in collections
+    }
+    for action in policy.check(
+        "replicate-plan", new=new, source=source_info, target=target_info
+    ):
+        api(
+            source,
+            "POST",
+            f"/collections/{action['collection']}/cluster",
+            action["body"],
+        )
     native_ready()
     return old, new
 
@@ -220,30 +202,10 @@ if mode == "recover":
 reporter_sha = require_reporter()
 native_ready()
 graph = api("q0", "GET", "/cluster")
-if mode == "process":
-    peer = graph["raft_info"]["leader"]
-elif mode == "write-leader":
-    # With RF3 on three peers, the Medium ordering leader is the maximum active
-    # replica ID for every shard (pinned replica_set/update.rs).
-    peer = max(int(key) for key in graph["peers"])
-else:
-    peer = next(
-        int(key)
-        for key, value in graph["peers"].items()
-        if urlsplit(value["uri"]).hostname == "q2"
-    )
-target = urlsplit(graph["peers"][str(peer)]["uri"]).hostname
-if os.environ.get("FAULT_SERVICE"):
-    if mode != "process" or os.environ["FAULT_SERVICE"] != "q1":
-        raise ValueError("alternate process target must be q1")
-    target = "q1"
-    peer = next(
-        int(key)
-        for key, value in graph["peers"].items()
-        if urlsplit(value["uri"]).hostname == target
-    )
-if target not in hosts:
-    raise RuntimeError("foreign native peer URI")
+selection = policy.check(
+    "target", graph=graph, mode=mode, alternate=os.environ.get("FAULT_SERVICE") or None
+)
+target, peer = selection["target"], selection["peer"]
 cid = run(*compose, "ps", "-q", target, capture=True).strip()
 info = json.loads(run("docker", "inspect", cid, capture=True))[0]
 if (
@@ -358,6 +320,10 @@ try:
         (ROOT / "pending-replacement.json").unlink()
     report = {
         "case": case,
+        "recovery_policy": {
+            "source_sha256": policy.source,
+            "binary_sha256": policy.binary,
+        },
         "target": target,
         "old_peer_id": peer,
         "replacement_peer_ids": replacement,

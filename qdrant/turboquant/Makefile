@@ -86,3 +86,20 @@ check-observation-report: build-observation-report
 	python3 -m unittest discover -s tests -p 'test_production_observations.py'
 
 include ../../tools/compose-archive.mk
+
+.PHONY: guard-shard-recovery build-shard-recovery check-shard-recovery
+failover write-leader-failure disk-failure recover: build-shard-recovery
+guard-shard-recovery: guard-fault-scripts
+	@python3 -c 'from pathlib import Path; paths=(Path.cwd(), Path("scripts/recovery_evidence.py").absolute()); assert all(not p.is_symlink() for path in paths for p in (path,*path.parents)), "Linked recovery source ancestry"'
+	@test -d shard-recovery && test ! -L shard-recovery && test ! -L scripts/recovery_evidence.py || { echo 'Expected local recovery policy sources' >&2; exit 1; }
+	@test ! -L .build && test ! -L .build/shard-recovery || { echo 'Refuse linked recovery build paths' >&2; exit 1; }
+	@for tree in shard-recovery .build/shard-recovery; do \
+	  test ! -d "$$tree" || { links=$$(find "$$tree" -type l -print -quit) && test -z "$$links"; } || { echo "Refuse linked recovery contents: $$tree" >&2; exit 1; }; \
+	done
+build-shard-recovery: guard-shard-recovery
+	$(CARGO) build --locked --jobs 1 --manifest-path shard-recovery/Cargo.toml --target-dir .build/shard-recovery
+check-shard-recovery: build-shard-recovery
+	$(CARGO) fmt --manifest-path shard-recovery/Cargo.toml -- --check
+	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path shard-recovery/Cargo.toml --target-dir .build/shard-recovery -- -D warnings
+	$(CARGO) test --locked --jobs 1 --manifest-path shard-recovery/Cargo.toml --target-dir .build/shard-recovery
+	python3 -m unittest discover -s tests -p 'test_recovery_evidence.py'

@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from live_observer import LiveObserver
 import production_observations as observations
+import recovery_evidence
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,22 +37,33 @@ class PhaseReporter(unittest.TestCase):
         bridge.mkdir(parents=True)
         (bridge / "production_observations.py").touch()
         local_bridge = scripts / "production_observations.py"
-        local_bridge.symlink_to((ROOT / "scripts/production_observations.py").readlink())
+        local_bridge.symlink_to(
+            (ROOT / "scripts/production_observations.py").readlink()
+        )
+        tools = self.root / "tools"
+        tools.mkdir()
+        shutil.copyfile(
+            ROOT.parents[1] / "tools/compose-archive.mk", tools / "compose-archive.mk"
+        )
+        (example / "shard-recovery").mkdir()
+        (scripts / "recovery_evidence.py").touch()
         return example, scripts, bridge
 
-    def make_target(self, example, target="recover"):
+    def make_target(self, example, target="recover", cargo="false"):
         return subprocess.run(
-            ["make", target, "CARGO=false"],
+            ["make", target, "CARGO=" + cargo],
             cwd=example,
             text=True,
             capture_output=True,
             timeout=20,
         )
 
-    def test_make_recover_uses_owned_scripts_without_rust_source_or_binary(self):
+    def test_make_recover_builds_policy_without_phase_reporter(self):
         example, _, _ = self.detached_example()
-        result = self.make_target(example)
+        result = self.make_target(example, cargo="true")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("shard-recovery/Cargo.toml", result.stdout)
+        self.assertNotIn("observation-report/Cargo.toml", result.stdout)
         self.assertIn("owned recovery script", result.stdout)
         self.assertFalse((example / ".build").exists())
 
@@ -106,7 +118,10 @@ class PhaseReporter(unittest.TestCase):
                 patch.object(sys, "argv", [str(FAULT), mode]),
                 patch.dict(os.environ, {"COMPOSE_PROJECT_NAME": "qdrant-turboquant"}),
                 patch.object(observations, "BINARY", self.root / "missing-reporter"),
-                patch("subprocess.run", side_effect=AssertionError("unexpected command")),
+                patch.object(recovery_evidence, "RecoveryEvidence"),
+                patch(
+                    "subprocess.run", side_effect=AssertionError("unexpected command")
+                ),
                 self.assertRaisesRegex(RuntimeError, "make build-observation-report"),
             ):
                 runpy.run_path(str(FAULT), run_name="__main__")
@@ -122,12 +137,18 @@ class PhaseReporter(unittest.TestCase):
             patch.object(sys, "argv", [str(FAULT), "recover"]),
             patch.dict(os.environ, {"COMPOSE_PROJECT_NAME": "qdrant-turboquant"}),
             patch.object(observations, "require_reporter") as reporter,
-            patch("subprocess.run", side_effect=RuntimeError("first mocked Docker call")) as command,
+            patch.object(recovery_evidence, "RecoveryEvidence") as policy,
+            patch(
+                "subprocess.run", side_effect=RuntimeError("first mocked Docker call")
+            ) as command,
             self.assertRaisesRegex(RuntimeError, "first mocked Docker call"),
         ):
             runpy.run_path(str(FAULT), run_name="__main__")
         reporter.assert_not_called()
-        self.assertEqual(command.call_args.args[0], ["docker", "compose", "ps", "-q", "q0"])
+        policy.assert_called_once_with()
+        self.assertEqual(
+            command.call_args.args[0], ["docker", "compose", "ps", "-q", "q0"]
+        )
         self.assertEqual(json.loads(marker.read_text()), pending)
 
     def live_observer(self):
@@ -137,7 +158,9 @@ class PhaseReporter(unittest.TestCase):
         )
         pin = observations.require_reporter()
         with patch("live_observer.subprocess.Popen") as spawn:
-            observer = LiveObserver("case", ["reader"], reporter_sha=pin, root=self.root)
+            observer = LiveObserver(
+                "case", ["reader"], reporter_sha=pin, root=self.root
+            )
             spawn.return_value.wait.return_value = 0
             spawn.return_value.poll.return_value = 0
         self.addCleanup(observer.close)
