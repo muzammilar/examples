@@ -11,7 +11,7 @@ up:
 	mkdir -p results
 	$(COMPOSE) run --rm orders setup
 	$(MAKE) status > results/initial-topology.txt
-test:
+test: build-resource-report
 	$(COMPOSE) run --rm orders seed
 	$(MAKE) verify
 	$(MAKE) verify-replicas
@@ -20,16 +20,16 @@ verify-replicas:
 	@for replica in 0 1 2; do $(COMPOSE) run --rm -e REPLICA_INDEX=$$replica -e EXPECTED_REVISION=$(REVISION) orders verify > results/replica-$$replica-revision-$(REVISION).json; done
 verify:
 	$(COMPOSE) run --rm orders verify > results/correctness.json
-mutate:
+mutate: build-resource-report
 	$(COMPOSE) run --rm orders mutate
 	$(COMPOSE) run --rm -e EXPECTED_REVISION=2 orders verify > results/revision2.json
 	$(MAKE) verify-replicas REVISION=2
 	$(MAKE) topology
-backend-recovery:
+backend-recovery: build-resource-report
 	python3 scripts/backend_recovery.py
 backend-restart:
 	bash scripts/backend_restart.sh
-topology:
+topology: build-resource-report
 	python3 scripts/topology.py > results/topology-verdict.json
 status:
 	$(COMPOSE) ps
@@ -54,4 +54,4 @@ build-resource-report: guard-resource-report
 	cmake -S resource-report -B .build/resource-report -DCMAKE_BUILD_TYPE=Release
 	cmake --build .build/resource-report --parallel 1
 check-resource-report: build-resource-report
-	PYTHONPATH=scripts python3 -m unittest discover -s tests -p test_resource_report.py
+	PYTHONPATH=scripts python3 -m unittest discover -s tests

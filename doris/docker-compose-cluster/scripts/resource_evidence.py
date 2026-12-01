@@ -1,4 +1,4 @@
-"""Source-bound host reduction of Doris's preserved resource observations."""
+"""Source-bound host checks of Doris resource and recovery observations."""
 
 import hashlib
 import json
@@ -8,6 +8,7 @@ import subprocess
 
 ROOT = Path(__file__).absolute().parents[1]
 SOURCE = ROOT / "resource-report"
+SOURCE_NAMES = ("CMakeLists.txt", "main.cpp", "recovery.cpp", "recovery.hpp")
 BINARY = ROOT / ".build/resource-report/doris-resource-report"
 
 
@@ -32,7 +33,7 @@ def digest(path):
 
 
 def identity():
-    material = "".join(digest(SOURCE / name) for name in ("CMakeLists.txt", "main.cpp"))
+    material = "".join(digest(SOURCE / name) for name in SOURCE_NAMES)
     return hashlib.sha256(material.encode()).hexdigest(), digest(BINARY)
 
 
@@ -53,13 +54,22 @@ class ResourceEvidence:
             )
 
     def check(self, mode, *, path):
+        return self._run(mode, path=path.absolute())
+
+    def check_observation(self, mode, observation):
+        return self._run(mode, request=json.dumps(observation, allow_nan=False))
+
+    def _run(self, mode, *, path=None, request=None):
         if identity() != self.pin:
             raise RuntimeError("Resource reporter changed during curation")
-        path = path.absolute()
-        before = regular(path)
+        command = [BINARY, mode]
+        if path is not None:
+            before = regular(path)
+            command.extend([ROOT, path])
         result = subprocess.run(
-            [BINARY, mode, ROOT, path],
+            command,
             env={},
+            input=request,
             text=True,
             capture_output=True,
             timeout=120,
@@ -68,6 +78,6 @@ class ResourceEvidence:
             raise RuntimeError(
                 result.stderr.strip() or "Native resource evidence rejected"
             )
-        if identity() != self.pin or regular(path) != before:
+        if identity() != self.pin or (path is not None and regular(path) != before):
             raise RuntimeError("Resource evidence or reporter changed during reduction")
         return json.loads(result.stdout)

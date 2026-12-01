@@ -16,9 +16,10 @@ applies a higher sequence revision without increasing the logical row count.
 
 `make report` builds the host C++20 reducer and runs `scripts/report.py`; use
 CMake 3.25+, nlohmann-json 3.12+ and the repository's pinned compiler shell.
-`make check-resource-report` builds with one job and exercises isolated arithmetic,
-source identity and damaged-evidence controls. The five-command Docker lifecycle
-keeps its existing prerequisites. Generated compiler outputs stay in `.build/`.
+`make check-resource-report` builds with one job and checks resource arithmetic,
+source identity, topology and outage evidence offline. The test, mutation,
+topology and bounded recovery targets build the checker before using Docker.
+Generated compiler outputs stay in `.build/`.
 
 `resource-report/` owns the resource delta and final storage/cgroup arithmetic.
 The Python publisher retains evidence selection, measured failures, table display
@@ -47,12 +48,30 @@ initial-topology evidence. No Docker fault, workload or performance run was adde
 records CPU, memory and device-byte/I/O counters during a selected Make target.
 Native topology and tablet observations live under ignored `results/`.
 
+The C++ checker validates the three joined voting FEs and three live BEs at
+their Compose addresses, one leader, and eight tablets with 24 distinct replica
+records on the expected backends. A replica with a failed or inconsistent
+version refuses qualification. The normal topology command retains the SQL
+observations before validating them.
+
 Use `make backend-restart` after the initial revision-1 baseline. It verifies all
 rows, SIGKILLs one BE, verifies while that BE is absent, restarts retained storage
 and checks the full result again. This is one retained-backend outage, not permanent
 disk loss or an independent restore. Use `make mutate` afterwards to write revision
 2 and verify all expected amounts and sequence values. The seed and mutation are
 one native bulk SQL statement each, not one million external write acknowledgements.
+
+`make backend-recovery` preserves each fresh-read attempt before the host
+checker accepts or rejects it. It checks the Compose checkout label, then
+targets the full running container ID. An accepted read must match the
+one-million-row revision-1 oracle within 90 seconds. The pre- and post-read
+Docker snapshots must identify the same stopped BE incarnation and show a
+non-OOM exit 137.
+Offline replay matched the recorded retry and successful read and both saved
+topology snapshots. The original wrong-column and immediate-read failures
+remain recorded. Replay reconstructed the SQL transport, Docker identity
+envelope, pre-kill process state and final stopped observation from the saved
+evidence. No new backend fault ran for this migration.
 
 This lab has no published host ports and uses an internal network. It shares one
 physical host/failure domain. Each FE has 0.5 CPU / 2 GiB and a 1 GiB heap; each BE

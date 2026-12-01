@@ -253,7 +253,7 @@ class ResourceReport(unittest.TestCase):
     def test_stale_or_changed_reporter_cannot_read_or_publish(self):
         source = self.root / "source"
         source.mkdir()
-        for name in ("CMakeLists.txt", "main.cpp"):
+        for name in resource_evidence.SOURCE_NAMES:
             (source / name).write_bytes((resource_evidence.SOURCE / name).read_bytes())
         main = source / "main.cpp"
         original = main.stat()

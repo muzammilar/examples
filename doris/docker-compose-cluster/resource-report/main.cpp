@@ -1,3 +1,5 @@
+#include "recovery.hpp"
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -44,7 +46,9 @@ void add(Count &total, Count value) {
        "resource counter overflow");
   total += value;
 }
-json parse(std::string_view raw) {
+} // namespace
+
+nlohmann::json doris::parse(std::string_view raw) {
   need(raw.find('\0') == raw.npos, "NUL in resource evidence");
   std::vector<std::set<std::string>> keys;
   return json::parse(
@@ -59,6 +63,21 @@ json parse(std::string_view raw) {
                "duplicate resource field");
         return true;
       });
+}
+
+namespace {
+using doris::parse;
+
+json read_receipt(std::istream &stream) {
+  std::string input;
+  std::array<char, 65536> buffer{};
+  while (stream.read(buffer.data(), buffer.size()) || stream.gcount()) {
+    const auto count = static_cast<std::size_t>(stream.gcount());
+    need(input.size() + count <= limit, "oversized native receipt");
+    input.append(buffer.data(), count);
+  }
+  need(stream.eof() && !stream.bad(), "native receipt read failed");
+  return parse(input);
 }
 json object(const json &v, const char *name) {
   const auto item = v.find(name);
@@ -266,27 +285,27 @@ int main(int argc, char **argv) {
   try {
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256")
       std::cout << DORIS_RESOURCE_SOURCE_SHA256 << '\n';
-    else {
+    else if (argc == 2 && std::string_view(argv[1]) == "outage-attempt")
+      std::cout << doris::outage_attempt(read_receipt(std::cin)).dump() << '\n';
+    else if (argc == 2 && std::string_view(argv[1]) == "backend-outage") {
+      doris::verify_backend_outage(read_receipt(std::cin));
+      std::cout << "true\n";
+    } else {
       need(argc == 4,
-           "usage: doris-resource-report resources|storage ROOT FILE");
+           "usage: doris-resource-report resources|storage|topology ROOT FILE");
       const std::string_view mode(argv[1]);
       const auto root = fs::absolute(argv[2]), path = fs::absolute(argv[3]);
       if (mode == "resources")
         std::cout << resources(root, path).dump(2) << '\n';
       else {
-        need(mode == "storage", "unknown resource report operation");
+        need(mode == "storage" || mode == "topology",
+             "unknown report operation");
         auto stream = open_stream(root, path);
-        std::string input;
-        std::array<char, 65536> buffer{};
-        while (stream.read(buffer.data(), buffer.size()) || stream.gcount()) {
-          need(input.size() + static_cast<std::size_t>(stream.gcount()) <=
-                   limit,
-               "oversized native role receipts");
-          input.append(buffer.data(),
-                       static_cast<std::size_t>(stream.gcount()));
-        }
-        need(stream.eof() && !stream.bad(), "native role receipt read failed");
-        std::cout << storage(parse(input)).dump(2) << '\n';
+        const auto receipt = read_receipt(stream);
+        std::cout << (mode == "storage" ? storage(receipt)
+                                        : doris::topology(receipt))
+                         .dump(2)
+                  << '\n';
       }
     }
     std::cout.flush();
