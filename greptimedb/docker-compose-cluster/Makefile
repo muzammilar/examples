@@ -16,10 +16,10 @@ RUN := $(COMPOSE) run --rm client
 config:
 	python3 scripts/garage_config.py
 	mkdir -p results
-dependencies: archive-lifecycle-rust config
+dependencies: build-garage-bootstrap archive-lifecycle-rust config
 	$(MAKE) build-workload
 	$(COMPOSE) up -d --wait garage0 garage1 garage2 garage3 garage4 garage5 garage6 garage7 garage8 s3 meta-store0 meta-store1 meta-store2 wal0 wal1 wal2
-	python3 scripts/garage_bootstrap.py
+	$(MAKE) garage-bootstrap
 	$(COMPOSE) exec -T wal0 rpk cluster config set write_caching_default false
 	$(COMPOSE) exec -T wal0 rpk cluster config set default_topic_replications 3
 	$(COMPOSE) exec -T wal0 rpk cluster config set default_topic_partitions 1
@@ -111,3 +111,10 @@ check-prepare-rust: guard-prepare-build
 	$(CARGO) fmt --manifest-path "$(CONTEXT_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --features archive
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --features archive --all-targets -- -D warnings
+
+CARGO ?= cargo
+override BOOTSTRAP_SOURCE := garage-bootstrap
+override BOOTSTRAP_REPO := ../..
+include $(BOOTSTRAP_REPO)/garage/s3-cluster/bootstrap-control/build.mk
+dependencies: build-garage-bootstrap
+override BOOTSTRAP_ENTRY := scripts/garage_bootstrap.py

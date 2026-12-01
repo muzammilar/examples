@@ -925,3 +925,35 @@ Offline replay matched all 13 retained raw prefixes and original typed receipts
 exactly (5,079 ACK objects), and exercised the current controller entry path for
 each. All 65 frozen raw/disposition hashes remained unchanged; archived case
 outcomes were preserved.
+
+
+## Garage bootstrap admission
+
+`make garage-bootstrap` builds this lab's local Rust peer planner before running
+the existing host Docker transport. The local `bootstrap-control/` source and bootstrap facade are shared with the
+four support labs through tracked links; each example owns `.build/garage-bootstrap/`.
+`make check-garage-bootstrap` runs Rust and fake-Docker host controls.
+
+The planner requires nine distinct 64-hex node IDs at the matching
+`garage0:3901` through `garage8:3901` addresses. Fresh initialization keeps the
+original ordered connects, three-zone assignments, layout version 1, lab key and
+bucket setup. Retained markers authorize no bootstrap mutations. Before reading
+peers or executing actions, the facade binds all nine running containers to the
+selected Compose project, role and checkout, then uses their immutable Docker
+IDs. Only the explicit local static lab credentials are accepted; no AWS
+configuration, SDK credential chain or public endpoint is consulted.
+
+The marker remains `{"peers": [...]}` and is published without replacing an
+existing receipt. A present null/scalar marker is refused. An owned nonblocking
+flock in `.build/garage-bootstrap/` serializes bootstrap invocations across marker
+checks and all native actions, including when distinct Make processes overlap.
+Configuration generation and fixture lifecycle remain the parent controller's
+authority; this lock adds no broader lifecycle ownership. It records completed initialization, not current layout/zone
+health, object durability or permission to reseed an interrupted setup. A failed
+native action stops publication and requires diagnosis; this helper adds no
+automatic rollback or partial-bootstrap recovery. The old stale-marker/layout-0
+failure remains failed. Offline replay reconstructs node-ID replies from eight
+actual retained peer rosters and preserves nine original marker/failure hashes;
+Docker ownership observations are projected. No live bootstrap or cold-reopen
+qualification ran for this migration. The four support labs retain Garage 2.5.0;
+the Garage S3 example retains its separately qualified 2.6.0 lifecycle.

@@ -1,0 +1,12 @@
+[package]
+name = "garage-bootstrap-plan"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+
+[dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.151"
+
+[build-dependencies]
+sha2 = "=0.10.9"

@@ -74,8 +74,8 @@ endif
 	python3 scripts/control.py up
 
 .PHONY: prepare-runtime
-prepare-runtime: config build
-	python3 scripts/bootstrap.py
+prepare-runtime: build-garage-bootstrap config build
+	$(MAKE) garage-bootstrap
 	$(MAKE) config
 	python3 scripts/runtime_config.py
 test: build-report-native driver-check
@@ -241,3 +241,10 @@ check-recovery-evidence: build-report-native check-report-native
 
 .PHONY: check-runtime-evidence
 check-runtime-evidence: check-recovery-evidence
+
+CARGO ?= cargo
+override BOOTSTRAP_SOURCE := bootstrap-control
+override BOOTSTRAP_REPO := ../..
+include $(BOOTSTRAP_REPO)/garage/s3-cluster/bootstrap-control/build.mk
+prepare-runtime: build-garage-bootstrap
+override BOOTSTRAP_ENTRY := scripts/bootstrap.py

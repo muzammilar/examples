@@ -227,3 +227,21 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+
+## Garage bootstrap admission
+
+The tracked `garage-bootstrap/` planner source and bootstrap-facade links build
+into this example's own `.build/garage-bootstrap/`. `make garage-bootstrap`
+checks nine distinct native peers, their fixed service addresses and the owning
+project/checkout before running the original ordered initialization; all native
+commands use the admitted immutable container IDs. `make check-garage-bootstrap`
+runs Rust and fake-Docker host controls. The bootstrap lock serializes separate
+invocations; a present malformed marker is refused rather than treated as fresh.
+
+The marker proves prior initialization, not current layout or storage health.
+The stale-marker/layout-0 failure stays failed. Eight real retained rosters and
+nine original hashes were replayed with projected Docker observations; no live
+bootstrap/reopen ran. This support lab retains Garage 2.5.0. See the
+[shared bootstrap contract](../../garage/s3-cluster/README.md#garage-bootstrap-admission)
+for credential, publication and interruption limits.

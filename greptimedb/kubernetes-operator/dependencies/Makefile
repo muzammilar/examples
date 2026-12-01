@@ -18,7 +18,7 @@ config:
 dependencies: config
 	$(COMPOSE) build client vlogs
 	$(COMPOSE) up -d --wait garage0 garage1 garage2 garage3 garage4 garage5 garage6 garage7 garage8 s3 meta-store0 meta-store1 meta-store2 wal0 wal1 wal2
-	python3 scripts/garage_bootstrap.py
+	$(MAKE) garage-bootstrap
 	$(COMPOSE) exec -T wal0 rpk cluster config set write_caching_default false
 	$(COMPOSE) exec -T wal0 rpk cluster config set default_topic_replications 3
 	$(COMPOSE) exec -T wal0 rpk cluster config set default_topic_partitions 1
@@ -27,3 +27,10 @@ docker-down:
 	$(COMPOSE) --profile tools --profile scale down --volumes --remove-orphans
 	@for image in '$(COMPOSE_PROJECT_NAME)-client:dev' '$(COMPOSE_PROJECT_NAME)-tools:dev' '$(COMPOSE_PROJECT_NAME)-vlogs:dev'; do if docker image inspect "$$image" >/dev/null 2>&1; then docker image rm "$$image"; fi; done
 	rm -rf config/generated
+
+CARGO ?= cargo
+override BOOTSTRAP_SOURCE := garage-bootstrap
+override BOOTSTRAP_REPO := ../../..
+include $(BOOTSTRAP_REPO)/garage/s3-cluster/bootstrap-control/build.mk
+dependencies: build-garage-bootstrap
+override BOOTSTRAP_ENTRY := scripts/garage_bootstrap.py

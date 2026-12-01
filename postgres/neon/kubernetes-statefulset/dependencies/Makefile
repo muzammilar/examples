@@ -16,7 +16,7 @@ dependencies:
 	mkdir -p results/generated
 	$(COMPOSE) build runner
 	$(COMPOSE) up -d --wait garage0 garage1 garage2 garage3 garage4 garage5 garage6 garage7 garage8 s3
-	python3 scripts/garage_bootstrap.py
+	$(MAKE) garage-bootstrap
 	$(COMPOSE) up -d --wait pg0 pg1 pg2
 	$(COMPOSE) exec -T pg0 psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_standby_names = 'ANY 1 (pg1,pg2)'"
 	$(COMPOSE) exec -T pg0 psql -U postgres -v ON_ERROR_STOP=1 -c 'SELECT pg_reload_conf()'
@@ -25,3 +25,10 @@ docker-down:
 	$(COMPOSE) --profile tools --profile workload down --volumes --remove-orphans
 	@for image in '$(COMPOSE_PROJECT_NAME)-runner:dev' '$(COMPOSE_PROJECT_NAME)-tools:dev'; do if docker image inspect "$$image" >/dev/null 2>&1; then docker image rm "$$image"; fi; done
 	rm -rf config/generated
+
+CARGO ?= cargo
+override BOOTSTRAP_SOURCE := garage-bootstrap
+override BOOTSTRAP_REPO := ../../../..
+include $(BOOTSTRAP_REPO)/garage/s3-cluster/bootstrap-control/build.mk
+dependencies: build-garage-bootstrap
+override BOOTSTRAP_ENTRY := scripts/garage_bootstrap.py

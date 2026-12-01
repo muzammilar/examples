@@ -14,13 +14,13 @@ COMPOSE := docker compose
 RUN := $(COMPOSE) run --rm runner
 .NOTPARALLEL:
 .PHONY: dependencies docker-up up test benchmark branch failover disk-failure chaos-compute compute-replacement test-production status cli down docker-down
-dependencies: archive-lifecycle-rust
+dependencies: build-garage-bootstrap archive-lifecycle-rust
 	$(MAKE) prepare-rust
 	python3 scripts/garage_config.py
 	mkdir -p results/generated
 	$(COMPOSE) build runner
 	$(COMPOSE) up -d --wait garage0 garage1 garage2 garage3 garage4 garage5 garage6 garage7 garage8 s3
-	python3 scripts/garage_bootstrap.py
+	$(MAKE) garage-bootstrap
 	$(COMPOSE) up -d --wait pg0 pg1 pg2
 	$(COMPOSE) exec -T pg0 psql -U postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_standby_names = 'ANY 1 (pg1,pg2)'"
 	$(COMPOSE) exec -T pg0 psql -U postgres -v ON_ERROR_STOP=1 -c 'SELECT pg_reload_conf()'
@@ -128,3 +128,10 @@ override ARCHIVE_KIND :=
 up test benchmark down docker-down cli clean-build branch failover disk-failure chaos-compute compute-replacement test-production: guard-archive-state
 
 include ../prepare-workload.mk
+
+CARGO ?= cargo
+override BOOTSTRAP_SOURCE := garage-bootstrap
+override BOOTSTRAP_REPO := ../../..
+include $(BOOTSTRAP_REPO)/garage/s3-cluster/bootstrap-control/build.mk
+dependencies: build-garage-bootstrap
+override BOOTSTRAP_ENTRY := scripts/garage_bootstrap.py
