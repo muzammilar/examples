@@ -8,7 +8,7 @@ clickhouse/iceberg,4,1543,1410,Python,planned,0
 clickhouse/s3-tiered-storage,4,702,645,Python,planned,0
 datasets/esci,7,1372,1262,Python,planned,0
 doris/docker-compose-cluster,4,340,307,Python,partial,50
-doris/kubernetes-operator,12,1185,1106,Python,partial,83
+doris/kubernetes-operator,12,1185,1106,Python,partial,122
 doris/single-node,1,63,59,Python,planned,0
 duckdb/zfs-recovery,13,4260,4006,C++,partial,398
 flink/docker-compose-cluster,4,212,193,Python,planned,0
@@ -19,7 +19,7 @@ greptimedb/docker-compose-cluster,8,766,716,Rust,partial,238
 greptimedb/kubernetes-operator,17,2588,2444,Rust,partial,560
 greptimedb/single-node,2,105,97,Rust,complete,105
 greptimedb/wal-bootstrap-reproducer,1,194,182,Rust,partial,0
-hadoop/metadata-ha,10,1212,1127,Python,partial,51
+hadoop/metadata-ha,10,1212,1127,Python,partial,72
 hadoop/single-node,3,120,113,Python,planned,0
 iceberg/multi-system,16,7803,7318,C++,partial,1471
 iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,partial,758
@@ -41,7 +41,7 @@ mysql/vitess-docker-compose-cluster,4,1117,1037,Python,partial,87
 object-storage,13,1800,1659,Rust,partial,0
 observability/clickstack-multi-instance,9,1584,1477,Rust,partial,291
 observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,1034
-observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,467
+observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,551
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,partial,100
 observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,445
 observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,partial,70
@@ -57,7 +57,7 @@ pipelines/orders-cdc-analytics,14,1732,1604,Python,partial,109
 pipelines/orders-cdc-analytics/projects/clickhouse-control,5,1222,1161,Python,planned,0
 pipelines/orders-cdc-analytics/projects/historical-replay,5,595,560,Python,planned,0
 pipelines/orders-lakehouse,14,2118,1954,Python,planned,0
-pipelines/postgres-cdc-clickhouse,10,1484,1384,Python,partial,198
+pipelines/postgres-cdc-clickhouse,10,1484,1384,Python,partial,307
 postgres/citus-docker-compose-cluster,5,1298,1210,Python,partial,133
 postgres/customer-sharding,5,1045,971,Python,partial,87
 postgres/neon/branching-recovery,8,669,619,Python,partial,250

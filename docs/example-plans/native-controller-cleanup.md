@@ -65,8 +65,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **31,194 original Python lines**, with **16,655 to
-Rust** and **14,539 to C++**. The ledger keeps the provisional owner allocation.
+Validated removed source totals **31,447 original Python lines**, with **16,739 to
+Rust** and **14,708 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
 The Neon and Typesense evidence migrations count toward the Rust total.
@@ -243,6 +243,10 @@ only after the relevant original Python files can be removed.
 | SeaweedFS filesystem journal proof | C++ | 1,985 | The journal oracle replaced another 36 original Python lines. It matched three archived fixture rosters and 16 journals with 3,038 ACKs, 32 ambiguous attempts and one unfinished intent. The original missing journal still fails. Live replica reads with the new handoff remain unrun. |
 | SeaweedFS filer recovery and locks | C++ | 1,985 | FUSE and HTTP admission replaced 58 original verification lines. Four filer observations and seven lock observations matched with 48 unchanged files. The two original filer failures and failed lock attempt remain recorded. Legacy Docker OOM inputs were projected. No fresh Docker fault ran. |
 | ZFS storage lab | Rust | 2,581 | The active replay retired 503 Python lines. It verified 297 complete reads, five runtime source rosters and all four native streams totaling 2,556,621,936 bytes. A Git-reconstructed source tree restored the old-layout replay without changing prior results. The default still requires matching current sources. |
+| Doris operator tablet placement | C++ | 1,185 | The gate replaced 39 lines and replayed six saved SQL captures and their Pod observations with 11 unchanged hashes. Duplicate backends or shared PVCs fail. A fresh rollout remains unrun. |
+| Incident-platform lifecycle custody | Rust | 3,637 | The teardown and retirement gates replaced 84 lines. Offline replay covered 24 cases and 169 immutable inputs and could still distinguish a historical receipt from current stop authority. Omitting a publication journal now fails. No live teardown ran. |
+| HDFS NameNode fencing | C++ | 1,212 | Native checks replaced 21 lines and reproduced two retained passes and two failures across 25 files. A nonzero Docker command error no longer proves that the old process vanished. Historical PID ticks, ownership and absence status were projected. |
+| PostgreSQL CDC report admission | C++ | 1,484 | The reporter replaced 109 original lines. All non-manifest fields matched exactly with 69 unchanged inputs, including the failed setup. Four incomplete durability rosters now fail. Fresh reports publish under the ignored build directory. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
