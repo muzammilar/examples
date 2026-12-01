@@ -1,10 +1,13 @@
 """Run native Spark applications with independent live/fresh readers."""
+
 import copy
 import datetime
 import hashlib
 import json
+import os
 import sys
 import time
+from urllib.parse import quote
 
 import kube
 import events
@@ -12,6 +15,37 @@ import events
 
 def save(path, value):
     path.write_text(json.dumps(value, indent=2) + "\n")
+
+
+def delete_executor(directory, fault):
+    options = {
+        "apiVersion": "v1",
+        "kind": "DeleteOptions",
+        "gracePeriodSeconds": 0,
+        "preconditions": {"uid": fault["uid"]},
+    }
+    with (directory / "executor-fault-intent.json").open("x") as stream:
+        json.dump({**fault, "request": options}, stream)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    pod = fault["pod"]
+    submitted_at_ms = time.time_ns() // 1_000_000
+    kube.run(
+        "delete",
+        "--raw",
+        "/api/v1/namespaces/spark-lab/pods/" + quote(pod, safe=""),
+        "-f",
+        "-",
+        data=json.dumps(options),
+    )
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        observed = kube.get("pod", pod)
+        if observed is None or observed["metadata"]["uid"] != fault["uid"]:
+            return submitted_at_ms
+        time.sleep(1)
+    raise TimeoutError("Spark executor deletion did not remove the admitted UID")
 
 
 def wait_job(name, directory, timeout=360):
@@ -83,11 +117,13 @@ def application(name, directory, inject=False):
                             labels = pod["metadata"].get("labels", {})
                             if labels.get("spark-role") != "executor" or labels.get("spark-exec-id") not in active:
                                 continue
+                            if "deletionTimestamp" in pod["metadata"]:
+                                continue
                             if not any(o["uid"] == driver["metadata"]["uid"] for o in pod["metadata"].get("ownerReferences", [])):
                                 continue
                             fault = {"pod": pod["metadata"]["name"], "uid": pod["metadata"]["uid"],
                                      "executor_id": labels["spark-exec-id"], "elapsed_s": time.monotonic() - started}
-                            kube.run("delete", "pod", fault["pod"], "--force", "--grace-period=0", "--wait=true")
+                            fault["injected_at_ms"] = delete_executor(directory, fault)
                             record["injection"] = fault
                             break
                 phase = driver.get("status", {}).get("phase")
@@ -152,6 +188,7 @@ def main():
         return
     if mode not in ("test", "executor-recovery", "verify"):
         raise ValueError(mode)
+    evidence = events.EventEvidence() if mode == "executor-recovery" else None
     directory = kube.ROOT / "results" / f"{mode}-{time.time_ns()}"
     directory.mkdir(parents=True)
     namespace = kube.get("namespace", "spark-lab")
@@ -168,7 +205,7 @@ def main():
             kube.run("apply", "-f", str(kube.ROOT / "deploy/orders.yaml"))
         application("orders-write", directory, inject=mode == "executor-recovery")
         if mode == "executor-recovery":
-            events.verify(directory)
+            events.verify(directory, evidence)
         reader_logs = wait_job("orders-live-reader", directory)
         reader_events = [json.loads(line) for line in reader_logs.splitlines() if line.startswith("{")]
         expected_reader = hashlib.sha256((kube.ROOT / "parquet-verifier/live_reader.py").read_bytes()).hexdigest()

@@ -28,6 +28,7 @@ No sibling Makefile, generated output, cluster or prior state is required.
 - `config/hadoop/`: three-copy target, minimum two replicas for block completion.
 - `deploy/`: private kind, HDFS roles, operator values and application/reader manifests.
 - `scripts/`: local tool preparation, capacity checks, lifecycle and storage controllers.
+- `event-evidence/`: C++20 verifier for the writer's native executor-loss history.
 - `reports/`: curated measured outcomes; raw/generated evidence remains under ignored `results/`.
 
 Spark writes 1,000,000 unique IDs, 10,000 customer IDs and 599,500,000 cents.
@@ -55,6 +56,14 @@ verification and one empty DataNode-disk replacement. Source hashes, operation
 errors, native task events, block placement/hashes and resource counters are retained.
 The first trial ran the native event-proof checker separately; it is now wired
 into the target, but that exact final orchestration awaits a fresh lifecycle repeat.
+The executor recovery target uses CMake 3.25+ and nlohmann-json 3.12+. It records
+the fault intent, deletes the selected Pod with a UID precondition, and checks
+that the same native writer observed its removal and an executor-loss task
+after submission. `make check-event-evidence` runs five offline controls. Replay
+matched all 126 retained events and the original proof. The old history's
+submission time was reconstructed from its wall-clock and monotonic observations.
+Two modified histories that passed the earlier checker now fail.
+
 Live write/ACK histories, driver loss, metadata HA, scaling, upgrades, pressure and
 a matched level-3 comparison remain follow-ups.
 

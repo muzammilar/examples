@@ -1,12 +1,12 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .NOTPARALLEL:
-CLUSTER_NAME := spark-kubernetes-operator
-KUBECONFIG := $(CURDIR)/results/kubeconfig
+override CLUSTER_NAME := spark-kubernetes-operator
+override KUBECONFIG := $(CURDIR)/results/kubeconfig
 TMPDIR := $(CURDIR)/results/tmp
 export KUBECONFIG TMPDIR
-KUBECTL := "$(CURDIR)/results/tools/kubectl" --context kind-$(CLUSTER_NAME)
-HELM := helm --kube-context kind-$(CLUSTER_NAME)
+override KUBECTL := "$(CURDIR)/results/tools/kubectl" --context kind-$(CLUSTER_NAME)
+override HELM := helm --kube-context kind-$(CLUSTER_NAME)
 NODES := $(CLUSTER_NAME)-worker,$(CLUSTER_NAME)-worker2,$(CLUSTER_NAME)-worker3
 NODE_IMAGE := kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 CHART_SHA256 := a8bc69c6f69a794cdf6a00b43907501a88682ca977719a51d33be74def7a75a8
@@ -42,7 +42,7 @@ up: tools build results/spark-kubernetes-operator-1.9.0.tgz
 test:
 	python3 scripts/lifecycle.py test
 	python3 scripts/storage.py audit
-executor-recovery:
+executor-recovery: build-event-evidence
 	python3 scripts/lifecycle.py executor-recovery
 	python3 scripts/storage.py audit
 verify-data:
@@ -67,3 +67,14 @@ kind-down:
 	rm -f '$(KUBECONFIG)'
 	@for image in examples/spark-hdfs-orders:4.3.0 examples/spark-hdfs-storage:3.5.0 examples/spark-hdfs-verifier:26.0.1; do if docker image inspect $$image >/dev/null 2>&1; then docker image rm $$image; fi; done
 	@test -z "$$(docker ps -aq --filter label=io.x-k8s.kind.cluster=$(CLUSTER_NAME))"
+
+.PHONY: build-event-evidence check-event-evidence
+build-event-evidence:
+	@test ! -L .build && test ! -L event-evidence && test ! -L .build/event-evidence
+	@for directory in event-evidence .build/event-evidence; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; }; \
+	done
+	cmake -S event-evidence -B .build/event-evidence -DCMAKE_BUILD_TYPE=Release
+	cmake --build .build/event-evidence --parallel 1
+check-event-evidence: build-event-evidence
+	PYTHONPATH=scripts python3 -m unittest discover -s tests -p test_event_evidence.py
