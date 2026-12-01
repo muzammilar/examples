@@ -20,6 +20,8 @@ import time
 import uuid
 import urllib.parse
 
+import benchmark_report
+
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "results"
 IMAGE = "rayforce-duckdb-analytics:dev"
@@ -398,6 +400,7 @@ def run_case(
     database_file=None,
     sample_storage=False,
 ):
+    reporter = benchmark_report.preflight()
     name = f"rayforce-duckdb-{run.name[:8]}-{language}-{engine}-{trial}"
     filename = f"{engine}-{run.name}.tsv"
     path = RESULTS / "plans" / filename
@@ -484,61 +487,24 @@ def run_case(
         save(run / (name + "-samples.json"), samples)
         if inspection["State"]["ExitCode"] or inspection["State"]["OOMKilled"]:
             raise RuntimeError(f"{name} failed: {log[-3000:]}")
-        records = []
-        for line in log.splitlines():
-            fields = line.split("\t")
-            if len(fields) == 5:
-                phase, query, elapsed, cpu, rss = fields
-                records.append(
-                    {
-                        "phase": phase,
-                        "query": query,
-                        "elapsed_ns": int(elapsed),
-                        "cpu_ns": int(cpu),
-                        "peak_rss_kib": int(rss),
-                    }
-                )
         expected_count = (
             record_count if record_count is not None else 2 + 5 * (4 + repeats)
         )
-        if len(records) != expected_count:
-            raise RuntimeError("incomplete operation evidence")
-        peak = int(log.split("__MEMORY_PEAK__\n")[1].splitlines()[0])
-        cpu = int(
-            next(
-                line.split()[1]
-                for line in log.splitlines()
-                if line.startswith("usage_usec ")
-            )
-        )
-        window = {}
-        for label in ("START", "END"):
-            prefix = "__" + label + "_UPTIME__="
-            window[label] = float(
-                next(
-                    line[len(prefix) :]
-                    for line in log.splitlines()
-                    if line.startswith(prefix)
-                )
-            )
+        metrics = benchmark_report.case_log(log, expected_count, pin=reporter)
         seconds = container_seconds(inspection)
-        io = io_counters(
-            log.split("__IO_STAT__\n")[1].split("__END_METRICS__\n")[0], seconds
-        )
+        io = io_counters(metrics.pop("io_text"), seconds)
         result = {
             "language": language,
             "engine": engine,
             "trial": trial,
-            "records": records,
-            "cgroup_peak_memory_bytes": peak,
-            "cgroup_cpu_seconds": cpu / 1e6,
-            "workload_window_seconds": window["END"] - window["START"],
+            **metrics,
             "container_lifetime_seconds": seconds,
-            "cpu_utilization_percent_one_core_100": cpu / 1e6 / seconds * 100,
+            "cpu_utilization_percent_one_core_100": metrics["cgroup_cpu_seconds"]
+            / seconds
+            * 100,
             "cpu_utilization_scope": "Cgroup CPU includes runtime, wrapper and accounting commands; denominator is Docker StartedAt to FinishedAt, parsed at microsecond resolution. CPU snapshot precedes the final accounting commands/exit, so their final CPU is not included. Driver uptime window has 10 ms resolution; per-query CPU and wall time are separate exact-clock samples.",
             "block_io": io,
             "sampled_resources": resource_summary(samples),
-            "process_peak_rss_kib": max(r["peak_rss_kib"] for r in records),
             "image": inspection["Image"],
             "cpus": inspection["HostConfig"]["NanoCpus"] / 1e9,
             "memory_limit_bytes": inspection["HostConfig"]["Memory"],
@@ -546,9 +512,6 @@ def run_case(
             "owned_storage_samples": disk_samples,
             "storage_sample_scope": "Observed verification mount files, including native state, WAL/temp files present at sampling and CSV exports. Peaks can be missed; raced paths are incomplete observations. Source fixture and container root filesystem are separate.",
             "wall_with_monitor_seconds": time.monotonic() - started,
-            "memory_events": log.split("__MEMORY_EVENTS__\n")[1].split("__IO_STAT__\n")[
-                0
-            ],
         }
         save(run / (name + "-result.json"), result)
         return result

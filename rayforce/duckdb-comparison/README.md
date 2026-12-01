@@ -14,9 +14,9 @@ check every query result against an independent Python integer oracle.
 5. `make docker-down` — remove this example's infrastructure and built image.
 
 Docker Compose, a local Unix Docker API, cgroup v2 and host Python 3.11+ are
-required for the measured harness. No host C++/Rust compiler or
-Python packages are needed. Embedded profiles start one-shot Compose applications
-without network access. The separate journal tests run a temporary native server
+required for the measured harness. The native host reporter builds with CMake
+3.25+, C++20, nlohmann JSON 3.12 and OpenSSL 3. Embedded profiles start one-shot
+Compose applications without network access. The separate journal tests run a temporary native server
 and IPC applications on an internal Compose network, with no published host ports.
 No external database state or sibling example outputs are needed at runtime.
 Initial source/toolchain downloads need network access.
@@ -76,6 +76,14 @@ Changing `ROWS` requires archiving the old `results/`
 directory first. Failed runs remain evidence; no automatic data reset or retry.
 An example-local lock prevents concurrent controllers. Other examples must be
 stopped independently before performance measurements.
+
+`make check-benchmark-report` tests the native operation log parser. The active
+controller admits query timing, cgroup CPU and memory only from a complete ordered
+log with a successful driver exit. The Docker observer still supplies container
+lifetime, sampling and block-I/O context. The original archived benchmark inputs
+replayed all **36 processes** and **3,492 operation records** exactly. The existing
+two-profile JSON report also reproduced all **60 query summaries** from that
+archive. These checks used the saved logs and receipts, without new trials.
 
 ## Project directories
 

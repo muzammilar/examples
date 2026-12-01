@@ -23,9 +23,9 @@ up:
 	python3 scripts/experiment.py prepare
 test: check-controls
 	python3 scripts/experiment.py test
-check-controls: native-snapshot-build build-aof-proof build-journal-report
+check-controls: native-snapshot-build build-aof-proof build-journal-report build-benchmark-report
 	python3 -m unittest test_controller test_ingestion test_persistence test_live_journal test_journal_tail test_journal_corruption test_journal_header test_aof test_duckdb_recovery
-benchmark:
+benchmark: build-benchmark-report
 	python3 scripts/experiment.py benchmark
 down:
 	python3 scripts/experiment.py down
@@ -190,7 +190,7 @@ build-benchmark-report: guard-benchmark-report
 	$(CMAKE) -S scripts/benchmark-report -B .build/benchmark-report -DCMAKE_BUILD_TYPE=Release
 	$(CMAKE) --build .build/benchmark-report --parallel 1
 check-benchmark-report: build-benchmark-report
-	$(PYTHON) -m unittest test_write_results
+	$(PYTHON) -m unittest test_write_results test_controller
 report-json: build-benchmark-report
 	@set -- --json-only "$${JSON_RUN_ONE:?Set JSON_RUN_ONE to an owned run path}" "$${JSON_RUN_TWO:?Set JSON_RUN_TWO to an owned run path}"; \
 	  if test -n "$${JSON_OUTPUT:-}"; then set -- "$$@" --output "$$JSON_OUTPUT"; fi; \

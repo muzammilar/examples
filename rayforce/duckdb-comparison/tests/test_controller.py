@@ -8,6 +8,58 @@ import unittest
 from unittest.mock import patch
 
 import experiment
+import benchmark_report
+
+
+class NativeCaseLog(unittest.TestCase):
+    log = (
+        "__START_UPTIME__=10.0\n"
+        "warm\ttotals\t1200\t1000\t256\n"
+        "__END_UPTIME__=10.5\n"
+        "__EXIT__=0\n"
+        "usage_usec 10000\n"
+        "__MEMORY_PEAK__\n4096\n"
+        "__MEMORY_EVENTS__\noom 0\n"
+        "__IO_STAT__\n8:0 rbytes=4 wbytes=8 rios=1 wios=1\n"
+        "__END_METRICS__\n"
+    )
+
+    def test_records_metrics_and_raw_sections_are_exact(self):
+        self.assertEqual(
+            benchmark_report.case_log(self.log, 1),
+            {
+                "records": [
+                    {
+                        "phase": "warm",
+                        "query": "totals",
+                        "elapsed_ns": 1200,
+                        "cpu_ns": 1000,
+                        "peak_rss_kib": 256,
+                    }
+                ],
+                "workload_window_seconds": 0.5,
+                "cgroup_cpu_seconds": 0.01,
+                "cgroup_peak_memory_bytes": 4096,
+                "process_peak_rss_kib": 256,
+                "memory_events": "oom 0\n",
+                "io_text": "8:0 rbytes=4 wbytes=8 rios=1 wios=1\n",
+            },
+        )
+
+    def test_duplicate_clock_counter_failed_exit_and_truncation_refuse(self):
+        for original, change in (
+            ("usage_usec 10000\n", "usage_usec 10000\nusage_usec 4\n"),
+            ("__END_UPTIME__=10.5", "__END_UPTIME__=9.5"),
+            ("__EXIT__=0", "__EXIT__=137"),
+            ("\t1200\t", "\t-12\t"),
+            ("__END_METRICS__\n", ""),
+        ):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                benchmark_report.case_log(self.log.replace(original, change), 1)
+
+    def test_case_requires_the_declared_operation_count(self):
+        with self.assertRaisesRegex(RuntimeError, "incomplete operation evidence"):
+            benchmark_report.case_log(self.log, 2)
 
 
 class ResourceAccounting(unittest.TestCase):
