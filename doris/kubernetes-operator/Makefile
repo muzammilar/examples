@@ -1,11 +1,11 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 .NOTPARALLEL:
-CLUSTER := doris-kubernetes-operator
-KUBECONFIG := $(CURDIR)/results/kubeconfig
+override CLUSTER := doris-kubernetes-operator
+override KUBECONFIG := $(CURDIR)/results/kubeconfig
 TMPDIR := $(CURDIR)/results/tmp
 export KUBECONFIG TMPDIR
-KUBECTL := "$(CURDIR)/results/tools/kubectl" --context kind-$(CLUSTER)
+override KUBECTL := "$(CURDIR)/results/tools/kubectl" --context kind-$(CLUSTER)
 REVISION ?= 1
 NODES := $(CLUSTER)-worker $(CLUSTER)-worker2 $(CLUSTER)-worker3
 FE := apache/doris:fe-4.0.8@sha256:390413325a93d9121768bda153ccaa3c7a8da4aa0fd2a466406cddc14a6399b2
@@ -86,7 +86,7 @@ PYTHON ?= python3
 report: build-resource-report
 	$(PYTHON) scripts/report.py
 guard-resource-report:
-	@test ! -L scripts && test ! -L scripts/report.py && test ! -L scripts/resource_evidence.py && test ! -L scripts/topology.py && test ! -L resource-report && test ! -L .build && test ! -L .build/resource-report || { echo 'Refuse linked resource reporter ancestry' >&2; exit 1; }
+	@test ! -L scripts && test ! -L scripts/report.py && test ! -L scripts/resource_evidence.py && test ! -L scripts/topology.py && test ! -L scripts/recovery.py && test ! -L resource-report && test ! -L .build && test ! -L .build/resource-report || { echo 'Refuse linked resource reporter ancestry' >&2; exit 1; }
 	@for directory in resource-report .build/resource-report; do \
 	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo 'Refuse linked resource reporter files' >&2; exit 1; }; \
 	done
@@ -96,6 +96,8 @@ build-resource-report: guard-resource-report
 check-resource-report: build-resource-report
 	PYTHONPATH=scripts $(PYTHON) -m unittest discover -s tests -p test_resource_report.py
 
-.PHONY: check-topology
+.PHONY: check-topology check-recovery
 check-topology: build-resource-report
 	PYTHONPATH=scripts $(PYTHON) -m unittest discover -s tests -p test_topology.py
+check-recovery: build-resource-report
+	PYTHONPATH=scripts $(PYTHON) -m unittest discover -s tests -p test_recovery.py

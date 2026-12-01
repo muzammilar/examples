@@ -89,6 +89,20 @@ workers cannot accommodate a fourth BE under hard anti-affinity; scaling require
 an explicitly budgeted fourth worker, not silently co-locating another replica.
 Three kind workers still share one Docker VM and physical failure domain.
 
+### Offline restart evidence
+
+`make check-recovery` runs the native admission controls offline. The backend
+case binds the selected ready Pod and its full task ID to the
+CRI response, then checks that the restarted backend reports exit 137 for that
+exact task and excludes OOM kills. Both restart cases require the six original
+Pod and PVC identities to survive. Only the deliberately restarted backend may
+change its process identity.
+
+Offline replay matched **two retained restart runs** and **nine backend polls**.
+The original CRI response, injection and recovery receipts were unchanged. Replay
+reconstructed the final full rosters, PVC response envelopes and clock from saved
+observations. Fresh kind faults remain unrun for this migration.
+
 
 ## Measured first pass
 

@@ -10,7 +10,7 @@ import subprocess
 ROOT = Path(__file__).absolute().parents[1]
 SOURCE = ROOT / "resource-report"
 BINARY = ROOT / ".build/resource-report/doris-operator-resources"
-INPUTS = ("CMakeLists.txt", "main.cpp", "topology.cpp")
+INPUTS = ("CMakeLists.txt", "main.cpp", "topology.cpp", "recovery.cpp")
 
 
 def regular(path):
@@ -72,10 +72,16 @@ class ResourceEvidence:
             )
 
     def topology(self, request):
+        return self.verify("topology", request)
+
+    def recovery(self, mode, **facts):
+        return self.verify("recovery", dict(mode=mode, **facts))
+
+    def verify(self, command, request):
         if identity() != self.pin:
-            raise RuntimeError("Doris verifier changed during topology capture")
+            raise RuntimeError("Doris verifier changed during evidence capture")
         result = subprocess.run(
-            [BINARY, "topology"],
+            [BINARY, command],
             input=json.dumps(request, allow_nan=False),
             env={},
             text=True,
@@ -84,10 +90,10 @@ class ResourceEvidence:
         )
         if result.returncode:
             raise ValueError(
-                result.stderr.strip() or "Native topology verification failed"
+                result.stderr.strip() or "Native Doris verification failed"
             )
         if identity() != self.pin:
-            raise RuntimeError("Doris verifier changed during topology verification")
+            raise RuntimeError("Doris verifier changed during evidence verification")
         return json.loads(result.stdout)
 
     def check(self, mode, path):
