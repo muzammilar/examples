@@ -51,7 +51,11 @@ def invoke(arguments, pin, *, request=None):
         raise RuntimeError("Benchmark reporter changed before reduction")
     result = subprocess.run(
         [BINARY, *arguments],
-        input=json.dumps(request, allow_nan=False) if request is not None else None,
+        input=(
+            json.dumps(request, allow_nan=False, separators=(",", ":"))
+            if request is not None
+            else None
+        ),
         text=True,
         capture_output=True,
         env={},

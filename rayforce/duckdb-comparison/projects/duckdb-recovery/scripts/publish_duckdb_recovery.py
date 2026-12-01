@@ -21,27 +21,44 @@ def load(path):
 
 
 def read_history(path):
-    limit = 8 * 1024 * 1024
+    limit = 128 * 1024 * 1024
+    digest = hashlib.sha256()
+    rows = []
     with os.fdopen(
         os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
     ) as stream:
         before = os.fstat(stream.fileno())
-        if not stat.S_ISREG(before.st_mode) or before.st_size > limit:
+        if not stat.S_ISREG(before.st_mode) or not 0 < before.st_size <= limit:
             raise ValueError(f"Expected a bounded regular history: {path}")
-        data = stream.read(limit + 1)
+        remaining = before.st_size
+        while remaining:
+            record = stream.readline(remaining)
+            if not record.endswith(b"\n"):
+                raise ValueError(f"Incomplete history: {path}")
+            digest.update(record)
+            rows.append(json.loads(record))
+            remaining -= len(record)
         after = os.fstat(stream.fileno())
         if (
-            len(data) != before.st_size
+            before.st_size != after.st_size
             or before.st_mtime_ns != after.st_mtime_ns
             or before.st_ctime_ns != after.st_ctime_ns
             or not os.path.samestat(after, path.lstat())
         ):
             raise RuntimeError(f"History changed during capture: {path}")
-    if not data.endswith(b"\n"):
-        raise ValueError(f"Incomplete history: {path}")
-    return [json.loads(line) for line in data.splitlines()], hashlib.sha256(
-        data
-    ).hexdigest()
+    return rows, digest.hexdigest()
+
+
+def activity_request(samples, events):
+    timing_fields = ("kind", "phase", "invocation_ns", "monotonic_ns", "status")
+    return {
+        "resources": samples,
+        "events": [
+            {field: event[field] for field in timing_fields}
+            for event in events
+            if event["kind"] in ("read", "write")
+        ],
+    }
 
 
 def counters(text, elapsed):
@@ -183,7 +200,7 @@ def publish(root):
     activity = benchmark_report.invoke(
         ["--duckdb-recovery-activity"],
         pin,
-        request={"resources": samples, "events": events},
+        request=activity_request(samples, events),
     )
     report = {
         "source_directory": str(root.relative_to(bench.ROOT)),

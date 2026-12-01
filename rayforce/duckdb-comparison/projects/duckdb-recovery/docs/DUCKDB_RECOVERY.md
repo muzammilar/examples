@@ -13,6 +13,8 @@ The report target writes a fresh `recovery-publication-*.json` beside the select
 run in ignored `results/`. It builds the same source-bound C++ host tool as the
 [parent report](../../../README.md#measurement-and-limits). The checked-in run remains
 available at its original path.
+Publication hashes and parses each original journal from the same file stream.
+The native rate reducer receives only operation timing fields and resource snapshots.
 
 The serial `make test-production-recovery` now runs these two DuckDB gates plus
 the six existing Rayforce recovery cases. `make test-production` also retains the

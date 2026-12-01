@@ -1,6 +1,7 @@
 """Reject weak progress evidence and incomplete/unsafe exact-row predicates."""
 
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -186,6 +187,44 @@ class RecoveryActivity(unittest.TestCase):
                 self.assertRaisesRegex(RuntimeError, "recovery/cleanup did not pass"),
             ):
                 recovery_report.publish(run)
+
+    def test_recovery_report_accepts_supported_long_history(self):
+        count = 70_000
+        start = 1_000_000_000_000_000
+        record = {
+            "kind": "write",
+            "phase": "post-checkpoint-tail",
+            "status": "ok",
+            "invocation_ns": start,
+            "monotonic_ns": start + 100_000,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            history = Path(directory) / "history.jsonl"
+            with history.open("w") as stream:
+                for index in range(count):
+                    event = record | {
+                        "invocation_ns": start + index * 200_000,
+                        "monotonic_ns": start + index * 200_000 + 100_000,
+                        "detail": "full witness detail stays outside the activity reducer",
+                    }
+                    stream.write(json.dumps(event) + "\n")
+            self.assertGreater(history.stat().st_size, 8 * 1024 * 1024)
+            events, digest = read_history(history)
+            with history.open("rb") as stream:
+                self.assertEqual(
+                    digest, hashlib.file_digest(stream, "sha256").hexdigest()
+                )
+        request = recovery_report.activity_request([self.sample(1, 0, 1)], events)
+        self.assertNotIn("detail", request["events"][0])
+        self.assertGreater(
+            len(json.dumps(request, separators=(",", ":"))), 8 * 1024 * 1024
+        )
+        result = benchmark_report.invoke(
+            ["--duckdb-recovery-activity"], self.pin, request=request
+        )
+        self.assertEqual(
+            result["operation_rates"]["post-checkpoint-tail/write"]["attempted"], count
+        )
 
 
 if __name__ == "__main__":
