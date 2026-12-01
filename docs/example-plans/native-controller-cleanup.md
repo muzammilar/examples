@@ -65,8 +65,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **32,287 original Python lines**, with **17,035 to
-Rust** and **15,252 to C++**. The ledger keeps the provisional owner allocation.
+Validated removed source totals **32,335 original Python lines**, with **17,035 to
+Rust** and **15,300 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
 The Neon and Typesense evidence migrations count toward the Rust total.
@@ -264,6 +264,7 @@ only after the relevant original Python files can be removed.
 | MirrorMaker archive custody | C++ | 3,005 | The native inventory and witness hash replaced 19 original lines. The 280-file archive matched its complete manifest. The older archive matched 754 of 774 entries and still lacks 20 gzip journals. All 1,040 retained inputs, including both original manifests, stayed unchanged. |
 | Neon Compose fault custody | Rust | 669 | The native policy replaced 50 original lines. Five saved reports matched across 133,600 ACKed rows and 30 unchanged inputs. The failed compute receipt stayed failed. The same-ID restart and pre-kill ACK controls reject false recovery evidence. Runtime ownership captures were projected. |
 | Doris Compose replica and outage evidence | C++ | 340 | Native qualification replaced 30 original lines. Two native topology snapshots and both outage attempts matched. All 50 retained hashes, including the wrong-column and immediate-read failures, stayed unchanged. Replay projected the Docker identity and held-state probes. A foreign checkout refuses before mutation. |
+| Iceberg history and closure receipts | C++ | 7,803 | Native selection moved 48 original lines. Four saved reverifications and 11 teardown receipt pairs matched. Two cases retained their original failed verdicts. The newest incomplete or tied verification and unclosed destroyed volumes refuse. All 42 input hashes stayed unchanged. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
