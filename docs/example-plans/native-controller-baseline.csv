@@ -65,10 +65,10 @@ postgres/neon/kubernetes-statefulset,16,2311,2188,Python,partial,272
 postgres/neon/orders-workload,2,414,372,Python,planned,0
 postgres/neon/single-node,3,183,173,Python,partial,105
 postgres/pgdog-docker-compose-cluster,6,1202,1121,Python,partial,87
-postgres/pgvector-product-search,9,2715,2532,Python,planned,0
+postgres/pgvector-product-search,9,2715,2532,Python,partial,86
 qdrant/turboquant,5,685,635,Python,partial,212
 rayforce/duckdb-comparison,8,1816,1707,C++,partial,98
-rayforce/duckdb-comparison/projects/duckdb-recovery,4,1157,1100,C++,planned,0
+rayforce/duckdb-comparison/projects/duckdb-recovery,4,1157,1100,C++,partial,77
 rayforce/duckdb-comparison/projects/ingestion,3,859,813,C++,partial,165
 rayforce/duckdb-comparison/projects/rayforce-aof,5,1182,1126,C++,partial,170
 rayforce/duckdb-comparison/projects/rayforce-journal,16,3663,3475,C++,partial,350
