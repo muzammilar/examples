@@ -58,6 +58,16 @@ Run serially after setup:
 
 The scale sequence is `scale-out` then `scale-in`. It never resets data. If a move fails partway, retain the expanded topology and diagnostics; stopping a worker that still owns data is not recovery. Repeated scale cycles reuse the recorded physical identities of their retained volumes.
 
+The native placement auditor checks the exact job ID returned by `citus_rebalance_start()`
+against `citus_job_status`, confirms that the same 30 colocated shard sets survive
+both scale directions, and binds each drained member's stopped state to its original
+container ID and process start time before removing Citus metadata. [Pinned job start definition](https://github.com/citusdata/citus/blob/v14.2.0/src/backend/distributed/sql/udfs/citus_rebalance_start/latest.sql) · [Pinned status lookup](https://github.com/citusdata/citus/blob/v14.2.0/src/backend/distributed/sql/udfs/citus_rebalance_status/latest.sql)
+
+Offline replay matched the saved scale-out and scale-in receipts, including six
+stopped members and two WAL bounds. The historical job-start reply and pre-stop
+process observations were reconstructed from saved evidence. Fresh scale operations
+are unrun for this migration.
+
 ## Observation and correctness
 
 - A separate reader samples immutable acknowledged order bodies, one per known logical shard, or seeded customers on the first run. Probes run independently of the writer, every 100 ms with a 3 s deadline. Missing/wrong known bodies fail. This measures historical availability, **not fresh-write visibility lag**; serial probes and timeouts affect gap resolution.

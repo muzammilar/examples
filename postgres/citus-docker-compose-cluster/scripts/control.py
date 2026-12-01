@@ -742,6 +742,7 @@ def cleanup_shards():
 
 
 def scale(folder, mode, proof):
+    audit = placement_audit()
     proof["placements_before"] = placements()
     started = time.monotonic()
     if mode == "scale-out":
@@ -782,25 +783,25 @@ def scale(folder, mode, proof):
                 "SELECT coalesce(json_agg(row_to_json(p)),'[]') FROM get_rebalance_table_shards_plan() p",
             )
         )
-        sql(primary(0), "SELECT citus_rebalance_start()")
+        job = audit.check(
+            "rebalance-id", reply=sql(primary(0), "SELECT citus_rebalance_start()")
+        )
+        proof["rebalance_job_id"] = job
         sql(primary(0), "SELECT citus_rebalance_wait()", timeout=900)
         proof["rebalance_status"] = json.loads(
             sql(
                 primary(0),
-                "SELECT coalesce(json_agg(row_to_json(s)),'[]') FROM citus_rebalance_status() s",
+                "SELECT coalesce(json_agg(row_to_json(s)),'[]') "
+                f"FROM citus_job_status({job},false) s",
             )
         )
-        if (
-            not proof["rebalance_status"]
-            or max(proof["rebalance_status"], key=lambda row: row["job_id"])["state"]
-            != "finished"
-        ):
-            raise RuntimeError("native rebalance did not finish successfully")
+        audit.check("rebalance-finished", job=job, status=proof["rebalance_status"])
         cleanup_shards()
     else:
         if groups() != [0, 1, 2, 3, 4, 5]:
             raise RuntimeError("scale-in requires five worker groups")
         proof["stopped_empty_members"] = {}
+        before_stop = proof["drained_member_identities"] = {}
         for group in (4, 5):
             worker = primary(group)
             sql(primary(0), f"SELECT citus_drain_node('{worker}',5432)", timeout=900)
@@ -823,7 +824,11 @@ def scale(folder, mode, proof):
             deadline = time.monotonic() + 120
             for replica in range(3):
                 node = f"s{group}n{replica}"
-                owned(node)
+                original = owned(node)
+                before_stop[node] = {
+                    "id": original["Id"],
+                    "start": original["State"]["StartedAt"],
+                }
                 if node != worker:
                     while (
                         sql(
@@ -850,20 +855,27 @@ def scale(folder, mode, proof):
             for replica in range(3):
                 node = f"s{group}n{replica}"
                 state = owned(node)
-                if state["State"]["Running"]:
-                    raise RuntimeError("removed group is not stopped")
                 proof["stopped_empty_members"][node] = {
                     "id": state["Id"],
                     "state": state["State"],
                 }
+                audit.check(
+                    "drained-member",
+                    before=before_stop[node],
+                    after=proof["stopped_empty_members"][node],
+                )
                 sql(
                     primary(0),
                     f"SELECT citus_remove_node(nodename,nodeport) FROM pg_dist_node WHERE nodename='{node}' AND nodeport=5432",
                 )
     proof["operation_seconds"] = time.monotonic() - started
     proof["placements_after"] = placements()
-    if mode == "scale-out" and proof["placements_after"] == proof["placements_before"]:
-        raise RuntimeError("no native shard ownership changed")
+    audit.check(
+        "scale-placements",
+        direction=mode,
+        before=proof["placements_before"],
+        after=proof["placements_after"],
+    )
 
 
 def analytics_case():

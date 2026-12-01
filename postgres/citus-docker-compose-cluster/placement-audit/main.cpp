@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstdint>
 #include <iostream>
 #include <limits>
@@ -66,6 +67,66 @@ void validate(const json &placements, const json &members) {
   need(placements.size() == 30 && actual == workers(members),
        "expected 30 unique colocated native shard placements across every "
        "worker group");
+}
+
+Id rebalance_id(const json &reply) {
+  const auto text = reply.get<std::string>();
+  std::int64_t job{};
+  const auto [end, error] =
+      std::from_chars(text.data(), text.data() + text.size(), job);
+  need(error == std::errc{} && end == text.data() + text.size() && job > 0,
+       "Citus did not return a positive rebalance job ID");
+  return static_cast<Id>(job);
+}
+
+void rebalance_finished(const json &request) {
+  const auto id = integer(request.at("job"));
+  const auto &status = request.at("status");
+  need(id > 0 && status.is_array() && status.size() == 1,
+       "expected the exact native rebalance job status");
+  const auto &job = status.front();
+  need(integer(job.at("job_id")) == id && job.at("state") == "finished" &&
+           job.at("job_type") == "rebalance" &&
+           !job.at("started_at").get<std::string>().empty() &&
+           !job.at("finished_at").get<std::string>().empty(),
+       "recorded native rebalance job did not finish");
+}
+
+void scale_placements(const json &request) {
+  const auto &direction = request.at("direction");
+  need(direction == "scale-out" || direction == "scale-in",
+       "unknown Citus scaling direction");
+  const bool expanding = direction == "scale-out";
+  const json baseline = {1ULL, 2ULL, 3ULL},
+             expanded = {1ULL, 2ULL, 3ULL, 4ULL, 5ULL};
+  const auto &before = request.at("before"), &after = request.at("after");
+  validate(before, expanding ? baseline : expanded);
+  validate(after, expanding ? expanded : baseline);
+  for (const auto &original : before) {
+    const auto found = std::ranges::find_if(after, [&](const auto &row) {
+      return row.at("orders") == original.at("orders");
+    });
+    need(found != after.end() &&
+             found->at("customers") == original.at("customers") &&
+             found->at("profiles") == original.at("profiles"),
+         "scaling changed a logical colocated shard identity");
+  }
+}
+
+void drained_member(const json &request) {
+  const auto &before = request.at("before"), &after = request.at("after");
+  const auto id = after.at("id").get<std::string>();
+  const auto &state = after.at("state");
+  const auto start = state.at("StartedAt").get<std::string>();
+  const auto finish = state.at("FinishedAt").get<std::string>();
+  need(id.size() == 64 && id.find_first_not_of("0123456789abcdef") == id.npos &&
+           before.at("id") == id && before.at("start") == start &&
+           !start.empty() && !finish.empty() &&
+           finish != "0001-01-01T00:00:00Z" && state.at("Status") == "exited" &&
+           state.at("Running") == false && state.at("Paused") == false &&
+           state.at("Restarting") == false && state.at("Dead") == false &&
+           integer(state.at("Pid")) == 0,
+       "removed group process stopped without its original container identity");
 }
 std::string id(const json &value) { return std::to_string(integer(value)); }
 json physical(const json &local) {
@@ -203,7 +264,9 @@ nlohmann::json wal_group(const nlohmann::json &request);
 int main(int argc, char **argv) {
   try {
     need(argc == 2,
-         "usage: citus-placement-audit validate|physical|inventory|complete|wal-group");
+         "usage: citus-placement-audit "
+         "validate|physical|inventory|complete|wal-group|"
+         "rebalance-id|rebalance-finished|scale-placements|drained-member");
     const std::string_view mode(argv[1]);
     if (mode == "--source-sha256")
       std::cout << CITUS_PLACEMENT_SOURCE_SHA256 << '\n';
@@ -228,6 +291,14 @@ int main(int argc, char **argv) {
         result = physical(request.at("local"));
       } else if (mode == "wal-group") {
         result = wal_group(request);
+      } else if (mode == "rebalance-id") {
+        result = rebalance_id(request.at("reply"));
+      } else if (mode == "rebalance-finished") {
+        rebalance_finished(request);
+      } else if (mode == "scale-placements") {
+        scale_placements(request);
+      } else if (mode == "drained-member") {
+        drained_member(request);
       } else {
         need(mode == "complete", "unknown placement audit operation");
         complete(request);

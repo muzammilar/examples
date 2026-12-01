@@ -68,6 +68,85 @@ class PlacementEvidence(unittest.TestCase):
         self.addCleanup(reset.stop)
         self.audit = placement_evidence.audit()
 
+    def test_rebalance_completion_binds_returned_job(self):
+        job = self.audit.check("rebalance-id", reply=str(2**63 - 1))
+        self.assertEqual(job, 2**63 - 1)
+        completed = {
+            "job_id": job,
+            "state": "finished",
+            "job_type": "rebalance",
+            "started_at": "start",
+            "finished_at": "finish",
+        }
+        self.assertTrue(
+            self.audit.check("rebalance-finished", job=job, status=[completed])
+        )
+        for value in ("", "0", "1.0", str(2**63), "1; SELECT 2"):
+            with self.subTest(value=value), self.assertRaisesRegex(
+                RuntimeError, "positive rebalance"
+            ):
+                self.audit.check("rebalance-id", reply=value)
+        for change in (
+            {"job_id": 1},
+            {"job_id": float(job)},
+            {"state": "running"},
+            {"job_type": "other"},
+            {"finished_at": None},
+        ):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                self.audit.check(
+                    "rebalance-finished", job=job, status=[completed | change]
+                )
+
+    def test_scaling_conserves_each_colocation_group_identity(self):
+        before, after = placements(3), list(reversed(placements(5)))
+        self.assertTrue(
+            self.audit.check(
+                "scale-placements", direction="scale-out", before=before, after=after
+            )
+        )
+        self.assertTrue(
+            self.audit.check(
+                "scale-placements", direction="scale-in", before=after, after=before
+            )
+        )
+        first, second = after[:2]
+        first["profiles"], second["profiles"] = second["profiles"], first["profiles"]
+        with self.assertRaisesRegex(RuntimeError, "logical colocated shard identity"):
+            self.audit.check(
+                "scale-placements", direction="scale-out", before=before, after=after
+            )
+
+    def test_member_removal_requires_original_stopped_process(self):
+        before = {"id": "a" * 64, "start": "original"}
+        state = {
+            "Status": "exited",
+            "Running": False,
+            "Pid": 0,
+            "StartedAt": before["start"],
+            "FinishedAt": "then",
+            "Paused": False,
+            "Restarting": False,
+            "Dead": False,
+        }
+        after = {"id": before["id"], "state": state}
+        self.assertTrue(self.audit.check("drained-member", before=before, after=after))
+        for change in (
+            {"Pid": 8},
+            {"StartedAt": "different"},
+            {"Restarting": True},
+            {"Status": "created"},
+            {"FinishedAt": "0001-01-01T00:00:00Z"},
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(
+                RuntimeError, "original container"
+            ):
+                self.audit.check(
+                    "drained-member",
+                    before=before,
+                    after=after | {"state": state | change},
+                )
+
     @staticmethod
     def wal_group():
         return {
