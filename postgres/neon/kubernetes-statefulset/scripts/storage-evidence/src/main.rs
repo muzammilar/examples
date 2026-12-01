@@ -1,5 +1,7 @@
 //! Verify captured WAL and pageserver progress without querying the cluster.
 
+mod fault;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -129,6 +131,7 @@ fn run() -> Result<Value> {
     let input = io::stdin().lock();
     match mode.as_str() {
         "protocol" => Ok(json!("neon-storage-evidence/1")),
+        "source-sha256" => Ok(json!(env!("NEON_STORAGE_SOURCE_SHA256"))),
         "freeze" => Ok(json!(freeze(serde_json::from_reader(input)?)?)),
         "wal-ready" => Ok(json!(wal_ready(serde_json::from_reader(input)?)?)),
         "lsn-at-least" => {
@@ -136,6 +139,16 @@ fn run() -> Result<Value> {
             Ok(json!(lsn(&evidence.observed)? >= lsn(&evidence.cutoff)?))
         }
         "checkpoint" => checkpoint(serde_json::from_reader(input)?),
+        "fault-admit" | "fault-survivors" | "fault-journal" | "fault-report"
+        | "fault-recovered" => {
+            use io::Read;
+            let mut bytes = Vec::new();
+            input.take(64 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
+            if bytes.len() > 64 * 1024 * 1024 || bytes.contains(&0) {
+                return Err("invalid or oversized Compose fault request".into());
+            }
+            fault::check(mode, serde_json::from_slice(&bytes)?)
+        }
         _ => Err("unknown Neon storage observation".into()),
     }
 }

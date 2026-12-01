@@ -344,3 +344,9 @@ nine original hashes were replayed with projected Docker observations; no live
 bootstrap/reopen ran. This support lab retains Garage 2.5.0. See the
 [shared bootstrap contract](../../../garage/s3-cluster/README.md#garage-bootstrap-admission)
 for credential, publication and interruption limits.
+
+The same tracked `scripts/storage-evidence` crate also supplies the Compose
+example's fault custody and completed-writer policy. This example still uses its
+existing WAL/upload modes; `make check-storage-evidence` builds and tests the local
+binary independently. Compose runtime inspection fixtures do not qualify any new
+Kubernetes fault or storage-ownership behavior.

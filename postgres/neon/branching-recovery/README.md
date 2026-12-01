@@ -250,3 +250,39 @@ nine original hashes were replayed with projected Docker observations; no live
 bootstrap/reopen ran. This support lab retains Garage 2.5.0. See the
 [shared bootstrap contract](../../../garage/s3-cluster/README.md#garage-bootstrap-admission)
 for credential, publication and interruption limits.
+
+### Fault custody and retained evidence
+
+The four fault commands build the local Rust storage checker before any Docker
+contact. Its Compose policy admits the selected immutable container ID, exact
+project/checkout labels and named writable data mount, checks every recorded
+survivor's unchanged incarnation, requires a new target process start after recovery,
+and distinguishes retained-container restarts
+from new-container/new-volume replacement. Python collects the narrow runtime
+fields and executes the fault/recovery commands; kill/remove use the admitted
+container ID. The outage progress cut is sampled after successful kill and any
+volume removal, before the hold and explicit restart; earlier ACKs cannot qualify
+as surviving writes. Before, immediately before injection, and after recovery, exclusive
+`results/<case>-custody-*.json` captures retain the checker binary/source digests and the
+sanitized input. Volume removal uses a final name/creation/label/driver check;
+Docker offers no atomic name-plus-creation precondition, so concurrent lifecycle
+operations against this project remain unsupported.
+
+The checker also pairs writer attempts with ACK/ambiguous outcomes before progress
+can qualify, rejects duplicate/overlapping ranges and malformed complete frames,
+and assembles the existing result only after full reconciliation and three-copy
+WAL barriers. A partial final frame is pending while the writer is live; completed
+reports require all frames and outcomes. `make check-storage-evidence` exercises
+these controls without a daemon. Offline replay exactly matched the five retained
+reports and 133,600 acknowledged rows; all original journal/result bytes and the
+older failed compute receipt remain unchanged. Original Docker inspections were
+not retained: admission/replacement tests reconstruct those envelopes and are
+synthetic, while the writer journals, survivor IDs/start times and report values
+are genuine. No new Docker fault or performance trial ran for this change.
+
+The compiled storage source digest covers its Cargo manifest/lock, build script
+and both Rust modules. Direct controllers compare that digest with current local
+source and retain the binary pin before and after each check; stale builds stop
+before runtime inspection. Python retains process supervision and always attempts
+writer drain, diagnostics and log closure even if reader cleanup fails, preserving
+the primary fault error.

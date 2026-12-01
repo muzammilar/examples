@@ -13,6 +13,25 @@ BINARY = (
 )
 
 
+SOURCE = Path(__file__).resolve().parent / "storage-evidence"
+SOURCE_INPUTS = ("Cargo.toml", "Cargo.lock", "build.rs", "src/main.rs", "src/fault.rs")
+
+
+def source_checksum():
+    digest = hashlib.sha256()
+    for name in SOURCE_INPUTS:
+        path = SOURCE / name
+        if not path.is_file() or any(
+            item.is_symlink() for item in (path, *path.parents)
+        ):
+            raise RuntimeError("Expected regular local Neon storage sources")
+        with path.open("rb") as stream:
+            digest.update(
+                hashlib.file_digest(stream, "sha256").hexdigest().encode("ascii")
+            )
+    return digest.hexdigest()
+
+
 def binary_checksum():
     if (
         not BINARY.is_file()
@@ -29,13 +48,21 @@ def binary_checksum():
 class StorageEvidence:
     def __init__(self):
         self.expected_checksum = binary_checksum()
+        self.expected_source = source_checksum()
+        if self.check("source-sha256") != self.expected_source:
+            raise RuntimeError(
+                "Run make build-storage-evidence to refresh changed sources"
+            )
         if self.check("protocol") != "neon-storage-evidence/1":
             raise RuntimeError(
                 "Unexpected Neon storage checker; run make build-storage-evidence"
             )
 
     def check(self, mode, **capture):
-        if binary_checksum() != self.expected_checksum:
+        if (binary_checksum(), source_checksum()) != (
+            self.expected_checksum,
+            self.expected_source,
+        ):
             raise RuntimeError("Native storage checker changed during the run")
         result = subprocess.run(
             [BINARY, mode],
@@ -45,7 +72,10 @@ class StorageEvidence:
             timeout=30,
             env={},
         )
-        if binary_checksum() != self.expected_checksum:
+        if (binary_checksum(), source_checksum()) != (
+            self.expected_checksum,
+            self.expected_source,
+        ):
             raise RuntimeError("Native storage checker changed during the run")
         if result.returncode:
             raise RuntimeError(result.stderr.strip() or "Native storage check failed")

@@ -120,7 +120,7 @@ check-storage-evidence: build-storage-evidence build-observation-report
 	$(CARGO) fmt --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" -- --check
 	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)" -- -D warnings
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(STORAGE_SOURCE)/Cargo.toml" --target-dir "$(STORAGE_BUILD)"
-	python3 -m unittest discover -s tests -p 'test_storage_evidence.py'
+	python3 -m unittest discover -s tests -p 'test_*evidence.py'
 
 override ARCHIVE_PROJECT = $(COMPOSE_PROJECT_NAME)
 override ARCHIVE_KIND :=

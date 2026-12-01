@@ -16,6 +16,14 @@ if mode not in ("process", "disk", "compute", "cache"):
     raise ValueError(mode)
 project = os.environ["COMPOSE_PROJECT_NAME"]
 root = Path("results")
+project_root = Path(__file__).absolute().parents[1]
+if Path.cwd().resolve() != project_root or any(
+    path.is_symlink() for path in (project_root, *project_root.parents)
+):
+    raise RuntimeError("Run the local fault controller from its owned example")
+project_root = str(project_root)
+if root.is_symlink() or root.resolve() != Path(project_root) / "results":
+    raise RuntimeError("Expected owned regular results directory")
 case = mode + "-" + time.strftime("%Y%m%dT%H%M%S", time.gmtime())
 target = "compute" if mode in ("compute", "cache") else "sk0"
 if mode == "process":
@@ -51,7 +59,7 @@ def progress(after=0):
     while time.monotonic() < end:
         if load.poll() is not None:
             raise RuntimeError("producer exited before recovery")
-        if sum(r["stage"] == "ack" and r["at"] > after for r in journal()) >= 3:
+        if writer_counts(after=after)["progress"] >= 3:
             return
         time.sleep(1)
     raise RuntimeError("no three new acknowledged batches before deadline")
@@ -83,34 +91,150 @@ def wal_barrier():
     )
 
 
-container = run(*compose, "ps", "-q", target, capture=True).strip()
-info = json.loads(run("docker", "inspect", container, capture=True))[0]
-if info["Config"]["Labels"].get("com.docker.compose.project") != project:
-    raise RuntimeError("refusing foreign target")
-volume = None
-if mode in ("disk", "cache"):
-    volume = next(m["Name"] for m in info["Mounts"] if m["Type"] == "volume")
-    value = json.loads(run("docker", "volume", "inspect", volume, capture=True))[0]
-    if (
-        value["Labels"].get("com.docker.compose.project") != project
-        or value["Labels"].get("com.docker.compose.volume") != target
-    ):
-        raise RuntimeError("refusing foreign disk")
-before_ids = run(*compose, "ps", "-q", capture=True).split()
-before_containers = json.loads(run("docker", "inspect", *before_ids, capture=True))
-survivors = {
-    container["Id"]: {
-        "name": container["Name"],
-        "started_at": container["State"]["StartedAt"],
+def container_capture(value):
+    labels = value["Config"]["Labels"]
+    return {
+        "id": value["Id"],
+        "name": value["Name"],
+        "project": labels.get("com.docker.compose.project", ""),
+        "service": labels.get("com.docker.compose.service", ""),
+        "root": labels.get("com.docker.compose.project.working_dir", ""),
+        "running": value["State"]["Running"],
+        "started": value["State"]["StartedAt"],
+        "mounts": [
+            {
+                "name": mount.get("Name", ""),
+                "destination": mount["Destination"],
+                "writable": mount["RW"],
+            }
+            for mount in value.get("Mounts", [])
+            if mount["Type"] == "volume"
+        ],
     }
-    for container in before_containers
-    if container["Config"]["Labels"].get("com.docker.compose.service") != target
-}
-if not survivors or any(
-    container["Config"]["Labels"].get("com.docker.compose.project") != project
-    for container in before_containers
-):
-    raise RuntimeError("unexpected project membership before fault")
+
+
+def volume_capture(value):
+    labels = value["Labels"]
+    return {
+        "name": value["Name"],
+        "project": labels.get("com.docker.compose.project", ""),
+        "role": labels.get("com.docker.compose.volume", ""),
+        "created": value["CreatedAt"],
+        "driver": value["Driver"],
+    }
+
+
+def writer_counts(*, after=0, complete=False):
+    path = root / ("fault-" + case + ".jsonl")
+    return storage_evidence.check(
+        "fault-journal",
+        journal=path.read_text() if path.exists() else "",
+        after=after,
+        complete=complete,
+    )
+
+
+def custody(previous=None, *, stage):
+    selected = run(*compose, "ps", "-q", target, capture=True).strip()
+    ids = (
+        [previous["id"], *previous["survivors"]]
+        if previous
+        else run(*compose, "ps", "-q", capture=True).split()
+    )
+    if not ids:
+        raise RuntimeError("missing Compose member inventory")
+    containers = json.loads(run("docker", "inspect", *ids, capture=True))
+    info = next(value for value in containers if value["Id"] == selected)
+    volume = None
+    if mode in ("disk", "cache"):
+        destination = "/data" if mode == "disk" else "/var/db/postgres"
+        mounted = [
+            m
+            for m in info["Mounts"]
+            if m.get("Destination") == destination and m["Type"] == "volume"
+        ]
+        if len(mounted) != 1:
+            raise RuntimeError("missing exact fault volume")
+        value = json.loads(
+            run("docker", "volume", "inspect", mounted[0]["Name"], capture=True)
+        )[0]
+        volume = volume_capture(value)
+    request = dict(
+        fault_mode=mode,
+        project=project,
+        root=project_root,
+        selected=selected,
+        target=target,
+        containers=[container_capture(v) for v in containers],
+        volume=volume,
+    )
+    with (root / (case + "-custody-" + stage + ".json")).open("x") as output:
+        json.dump(
+            {
+                "binary_sha256": storage_evidence.expected_checksum,
+                "source_sha256": storage_evidence.expected_source,
+                "request": request,
+            },
+            output,
+        )
+        output.write("\n")
+        output.flush()
+        os.fsync(output.fileno())
+    directory = os.open(root, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+    proof = storage_evidence.check("fault-admit", **request)
+    return proof, volume
+
+
+admission, volume_identity = custody(stage="before")
+container, volume, survivors = (
+    admission["id"],
+    admission["volume"],
+    admission["survivors"],
+)
+
+
+def cleanup(primary):
+    def close_writer():
+        if load is None or load.poll() is not None:
+            return
+        (root / ("stop-" + case)).touch()
+        try:
+            load.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["docker", "stop", "--timeout", "5", load_name], check=False)
+            load.wait(timeout=30)
+
+    def diagnostics():
+        with (root / (case + "-diagnostics.log")).open("w") as output:
+            subprocess.run(
+                [*compose, "logs", "--tail", "80", target],
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                timeout=30,
+                check=False,
+            )
+
+    failures = []
+    for action in (
+        observer.close,
+        close_writer,
+        diagnostics,
+        lambda: log.close() if log else None,
+    ):
+        try:
+            action()
+        except BaseException as error:
+            failures.append(error)
+    if primary is not None:
+        for error in failures:
+            primary.add_note("Fault cleanup failed: " + repr(error))
+    elif failures:
+        raise failures[0]
+
 
 observer = LiveObserver(
     case,
@@ -118,34 +242,43 @@ observer = LiveObserver(
     reporter_sha=reporter_sha,
 )
 
-log = (root / (case + "-load.log")).open("w")
+load = None
+log = None
 load_name = project + "-fault-" + case
-load = subprocess.Popen(
-    [
-        *compose,
-        "run",
-        "--rm",
-        "--name",
-        load_name,
-        "-e",
-        "FAULT_CASE=" + case,
-        "runner",
-        "churn",
-    ],
-    stdout=log,
-    stderr=subprocess.STDOUT,
-)
 try:
+    log = (root / (case + "-load.log")).open("w")
+    load = subprocess.Popen(
+        [
+            *compose,
+            "run",
+            "--rm",
+            "--name",
+            load_name,
+            "-e",
+            "FAULT_CASE=" + case,
+            "runner",
+            "churn",
+        ],
+        stdout=log,
+        stderr=subprocess.STDOUT,
+    )
     progress()
     observer.progress()
     before_lsn, before_wal = wal_barrier()
     observer.mark("outage")
     began = time.monotonic()
-    injected = time.time()
-    run(*compose, "kill", "--signal", "SIGKILL", target)
+    current, current_volume = custody(admission, stage="prefault")
+    if current != admission or current_volume != volume_identity:
+        raise RuntimeError("fault custody changed before mutation")
+    run("docker", "kill", "--signal", "SIGKILL", container)
     if mode in ("disk", "cache"):
-        run(*compose, "rm", "--force", target)
+        run("docker", "rm", "--force", container)
+        value = json.loads(run("docker", "volume", "inspect", volume, capture=True))[0]
+        current_volume = volume_capture(value)
+        if current_volume != volume_identity:
+            raise RuntimeError("fault volume changed before removal")
         run("docker", "volume", "rm", volume)
+    injected = time.time()
     time.sleep(30)
     if target.startswith("sk"):
         progress(after=injected)
@@ -166,51 +299,39 @@ try:
     tool("verify-recovery")
     tool("verify")
     after_survivors = json.loads(run("docker", "inspect", *survivors, capture=True))
-    for survivor in after_survivors:
-        expected = survivors[survivor["Id"]]
-        if (
-            not survivor["State"]["Running"]
-            or survivor["State"]["StartedAt"] != expected["started_at"]
-        ):
-            raise RuntimeError(
-                "unrelated member restarted or stopped: " + expected["name"]
-            )
-    rows = journal()
-    result = {
-        "case": case,
-        "observations": observations,
-        "target": target,
-        "unchanged_survivors": survivors,
-        "scope": "empty owned volume replacement"
-        if volume
-        else "SIGKILL with retained volume",
-        "removed_volume": volume,
-        "recovery_seconds_including_30s_hold": recovered,
-        "final_verified_seconds": time.monotonic() - began,
-        "acknowledged_rows": sum(r["count"] for r in rows if r["stage"] == "ack"),
-        "ambiguous_batches": sum(r["stage"] == "ambiguous" for r in rows),
-        "wal_status": statuses,
-        "before_wal_status": before_wal,
-        "before_frozen_ack_lsn": before_lsn,
-        "frozen_ack_lsn": frozen_lsn,
-        "reconciliation": json.loads((root / "recovery-history.json").read_text()),
-    }
+    storage_evidence.check(
+        "fault-survivors",
+        expected=survivors,
+        project=project,
+        root=project_root,
+        containers=[container_capture(value) for value in after_survivors],
+    )
+    restored, restored_volume = custody(stage="recovered")
+    storage_evidence.check(
+        "fault-recovered",
+        fault_mode=mode,
+        before=admission,
+        after=restored,
+        before_volume=volume_identity,
+        after_volume=restored_volume,
+    )
+    result = storage_evidence.check(
+        "fault-report",
+        fault_mode=mode,
+        case=case,
+        observations=observations,
+        target=target,
+        survivors=survivors,
+        volume=volume,
+        recovered=recovered,
+        final_seconds=time.monotonic() - began,
+        statuses=statuses,
+        before_wal=before_wal,
+        before_lsn=before_lsn,
+        frozen_lsn=frozen_lsn,
+        reconciliation=json.loads((root / "recovery-history.json").read_text()),
+        journal=(root / ("fault-" + case + ".jsonl")).read_text(),
+    )
     (root / (case + "-result.json")).write_text(json.dumps(result, indent=2) + "\n")
 finally:
-    observer.close()
-    if load.poll() is None:
-        (root / ("stop-" + case)).touch()
-        try:
-            load.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            subprocess.run(["docker", "stop", "--timeout", "5", load_name], check=False)
-            load.wait(timeout=30)
-    with (root / (case + "-diagnostics.log")).open("w") as diagnostics:
-        subprocess.run(
-            [*compose, "logs", "--tail", "80", target],
-            stdout=diagnostics,
-            stderr=subprocess.STDOUT,
-            timeout=30,
-            check=False,
-        )
-    log.close()
+    cleanup(sys.exc_info()[1])
