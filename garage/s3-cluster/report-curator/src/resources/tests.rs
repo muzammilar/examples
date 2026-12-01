@@ -166,6 +166,10 @@ fn native_resource_report_requires_exact_successful_sealed_stream() {
     );
     let receipt = root.join("resource-observation-42.json");
     let old: Value = serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
+    assert_eq!(
+        report(&path).unwrap()["observer_completion_sha256"],
+        format!("{:x}", Sha256::digest(fs::read(&receipt).unwrap()))
+    );
     for (key, value) in [
         ("complete", json!(false)),
         ("complete", json!("true")),

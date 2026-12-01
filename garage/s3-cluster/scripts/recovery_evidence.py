@@ -17,6 +17,7 @@ SOURCES = (
     "src/runtime.rs",
     "src/traffic.rs",
     "src/resources/mod.rs",
+    "src/resources/capture.rs",
 )
 
 

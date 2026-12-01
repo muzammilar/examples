@@ -12,6 +12,7 @@ fn main() {
         "src/runtime.rs",
         "src/traffic.rs",
         "src/resources/mod.rs",
+        "src/resources/capture.rs",
     ] {
         println!("cargo:rerun-if-changed={name}");
         hashes.push_str(&format!(

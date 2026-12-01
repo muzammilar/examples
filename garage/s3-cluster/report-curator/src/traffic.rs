@@ -1,5 +1,6 @@
 //! Reduce append-only fault traffic without querying the storage cluster.
-use crate::{Result, invalid, recovery};
+use crate::resources::capture;
+use crate::{Result, invalid};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use std::{
@@ -24,7 +25,7 @@ fn read_rows(
     optional: bool,
     mut visit: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
-    recovery::unlinked(
+    capture::unlinked(
         path.parent()
             .ok_or_else(|| invalid("Missing journal parent"))?,
     )?;
@@ -45,7 +46,7 @@ fn read_rows(
             && if live {
                 initial.len() <= value.len()
             } else {
-                recovery::stamp(&initial) == recovery::stamp(value)
+                capture::stamp(&initial) == capture::stamp(value)
             }
     };
     if !compatible(&file.metadata()?) {
@@ -76,7 +77,7 @@ fn read_rows(
         }
         visit(&line)?;
     }
-    recovery::unlinked(path)?;
+    capture::unlinked(path)?;
     if source.into_inner().limit() != 0
         || !compatible(&file.metadata()?)
         || !compatible(&fs::symlink_metadata(path)?)
@@ -171,7 +172,7 @@ fn capture_prefix(source: &Path, output: &Path, recorded_time: Option<f64>) -> R
         if !path.is_absolute() || fs::canonicalize(path)?.as_os_str() != path.as_os_str() {
             return Err(invalid("Prefix paths must be canonical absolute paths"));
         }
-        recovery::unlinked(path)?;
+        capture::unlinked(path)?;
     }
     if !fs::symlink_metadata(output)?.is_dir() {
         return Err(invalid("Expected real prefix output directory"));
@@ -232,8 +233,8 @@ fn capture_prefix(source: &Path, output: &Path, recorded_time: Option<f64>) -> R
     Ok(receipt)
 }
 
-fn optional_capture(path: PathBuf) -> Result<Option<recovery::Capture>> {
-    match recovery::Capture::read(path) {
+fn optional_capture(path: PathBuf) -> Result<Option<capture::Capture>> {
+    match capture::Capture::read(path) {
         Ok(capture) => Ok(Some(capture)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
@@ -241,8 +242,8 @@ fn optional_capture(path: PathBuf) -> Result<Option<recovery::Capture>> {
 }
 
 fn check_completed(
-    result: Option<&recovery::Capture>,
-    status: Option<&recovery::Capture>,
+    result: Option<&capture::Capture>,
+    status: Option<&capture::Capture>,
     regular: &Totals,
     multipart: &[Attempt],
 ) -> Result<()> {
@@ -281,7 +282,7 @@ fn check_completed(
 }
 
 fn history(root: &Path) -> Result<(Vec<Attempt>, usize)> {
-    recovery::unlinked(root)?;
+    capture::unlinked(root)?;
     let mut folders = Vec::new();
     for entry in fs::read_dir(root)? {
         let entry = entry?;

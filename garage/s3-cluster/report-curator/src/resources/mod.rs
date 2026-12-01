@@ -1,5 +1,6 @@
 //! Reduce recorded CPU, memory and block I/O counters without querying Docker.
-use crate::recovery::{Capture, stamp, unlinked};
+pub(crate) mod capture;
+use capture::{Capture, stamp, unlinked};
 use chrono::DateTime;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -279,13 +280,14 @@ pub(super) fn report(path: &Path) -> Result<Value> {
         }
     }
     file.rewind()?;
-    let result = reduce(path, BufReader::new(&mut file))?;
+    let mut result = reduce(path, BufReader::new(&mut file))?;
     unlinked(&owned)?;
     if stamp(&file.metadata()?) != before || stamp(&fs::symlink_metadata(&owned)?) != before {
         return Err(invalid("Resource stream changed during reduction"));
     }
     if let Some(proof) = proof {
         proof.unchanged()?;
+        result["observer_completion_sha256"] = proof.sha.into();
     }
     Ok(result)
 }
