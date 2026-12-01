@@ -442,11 +442,14 @@ void validate_phase(const json &request) {
     need(status.at("passed") == true, "Newest required phase failed");
 }
 } // namespace
+nlohmann::json verify_topology(std::string_view mode,
+                              const nlohmann::json &request);
+
 int main(int argc, char **argv) {
   try {
     need(argc == 2 || argc == 4,
          "Usage: hdfs-phase-evidence parse|memory|compact|validate-phase < "
-         "JSON; summarize ROOT PHASE");
+         "JSON; doris-topology|hdfs-replicas|hdfs-recovered; summarize ROOT PHASE");
     const std::string_view mode(argv[1]);
     json result;
     if (mode == "--source-sha256") {
@@ -476,11 +479,11 @@ int main(int argc, char **argv) {
           result = memory(request.at("value").get<std::string>());
         else if (mode == "compact")
           result = compact(request);
-        else {
-          need(mode == "validate-phase", "Unknown phase operation");
+        else if (mode == "validate-phase") {
           validate_phase(request);
           result = true;
-        }
+        } else
+          result = verify_topology(mode, request);
       }
       std::cout << result.dump(2) << '\n';
     }

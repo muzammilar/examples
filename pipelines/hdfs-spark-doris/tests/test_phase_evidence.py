@@ -186,7 +186,7 @@ class PhaseEvidence(unittest.TestCase):
     def test_stale_source_same_mtime_and_wrong_gate_output_refuse(self):
         source = self.root / "source"
         source.mkdir()
-        for name in ["CMakeLists.txt", "main.cpp"]:
+        for name in phase_evidence.INPUTS:
             (source / name).write_bytes((phase_evidence.SOURCE / name).read_bytes())
         file = source / "main.cpp"
         before = file.stat()

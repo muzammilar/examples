@@ -9,6 +9,7 @@ import sys
 import time
 import uuid
 import lab
+import phase_evidence
 from topology import published_replication_restored
 
 
@@ -137,6 +138,16 @@ def storage(path):
 
 def main():
     mode = sys.argv[1]
+    if mode in (
+        "docker-up",
+        "test",
+        "verify",
+        "executor-failure",
+        "datanode-failure",
+        "observe-repair",
+        "resources",
+    ):
+        phase_evidence.checker()
     path = lab.phase(mode)
     fixture_path = lab.ROOT / "results/fixture.json"
     if mode == "docker-up":

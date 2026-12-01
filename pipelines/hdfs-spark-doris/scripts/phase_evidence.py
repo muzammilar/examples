@@ -9,6 +9,7 @@ import subprocess
 ROOT = Path(__file__).absolute().parents[1]
 SOURCE = ROOT / "phase-evidence"
 BINARY = ROOT / ".build/phase-evidence/hdfs-phase-evidence"
+INPUTS = ("CMakeLists.txt", "main.cpp", "topology.cpp")
 _checker = None
 
 
@@ -31,7 +32,7 @@ def digest(path):
 
 
 def identity():
-    value = "".join(digest(SOURCE / name) for name in ("CMakeLists.txt", "main.cpp"))
+    value = "".join(digest(SOURCE / name) for name in INPUTS)
     return hashlib.sha256(value.encode()).hexdigest(), digest(BINARY)
 
 
@@ -94,8 +95,12 @@ class PhaseEvidence:
         return value
 
 
-def check(mode, *, path=None, request=None):
+def checker():
     global _checker
     if _checker is None:
         _checker = PhaseEvidence()
-    return _checker.check(mode, path=path, request=request)
+    return _checker
+
+
+def check(mode, *, path=None, request=None):
+    return checker().check(mode, path=path, request=request)

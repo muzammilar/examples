@@ -8,8 +8,9 @@ individual Spark, Hadoop and Doris deployment examples remain separate.
 ## Quick start
 
 Requires Docker Compose, Python 3.11+, approximately 11 CPUs / 24 GiB for Docker
-and sufficient local disk for the pinned images. The lifecycle needs no host language toolchain,
-cloud account, host mounts or published ports are required.
+and sufficient local disk for the pinned images. The host evidence checker uses
+C++20, CMake 3.25+ and nlohmann-json 3.12+. The lab needs no cloud account,
+host mounts or published ports.
 
 1. `make docker-up` — build images and prepare this example's private infrastructure.
 2. `make up` — seed input once, publish verified output and load it into Doris.
@@ -187,12 +188,22 @@ It reads retained files without calling Docker, HDFS, Spark, Doris or cloud APIs
 The historical `reports/QUALIFICATION.json` remains unchanged. Publication refuses
 linked output/ancestry, syncs a private staged file, replaces only the generated
 candidate, and syncs its directory and parent. The existing five lifecycle
-commands have no new host compiler prerequisite.
+commands keep their entry points. Startup, native verification and recovery
+build the same checker before contacting Docker.
 
 This optional host workflow requires CMake 3.25+, nlohmann-json 3.12+ and the
 repository's pinned compiler shell. Use `make check-phase-evidence` for the offline
 unit checks; set `PYTHON=/path/to/python3` if the shell does not provide Python.
 The existing `make check` still includes its original Docker validation afterward.
+
+The native topology checks require tablet copies on the three registered live
+Doris backends and agreement on the tablet version. HDFS must account for every
+published block in the NameNode's validated count and return matching lengths
+and hashes from each of the three owned DataNode containers. Offline replay
+matched 96 saved Doris observations and three HDFS reports covering 450
+physical copies. The original degraded HDFS observation still fails the RF3
+gate. Four altered observations that passed the former checker now fail.
+All 119 replay inputs remained unchanged. Fresh Docker verification remains unrun.
 
 C++ owns native cgroup parsing, same-incarnation deltas, new/restarted/stopped
 role accounting, actor-log counters and role compaction. Missing I/O remains
