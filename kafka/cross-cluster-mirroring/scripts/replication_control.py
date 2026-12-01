@@ -2,7 +2,6 @@
 
 import copy
 import fcntl
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -166,24 +165,10 @@ def owned_file(path):
 
 
 def witness_digest(path):
-    def identity(info):
-        return (
-            info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
-        )
-
-    digest = hashlib.sha256()
-    with owned_file(path).open("rb") as stream:
-        before = identity(os.fstat(stream.fileno()))
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-        if (
-            identity(os.fstat(stream.fileno())) != before
-            or identity(owned_file(path).stat()) != before
-        ):
-            raise RuntimeError(
-                "producer witness changed during SHA-256 read: " + str(path)
-            )
-    return digest.hexdigest()
+    try:
+        return native_topology("mirror-witness-digest", path=str(owned_file(path)))
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
 
 
 def empty_history(case, record=False):

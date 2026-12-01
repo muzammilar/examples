@@ -175,7 +175,7 @@ cli:
 down: check-order-history-report
 	python3 scripts/replication_control.py down
 
-kind-down:
+kind-down: check-order-history-report
 	python3 scripts/replication_control.py kind-down
 
 include order-history-report/build.mk

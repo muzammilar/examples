@@ -296,13 +296,14 @@ class CleanupTests(unittest.TestCase):
             self.assertFalse((state / "image-ownership.json").exists())
 
     def test_changed_image_blocks_cleanup_before_deletion(self):
-        from unittest.mock import patch
-
         with tempfile.TemporaryDirectory() as temporary:
-            state = Path(temporary)
+            state = Path(temporary).resolve()
+            data = state / "production"
+            data.mkdir()
+            receipt = {"owner": "a" * 32}
             config = state / "kubeconfig"
             config.write_text("private configuration")
-            (state / "replication-owner.json").write_text(json.dumps({"owner": "test"}))
+            (state / "replication-owner.json").write_text(json.dumps(receipt))
             (state / "image-ownership.json").write_text(
                 json.dumps({lab.PRODUCER: "expected"})
             )
@@ -316,12 +317,13 @@ class CleanupTests(unittest.TestCase):
             )
             with (
                 patch.object(lab, "STATE", state),
+                patch.object(lab, "DATA", data),
                 patch.object(lab, "CONFIG", config),
-                patch.object(lab, "owner"),
+                patch.object(lab, "owner", return_value=receipt),
                 patch.object(lab, "kube", return_value={"items": []}),
                 patch.object(lab, "call", return_value=response) as command,
             ):
-                with self.assertRaises(RuntimeError):
+                with self.assertRaisesRegex(RuntimeError, "changed/unowned image"):
                     lab.kind_down()
             self.assertTrue(config.exists())
             self.assertEqual(command.call_count, 1)
@@ -330,16 +332,16 @@ class CleanupTests(unittest.TestCase):
             )
 
     def test_cleanup_preserves_witness_and_removes_only_recorded_images(self):
-        from unittest.mock import patch
-
         with tempfile.TemporaryDirectory() as temporary:
-            state = Path(temporary)
+            state = Path(temporary).resolve()
             data = state / "production"
             data.mkdir()
             (data / "journal").write_text("preserved")
+            (data / "empty-directory").mkdir()
+            receipt = {"owner": "a" * 32}
             config = state / "kubeconfig"
             config.write_text("private configuration")
-            (state / "replication-owner.json").write_text(json.dumps({"owner": "test"}))
+            (state / "replication-owner.json").write_text(json.dumps(receipt))
             (state / "image-ownership.json").write_text(
                 json.dumps({lab.PRODUCER: "expected"})
             )
@@ -362,19 +364,63 @@ class CleanupTests(unittest.TestCase):
                 patch.object(lab, "STATE", state),
                 patch.object(lab, "DATA", data),
                 patch.object(lab, "CONFIG", config),
-                patch.object(lab, "owner"),
+                patch.object(lab, "owner", return_value=receipt),
                 patch.object(lab, "kube", return_value={"items": []}),
                 patch.object(lab, "call", side_effect=respond) as command,
             ):
                 lab.kind_down()
-            self.assertEqual((data / "archives/test/journal").read_text(), "preserved")
-            self.assertTrue((data / "archives/test/manifest.json").exists())
+            archive = data / "archives" / receipt["owner"]
+            self.assertEqual((archive / "journal").read_text(), "preserved")
+            self.assertTrue((archive / "empty-directory").is_dir())
+            self.assertEqual(
+                json.loads((archive / "manifest.json").read_text()),
+                {"owner": receipt, "sha256": {
+                    "journal": control.witness_digest(archive / "journal")
+                }},
+            )
             self.assertFalse(config.exists())
             calls = [entry.args[0] for entry in command.call_args_list]
             self.assertEqual(
                 [entry for entry in calls if entry[:3] == ["docker", "image", "rm"]],
                 [["docker", "image", "rm", lab.PRODUCER]],
             )
+
+    def test_cleanup_refuses_nested_symlink_before_runtime_mutations(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            data = root / "production"
+            evidence = data / "case" / "nested"
+            evidence.mkdir(parents=True)
+            witness = root / "outside"
+            witness.write_text("preserved")
+            (evidence / "journal").symlink_to(witness)
+            with (
+                patch.object(lab, "DATA", data),
+                patch.object(lab, "owner", return_value={"owner": "a" * 32}),
+                patch.object(lab, "kube", return_value={"items": []}),
+                patch.object(lab, "call") as command,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "unsupported history entry"):
+                    lab.kind_down()
+            command.assert_not_called()
+            self.assertFalse((data / "archives").exists())
+            self.assertEqual(witness.read_text(), "preserved")
+
+    def test_changed_archive_does_not_publish_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            data = Path(temporary).resolve()
+            evidence = data / "journal"
+            evidence.write_text("original")
+            receipt = {"owner": "b" * 32}
+            _, pin = lab.require_reporter()
+            plan = lab.archive_plan(data, owner=receipt["owner"], expected_sha=pin)
+            evidence.write_text("changed")
+            with patch.object(lab, "DATA", data):
+                with self.assertRaisesRegex(RuntimeError, "changed during archival"):
+                    lab.archive_data(receipt, plan, expected_sha=pin)
+            archive = data / "archives" / receipt["owner"]
+            self.assertEqual((archive / "journal").read_text(), "changed")
+            self.assertFalse((archive / "manifest.json").exists())
 
 
 class MountOwnershipTests(unittest.TestCase):

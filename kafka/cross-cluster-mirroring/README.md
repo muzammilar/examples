@@ -93,6 +93,11 @@ read-only full-history verification and seals a separate recovery receipt; it do
 not turn failed experiments into passes. `make kind-down` moves the retired lab's
 histories into `results/production/archives/<owner>/`, with a SHA-256 manifest,
 so a recreated cluster cannot accidentally claim to retain its predecessor's data.
+The same source-pinned C++ reporter checks the original producer witness and
+inventories all active history before removing images or the cluster. It checks
+the moved files and directories again before publishing the manifest. Linked or
+special files refuse cleanup. If the archive comparison fails, keep both the
+active and moved evidence and the owner receipt for inspection.
 
 For a failed setup that stopped before starting any workloads, run `CASE_ID=<case>
 python3 scripts/replication_control.py seal-empty-setup` after building the host
@@ -356,6 +361,14 @@ repeated for this recheck, and original failed/interrupted verdicts stay failed.
 At the user's request, bulky journals are being cleaned after publication while
 reports and proof summaries remain. Deleted journals cannot be replayed from their
 hashes. The unrun fault and benchmark cases above remain gaps.
+
+The C++ archive migration reproduced the original manifests for all **1,034
+retained files**. The recreated cluster's archive still matches all **280**
+entries. The older archive matches **754 of 774** entries and lacks **20** gzip
+journals, so it cannot pass a complete recheck today. Both historical manifests,
+the cleanup receipts and the original failure records stayed unchanged. Host
+controls covered empty directories, a nested symlink and a file changed after
+preflight. No fresh cluster teardown ran for this migration.
 
 ### Local workload source
 

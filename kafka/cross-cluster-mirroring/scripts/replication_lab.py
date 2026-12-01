@@ -674,34 +674,40 @@ def record_images(*tags):
     save(path, images, replace=True)
 
 
-def archive_data(receipt):
+def archive_plan(root, *, owner=None, expected_sha):
+    try:
+        return native_topology(
+            "mirror-archive",
+            root=str(root),
+            archived=owner is None,
+            owner=owner,
+            expected_sha=expected_sha,
+        )
+    except ValueError as error:
+        raise RuntimeError(str(error)) from error
+
+
+def archive_data(receipt, plan, *, expected_sha):
     archive = DATA / "archives" / receipt["owner"]
     archive.mkdir(parents=True, exist_ok=False)
-    for path in list(DATA.iterdir()):
-        if path.name not in {"archives", "cleanups"}:
-            if path.is_symlink():
-                raise RuntimeError("refusing symlinked active lab data")
-            path.rename(archive / path.name)
-    hashes = {}
-    for path in sorted(archive.rglob("*")):
-        if path.is_symlink():
-            raise RuntimeError("archived evidence contains a symlink")
-        if path.is_file():
-            digest = hashlib.sha256()
-            with path.open("rb") as stream:
-                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-                    digest.update(chunk)
-            hashes[str(path.relative_to(archive))] = digest.hexdigest()
-    save(archive / "manifest.json", {"owner": receipt, "sha256": hashes})
+    for name in plan["entries"]:
+        (DATA / name).rename(archive / name)
+    if (
+        archive_plan(archive, expected_sha=expected_sha) != plan
+        or {path.name for path in DATA.iterdir()} - {"archives", "cleanups"}
+    ):
+        raise RuntimeError("history evidence changed during archival")
+    save(archive / "manifest.json", {"owner": receipt, "sha256": plan["sha256"]})
     return archive
 
 
 def kind_down():
-    owner()
+    _, reporter_sha = require_reporter()
+    receipt = owner()
     namespaces = kube("get", "namespace", "-o", "json")["items"]
     if any(row["metadata"]["name"] == "kafka" for row in namespaces):
         raise RuntimeError("run make down before deleting owned kind")
-    receipt = json.loads((STATE / "replication-owner.json").read_text())
+    plan = archive_plan(DATA, owner=receipt["owner"], expected_sha=reporter_sha)
     inventory = STATE / "image-ownership.json"
     if inventory.exists():
         for tag, expected in json.loads(inventory.read_text()).items():
@@ -723,7 +729,7 @@ def kind_down():
     call(["kind", "delete", "cluster", "--name", CLUSTER], timeout=180)
     if CLUSTER in call(["kind", "get", "clusters"]).splitlines():
         raise RuntimeError("kind cluster still exists")
-    archive = archive_data(receipt)
+    archive = archive_data(receipt, plan, expected_sha=reporter_sha)
     save(
         DATA / "cleanups" / (receipt["owner"] + ".json"),
         {"owner": receipt, "archive": str(archive.relative_to(DATA))},

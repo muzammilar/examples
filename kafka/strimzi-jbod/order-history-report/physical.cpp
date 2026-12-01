@@ -1,5 +1,6 @@
 #include "report.hpp"
 #include <array>
+#include <cerrno>
 #include <charconv>
 #include <fcntl.h>
 #include <limits>
@@ -66,14 +67,56 @@ struct File {
   int descriptor;
   ~File() { close(descriptor); }
 };
+bool same_time(timespec a, timespec b) {
+  return a.tv_sec == b.tv_sec && a.tv_nsec == b.tv_nsec;
+}
 bool unchanged(const struct stat &a, const struct stat &b) {
-  return a.st_dev == b.st_dev && a.st_ino == b.st_ino &&
-         a.st_size == b.st_size && a.st_mtime == b.st_mtime &&
-         a.st_ctime == b.st_ctime;
+  if (a.st_dev != b.st_dev || a.st_ino != b.st_ino ||
+      a.st_mode != b.st_mode || a.st_size != b.st_size)
+    return false;
+#ifdef __APPLE__
+  return same_time(a.st_mtimespec, b.st_mtimespec) &&
+         same_time(a.st_ctimespec, b.st_ctimespec);
+#else
+  return same_time(a.st_mtim, b.st_mtim) && same_time(a.st_ctim, b.st_ctim);
+#endif
 }
 } // namespace
 std::string_view physical_source_sha256() noexcept {
   return ORDER_REPORT_SOURCE_SHA256;
+}
+
+std::string sealed_file_sha256(const std::filesystem::path &path) {
+  namespace fs = std::filesystem;
+  require(path.is_absolute() && path.native().find('\0') == std::string::npos &&
+              fs::canonical(path) == path,
+          "linked history evidence refused");
+  struct stat before{}, opened{}, after{}, named{};
+  require(lstat(path.c_str(), &before) == 0 && S_ISREG(before.st_mode),
+          "history evidence is not a regular file");
+  const File file{open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK)};
+  require(file.descriptor >= 0 && fstat(file.descriptor, &opened) == 0 &&
+              unchanged(before, opened),
+          "history evidence changed before reading");
+  Hash hash;
+  std::array<char, 64 * 1024> buffer{};
+  off_t bytes = 0;
+  for (;;) {
+    const auto count = read(file.descriptor, buffer.data(), buffer.size());
+    if (count < 0 && errno == EINTR)
+      continue;
+    require(count >= 0 && count <= before.st_size - bytes,
+            "history evidence read failed or file grew");
+    if (!count)
+      break;
+    bytes += count;
+    hash.add({buffer.data(), static_cast<std::size_t>(count)});
+  }
+  require(bytes == before.st_size && fstat(file.descriptor, &after) == 0 &&
+              lstat(path.c_str(), &named) == 0 && unchanged(before, after) &&
+              unchanged(before, named) && fs::canonical(path) == path,
+          "history evidence changed while reading");
+  return hash.finish();
 }
 json physical_capture(const json &request, bool diagnostic) {
   namespace fs = std::filesystem;
