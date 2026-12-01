@@ -7,9 +7,11 @@ from pathlib import Path
 import subprocess
 import urllib.request
 
-from identity import assert_private_context
+from evidence_check import digest, preflight, private_context
 
 ROOT = Path(os.environ["INCIDENT_LAB_DIR"]).resolve(strict=True)
+if ROOT != Path.cwd().resolve(strict=True):
+    raise RuntimeError("Incident lab directory differs from the current example")
 CONFIG = json.loads((ROOT / "deploy/lab.json").read_text())
 CLUSTER = CONFIG["cluster"]
 CONTEXT = "kind-" + CLUSTER
@@ -17,6 +19,8 @@ NAMESPACE = CONFIG["namespace"]
 if CLUSTER != CONFIG["system"] + "-incident" or ROOT.name != CONFIG["system"]:
     raise RuntimeError("Unexpected example/cluster identity")
 RESULTS = ROOT / "results"
+if RESULTS.is_symlink() or (RESULTS / "kubeconfig").is_symlink():
+    raise RuntimeError("Expected private unlinked kind state and kubeconfig")
 RESULTS.mkdir(exist_ok=True)
 os.environ["KUBECONFIG"] = str(RESULTS / "kubeconfig")
 for kind in ["CACHE", "CONFIG", "DATA"]:
@@ -84,28 +88,38 @@ def save(path, value):
 
 
 def node(*, require_receipt=True):
+    preflight(ROOT)
     names = run(["kind", "get", "nodes", "--name", CLUSTER]).stdout.split()
     if names != [CLUSTER + "-control-plane"]:
         raise RuntimeError("Expected this lab's single owned kind node")
     row = json.loads(run([*DOCKER, "inspect", names[0]]).stdout)[0]
     if row["Config"]["Labels"].get("io.x-k8s.kind.cluster") != CLUSTER:
         raise RuntimeError("Foreign kind node")
+    receipt_path = RESULTS / "cluster-owner.json"
+    receipt_sha = None
     if require_receipt:
-        receipt = json.loads((RESULTS / "cluster-owner.json").read_text())
+        receipt_sha = digest(receipt_path)
+        receipt = json.loads(receipt_path.read_text())
         if receipt["container_id"] != row["Id"] or receipt["context"] != CONTEXT:
             raise RuntimeError("Kind node differs from creation receipt")
+    config = RESULTS / "kubeconfig"
+    expected = digest(config)
     local = json.loads(run([*KUBECTL, "config", "view", "--output=json"]).stdout)
     ports = (
         row["NetworkSettings"].get("Ports", {}).get("6443/tcp")
         or row["HostConfig"]["PortBindings"]["6443/tcp"]
     )
-    assert_private_context(local, ports, CONTEXT)
+    private_context(ROOT, local, CONTEXT, ports)
+    if digest(config) != expected:
+        raise RuntimeError("Private kubeconfig changed during node admission")
+    if receipt_sha is not None and digest(receipt_path) != receipt_sha:
+        raise RuntimeError("Node creation receipt changed during admission")
     return row
 
 
 def witnesses():
     return {
-        str(path.relative_to(RESULTS)): hashlib.sha256(path.read_bytes()).hexdigest()
+        str(path.relative_to(RESULTS)): digest(path)
         for path in sorted((RESULTS / "cases").rglob("*"))
         if path.is_file()
         and path.name

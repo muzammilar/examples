@@ -6,8 +6,7 @@ import subprocess
 import sys
 import time
 
-from identity import reusable_build
-from evidence_check import preflight
+from evidence_check import check, digest, preflight
 
 from lab import (
     ROOT,
@@ -29,6 +28,7 @@ from lab import (
 
 
 def kind_up():
+    preflight(ROOT)
     competitors = run(
         [
             *DOCKER,
@@ -63,7 +63,14 @@ def kind_up():
     existing = run([*DOCKER, "image", "inspect", CONFIG["workload_image"]], check=False)
     receipt = json.loads(receipt_file.read_text()) if receipt_file.exists() else {}
     image_id = json.loads(existing.stdout)[0]["Id"] if not existing.returncode else None
-    if not reusable_build(receipt, CONFIG["workload_image"], image_id, input_hash):
+    if not check(
+        ROOT,
+        "reuse-build",
+        receipt=receipt,
+        image=CONFIG["workload_image"],
+        image_id=image_id,
+        input_hash=input_hash,
+    ):
         built = run(
             [
                 *DOCKER,
@@ -156,6 +163,8 @@ def kind_up():
                 NODE_IMAGE,
                 "--config",
                 str(ROOT / ".build/kind.json"),
+                "--kubeconfig",
+                str(RESULTS / "kubeconfig"),
                 "--wait",
                 "180s",
             ]
@@ -402,15 +411,41 @@ def remove():
 
 def destroy():
     row = node()
-    receipt = json.loads((RESULTS / "verified-down.json").read_text())
-    from identity import assert_verified_teardown
-
-    assert_verified_teardown(receipt, row["Id"], witnesses())
+    config = RESULTS / "kubeconfig"
+    config_sha = digest(config)
+    path = RESULTS / "verified-down.json"
+    receipt_sha = digest(path)
+    receipt = json.loads(path.read_text())
+    expected = witnesses()
+    check(
+        ROOT,
+        "verified-teardown",
+        receipt=receipt,
+        container_id=row["Id"],
+        context=CONTEXT,
+        witnesses=expected,
+    )
     if kubectl(
         "get", "namespace", NAMESPACE, "--ignore-not-found=true", "--output=json"
     ).stdout.strip():
         raise RuntimeError("Example namespace still exists")
-    run(["kind", "delete", "cluster", "--name", CLUSTER])
+    if (
+        digest(config) != config_sha
+        or digest(path) != receipt_sha
+        or witnesses() != expected
+    ):
+        raise RuntimeError("Verified teardown evidence changed during admission")
+    run(
+        [
+            "kind",
+            "delete",
+            "cluster",
+            "--name",
+            CLUSTER,
+            "--kubeconfig",
+            str(config),
+        ]
+    )
     (RESULTS / "kubeconfig").unlink(missing_ok=True)
     (RESULTS / "cluster-owner.json").rename(
         RESULTS / ("cluster-owner-deleted-" + str(time.time_ns()) + ".json")

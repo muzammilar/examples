@@ -49,9 +49,17 @@ sandbox, so it was not substituted for the existing trusted-tool path. Native
 kubectl uses a certificate-only private config with credential plugins rejected;
 custom wrapper/plugin processes are outside the tested bootstrap contract.
 
-Private context admission now permits only the selected single kind context with
-an embedded CA and embedded client certificate/key. Proxy URLs, external CA/key
-files, TLS overrides and credential plugins are rejected before installation or
-bootstrap API requests. Bootstrap also requires its script checkout, exported
-`INCIDENT_LAB_DIR` and imported lab root to agree before reading configuration.
-The retained SigNoz config matches this shape; that offline check made no API call.
+The native checker validates the private kind context, workload build receipt
+and verified teardown. Python sends the context bindings, loopback endpoint and
+credential presence flags. Certificate and key bytes stay in the private
+kubeconfig. Extra contexts, proxies, external files, TLS overrides and credential
+plugins block admission. Make derives the context and kubeconfig from the physical
+example directory. The direct controller requires the same working directory.
+Kind creation and deletion use that example's explicit kubeconfig path.
+
+Teardown requires the exact container ID, context, a Boolean `verified: true`,
+and the current case witness hashes. Offline replay accepted two retained
+teardown receipts and correctly refused the stale SigNoz witness set. Both
+retained workload build receipts matched and all 70 saved input hashes stayed
+unchanged. Image and container observations were projected from those receipts.
+Synthetic private configurations exercised the context guard without API access.

@@ -19,6 +19,23 @@ const PARTS_SCOPE: &str = "Active native MergeTree parts in selected example tab
 #[derive(Deserialize)]
 #[serde(tag = "mode", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Request {
+    PrivateContext {
+        configuration: Value,
+        context: String,
+        ports: Option<Vec<Value>>,
+    },
+    VerifiedTeardown {
+        receipt: Value,
+        context: String,
+        container_id: String,
+        witnesses: Value,
+    },
+    ReuseBuild {
+        receipt: Value,
+        image: String,
+        image_id: Option<String>,
+        input_hash: String,
+    },
     Backend {
         pods: Vec<Value>,
         cluster: String,
@@ -263,6 +280,30 @@ fn claims(pvc: &Value) -> io::Result<Value> {
 }
 pub fn evaluate(root: &Path, request: Request) -> io::Result<Value> {
     match request {
+        Request::PrivateContext {
+            configuration,
+            context,
+            ports,
+        } => {
+            crate::kind_identity::private_context(root, &configuration, &context, ports.as_deref())
+        }
+        Request::VerifiedTeardown {
+            receipt,
+            context,
+            container_id,
+            witnesses,
+        } => crate::kind_identity::teardown(root, &receipt, &context, &container_id, &witnesses),
+        Request::ReuseBuild {
+            receipt,
+            image,
+            image_id,
+            input_hash,
+        } => Ok(crate::kind_identity::reuse_build(
+            &receipt,
+            &image,
+            image_id.as_deref(),
+            &input_hash,
+        )),
         Request::Backend {
             pods,
             cluster,

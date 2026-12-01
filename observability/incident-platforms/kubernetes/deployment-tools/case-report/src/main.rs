@@ -2,6 +2,7 @@
 mod bootstrap;
 mod bootstrap_command;
 mod evidence;
+mod kind_identity;
 mod phases;
 mod resources;
 mod signoz_bootstrap;

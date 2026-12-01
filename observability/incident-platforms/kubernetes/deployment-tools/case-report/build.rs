@@ -10,6 +10,7 @@ fn main() {
         "src/main.rs",
         "src/resources.rs",
         "src/evidence.rs",
+        "src/kind_identity.rs",
         "src/phases.rs",
         "src/bootstrap.rs",
         "src/bootstrap_command.rs",

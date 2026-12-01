@@ -1,11 +1,12 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 PYTHON ?= python3.13
-CLUSTER_NAME := grafana-incident
-KUBECONFIG := $(CURDIR)/results/kubeconfig
-KUBECTL := kubectl --kubeconfig "$(KUBECONFIG)" --context kind-$(CLUSTER_NAME) -n incident-lab
-HELM := helm --kubeconfig "$(KUBECONFIG)" --kube-context kind-$(CLUSTER_NAME) -n incident-lab
-export INCIDENT_LAB_DIR := $(CURDIR)
+override PROJECT_DIR := $(shell pwd -P)
+override CLUSTER_NAME := grafana-incident
+override KUBECONFIG := $(PROJECT_DIR)/results/kubeconfig
+override KUBECTL := kubectl --kubeconfig "$(KUBECONFIG)" --context kind-$(CLUSTER_NAME) -n incident-lab
+override HELM := helm --kubeconfig "$(KUBECONFIG)" --kube-context kind-$(CLUSTER_NAME) -n incident-lab
+override export INCIDENT_LAB_DIR := $(PROJECT_DIR)
 export KUBECONFIG
 .NOTPARALLEL:
 .PHONY: kind-up up test full failover reconcile test-production down kind-down status preserve-stop

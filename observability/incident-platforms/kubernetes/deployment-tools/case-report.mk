@@ -26,5 +26,5 @@ check-report: guard-report-build
 build-evidence: guard-report-build
 	$(CARGO) build --locked --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)"
 	$(PYTHON) -c 'import sys; from pathlib import Path; sys.path.insert(0, "scripts"); from evidence_check import preflight; preflight(Path.cwd())'
-up down test full failover reconcile: build-evidence
+up down kind-down preserve-stop test full failover reconcile: build-evidence
 check-report: build-evidence

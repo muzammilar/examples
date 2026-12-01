@@ -15,6 +15,7 @@ SOURCES = (
     "src/main.rs",
     "src/resources.rs",
     "src/evidence.rs",
+    "src/kind_identity.rs",
     "src/phases.rs",
     "src/bootstrap.rs",
     "src/bootstrap_command.rs",
@@ -73,6 +74,44 @@ def check(root, mode, **request):
     return json.loads(response.stdout)
 
 
+def private_context(root, configuration, context, ports=None):
+    # Send bindings, endpoint and credential presence. Keep certificate bytes
+    # and unknown option values out of the native request, including on errors.
+    views = {}
+    for group, field, public in (
+        ("contexts", "context", {"cluster", "user"}),
+        ("clusters", "cluster", {"server"}),
+        ("users", "user", set()),
+    ):
+        rows = configuration.get(group) if isinstance(configuration, dict) else None
+        views[group] = None
+        if not isinstance(rows, list):
+            continue
+        projected = []
+        for row in rows:
+            item = row.get(field) if isinstance(row, dict) else None
+            name = row.get("name") if isinstance(row, dict) else None
+            projected.append(
+                {
+                    "name": name if isinstance(name, str) else None,
+                    field: (
+                        {
+                            key: (
+                                value
+                                if key in public and isinstance(value, str)
+                                else isinstance(value, str) and bool(value)
+                            )
+                            for key, value in item.items()
+                        }
+                        if isinstance(item, dict)
+                        else None
+                    ),
+                }
+            )
+        views[group] = projected
+    check(root, "private-context", configuration=views, context=context, ports=ports)
+
+
 def launch_bootstrap(root, system):
     """Run one fixed platform bootstrap after private certificate/owner admission."""
     if system not in {"clickstack", "signoz"} or root.name != system:
@@ -84,7 +123,6 @@ def launch_bootstrap(root, system):
     # Importing lab resolves the owned local Docker endpoint. Do that only after
     # the native build gate, then retain the established node/context guard.
     from lab import ROOT as lab_root, KUBECTL, node, run
-    from identity import assert_private_configuration
 
     if lab_root != root:
         raise RuntimeError("Imported lab differs from the bootstrap checkout")
@@ -95,7 +133,7 @@ def launch_bootstrap(root, system):
     configuration = json.loads(
         run([*KUBECTL, "config", "view", "--raw", "--output=json"]).stdout
     )
-    assert_private_configuration(configuration, "kind-" + system + "-incident")
+    private_context(root, configuration, "kind-" + system + "-incident")
     node()
     if digest(root / "results/kubeconfig") != config_sha:
         raise RuntimeError("Private kubeconfig changed during ownership validation")
