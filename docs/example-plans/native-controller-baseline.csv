@@ -51,7 +51,7 @@ ozone/single-node,4,352,325,Rust,complete,352
 pinot/delivery-status,2,660,614,Rust,partial,189
 pinot/kubernetes-helm,9,2112,1974,Rust,complete,2112
 pinot/single-node,1,270,252,Rust,complete,270
-pipelines/hdfs-spark-doris,16,1828,1692,Python,partial,121
+pipelines/hdfs-spark-doris,16,1828,1692,Python,partial,179
 pipelines/mysql-flink-clickhouse-airflow,13,2430,2233,Python,partial,242
 pipelines/orders-cdc-analytics,14,1732,1604,Python,partial,109
 pipelines/orders-cdc-analytics/projects/clickhouse-control,5,1222,1161,Python,planned,0

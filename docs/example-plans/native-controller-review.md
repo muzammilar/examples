@@ -51,6 +51,10 @@ the original tool output was unavailable.
 | Garage bootstrap ownership | Duplicate IDs could be assigned across layout roles, and a Compose project name alone could select another checkout. The planner requires a complete distinct peer roster. The controller binds running immutable container IDs to the checkout, excludes simultaneous initialization and refuses an invalid marker. |
 | Tempo duplicate spans | Three copies of one span could satisfy the original count and equivalence checks. The new projection requires distinct span IDs. The original four-query routing failure remains preserved. |
 | JuiceFS logical copy identity | Replaced metadata could be attributed to an archive verified against different bytes. The verifier binds the export plan and checks the same opened archive and journal files. A regular tar member with a trailing directory separator also refuses. The original successful archive and earlier failed status remained unchanged. |
+| StarRocks initial placement | Three arbitrary worker names and a foreign Pod ordinal satisfied the earlier readiness gate. The initial check now requires the example's exact worker and Pod roster. Scale-out membership retains its separate rules. |
+| HDFS teardown witnesses | Removing the fixture index or case identity could hide a recorded run from the archive check. Missing fixture metadata now requires a completed archive covering each registered witness, and a nonempty case without an identity blocks teardown. |
+| PostgreSQL CDC report durability | An empty target roster, a missing host or repeated tables could pass the publisher's settings check. The publisher verifies all three hosts and their exact table roster and writes only to the ignored build directory. |
+| HDFS/Spark/Doris topology | Numeric replica counts admitted blocks repeated in fsck and tablet copies on unregistered backends. The native checker reconciles the reported block count with distinct IDs and matches each tablet roster to live backend membership. |
 
 ## Performance bounds and measurement
 
