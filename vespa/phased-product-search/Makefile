@@ -87,3 +87,20 @@ down:
 	$(CONTROL) down
 docker-down:
 	$(CONTROL) docker-down
+
+# Host traffic summaries use the same source-bound checker for success/failure.
+CMAKE ?= cmake
+.PHONY: guard-traffic-evidence build-traffic-evidence check-traffic-evidence
+up test failover controller-crash replica-crash disk-failure rebuilt-crash cold-reopen crash-reopen report check-controls: build-traffic-evidence
+guard-traffic-evidence:
+	@test ! -L scripts && test ! -L traffic-evidence && test ! -L .build && test ! -L .build/traffic-evidence || { echo 'Refuse linked traffic evidence ancestry' >&2; exit 1; }
+	@for source in scripts/metrics.py scripts/traffic_evidence.py scripts/control.py; do test -f "$$source" && test ! -L "$$source" || exit 1; done
+	@for directory in traffic-evidence .build/traffic-evidence; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || exit 1; \
+	done
+build-traffic-evidence: guard-traffic-evidence
+	$(CMAKE) -S traffic-evidence -B .build/traffic-evidence -DCMAKE_BUILD_TYPE=Release
+	$(CMAKE) --build .build/traffic-evidence --parallel 1
+check-traffic-evidence: build-traffic-evidence
+	python3 -m unittest test_traffic_evidence
+check-controls: check-traffic-evidence

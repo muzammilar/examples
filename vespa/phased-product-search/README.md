@@ -775,3 +775,44 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+## Offline native traffic summaries
+
+The host `traffic-evidence/` C++20 reducer computes phase rates, request-level
+latencies/outcomes, retry diagnostics and successful-completion gaps from the
+preserved writer, reader and phase journals. `scripts/metrics.py` keeps the guest
+cgroup functions and delegates only host summaries. Scientific corpus, ANN,
+metadata/vector correctness and native resource collection remain separate.
+
+Normal case/report commands build the helper first; direct controllers refuse
+missing or stale tooling before starting a case. Run `make check-controls` or
+`make check-traffic-evidence` offline in the repository's pinned compiler shell.
+Host requirements are Python 3.11+, CMake 3.25+, C++20 and nlohmann JSON 3.12+.
+The standalone `.build/traffic-evidence/vespa-traffic-evidence DIRECTORY` accepts a
+physical, unlinked journal directory and emits JSON without publishing files.
+Its compiled CMake/source digest and binary hash are checked across each call.
+No host executable is copied into a guest image.
+
+Accounting keeps the first outcome's request latency/time and the union of its
+outcomes; request IDs fall back to `(version, server)`. Diagnostic search hits
+have counts without invented latency. A failed unfinished phase ends immediately
+after its last durable observation, using `nextafter`; ACK gaps stop at the first
+reconciliation marker. Repeated phase names retain the final interval's result.
+The reducer captures each file's initial byte prefix, so later actor appends
+belong to a later report. An incomplete final frame refuses that summary;
+`failed_report` keeps the original error and records the reporting failure.
+
+Input is streamed with a 64 MiB per-frame bound and no whole-journal size cap;
+compact event observations and request/latency samples still use memory
+proportional to the history. Integer accounting fits signed 64 bits. Nonfinite
+measurements, overflow, nonpositive phase durations, linked files and malformed frames
+fail before output. These limits do not qualify unbounded histories or arbitrary
+concurrent in-place journal edits.
+
+Offline replay matched exact numeric types and float values for six retained
+single/cluster/sharded cohorts, including all three original failed attempts.
+The complete cluster aggregate and failed-report publications matched the old
+controller while preserving every original failure status. All 62 selected raw
+hashes remained unchanged. The older partial-search reporting failure remains
+failed even though the current reducer can summarize its raw journal. No Docker,
+live Vespa operation, new workload run or benchmark was performed for this port.

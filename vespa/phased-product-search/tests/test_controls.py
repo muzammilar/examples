@@ -350,7 +350,7 @@ class NativeGateTests(unittest.TestCase):
 
     def test_diagnostic_hits_have_counts_without_invented_latency(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             events = [
                 {"stage": "partial_search_hit", "time": 2},
                 {"stage": "stale_search_hit", "time": 3},

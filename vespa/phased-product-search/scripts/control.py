@@ -1200,6 +1200,12 @@ def destroy():
 
 def main():
     action = sys.argv[1]
+    if action in {
+        "up", "test", "crash", "disk", "rebuilt-crash", "cold-reopen", "crash-reopen"
+    }:
+        from traffic_evidence import checker
+
+        checker()
     if action == "docker-up":
         from corpus import main as corpus
         from prepare_build import prepare
