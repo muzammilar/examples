@@ -149,7 +149,7 @@ OBSERVER_INPUTS = (
 )
 
 
-def _native_evidence(operation, **fields):
+def _native_evidence(operation, *, timeout=30, **fields):
     app = Path(__file__).absolute().parent
     binary = (
         Path("/opt/lab/bin/zfs-observe")
@@ -200,7 +200,7 @@ def _native_evidence(operation, **fields):
         input=json.dumps({"operation": operation, **fields}),
         env={},
         text=True,
-        timeout=30,
+        timeout=timeout,
     )
     if identity() != before:
         raise RuntimeError("Observer changed during evidence admission")
@@ -267,6 +267,10 @@ def stream_complete(completed, size, expected_snapshots=()):
 
 def archive_pool(node, results, ssh_args, ssh):
     """Export a native recursive snapshot before replacing an existing lab pool."""
+    results = Path(results).absolute()
+    archives = results / "pool-archives"
+    if any(path.is_symlink() for path in (archives, *archives.parents)):
+        raise RuntimeError("Refuse linked pool archive results")
     # A previously exported owned pool is imported without mounting its datasets.
     ssh(
         node,
@@ -286,8 +290,14 @@ def archive_pool(node, results, ssh_args, ssh):
         raise RuntimeError(
             "need at least 4 GiB free before native pool archival; existing storage preserved"
         )
-    root = results / "pool-archives" / uuid.uuid4().hex
+    root = archives / uuid.uuid4().hex
     root.mkdir(parents=True)
+
+    def save_archive(name, value):
+        if root.resolve() != root:
+            raise RuntimeError("pool archive ancestry changed; preserve existing pool")
+        save(root / name, value)
+
     snapshot = "evidence_" + root.name
     ssh(node, "zfs snapshot -r zfslab@" + snapshot)
     expected = [
@@ -307,8 +317,8 @@ def archive_pool(node, results, ssh_args, ssh):
             value.st_dev,
             value.st_ino,
             value.st_size,
-            value.st_mtime_ns,
-            value.st_ctime_ns,
+            *divmod(value.st_mtime_ns, 10**9),
+            *divmod(value.st_ctime_ns, 10**9),
         )
 
     stream_path = root / "pool.zfs"
@@ -324,8 +334,8 @@ def archive_pool(node, results, ssh_args, ssh):
         os.fsync(output.fileno())
         written_identity = identity(os.fstat(output.fileno()))
     if completed.returncode or completed.stderr:
-        save(
-            root / "failure.json",
+        save_archive(
+            "failure.json",
             {"stage": "send", "error": completed.stderr.decode(errors="replace")},
         )
         raise RuntimeError("pool archive failed; existing pool must remain intact")
@@ -339,6 +349,7 @@ def archive_pool(node, results, ssh_args, ssh):
                 if (
                     identity(os.fstat(stream.fileno())) != written_identity
                     or identity(stream_path.lstat()) != written_identity
+                    or stream_path.resolve() != stream_path
                 ):
                     raise RuntimeError("pool archive identity changed")
 
@@ -352,14 +363,21 @@ def archive_pool(node, results, ssh_args, ssh):
                 check=False,
             )
             unchanged()
-            admitted = stream_complete(checked, written_identity[2], expected)
-            if admitted:
-                stream.seek(0)
-                digest = hashlib.file_digest(stream, "sha256").hexdigest()
-                unchanged()
+            proof = _native_evidence(
+                "archive-proof",
+                timeout=600,
+                path=str(stream_path),
+                identity=written_identity,
+                node=node,
+                exit_code=checked.returncode,
+                stderr_present=bool(checked.stderr),
+                stdout=checked.stdout.decode(errors="replace"),
+                expected_snapshots=expected,
+            )
+            unchanged()
     except Exception as error:
-        save(
-            root / "failure.json",
+        save_archive(
+            "failure.json",
             {
                 "stage": "native-stream-admission",
                 "error": repr(error),
@@ -373,9 +391,9 @@ def archive_pool(node, results, ssh_args, ssh):
         raise RuntimeError(
             "pool archive admission failed; preserve existing pool"
         ) from error
-    if not admitted:
-        save(
-            root / "failure.json",
+    if proof is None:
+        save_archive(
+            "failure.json",
             {
                 "stage": "native-stream-check",
                 "error": checked.stderr.decode(errors="replace"),
@@ -385,16 +403,5 @@ def archive_pool(node, results, ssh_args, ssh):
             },
         )
         raise RuntimeError("pool archive did not pass native checksum verification")
-    proof = {
-        "node": node,
-        "snapshot": "zfslab@" + snapshot,
-        "dataset_snapshots": expected,
-        "archive": str(stream_path),
-        "bytes": written_identity[2],
-        "sha256": digest,
-        "native_stream_check_exit_code": checked.returncode,
-        "native_stream_summary": checked.stdout.decode(errors="replace"),
-        "scope": "Native recursive send stream preserved outside both guests before reset; no restore qualification claimed.",
-    }
-    save(root / "verified.json", proof)
+    save_archive("verified.json", proof)
     return proof

@@ -47,7 +47,9 @@ fn peak_rss_bytes() -> io::Result<u64> {
         .ok_or_else(|| io::Error::other("invalid peak RSS"))
 }
 
-fn identity(meta: &Metadata) -> (u64, u64, u64, i64, i64, i64, i64) {
+type FileIdentity = (u64, u64, u64, i64, i64, i64, i64);
+
+fn identity(meta: &Metadata) -> FileIdentity {
     (
         meta.dev(),
         meta.ino(),
@@ -67,6 +69,10 @@ struct Body {
 }
 
 fn inspect_file(path: &Path) -> io::Result<Body> {
+    inspect_stamped_file(path, None)
+}
+
+fn inspect_stamped_file(path: &Path, expected: Option<FileIdentity>) -> io::Result<Body> {
     let mut file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -74,6 +80,9 @@ fn inspect_file(path: &Path) -> io::Result<Body> {
     let before = file.metadata()?;
     if !before.is_file() {
         return Err(io::Error::other("expected a regular file"));
+    }
+    if expected.is_some_and(|stamp| stamp != identity(&before)) {
+        return Err(io::Error::other("pool archive identity changed"));
     }
     let mut digest = Sha256::new();
     let bytes = io::copy(&mut file, &mut digest)?;

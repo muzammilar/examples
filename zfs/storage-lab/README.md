@@ -502,11 +502,13 @@ stderr, checksum diagnostics, exact byte count, BEGIN/header inventory, ordinary
 and compound END counts, and every expected dataset snapshot. Contradictory
 repeated totals are refused. This parses the native checker's output; it does not
 replace its CRC implementation or establish a new restore qualification. Failed
-admission, including an unavailable/stale checker, leaves the source pool intact
-and retains a failure receipt beside the unverified stream. Native verification
-and SHA256 read the same descriptor; device/inode, size, modification/change
-times and the current pathname must remain bound to the file written by send.
-Same-size replacement or in-place mutation is refused before publication.
+admission, including an unavailable/stale checker, leaves the source pool intact.
+It retains a failure receipt when the archive directory still has its original
+path. The controller checks
+the send file identity around `zstream dump`. Rust then checks that identity on
+its own no-follow descriptor while streaming SHA-256 and building the receipt.
+The device, inode, size, modification and change times must match the file
+written by send. Same-size replacement and in-place mutation refuse publication.
 
 Rust also groups final reader observations by phase and counts successes,
 failures and mismatches. Only phase/result/duration fields cross that interface,
@@ -535,9 +537,16 @@ All timing values and counts match the frozen Python reducer exactly. Controls
 include zero-exit corruption, missing snapshots, duplicate totals, malformed
 integer durations, stale/linked executables, unwritable output and a synthetic
 rich history above 8 MiB with exact full counts and percentiles. `make
-check-observer` runs three Rust controls, five process controls, 25 app controls
+check-observer` runs three Rust controls, five process controls, 26 app controls
 and eight host lifecycle/image controls;
 `make check-report` checks historical/current source roster selection. The saved
 five-run report and 2,556,621,936 archive bytes also replayed in place without
 copies; the tracked report is unchanged. No new Docker/QEMU/guest/fault or
 performance run was performed for this extension.
+
+The Rust receipt publisher reproduced nine original archive receipts and
+hashed **5,718,762,272 bytes** in place. Only the paths were mapped from the
+guest mount to the retained local files for replay. The older failed archive
+still has its original failure receipt. Its native output and exit status
+were unavailable for replay. The current controls reject a linked archive
+directory before contacting a guest and a parent replaced during archive hashing.

@@ -1,10 +1,13 @@
-//! Pure admission for finalized zstream output and reader phase observations.
+//! Admission for native send streams and reader phase observations.
+use crate::{FileIdentity, inspect_stamped_file};
 use regex_lite::Regex;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    fs,
     io::{self, Read, Write},
+    path::PathBuf,
 };
 
 const LIMIT: u64 = 8 * 1024 * 1024;
@@ -19,9 +22,88 @@ enum Request {
         size: u64,
         expected_snapshots: Vec<String>,
     },
+    ArchiveProof(ArchiveProof),
     ReadSummary {
         records: Vec<Value>,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArchiveProof {
+    path: PathBuf,
+    identity: FileIdentity,
+    node: String,
+    exit_code: i64,
+    stderr_present: bool,
+    stdout: String,
+    expected_snapshots: Vec<String>,
+}
+
+fn archive_proof(request: ArchiveProof) -> io::Result<Value> {
+    let root = request
+        .path
+        .parent()
+        .and_then(|path| path.file_name())
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| invalid("missing pool archive identity"))?;
+    if !matches!(request.node.as_str(), "source" | "target")
+        || request
+            .path
+            .file_name()
+            .is_none_or(|name| name != "pool.zfs")
+        || request
+            .path
+            .parent()
+            .and_then(|path| path.parent())
+            .and_then(|path| path.file_name())
+            .is_none_or(|name| name != "pool-archives")
+        || root.len() != 32
+        || !root
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(invalid("invalid pool archive identity"));
+    }
+    let suffix = format!("@evidence_{root}");
+    let snapshot = format!("zfslab{suffix}");
+    let expected: BTreeSet<_> = request.expected_snapshots.iter().collect();
+    if !expected.contains(&snapshot)
+        || expected.len() != request.expected_snapshots.len()
+        || !expected.iter().all(|name| {
+            name.strip_suffix(&suffix)
+                .is_some_and(|dataset| dataset == "zfslab" || dataset.starts_with("zfslab/"))
+        })
+    {
+        return Err(invalid("invalid recursive snapshot inventory"));
+    }
+    if !stream_complete(
+        request.exit_code,
+        request.stderr_present,
+        &request.stdout,
+        request.identity.2,
+        &request.expected_snapshots,
+    ) {
+        return Ok(Value::Null);
+    }
+    if fs::canonicalize(&request.path)? != request.path {
+        return Err(invalid("pool archive must have real ancestry"));
+    }
+    let body = inspect_stamped_file(&request.path, Some(request.identity))?;
+    if fs::canonicalize(&request.path)? != request.path {
+        return Err(invalid("pool archive ancestry changed during hashing"));
+    }
+    Ok(json!({
+        "node": request.node,
+        "snapshot": snapshot,
+        "dataset_snapshots": request.expected_snapshots,
+        "archive": request.path,
+        "bytes": body.bytes,
+        "sha256": body.sha256,
+        "native_stream_check_exit_code": request.exit_code,
+        "native_stream_summary": request.stdout,
+        "scope": "Native recursive send stream preserved outside both guests before reset; no restore qualification claimed.",
+    }))
 }
 
 fn invalid(message: &str) -> io::Error {
@@ -143,6 +225,7 @@ pub fn run(mut input: impl Read, output: &mut impl Write) -> io::Result<()> {
             size,
             &expected_snapshots
         )),
+        Request::ArchiveProof(request) => archive_proof(request)?,
         Request::ReadSummary { records } => read_summary(&records)?,
     };
     serde_json::to_writer(&mut *output, &result).map_err(io::Error::other)?;

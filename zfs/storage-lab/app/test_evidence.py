@@ -79,11 +79,25 @@ class EvidenceTests(unittest.TestCase):
             ):
                 with self.assertRaisesRegex(RuntimeError, "archive failed"):
                     evidence.archive_pool(
-                        "source", Path(directory), lambda *args: [], ssh
+                        "source", Path(directory).resolve(), lambda *args: [], ssh
                     )
             self.assertEqual(
                 len(list(Path(directory).glob("pool-archives/*/failure.json"))), 1
             )
+
+    def test_linked_archive_root_refuses_before_contacting_the_guest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            outside = root / "outside"
+            outside.mkdir()
+            (root / "pool-archives").symlink_to(outside, target_is_directory=True)
+
+            def guest(*_):
+                self.fail("an unowned archive path must not contact the guest")
+
+            with self.assertRaisesRegex(RuntimeError, "Refuse linked pool archive"):
+                evidence.archive_pool("source", root, guest, guest)
+            self.assertEqual(list(outside.iterdir()), [])
 
     def test_recursive_package_requires_its_extra_conclusion_end(self):
         output = b"hdrtype = 2\nhdrtype = 1\nhdrtype = 1\nTotal DRR_BEGIN records = 3\nTotal DRR_END records = 4\nTotal stream length = 1024\n"
@@ -295,7 +309,7 @@ class NativeEvidenceTests(unittest.TestCase):
 
     def test_archive_calls_real_native_admission_and_preserves_bad_stream(self):
         run = subprocess.run
-        for bad in (0, 1, 2, 3, 4):
+        for bad in (0, 1, 2, 3, 4, 5):
             with tempfile.TemporaryDirectory() as temporary:
                 snapshot = []
 
@@ -315,16 +329,21 @@ class NativeEvidenceTests(unittest.TestCase):
                         kwargs["stdout"].write(b"x" * 1024)
                         return subprocess.CompletedProcess(args, 0, None, b"")
                     self.assertEqual(kwargs["stdin"].read(), b"x" * 1024)
-                    if bad in (3, 4):
+                    if bad in (3, 4, 5):
                         source = next(Path(temporary).glob("pool-archives/*/pool.zfs"))
                         if bad == 3:
                             replacement = source.with_suffix(".replacement")
                             replacement.write_bytes(b"y" * 1024)
                             replacement.replace(source)
-                        else:
+                        elif bad == 4:
                             with source.open("r+b") as changed:
                                 changed.write(b"y" * 1024)
                                 changed.flush()
+                        else:
+                            archives = source.parent.parent
+                            moved = archives.with_name("moved-archives")
+                            archives.rename(moved)
+                            archives.symlink_to(moved, target_is_directory=True)
                     text = f"hdrtype = 1\ntoname = zfslab@{snapshot[0]}\nTotal DRR_BEGIN records = 1\nTotal DRR_END records = 1\nTotal stream length = 1024\n"
                     if bad == 1:
                         text += "Incorrect checksum\n"
@@ -340,10 +359,10 @@ class NativeEvidenceTests(unittest.TestCase):
                     (
                         patch.object(
                             evidence,
-                            "stream_complete",
+                            "_native_evidence",
                             side_effect=RuntimeError("stale native gate"),
                         )
-                        if bad in (2, 3, 4)
+                        if bad in (2, 3, 4, 5)
                         else nullcontext()
                     ),
                 ):
@@ -352,13 +371,13 @@ class NativeEvidenceTests(unittest.TestCase):
                             RuntimeError,
                             (
                                 "preserve existing pool"
-                                if bad in (2, 3, 4)
+                                if bad in (2, 3, 4, 5)
                                 else "checksum verification"
                             ),
                         ):
                             evidence.archive_pool(
                                 "source",
-                                Path(temporary),
+                                Path(temporary).resolve(),
                                 lambda node, command: ["fake-ssh", command],
                                 ssh,
                             )
@@ -368,12 +387,15 @@ class NativeEvidenceTests(unittest.TestCase):
                                     Path(temporary).glob("pool-archives/*/failure.json")
                                 )
                             ),
-                            1,
+                            0 if bad == 5 else 1,
                         )
                         self.assertFalse(
                             list(Path(temporary).glob("pool-archives/*/verified.json"))
                         )
-                        if bad in (3, 4):
+                        if bad == 5:
+                            stream, = Path(temporary).glob("moved-archives/*/pool.zfs")
+                            self.assertEqual(stream.read_bytes(), b"x" * 1024)
+                        elif bad in (3, 4):
                             failure = json.loads(
                                 next(
                                     Path(temporary).glob("pool-archives/*/failure.json")
@@ -386,7 +408,7 @@ class NativeEvidenceTests(unittest.TestCase):
                     else:
                         proof = evidence.archive_pool(
                             "source",
-                            Path(temporary),
+                            Path(temporary).resolve(),
                             lambda node, command: ["fake-ssh", command],
                             ssh,
                         )
