@@ -65,8 +65,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **34,319 original Python lines**, with **18,100 to
-Rust** and **16,219 to C++**. The ledger keeps the provisional owner allocation.
+Validated removed source totals **34,412 original Python lines**, with **18,116 to
+Rust** and **16,296 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
 The Neon and Typesense evidence migrations count toward the Rust total.
@@ -286,6 +286,9 @@ only after the relevant original Python files can be removed.
 | SigNoz Compose bootstrap | Rust | 3,637 | Native orchestration replaced 225 original lines. Four archived attempts reproduced 86 stage artifacts and preserved all 87 raw files. The collector DNS/readiness timeout remains failed. Offline CLI controls covered both ingress profiles. Fresh Compose bootstrap remains unrun. |
 | Rayforce and DuckDB persisted body verification | C++ | 3,663 | The shared streaming verifier replaced 47 original lines. Six archived proofs matched across 12,000,000 seed records and 14,096 ACKs. All 13 saved inputs and 11 tracked publications remained unchanged. Fresh workflows record the verifier source and executable hashes. |
 | Kafka Connect persistent allocation | C++ | 2,867 | The native mount parser replaced nine original computation lines. All 55 saved snapshots matched across 495 role observations, including four stopped roles. Expected command and Docker response envelopes were projected. Runtime storage collection remains unrun. |
+| ZFS fio report admission | Rust | 2,581 | Native report checks replaced six original computation lines. All 16 saved results passed, including six benchmark cells. Seventeen input hashes stayed unchanged. The former benchmark entry published empty job results under an offline control. The native gate refuses them. |
+| ZFS replication byte transfer | Rust | 2,581 | The stream copier replaced ten original lines. Offline subprocess controls verified exact full and interrupted copies, short input, nonzero exit, launch failure and timeout cleanup. Three archived reports and all nine stream phases retained their original values. Fresh ZFS replication remains unrun. |
+| Doris operator report curation | C++ | 1,185 | Native report assembly replaced 77 original lines. Twelve body-verification Jobs, two recoveries, five resource histories and 36 actor windows matched the original report. All 134 archived hashes stayed unchanged. The replay fixed the report generation timestamp to the saved value. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,

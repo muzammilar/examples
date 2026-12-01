@@ -8,7 +8,7 @@ clickhouse/iceberg,4,1543,1410,Python,planned,0
 clickhouse/s3-tiered-storage,4,702,645,Python,planned,0
 datasets/esci,7,1372,1262,Python,planned,0
 doris/docker-compose-cluster,4,340,307,Python,partial,80
-doris/kubernetes-operator,12,1185,1106,Python,partial,172
+doris/kubernetes-operator,12,1185,1106,Python,partial,249
 doris/single-node,1,63,59,Python,planned,0
 duckdb/zfs-recovery,13,4260,4006,C++,partial,442
 flink/docker-compose-cluster,4,212,193,Python,planned,0
@@ -89,4 +89,4 @@ starrocks/single-node,4,344,331,Python,partial,105
 tools,1,121,118,Python,planned,0
 typesense/product-search,13,2996,2759,Python,partial,452
 vespa/phased-product-search,13,3163,2955,Python,partial,147
-zfs/storage-lab,13,2581,2374,Rust,partial,807
+zfs/storage-lab,13,2581,2374,Rust,partial,823
