@@ -1,6 +1,10 @@
 """Negative recovery gates; live tests exercise real kernels and storage."""
 
 import unittest
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 from unittest.mock import patch
 
 import lab
@@ -74,6 +78,83 @@ class FioCompletionTests(unittest.TestCase):
         job["write"]["io_bytes"] = 128
         report = {"jobs": [job]}
         self.assertIs(lab.fio_evidence(report, "mixed"), report)
+
+
+class ReplicationTransferTests(unittest.TestCase):
+    def setUp(self):
+        directory = self.enterContext(tempfile.TemporaryDirectory())
+        self.source = Path(directory) / "send.zfs"
+        self.destination = Path(directory) / "received.zfs"
+        self.payload = bytes(range(256)) * 513
+        self.source.write_bytes(self.payload)
+        self.sender = [
+            sys.executable,
+            "-c",
+            "import sys; from pathlib import Path; "
+            "sys.stdout.buffer.write(Path(sys.argv[1]).read_bytes())",
+            str(self.source),
+        ]
+
+    def receiver(self, exit_code=0):
+        return [
+            sys.executable,
+            "-c",
+            "import sys; from pathlib import Path; "
+            "Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read()); "
+            "sys.exit(int(sys.argv[2]))",
+            str(self.destination),
+            str(exit_code),
+        ]
+
+    def test_full_and_interrupted_transfer_copy_exact_bytes(self):
+        for limit, code in ((None, 0), (65536, 1)):
+            with self.subTest(limit=limit), patch.object(
+                lab, "ssh_args", side_effect=[self.sender, self.receiver(code)]
+            ):
+                result = lab.replicate("source", "target", "x", interrupt_bytes=limit)
+                expected = self.payload[:limit]
+                self.assertEqual(result["bytes"], len(expected))
+                self.assertIs(result["interrupted"], limit is not None)
+                self.assertEqual(self.destination.read_bytes(), expected)
+
+    def test_short_stream_and_failed_receive_cannot_succeed(self):
+        for limit, code, error in (
+            (len(self.payload) + 1, 0, "expected byte boundary"),
+            (None, 7, "replication 0/7"),
+        ):
+            with (
+                self.subTest(limit=limit),
+                patch.object(lab, "ssh_args", side_effect=[self.sender, self.receiver(code)]),
+                self.assertRaisesRegex(RuntimeError, error),
+            ):
+                lab.replicate("source", "target", "x", interrupt_bytes=limit)
+
+    def test_transfer_timeout_and_receiver_launch_failure_reap_children(self):
+        sleeper = [sys.executable, "-c", "import time; time.sleep(60)"]
+        missing = [str(self.source.with_name("missing-receiver"))]
+        real_popen = subprocess.Popen
+
+        for receiver, error in (
+            (self.receiver(), subprocess.TimeoutExpired),
+            (missing, FileNotFoundError),
+        ):
+            children = []
+
+            def remember(*args, **kwargs):
+                process = real_popen(*args, **kwargs)
+                children.append(process)
+                return process
+
+            with (
+                self.subTest(error=error),
+                patch.object(lab, "ssh_args", side_effect=[sleeper, receiver]),
+                patch.object(lab, "REPLICATION_TRANSFER_TIMEOUT", 0.2),
+                patch.object(lab.subprocess, "Popen", side_effect=remember),
+                self.assertRaises(error),
+            ):
+                lab.replicate("source", "target", "x")
+            self.assertTrue(children)
+            self.assertTrue(all(child.returncode is not None for child in children))
 
 
 class PromotionGateTests(unittest.TestCase):

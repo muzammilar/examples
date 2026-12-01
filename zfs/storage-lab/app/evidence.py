@@ -149,7 +149,7 @@ OBSERVER_INPUTS = (
 )
 
 
-def _native_evidence(operation, *, timeout=30, **fields):
+def observer_identity():
     app = Path(__file__).absolute().parent
     binary = (
         Path("/opt/lab/bin/zfs-observe")
@@ -178,31 +178,35 @@ def _native_evidence(operation, *, timeout=30, **fields):
             raise RuntimeError("Observer source/binary changed while hashing")
         return value
 
-    def identity():
-        material = "".join(
-            digest(app / "zfs-observe" / name) for name in OBSERVER_INPUTS
-        )
-        return hashlib.sha256(material.encode()).hexdigest(), digest(binary)
+    material = "".join(digest(app / "zfs-observe" / name) for name in OBSERVER_INPUTS)
+    return binary, hashlib.sha256(material.encode()).hexdigest(), digest(binary)
 
+
+def require_observer():
     try:
-        before = identity()
+        before = observer_identity()
     except FileNotFoundError as error:
         raise RuntimeError(
             "Build the local observer with make build-observer"
         ) from error
     compiled = subprocess.check_output(
-        [binary, "--source-sha256"], env={}, text=True, timeout=15
+        [before[0], "--source-sha256"], env={}, text=True, timeout=15
     ).strip()
-    if compiled != before[0] or identity() != before:
+    if compiled != before[1] or observer_identity() != before:
         raise RuntimeError("Observer is stale; rebuild it before evidence admission")
+    return before
+
+
+def _native_evidence(operation, *, timeout=30, **fields):
+    before = require_observer()
     output = subprocess.check_output(
-        [binary, "evidence"],
+        [before[0], "evidence"],
         input=json.dumps({"operation": operation, **fields}),
         env={},
         text=True,
         timeout=timeout,
     )
-    if identity() != before:
+    if observer_identity() != before:
         raise RuntimeError("Observer changed during evidence admission")
     return json.loads(output)
 

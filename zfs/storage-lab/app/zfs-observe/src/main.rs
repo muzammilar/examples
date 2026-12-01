@@ -221,6 +221,25 @@ fn run() -> io::Result<()> {
             journal.flush()
         }
         [mode] if mode == "evidence" => evidence::run(io::stdin().lock(), &mut journal),
+        [mode, limit] if mode == "copy-stream" => {
+            let limit = limit
+                .to_str()
+                .and_then(|text| text.parse::<u64>().ok())
+                .ok_or_else(|| io::Error::other("invalid stream byte limit"))?;
+            let mut input = io::stdin().lock();
+            let bytes = if limit == 0 {
+                io::copy(&mut input, &mut journal)?
+            } else {
+                io::copy(&mut std::io::Read::take(input, limit), &mut journal)?
+            };
+            journal.flush()?;
+            if bytes == 0 || (limit != 0 && bytes != limit) {
+                return Err(io::Error::other(
+                    "stream ended before the expected byte boundary",
+                ));
+            }
+            emit(&mut io::stderr().lock(), &json!({"bytes": bytes}))
+        }
         [mode, file, expected, control] if mode == "read" => read_loop(
             Path::new(file),
             &expected_file(expected)?,
@@ -229,7 +248,7 @@ fn run() -> io::Result<()> {
         ),
         [mode, program, rest @ ..] if mode == "action" => action(program, rest, &mut journal),
         _ => Err(io::Error::other(
-            "usage: zfs-observe read FILE EXPECTED_JSON CONTROL | action COMMAND [ARGS] | evidence | --source-sha256",
+            "usage: zfs-observe read FILE EXPECTED_JSON CONTROL | action COMMAND [ARGS] | evidence | copy-stream LIMIT_BYTES | --source-sha256",
         )),
     }
 }

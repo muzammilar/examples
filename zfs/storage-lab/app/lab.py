@@ -14,6 +14,7 @@ import time
 
 RESULTS = Path("/results")
 NODES = ("source", "target")
+REPLICATION_TRANSFER_TIMEOUT = 1800
 SSH = [
     "ssh",
     "-i",
@@ -68,51 +69,78 @@ def save(name, value):
 
 
 def replicate(
-    source, dest, name, previous=None, resume_token=None, interrupt_bytes=None
+    source,
+    dest,
+    name,
+    previous=None,
+    resume_token=None,
+    interrupt_bytes=None,
+    *,
+    observer=None,
 ):
-    send = "zfs send " + (
-        "-t " + shlex.quote(resume_token)
-        if resume_token
-        else (("-i zfslab/data@" + previous + " ") if previous else "")
-        + "zfslab/data@"
-        + name
-    )
+    observer = observer if observer is not None else evidence.require_observer()
+    if evidence.observer_identity() != observer:
+        raise RuntimeError("Observer changed before stream transfer")
+    if resume_token:
+        send = shlex.join(["zfs", "send", "-t", resume_token])
+    else:
+        options = ["-i", "zfslab/data@" + previous] if previous else []
+        send = shlex.join(["zfs", "send", *options, "zfslab/data@" + name])
     receive = "zfs receive -s -u -o readonly=on zfslab/data"
     start = time.monotonic()
-    total = 0
     with tempfile.TemporaryFile() as se, tempfile.TemporaryFile() as re:
         producer = subprocess.Popen(
             ssh_args(source, send), stdout=subprocess.PIPE, stderr=se
         )
-        consumer = subprocess.Popen(
-            ssh_args(dest, receive),
-            stdin=subprocess.PIPE,
-            stdout=subprocess.DEVNULL,
-            stderr=re,
-        )
+        consumer = None
         try:
-            while True:
-                b = producer.stdout.read(65536)
-                if not b:
-                    break
-                consumer.stdin.write(b)
-                consumer.stdin.flush()
-                total += len(b)
-                if interrupt_bytes and total >= interrupt_bytes:
-                    break
-        finally:
-            if interrupt_bytes:
-                producer.terminate()
+            consumer = subprocess.Popen(
+                ssh_args(dest, receive),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=re,
+            )
+            copied = subprocess.run(
+                [observer[0], "copy-stream", str(interrupt_bytes or 0)],
+                stdin=producer.stdout,
+                stdout=consumer.stdin,
+                stderr=subprocess.PIPE,
+                env={},
+                timeout=REPLICATION_TRANSFER_TIMEOUT,
+            )
             producer.stdout.close()
             consumer.stdin.close()
-        a = producer.wait(timeout=60)
-        b = consumer.wait(timeout=60)
-        if not interrupt_bytes and (a or b):
-            se.seek(0)
-            re.seek(0)
-            raise RuntimeError(
-                f"replication {a}/{b}: {se.read()[-1500:]} {re.read()[-1500:]}"
-            )
+            if copied.returncode:
+                raise RuntimeError(copied.stderr.decode(errors="replace").strip())
+            total = json.loads(copied.stderr)["bytes"]
+            if (
+                type(total) is not int
+                or total <= 0
+                or (interrupt_bytes and total != interrupt_bytes)
+            ):
+                raise RuntimeError("Invalid native stream transfer receipt")
+            if interrupt_bytes:
+                producer.terminate()
+            a = producer.wait(timeout=60)
+            b = consumer.wait(timeout=60)
+            if not interrupt_bytes and (a or b):
+                for stream in (se, re):
+                    stream.seek(max(0, stream.seek(0, os.SEEK_END) - 1500))
+                raise RuntimeError(
+                    f"replication {a}/{b}: {se.read(1500)} {re.read(1500)}"
+                )
+            if evidence.observer_identity() != observer:
+                raise RuntimeError("Observer changed during stream transfer")
+        finally:
+            producer.stdout.close()
+            if consumer is not None:
+                consumer.stdin.close()
+            children = [p for p in (producer, consumer) if p is not None]
+            for child in children:
+                if child.poll() is None:
+                    child.kill()
+            for child in children:
+                child.wait(timeout=60)
     return {
         "bytes": total,
         "seconds": time.monotonic() - start,
@@ -507,6 +535,7 @@ def fault_test(layout):
 
 
 def replication_test():
+    observer = evidence.require_observer()
     mib = setting("DATA_MIB", 512, 256, 2048)
     for node in NODES:
         reset(node, "mirror")
@@ -514,17 +543,17 @@ def replication_test():
     fio_file("source", "/srv/zfslab/data/payload.bin", mib)
     baseline = file_info("source", "/srv/zfslab/data/payload.bin")
     ssh("source", "zfs snapshot zfslab/data@baseline")
-    full = replicate("source", "target", "baseline")
+    full = replicate("source", "target", "baseline", observer=observer)
     fio_file("source", "/srv/zfslab/data/delta.bin", 64)
     delta = file_info("source", "/srv/zfslab/data/delta.bin")
     ssh("source", "zfs snapshot zfslab/data@next")
     interrupted = replicate(
-        "source", "target", "next", "baseline", interrupt_bytes=65536
+        "source", "target", "next", "baseline", interrupt_bytes=65536, observer=observer
     )
     token = ssh("target", "zfs get -H -o value receive_resume_token zfslab/data")
     if not token or token == "-":
         raise RuntimeError("no resumable receive token")
-    resumed = replicate("source", "target", "next", resume_token=token)
+    resumed = replicate("source", "target", "next", resume_token=token, observer=observer)
     ssh("target", "zfs clone -o readonly=on zfslab/data@next zfslab/readcopy")
     clone = {
         name: file_info("target", "/srv/zfslab/readcopy/" + name + ".bin")
@@ -562,6 +591,10 @@ def replication_test():
             "full_stream": full,
             "interrupted": interrupted,
             "resumed": resumed,
+            "transfer_observer": {
+                "source_sha256": observer[1],
+                "binary_sha256": observer[2],
+            },
             "source_pool_exported": True,
             "replicated_bytes_missing": 0,
             "unreplicated_tail_absent_bytes": 64 * 1024**2,

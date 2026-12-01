@@ -116,12 +116,19 @@ source pool is exported before target promotion; the target must lack that tail
 and retain all replicated bytes. It must then write and verify another 64 MiB.
 This is filesystem recovery of completed files, not a database transaction test.
 
+The Rust stream copier forwards the native send output and records the exact
+byte count. The interruption sends precisely 65,536 bytes and refuses a short
+source stream. A copy can run for up to 30 minutes. The controller closes the
+local SSH pipes and reaps both processes on failure. New replication receipts
+include the source and executable hashes of the admitted copier. Offline child
+process fixtures verified exact full and interrupted copies, short input,
+receiver exit failure, launch failure and timeout. The three original replication
+reports and their nine recorded stream phases remain unchanged.
+
 ## Follow-up recovery observations
 
-The existing Python controller is retained to preserve its native fio/ZFS paths;
-rewriting it only to change languages would obscure those recovery boundaries.
-The new reader also uses Python's standard library and runs as an independent
-guest process, rather than blocking behind the fio writer or fault controller.
+The controller invokes upstream fio and ZFS tools. The independent Rust reader
+runs inside the source guest while fio and the fault controller remain active.
 
 Mirror/RAIDZ2 cases first write and fsync a separate **64 MiB** immutable file,
 record its byte count/SHA-256 outside both guests, then repeatedly read and hash
