@@ -65,8 +65,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **33,374 original Python lines**, with **17,465 to
-Rust** and **15,909 to C++**. The ledger keeps the provisional owner allocation.
+Validated removed source totals **33,526 original Python lines**, with **17,569 to
+Rust** and **15,957 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
 The Neon and Typesense evidence migrations count toward the Rust total.
@@ -275,6 +275,9 @@ only after the relevant original Python files can be removed.
 | ClickStack Compose bootstrap | Rust | 3,637 | Native bootstrap replaced 269 Python lines. Replay matched 166 saved artifacts and preserved 182 raw hashes and 30 curated reports. The offline suite also verified bounded cleanup when an exited CLI leader leaves descendants. Fresh Compose bootstrap remains unrun. |
 | Doris operator restart evidence | C++ | 1,185 | Native restart admission replaced 50 lines. Both archived restart runs replayed exactly, including nine original backend polls and 18 unchanged input hashes. The full final roster and PVC response envelopes were projected. A fresh kind restart remains unrun. |
 | Citus scale-out and scale-in evidence | C++ | 1,298 | Native job and placement checks replaced 10 lines. Both retained scale receipts matched, with 30 colocated placements, six stopped members and two WAL bounds. The old job-start reply and pre-stop snapshots were projected. A fresh scale run remains unrun. |
+| Kubernetes incident kind identity | Rust | 2,106 | The native gate retired the original 37-line identity module. Two archived teardowns and two workload builds matched. The stale SigNoz witness set still refuses teardown. All 70 saved input hashes stayed unchanged, with runtime identities projected. |
+| HDFS and Spark fault custody | C++ | 1,828 | Native selection and fault admission replaced 48 lines. Both original controller outcomes matched across 1,187 Spark events and 20 unchanged files. Four wrong-executor, host, reason or timestamp controls now reject. The original DataNode repair deadline remains failed. |
+| Qdrant TurboQuant shard recovery | Rust | 685 | Native readiness, frozen ACK barriers and repair planning replaced 67 lines. Four saved journals and 25 ordered repair actions matched with 67 unchanged hashes and projected API envelopes. Empty replica inventories and inconsistent Raft leaders now refuse. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
