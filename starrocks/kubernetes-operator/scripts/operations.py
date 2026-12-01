@@ -10,6 +10,7 @@ import time
 
 from live_observer import LiveObserver
 from production_observations import require_reporter, timestamp
+from operation_evidence import OperationEvidence
 
 ROOT = Path("results")
 os.environ["KUBECONFIG"] = str(ROOT.resolve() / "kubeconfig")
@@ -34,6 +35,16 @@ MODES = (
 if mode not in MODES:
     raise ValueError(mode)
 case = mode + "-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+reporter_sha = require_reporter() if mode != "ready" else None
+admission = OperationEvidence()
+if mode != "ready":
+    (ROOT / (case + "-admission-source.json")).write_text(
+        json.dumps(
+            dict(source_sha256=admission.pin[0], binary_sha256=admission.pin[1]),
+            indent=2,
+        )
+        + "\n"
+    )
 
 
 def run(*args, capture=False, timeout=300):
@@ -118,13 +129,7 @@ def native_ready(count=None, physical=True):
             front, back = metadata("SHOW FRONTENDS"), metadata("SHOW BACKENDS")
         except RuntimeError:
             return False
-        return (
-            len(front) == 3
-            and all(r["Alive"] == "true" for r in front)
-            and sum(r["Role"] == "LEADER" for r in front) == 1
-            and len(back) == count
-            and all(r["Alive"] == "true" for r in back)
-        )
+        return admission.check("membership", frontends=front, backends=back, count=count)
 
     wait(healthy, "native membership")
     if physical:
@@ -137,11 +142,9 @@ def native_ready(count=None, physical=True):
                 settings = metadata(
                     "SELECT BE_ID,NAME,VALUE FROM information_schema.be_configs WHERE NAME='sync_tablet_meta'"
                 )
-                return len(settings) == count and all(
-                    row["VALUE"] == "true" for row in settings
-                )
             except RuntimeError:
                 return False
+            return admission.check("settings", settings=settings, count=count)
 
         wait(repaired, "physical tablet copies and backend query readiness", timeout=600)
 
@@ -187,60 +190,14 @@ def owned_node(name):
 
 
 def unchanged_survivors(before):
-    current = {p["metadata"]["name"]: p for p in pods()}
-    checked = {}
-    for old in before:
-        name = old["metadata"]["name"]
-        if not name.startswith(("orders-fe-", "orders-be-")):
-            continue
-        if mode in (
-            "scale-up",
-            "scale-down",
-            "rolling-restart",
-            "chaos-operator",
-        ) and name.startswith("orders-be-"):
-            continue
-        if mode == "scale-in" and name in ("orders-be-3", "orders-be-4"):
-            continue
-        if mode == "chaos-write-quorum" and name in ("orders-be-1", "orders-be-2"):
-            continue
-        if mode in ("chaos-node", "drain-test") and old["spec"][
-            "nodeName"
-        ] == details.get("target_node"):
-            continue
-        if mode in (
-            "failover",
-            "chaos-fe-leader",
-            "disk-failure",
-        ) and name == details.get("target_pod"):
-            continue
-        new = current.get(name)
-        previous = [c["containerID"] for c in old["status"]["containerStatuses"]]
-        if (
-            new is None
-            or new["metadata"]["uid"] != old["metadata"]["uid"]
-            or [c["containerID"] for c in new["status"]["containerStatuses"]]
-            != previous
-        ):
-            raise RuntimeError("unrelated database member restarted: " + name)
-        checked[name] = {"pod_uid": old["metadata"]["uid"], "container_ids": previous}
-    return checked
-
+    return admission.check(
+        "survivors", before=before, after=pods(), case_mode=mode, details=details
+    )
 
 if mode == "ready":
     native_ready(3, physical=False)
-    for role in ("fe", "be"):
-        members = [
-            p
-            for p in pods()
-            if p["metadata"]["name"].startswith("orders-" + role + "-")
-        ]
-        if len(members) != 3 or len({p["spec"]["nodeName"] for p in members}) != 3:
-            raise RuntimeError(
-                "expected one " + role + " per worker before loading data"
-            )
+    admission.check("placement", pods=pods())
     raise SystemExit(0)
-reporter_sha = require_reporter()
 native_ready()
 observer = LiveObserver(
     case,

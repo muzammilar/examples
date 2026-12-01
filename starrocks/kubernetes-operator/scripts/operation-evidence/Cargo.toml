@@ -1,0 +1,12 @@
+[package]
+name = "starrocks-operation-evidence"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+
+[dependencies]
+serde_json = "=1.0.151"
+
+[build-dependencies]
+sha2 = "=0.10.9"

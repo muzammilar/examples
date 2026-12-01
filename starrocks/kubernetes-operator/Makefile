@@ -24,7 +24,8 @@ kind-up:
 	python3 scripts/config.py
 	@kind get clusters | rg -qx '$(CLUSTER_NAME)' || kind create cluster --name $(CLUSTER_NAME) --image kindest/node:v1.34.0 --config kind-config.json
 	python3 scripts/load_images.py
-up: guard-operation-scripts
+up: guard-operation-scripts build-operation-evidence
+	python3 -c 'from operation_evidence import OperationEvidence; OperationEvidence()'
 	$(HELM) upgrade --install orders-operator https://github.com/StarRocks/starrocks-kubernetes-operator/releases/download/v1.11.8/operator-1.11.8.tgz --namespace starrocks-lab --create-namespace --values operator-values.yaml --wait --timeout 5m
 	$(KUBECTL) apply -f cluster.json
 	$(KUBECTL) rollout status statefulset/orders-fe --timeout=600s
@@ -43,9 +44,10 @@ benchmark:
 	$(RUN) benchmark
 	python3 -c 'import json; d=json.load(open("results/query-benchmark.json")); assert len(d)==3 and all(v["samples"]==20 and v["errors"]==0 for v in d.values()), "incomplete benchmark results"'
 	test -s results/query-benchmark.json
-$(OPERATIONS): build-observation-report
+$(OPERATIONS): build-observation-report build-operation-evidence
 	python3 scripts/operations.py $@
-test-production: build-observation-report
+test-production: build-observation-report build-operation-evidence
+	python3 -c 'from operation_evidence import OperationEvidence; OperationEvidence()'
 	python3 -c 'from production_observations import require_reporter; require_reporter()'
 	$(MAKE) test
 	$(MAKE) scale-out
@@ -99,7 +101,7 @@ guard-observation-build: guard-operation-scripts
 	done
 build-observation-report: guard-observation-build
 	$(CARGO) build --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
-check-observation-report: build-observation-report
+check-observation-report: build-observation-report build-operation-evidence
 	$(CARGO) fmt --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" -- --check
 	$(CARGO) clippy --locked --jobs 1 --all-targets --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)" -- -D warnings
 	$(CARGO) test --locked --jobs 1 --manifest-path "$(OBSERVATION_SOURCE)/Cargo.toml" --target-dir "$(OBSERVATION_BUILD)"
@@ -121,3 +123,23 @@ check-prepare-rust: guard-prepare-build
 	$(CARGO) fmt --manifest-path "$(CONTEXT_MANIFEST)" -- --check
 	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)"
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(CONTEXT_MANIFEST)" --target-dir "$(CONTEXT_TARGET)" --all-targets -- -D warnings
+
+# Pure native membership, placement and unaffected-member admission.
+override OPERATION_MANIFEST := scripts/operation-evidence/Cargo.toml
+override OPERATION_BUILD := .build/operation-evidence
+.PHONY: guard-operation-evidence build-operation-evidence check-operation-evidence
+guard-operation-evidence:
+	@test -d scripts && test ! -L scripts && test ! -L scripts/operations.py && test ! -L scripts/operation_evidence.py && test ! -L scripts/operation-evidence && test ! -L .build && test ! -L "$(OPERATION_BUILD)" || { echo 'Refuse linked operation evidence source/build ancestry' >&2; exit 1; }
+	@for directory in scripts/operation-evidence "$(OPERATION_BUILD)"; do \
+	  if test -d "$$directory"; then \
+	    links=$$(find "$$directory" -type l -print -quit) || exit 1; \
+	    test -z "$$links" || { echo 'Refuse linked operation evidence inputs' >&2; exit 1; }; \
+	  fi; \
+	done
+build-operation-evidence: guard-operation-evidence
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(OPERATION_MANIFEST)" --target-dir "$(OPERATION_BUILD)"
+check-operation-evidence: build-operation-evidence
+	$(CARGO) fmt --manifest-path "$(OPERATION_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(OPERATION_MANIFEST)" --target-dir "$(OPERATION_BUILD)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(OPERATION_MANIFEST)" --target-dir "$(OPERATION_BUILD)" --all-targets -- -D warnings
+	STARROCKS_OPERATION_EVIDENCE_REQUIRED=1 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest test_operation_evidence

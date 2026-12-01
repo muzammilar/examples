@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from live_observer import LiveObserver
 import production_observations as observations
+import operation_evidence as admission
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,24 +49,31 @@ class OperatorPhaseReporter(unittest.TestCase):
                 patch.dict(os.environ),
                 patch.object(observations, "BINARY", self.root / "missing-reporter"),
                 patch("subprocess.run", side_effect=AssertionError("unexpected tool")),
-                patch("subprocess.Popen", side_effect=AssertionError("unexpected actor")),
+                patch(
+                    "subprocess.Popen", side_effect=AssertionError("unexpected actor")
+                ),
                 self.assertRaisesRegex(RuntimeError, "make build-observation-report"),
             ):
                 runpy.run_path(str(OPERATIONS), run_name="__main__")
 
     def test_ready_uses_owned_context_without_reporter(self):
+        real_run = subprocess.run
+
         def run(command, **kwargs):
+            if command[0] == admission.BINARY:
+                return real_run(command, **kwargs)
             self.assertEqual(command[:5], CONTEXT)
-            self.assertEqual(
-                os.environ["KUBECONFIG"], str(self.root / "results/kubeconfig")
-            )
+            self.assertEqual(os.environ["KUBECONFIG"], str(ROOT / "results/kubeconfig"))
             action = command[5:]
             if action == ["get", "pods", "-o", "json"]:
                 rows = {
                     "items": [
                         {
                             "metadata": {"name": f"orders-{role}-{ordinal}"},
-                            "spec": {"nodeName": f"worker-{ordinal}"},
+                            "spec": {
+                                "nodeName": "starrocks-operator-worker"
+                                + ("", "2", "3")[ordinal]
+                            },
                         }
                         for role in ("fe", "be")
                         for ordinal in range(3)
@@ -77,18 +85,21 @@ class OperatorPhaseReporter(unittest.TestCase):
                 )
                 if action[-1] == "SHOW FRONTENDS":
                     rows = [
-                        {"Alive": "true", "Role": role}
-                        for role in ("LEADER", "FOLLOWER", "FOLLOWER")
+                        {"Id": str(n), "IP": f"fe-{n}", "Alive": "true", "Role": role}
+                        for n, role in enumerate(("LEADER", "FOLLOWER", "FOLLOWER"))
                     ]
                 else:
                     self.assertEqual(action[-1], "SHOW BACKENDS")
-                    rows = [{"Alive": "true"}] * 3
+                    rows = [
+                        {"BackendId": str(n), "IP": f"be-{n}", "Alive": "true"}
+                        for n in range(3)
+                    ]
             return subprocess.CompletedProcess(
                 command, 0, stdout=json.dumps(rows), stderr=""
             )
 
         original_directory = Path.cwd()
-        os.chdir(self.root)
+        os.chdir(ROOT)
         self.addCleanup(os.chdir, original_directory)
         with (
             patch.object(sys, "argv", [str(OPERATIONS), "ready"]),
@@ -99,13 +110,20 @@ class OperatorPhaseReporter(unittest.TestCase):
         ):
             runpy.run_path(str(OPERATIONS), run_name="__main__")
         self.assertEqual(ended.exception.code, 0)
-        self.assertEqual(tool.call_count, 4)
+        self.assertEqual(
+            sum(call.args[0][0] == "kubectl" for call in tool.call_args_list), 3
+        )
 
     def test_make_up_passes_fixed_context_without_building_reporter(self):
         run = subprocess.run(
             [
-                "make", "-n", "up", "CARGO=false", "CLUSTER_NAME=foreign",
-                "KUBECTL=foreign", "HELM=foreign",
+                "make",
+                "-n",
+                "up",
+                "CARGO=false",
+                "CLUSTER_NAME=foreign",
+                "KUBECTL=foreign",
+                "HELM=foreign",
             ],
             cwd=ROOT,
             text=True,
@@ -114,9 +132,16 @@ class OperatorPhaseReporter(unittest.TestCase):
             timeout=20,
         )
         self.assertIn("helm --kube-context kind-starrocks-operator", run.stdout)
-        self.assertIn("kubectl --context kind-starrocks-operator -n starrocks-lab", run.stdout)
+        self.assertIn(
+            "kubectl --context kind-starrocks-operator -n starrocks-lab", run.stdout
+        )
         self.assertIn("python3 scripts/operations.py ready", run.stdout)
-        self.assertNotIn("build --locked", run.stdout)
+        self.assertIn(
+            '--manifest-path "scripts/operation-evidence/Cargo.toml"', run.stdout
+        )
+        self.assertNotIn(
+            '--manifest-path "scripts/observation-report/Cargo.toml"', run.stdout
+        )
 
     def detached_checkout(self):
         path = self.root / "starrocks/kubernetes-operator"
@@ -135,6 +160,16 @@ class OperatorPhaseReporter(unittest.TestCase):
             else:
                 destination.parent.mkdir(parents=True)
                 shutil.copyfile(original, destination)
+        shutil.copyfile(
+            ROOT / "scripts/operation_evidence.py", scripts / "operation_evidence.py"
+        )
+        for name in admission.INPUTS:
+            destination = scripts / "operation-evidence" / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(admission.SOURCE / name, destination)
+        local_binary = path / admission.BINARY.relative_to(ROOT)
+        local_binary.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(admission.BINARY, local_binary)
         commands = self.root / "fake-commands"
         commands.mkdir()
         contact = self.root / "unexpected-contact"
@@ -158,9 +193,15 @@ class OperatorPhaseReporter(unittest.TestCase):
         )
         result = subprocess.run(
             [
-                "make", "-C", str(path), "up", f"CURDIR={foreign}",
-                f"PROJECT_DIR={foreign}", f"KUBECONFIG={foreign}/kubeconfig",
-                f"PYTHONPATH={foreign}/scripts", "CARGO=false",
+                "make",
+                "-C",
+                str(path),
+                "up",
+                f"CURDIR={foreign}",
+                f"PROJECT_DIR={foreign}",
+                f"KUBECONFIG={foreign}/kubeconfig",
+                f"PYTHONPATH={foreign}/scripts",
+                "CARGO=true",
             ],
             cwd=self.root,
             env=env,
@@ -178,13 +219,21 @@ class OperatorPhaseReporter(unittest.TestCase):
                 "kind-starrocks-operator",
             ],
         )
-        self.assertNotIn("build --locked", result.stdout)
+        self.assertIn(
+            '--manifest-path "scripts/operation-evidence/Cargo.toml"', result.stdout
+        )
 
-    def test_serial_suite_refuses_missing_build_or_wrong_protocol_before_preliminary_test(self):
+    def test_serial_suite_refuses_missing_build_or_wrong_protocol_before_preliminary_test(
+        self,
+    ):
         path, env, contact = self.detached_checkout()
         for cargo, fake_protocol, expected in [
             ("false", False, "false build --locked"),
-            ("true", False, "make build-observation-report before collecting observations"),
+            (
+                "true",
+                False,
+                "make build-observation-report before collecting observations",
+            ),
             ("true", True, "Unexpected phase reporter"),
         ]:
             with self.subTest(cargo=cargo, fake_protocol=fake_protocol):
@@ -231,7 +280,9 @@ class OperatorPhaseReporter(unittest.TestCase):
         start = datetime(2026, 11, 30, tzinfo=timezone.utc)
         pin = observations.require_reporter()
         with patch("live_observer.subprocess.Popen") as actor:
-            observer = LiveObserver("case", ["reader"], reporter_sha=pin, root=self.root)
+            observer = LiveObserver(
+                "case", ["reader"], reporter_sha=pin, root=self.root
+            )
             actor.return_value.wait.return_value = 0
             actor.return_value.poll.return_value = 0
         self.addCleanup(observer.close)

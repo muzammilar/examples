@@ -8,7 +8,7 @@ aggregates, native tablet placement, durability settings and physical-copy check
 
 ## Quick start
 
-Prerequisites: Docker, Make, Python 3.10 or newer, kind, kubectl and Helm. This local image
+Prerequisites: Docker, Make, Python 3.10 or newer, Rust 1.98+ with Cargo, kind, kubectl and Helm. This local image
 loader requires native ARM64 images. Allow 16 GiB Docker RAM and 20 GiB free Docker
 disk for imported images and PVCs, plus capacity for existing images.
 
@@ -50,8 +50,37 @@ requires physical replica checks, fresh progress and complete historical readbac
 These targets also need Cargo. They build and check a local Rust phase reporter
 before contacting the cluster. The tracked links in `scripts/`
 use GreptimeDB's reporter source and Neon's host bridge; this example owns its
-binary under `.build/observation-report`. `make up` and `make test` do not need
-the Rust reporter. `make check-observation-report` runs the offline controls.
+binary under `.build/observation-report`. `make up` does not need the phase
+reporter; it builds the separate local operation admission tool described below.
+`make test` needs neither host reporter. `make check-observation-report` runs the
+phase and active-controller controls.
+
+### Native operation admission
+
+`scripts/operation-evidence/` checks native FE/BE membership, backend metadata
+sync settings, initial ordinal-0..2 FE/BE placement across the exact three owned
+workers, and the exact Pod
+UID/container identities of unaffected members after each operation. Collection,
+polling order, tablet repair verification and fault/recovery commands remain in
+`scripts/operations.py`. The tool does not authorize PVC deletion or replace the
+full order/history verifier. Normal `up`, operational targets and `test-production`
+build and source-pin this example's own `.build/operation-evidence` binary before
+cluster commands. New cases retain its source/binary digest in an admission
+sidecar. `make check-operation-evidence` runs offline Rust, strict Clippy, format
+and host controls without contacting the cluster.
+
+Replay compared the original Python decisions against 13 authentic saved final
+FE/BE tables and five complete before/after Pod pairs. All 13 saved Pod snapshots
+also matched the initial-placement predicate, including its rejection of a
+five-BE snapshot as initial three-member placement. These are saved observation
+replays, not a new live readiness or repair qualification. Readiness poll
+chronology, initial startup observations and metadata-sync query rows were not
+retained; their controls use projected/synthetic Kubernetes and SQL shapes.
+Duplicate member IDs/addresses, duplicate Pod names, repeated backend setting
+rows, absent survivor IDs and an empty survivor roster now fail closed.
+The original failed operator attempt (`client verify` exit 2), all reports and
+24 frozen raw/report hashes remain unchanged. A successful admission predicate
+never changes that failure into a passing case. Fresh live validation is pending.
 
 | Target | Intended native behavior |
 |---|---|
