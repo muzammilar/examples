@@ -31,7 +31,7 @@ iceberg/multi-system/projects/duckdb-iceberg,7,1966,1849,C++,partial,356
 iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,177
 iceberg/trino-minio,2,269,240,C++,planned,0
 juicefs/dependency-recovery,11,1716,1607,Rust,partial,627
-kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,515
+kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,524
 kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,704
 kafka/strimzi-jbod,6,2684,2530,C++,partial,663
 lancedb/versioned-product-search,9,2380,2206,Python,partial,62
@@ -71,7 +71,7 @@ rayforce/duckdb-comparison,8,1816,1707,C++,partial,98
 rayforce/duckdb-comparison/projects/duckdb-recovery,4,1157,1100,C++,partial,77
 rayforce/duckdb-comparison/projects/ingestion,3,859,813,C++,partial,165
 rayforce/duckdb-comparison/projects/rayforce-aof,5,1182,1126,C++,partial,170
-rayforce/duckdb-comparison/projects/rayforce-journal,16,3663,3475,C++,partial,350
+rayforce/duckdb-comparison/projects/rayforce-journal,16,3663,3475,C++,partial,397
 rayforce/duckdb-comparison/projects/snapshots,3,516,493,C++,partial,136
 rust/embedded-databases,2,202,179,Python,planned,0
 rustfs/s3-cluster,16,2346,2155,Rust,partial,479

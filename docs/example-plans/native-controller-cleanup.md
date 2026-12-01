@@ -65,8 +65,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **34,263 original Python lines**, with **18,100 to
-Rust** and **16,163 to C++**. The ledger keeps the provisional owner allocation.
+Validated removed source totals **34,319 original Python lines**, with **18,100 to
+Rust** and **16,219 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
 The Neon and Typesense evidence migrations count toward the Rust total.
@@ -284,6 +284,8 @@ only after the relevant original Python files can be removed.
 | pgvector product-search recovery history | C++ | 2,715 | The native verifier replaced 86 original lines. Eight saved cases matched across 16,934 events, 43 phase windows and 86 progress decisions. Both prior failures and all 64 files remained unchanged. The final phase cutoff and actor liveness were projected. SQL and full-copy verification remain unchanged. |
 | SeaweedFS S3 resource collection | Rust | 2,072 | The 148-line Python observer was retired. Six saved multipart windows with 194 samples and 2,201 actor observations reproduced the original summaries, with the prior failed case preserved. Completion receipts bind new native captures. Fresh SeaweedFS collection remains unrun. |
 | SigNoz Compose bootstrap | Rust | 3,637 | Native orchestration replaced 225 original lines. Four archived attempts reproduced 86 stage artifacts and preserved all 87 raw files. The collector DNS/readiness timeout remains failed. Offline CLI controls covered both ingress profiles. Fresh Compose bootstrap remains unrun. |
+| Rayforce and DuckDB persisted body verification | C++ | 3,663 | The shared streaming verifier replaced 47 original lines. Six archived proofs matched across 12,000,000 seed records and 14,096 ACKs. All 13 saved inputs and 11 tracked publications remained unchanged. Fresh workflows record the verifier source and executable hashes. |
+| Kafka Connect persistent allocation | C++ | 2,867 | The native mount parser replaced nine original computation lines. All 55 saved snapshots matched across 495 role observations, including four stopped roles. Expected command and Docker response envelopes were projected. Runtime storage collection remains unrun. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
