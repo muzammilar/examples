@@ -10,6 +10,7 @@ use std::{
     path::Path,
 };
 
+mod observation;
 mod retained;
 
 const BACKENDS: [&str; 3] = ["greptime", "victoria", "grafana"];
@@ -401,11 +402,24 @@ fn main() -> io::Result<()> {
         if raw.len() > INPUT_LIMIT {
             return Err(invalid("Oversized retained request"));
         }
-        retained::run(
-            Path::new(root),
-            mode.to_str().ok_or_else(|| invalid("Non-UTF8 operation"))?,
-            serde_json::from_slice(&raw).map_err(io::Error::other)?,
-        )?
+        let mode = mode.to_str().ok_or_else(|| invalid("Non-UTF8 operation"))?;
+        let request: Value = serde_json::from_slice(&raw).map_err(io::Error::other)?;
+        if mode == "resource-window" {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Window {
+                path: std::path::PathBuf,
+                phase_prefix: Option<String>,
+            }
+            let window: Window = serde_json::from_value(request).map_err(io::Error::other)?;
+            observation::summarize(
+                Path::new(root),
+                &window.path,
+                window.phase_prefix.as_deref(),
+            )?
+        } else {
+            retained::run(Path::new(root), mode, request)?
+        }
     } else if let [case] = arguments.as_slice() {
         summarize(
             &env::current_dir()?,

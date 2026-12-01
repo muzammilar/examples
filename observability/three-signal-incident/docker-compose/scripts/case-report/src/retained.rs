@@ -161,6 +161,7 @@ impl Owner {
             return Err(invalid("Retained evidence changed before reading"));
         }
         let result = read(&mut file)?;
+        unlinked(&path)?;
         let after = file.metadata()?;
         let named = fs::symlink_metadata(path)?;
         if live {
@@ -617,6 +618,14 @@ fn loki_summary(owner: &Owner, request: &Value) -> Result<Value> {
         json!({"summary":{"case":text(request,"case")?,"variant":text(request,"variant")?,"raw_readback":owner.path(path)?.strip_prefix(&owner.root).map_err(io::Error::other)?.to_str().ok_or_else(||invalid("Invalid report path"))?,"raw_sha256":sha,"source_unchanged":unchanged,"all_ack_values_present":!missing,"no_returned_duplicates":no_duplicates,"signals":signals,"scope":"One read-only retained-history cut; no source replay/reset. Original failed verdict remains unchanged; missing query results alone do not distinguish physical loss from query/index visibility."},"passed":unchanged&&!missing&&no_duplicates}),
     )
 }
+pub(super) fn frozen_file<T>(
+    root: &Path,
+    path: &Path,
+    read: impl FnOnce(&mut File) -> Result<T>,
+) -> Result<T> {
+    Owner { root: root.into() }.file(path, false, read)
+}
+
 pub fn run(root: &Path, mode: &str, request: Value) -> Result<Value> {
     let owner = Owner {
         root: if root.is_absolute() {

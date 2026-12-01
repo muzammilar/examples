@@ -6,7 +6,14 @@ from pathlib import Path
 import subprocess
 
 TOOL_ROOT = Path(__file__).absolute().parents[1]
-SOURCES = ("Cargo.toml", "Cargo.lock", "build.rs", "src/main.rs", "src/retained.rs")
+SOURCES = (
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "src/main.rs",
+    "src/retained.rs",
+    "src/observation.rs",
+)
 _PINNED = None
 
 
@@ -22,6 +29,19 @@ def digest(path):
 
 def identity():
     hashes = [digest(TOOL_ROOT / "scripts/case-report" / name) for name in SOURCES]
+    link = TOOL_ROOT / "scripts/resource-reducer"
+    expected = (
+        TOOL_ROOT.parents[1]
+        / "incident-platforms/docker-compose/scripts/resource-reducer"
+    )
+    if (
+        not link.is_symlink()
+        or link.readlink()
+        != Path("../../../incident-platforms/docker-compose/scripts/resource-reducer")
+        or link.resolve() != expected
+    ):
+        raise RuntimeError("Expected the tracked resource reducer source link")
+    hashes.extend(digest(expected / name) for name in ("Cargo.toml", "src/lib.rs"))
     binary = TOOL_ROOT / ".build/case-report/debug/three-signal-case-report"
     return binary, hashlib.sha256("".join(hashes).encode()).hexdigest(), digest(binary)
 
@@ -58,3 +78,25 @@ def check(root, mode, **request):
     if identity() != before:
         raise RuntimeError("Retained checker changed during qualification")
     return json.loads(result.stdout)
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser(
+        description="Read a retained resource window without contacting Docker"
+    )
+    parser.add_argument("window")
+    parser.add_argument("phase_prefix", nargs="?")
+    args = parser.parse_args()
+    print(
+        json.dumps(
+            check(
+                TOOL_ROOT,
+                "resource-window",
+                path=args.window,
+                phase_prefix=args.phase_prefix,
+            ),
+            indent=2,
+        )
+    )

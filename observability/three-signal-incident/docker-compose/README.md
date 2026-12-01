@@ -116,15 +116,40 @@ or long-tail capacity winner from these single functional runs. Cold/warm repeat
 query comparisons are future work here; completed metrics/log-specific comparison
 results live in the [separate lab](../../greptime-victoria/).
 
-The observer records every running owned role at approximately 1 Hz, including
-CPU utilization/core-seconds, cache-inclusive memory, network and available disk
-read/write bytes. `make resource-report WINDOW=results/resources-<id>.jsonl
-PHASE_PREFIX=live-publish:<backend>` selects the actual live phase. Cargo builds
-the shared Rust reducer through the tracked `scripts/resource-reducer` link into
-this example's ignored `.build/` directory. An independent reference verified all
-24 replay summaries from 16 retained windows, including the live-publish filters.
-The reducer discarded 43 Docker zero-time samples and corrected 13 negative actor
-durations. Native pre-exit cgroup counters supplement short-lived actors.
+The source-bound Rust observer records every running owned role at approximately
+1 Hz, including CPU core-seconds, cache-inclusive memory, network and available
+disk read/write bytes. The tracked `scripts/resource-observer` link exposes the
+Greptime/Victoria collector source; this example builds it in its own ignored
+`.build/resource-observer`, using an explicit ThreeSignal project and Make target
+allowlist. It does not run another example's Makefile or use its generated state.
+All twelve observed Make entry points build the collector before collection.
+Ordinary disappearing actors are retained as collector gaps; foreign IDs or
+checkout labels fail the capture. Collection stops on interrupt while its
+foreground fault controller drains its own recovery. No new Docker capture or
+recovery case was executed for this host-only migration.
+
+New streams record source/binary hashes and exact Docker ID/StartedAt epoch keys.
+A separate completion receipt seals the exact journal bytes and terminal status.
+`make resource-report WINDOW=results/resources-<id>.jsonl
+PHASE_PREFIX=live-publish:<backend>` checks that receipt before reducing new
+captures through the local case checker. Failed, interrupted, changed or missing
+seals refuse; zero valid samples refuse for measured operations (infrastructure
+setup and teardown may have none). Restart edges are excluded by separate epoch
+keys. Whole-capture epoch/gap counts are labeled separately from filtered metrics.
+Missing selected network counters omit that epoch's network totals and deltas;
+other within-epoch reset arithmetic remains unchanged. Aggregate memory is a sum
+of available actors per poll, not a full-fleet estimate during gaps.
+
+Old unsealed streams retain their exact legacy reduction and are not relabeled
+as completed native captures. Offline normal-Make replay matched all 16 genuine
+retained windows (2,584 samples / 12,095 actor observations / 21,213,384 bytes),
+with all 13 tracked reports unchanged, including the failed Loki and Victoria
+outcomes. The earlier independent reference checked 24 summaries including live
+phase filters; its zero-time and negative-duration corrections remain unchanged.
+Native pre-exit cgroup counters still supplement short-lived actors. The new
+seal/epoch/command negative controls use synthetic observations; raw Docker API
+envelopes and a fresh end-to-end runtime capture are unavailable for this port.
+
 Disk snapshots run every 30 seconds and
 before/after publication; they are sampled allocation, not an exact transient
 peak. Missing device IOPS/latency/queue or native codec counters remain unavailable.

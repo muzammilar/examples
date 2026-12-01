@@ -22,6 +22,29 @@ use std::{
 };
 
 const PROJECT: &str = "obs-greptime-victoria-single";
+#[derive(Clone, Copy, PartialEq)]
+enum Profile {
+    Comparison,
+    Garage,
+    ThreeSignal,
+}
+fn three_signal_target(target: &str) -> bool {
+    [
+        "infrastructure",
+        "driver-case",
+        "resume-case",
+        "projection-case",
+        "test-case",
+        "correctness-case",
+        "collector-case",
+        "retained-case",
+        "remove",
+        "resume-experiment-case",
+        "loki-retained-case",
+        "loki-window-case",
+    ]
+    .contains(&target)
+}
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
@@ -79,21 +102,32 @@ fn digest(path: &Path) -> Result<String> {
     }
     Ok(format!("{:x}", hash.finalize()))
 }
-fn source_pin(root: &Path, garage: bool) -> Result<(String, String)> {
+fn source_pin(root: &Path, profile: Profile) -> Result<(String, String)> {
     let mut source = root.join("scripts/resource-observer");
-    if garage {
-        let target = Path::new(
-            "../../../observability/greptime-victoria/single-node/scripts/resource-observer",
-        );
+    if profile != Profile::Comparison {
+        let target = Path::new(match profile {
+            Profile::Garage => {
+                "../../../observability/greptime-victoria/single-node/scripts/resource-observer"
+            }
+            Profile::ThreeSignal => {
+                "../../../greptime-victoria/single-node/scripts/resource-observer"
+            }
+            Profile::Comparison => unreachable!(),
+        });
         if fs::read_link(&source)? != target {
-            return Err(invalid("Expected the tracked Garage observer source link").into());
+            return Err(invalid("Expected the tracked observer source link").into());
         }
         let repository = root
             .parent()
             .and_then(Path::parent)
-            .ok_or_else(|| invalid("Missing Garage checkout root"))?;
-        let expected = repository
-            .join("observability/greptime-victoria/single-node/scripts/resource-observer");
+            .ok_or_else(|| invalid("Missing observer checkout root"))?;
+        let expected = repository.join(match profile {
+            Profile::Garage => {
+                "observability/greptime-victoria/single-node/scripts/resource-observer"
+            }
+            Profile::ThreeSignal => "greptime-victoria/single-node/scripts/resource-observer",
+            Profile::Comparison => unreachable!(),
+        });
         unlinked(&expected)?;
         if source.canonicalize()? != expected {
             return Err(invalid("Observer source escaped the checkout").into());
@@ -191,7 +225,7 @@ fn receipt(results: &Path, id: u64, value: &Value) -> Result<()> {
 fn controller_command(
     root: &Path,
     args: &[String],
-    garage: bool,
+    profile: Profile,
     project: &str,
     results: &Path,
 ) -> Result<Vec<String>> {
@@ -206,7 +240,7 @@ fn controller_command(
         format!("{path}/Makefile"),
     ];
     command.extend(args.iter().cloned());
-    if garage {
+    if profile == Profile::Garage {
         let relative = results
             .strip_prefix(root)?
             .to_str()
@@ -214,6 +248,8 @@ fn controller_command(
         // Compose's ./RESULTS_DIR mount requires a relative value. Explicit
         // assignments also override inherited MAKEFLAGS from the outer Make.
         command.push(format!("RESULTS_DIR={relative}"));
+    }
+    if profile != Profile::Comparison {
         command.push(format!("COMPOSE_PROJECT_NAME={project}"));
     }
     Ok(command)
@@ -221,8 +257,12 @@ fn controller_command(
 
 fn observe(args: &[String]) -> Result<u8> {
     let root = env::current_dir()?.canonicalize()?;
-    let garage = args.first().is_some_and(|v| v == "--garage");
-    let (project, results, args) = if garage {
+    let profile = match args.first().map(String::as_str) {
+        Some("--garage") => Profile::Garage,
+        Some("--three-signal") => Profile::ThreeSignal,
+        _ => Profile::Comparison,
+    };
+    let (project, results, args) = if profile == Profile::Garage {
         if args.len() < 6 || args[4] != "--" || Path::new(&args[1]) != root {
             return Err(invalid("Expected --garage ROOT PROJECT RESULTS -- TARGET").into());
         }
@@ -244,23 +284,33 @@ fn observe(args: &[String]) -> Result<u8> {
             return Err(invalid("Garage observations must remain in owned results").into());
         }
         (project.as_str(), results, &args[5..])
+    } else if profile == Profile::ThreeSignal {
+        if args.len() < 4 || args[2] != "--" || Path::new(&args[1]) != root {
+            return Err(invalid("Expected --three-signal ROOT -- TARGET").into());
+        }
+        (
+            "obs-three-signal-incident",
+            root.join("results"),
+            &args[3..],
+        )
     } else {
         (PROJECT, root.join("results"), args)
     };
     unlinked(&root)?;
     for name in ["Makefile", "scripts/control.py"] {
+        unlinked(&root.join(name))?;
         if !fs::symlink_metadata(root.join(name))?.is_file() {
             return Err(invalid("Run observer from this example checkout").into());
         }
     }
-    let pin = source_pin(&root, garage)?;
+    let pin = source_pin(&root, profile)?;
     if env::var("COMPOSE_PROJECT_NAME").is_ok_and(|v| v != project) {
         return Err(invalid("Unexpected observer project").into());
     }
     let only = args == ["--observe-only"];
     if !only
         && (args.is_empty()
-            || !(if garage {
+            || !(if profile == Profile::Garage {
                 [
                     "config",
                     "docker-up",
@@ -279,6 +329,8 @@ fn observe(args: &[String]) -> Result<u8> {
                     "docker-down",
                 ]
                 .contains(&args[0].as_str())
+            } else if profile == Profile::ThreeSignal {
+                three_signal_target(&args[0])
             } else {
                 allowed(&args[0])
             })
@@ -298,7 +350,7 @@ fn observe(args: &[String]) -> Result<u8> {
         Err(e) => return Err(e.into()),
     }
     let endpoint = docker::endpoint()?;
-    let mut docker = docker::Docker::new(&endpoint, project, garage)?;
+    let mut docker = docker::Docker::new(&endpoint, project, profile != Profile::Comparison)?;
     let environment = docker.environment()?;
     docker.preflight(&root)?;
     let id = u64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos())?;
@@ -309,7 +361,7 @@ fn observe(args: &[String]) -> Result<u8> {
             "--observe-only".into(),
         ]
     } else {
-        controller_command(&root, args, garage, project, &results)?
+        controller_command(&root, args, profile, project, &results)?
     };
     let relative_results = results.strip_prefix(&root)?;
     let plan = results.join("plan.json");
@@ -325,7 +377,7 @@ fn observe(args: &[String]) -> Result<u8> {
         .write(true)
         .create_new(true)
         .open(&stream_path)?;
-    let observer = if garage {
+    let observer = if profile != Profile::Comparison {
         json!({"source_sha256":pin.0,"binary_sha256":pin.1,"docker_endpoint":endpoint,"project":project,"root":root,"epoch_keys":true})
     } else {
         json!({"source_sha256":pin.0,"binary_sha256":pin.1,"docker_endpoint":endpoint})
@@ -352,7 +404,7 @@ fn observe(args: &[String]) -> Result<u8> {
                 .env_remove("DOCKER_TLS")
                 .env_remove("DOCKER_TLS_VERIFY")
                 .env_remove("DOCKER_CERT_PATH")
-                .envs(if garage {
+                .envs(if profile == Profile::Garage {
                     vec![("RESULTS_DIR", relative_results.as_os_str())]
                 } else {
                     Vec::new()
@@ -379,7 +431,7 @@ fn observe(args: &[String]) -> Result<u8> {
             if let Err(e) = log.sync_all() {
                 capture_error = Some(e.to_string());
             }
-            match source_pin(&root, garage) {
+            match source_pin(&root, profile) {
                 Ok(current) if current == pin => {}
                 Ok(_) => {
                     capture_error = Some("Observer source/binary changed during collection".into())
@@ -500,9 +552,14 @@ mod command_tests {
         )
         .unwrap();
         let absolute = root.join("results/recovery");
-        let command =
-            controller_command(&root, &["verify".into()], true, "garage-custom", &absolute)
-                .unwrap();
+        let command = controller_command(
+            &root,
+            &["verify".into()],
+            Profile::Garage,
+            "garage-custom",
+            &absolute,
+        )
+        .unwrap();
         assert!(command.contains(&"RESULTS_DIR=results/recovery".into()));
         let output = Command::new("/usr/bin/make")
             .args(&command[1..])
@@ -531,7 +588,7 @@ mod command_tests {
         let command = controller_command(
             Path::new("/owned/example"),
             &["benchmark-case".into(), "PYTHON=python3".into()],
-            false,
+            Profile::Comparison,
             PROJECT,
             Path::new("/owned/example/results"),
         )
@@ -548,5 +605,46 @@ mod command_tests {
                 "PYTHON=python3"
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod three_signal_tests {
+    use super::*;
+    #[test]
+    fn three_signal_command_pins_project_and_only_its_targets() {
+        let root = Path::new("/owned/three-signal");
+        let command = controller_command(
+            root,
+            &["test-case".into(), "PYTHON=python3".into()],
+            Profile::ThreeSignal,
+            "obs-three-signal-incident",
+            &root.join("results"),
+        )
+        .unwrap();
+        assert_eq!(
+            command.last().unwrap(),
+            "COMPOSE_PROJECT_NAME=obs-three-signal-incident"
+        );
+        assert!(!command.iter().any(|v| v.starts_with("RESULTS_DIR=")));
+        for target in [
+            "infrastructure",
+            "driver-case",
+            "resume-case",
+            "projection-case",
+            "test-case",
+            "correctness-case",
+            "collector-case",
+            "retained-case",
+            "remove",
+            "resume-experiment-case",
+            "loki-retained-case",
+            "loki-window-case",
+        ] {
+            assert!(three_signal_target(target));
+        }
+        for target in ["test", "docker-down", "verify", "native-case", "up"] {
+            assert!(!three_signal_target(target));
+        }
     }
 }

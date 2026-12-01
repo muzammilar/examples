@@ -68,6 +68,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "docker-resource-reducer"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde_json",
+]
+
+[[package]]
 name = "errno"
 version = "0.3.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -264,6 +272,7 @@ name = "three-signal-case-report"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "docker-resource-reducer",
  "libc",
  "serde",
  "serde_json",

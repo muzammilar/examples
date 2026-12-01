@@ -9,6 +9,9 @@ fn main() {
         "build.rs",
         "src/main.rs",
         "src/retained.rs",
+        "src/observation.rs",
+        "../resource-reducer/Cargo.toml",
+        "../resource-reducer/src/lib.rs",
     ] {
         println!("cargo:rerun-if-changed={name}");
         hashes.push_str(&format!(
