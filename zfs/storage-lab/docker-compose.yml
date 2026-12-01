@@ -8,6 +8,7 @@ x-vm: &vm
     args:
       LOCAL_UID: '${LOCAL_UID:-1000}'
       OBSERVER_SOURCE_SHA256: '${OBSERVER_SOURCE_SHA256:-}'
+      RUNTIME_SOURCE_SHA256: '${RUNTIME_SOURCE_SHA256:-}'
   mem_limit: 3g
   memswap_limit: 3g
   cpus: 2

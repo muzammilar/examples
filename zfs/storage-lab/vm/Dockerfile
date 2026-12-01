@@ -1,9 +1,9 @@
 FROM rust:1.98.1-slim-bookworm@sha256:ff521445a372125ed4f76e1453a1f8098f2d05332d1601d30db1c1f62757e730 AS observer
 WORKDIR /src
-COPY app/zfs-observe/Cargo.toml app/zfs-observe/Cargo.lock ./
+COPY app/zfs-observe/Cargo.toml app/zfs-observe/Cargo.lock app/zfs-observe/build.rs ./
 COPY app/zfs-observe/src ./src
 ARG OBSERVER_SOURCE_SHA256
-RUN test "${OBSERVER_SOURCE_SHA256}" = "$(sha256sum Cargo.toml Cargo.lock src/main.rs | awk '{printf "%s", $1}' | sha256sum | cut -d ' ' -f1)" \
+RUN test "${OBSERVER_SOURCE_SHA256}" = "$(sha256sum Cargo.toml Cargo.lock build.rs src/main.rs src/evidence.rs | awk '{printf "%s", $1}' | sha256sum | cut -d ' ' -f1)" \
  && cargo build --release --locked --jobs 1
 
 FROM ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289
@@ -29,4 +29,7 @@ LABEL org.examples.owner="zfs-storage-lab" org.examples.zfs-observer-source="${O
 COPY vm/boot.py /opt/lab/boot.py
 COPY app /opt/lab/app
 COPY --from=observer /src/target/release/zfs-observe /opt/lab/bin/zfs-observe
+ARG RUNTIME_SOURCE_SHA256
+RUN test "${RUNTIME_SOURCE_SHA256}" = "$(sha256sum /opt/lab/app/zfs-observe/Cargo.toml /opt/lab/app/zfs-observe/Cargo.lock /opt/lab/app/zfs-observe/build.rs /opt/lab/app/zfs-observe/src/main.rs /opt/lab/app/zfs-observe/src/evidence.rs /opt/lab/app/evidence.py /opt/lab/app/lab.py /opt/lab/boot.py | awk '{printf "%s", $1}' | sha256sum | cut -d ' ' -f1)"
+LABEL org.examples.zfs-runtime-source="${RUNTIME_SOURCE_SHA256}"
 ENTRYPOINT ["python3", "/opt/lab/boot.py"]

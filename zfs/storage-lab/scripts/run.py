@@ -21,7 +21,15 @@ REPORT_SOURCE = ROOT / "scripts/recovery-report"
 OBSERVER_SOURCES = (
     ROOT / "app/zfs-observe/Cargo.toml",
     ROOT / "app/zfs-observe/Cargo.lock",
+    ROOT / "app/zfs-observe/build.rs",
     ROOT / "app/zfs-observe/src/main.rs",
+    ROOT / "app/zfs-observe/src/evidence.rs",
+)
+RUNTIME_SOURCES = (
+    *OBSERVER_SOURCES,
+    ROOT / "app/evidence.py",
+    ROOT / "app/lab.py",
+    ROOT / "vm/boot.py",
 )
 IMAGE = "zfs-storage-lab:dev"
 PROBE = r"""
@@ -76,11 +84,21 @@ def inventory():
     return values
 
 
+def source_digest(paths):
+    hashes = []
+    for path in paths:
+        if not path.is_file() or any(p.is_symlink() for p in (path, *path.parents)):
+            raise RuntimeError("Expected regular runtime source inputs")
+        hashes.append(hashlib.sha256(path.read_bytes()).hexdigest())
+    return hashlib.sha256("".join(hashes).encode("ascii")).hexdigest()
+
+
 def observer_source_digest():
-    hashes = "".join(
-        hashlib.sha256(path.read_bytes()).hexdigest() for path in OBSERVER_SOURCES
-    )
-    return hashlib.sha256(hashes.encode("ascii")).hexdigest()
+    return source_digest(OBSERVER_SOURCES)
+
+
+def runtime_source_digest():
+    return source_digest(RUNTIME_SOURCES)
 
 
 def observer_image():
@@ -92,6 +110,7 @@ def observer_image():
             labels.get("org.examples.owner") == PROJECT
             and labels.get("org.examples.zfs-observer-source")
             == observer_source_digest()
+            and labels.get("org.examples.zfs-runtime-source") == runtime_source_digest()
         ):
             return image["Id"]
     raise RuntimeError("ZFS observer image is stale or foreign; run make build")
@@ -151,6 +170,7 @@ def execute(arguments, run):
             raise RuntimeError(
                 "stopped owned storage remains; start its guests before verified archival/teardown"
             )
+        observer_image()
         subprocess.run(
             ["docker", "compose", "run", "--rm", "runner", "archive-pools"],
             cwd=ROOT,
@@ -218,6 +238,9 @@ def main():
     if arguments == ["observer-source-sha256"]:
         print(observer_source_digest())
         return
+    if arguments == ["runtime-source-sha256"]:
+        print(runtime_source_digest())
+        return
     if arguments == ["check-observer-image"]:
         observer_image()
         return
@@ -241,6 +264,7 @@ def main():
             "up",
             "test",
             "benchmark",
+            "archive-pools",
         }:
             image_id = observer_image()
         run = results / "runs" / uuid.uuid4().hex
@@ -270,6 +294,10 @@ def main():
                 ).strip(),
                 "resource_reducer_sha256": reducer_digest,
                 "observer_image_id": image_id,
+                "observer_source_sha256": (
+                    observer_source_digest() if image_id else None
+                ),
+                "runtime_source_sha256": runtime_source_digest() if image_id else None,
                 "scope": "One-host QEMU TCG guests; all roles share Docker VM and host. Other independent functional labs may run concurrently. Diagnostic, not a performance comparison. Images and exact resources recorded; guest versions in versions.json.",
             },
         )

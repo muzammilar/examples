@@ -1,6 +1,11 @@
 """Negative controls for external histories and native recovery evidence."""
 
 import json
+import hashlib
+import math
+from contextlib import nullcontext
+import shutil
+import statistics
 from pathlib import Path
 import subprocess
 import tempfile
@@ -140,6 +145,265 @@ class EvidenceTests(unittest.TestCase):
         reader.records = [dict(read, started_monotonic_ns=30, ended_monotonic_ns=40)]
         with self.assertRaisesRegex(RuntimeError, "no complete independent read"):
             evidence.Reader.wait_overlap(reader, 5, 25)
+
+
+class NativeEvidenceTests(unittest.TestCase):
+    def test_summary_retains_failure_crossings_empty_phases_and_exact_float_rounding(
+        self,
+    ):
+        def row(phase, result="ok", elapsed=1, end=None):
+            return {
+                "kind": "read",
+                "phase_start": phase,
+                "phase_end": end or phase,
+                "result": result,
+                "elapsed_ns": elapsed,
+            }
+
+        values = [9007199254740993, 9007199254740991, 100000001]
+        rows = [row("baseline", elapsed=n) for n in values]
+        rows += [
+            row("baseline", "fail"),
+            row("baseline", "mismatch"),
+            row("crossing", end="after"),
+        ]
+        result = evidence.summarize_reads(rows)
+        times = sorted(n / 1e6 for n in values)
+        self.assertEqual(result["baseline"]["mean_ms"], statistics.mean(times))
+        self.assertEqual(result["baseline"]["p50_ms"], statistics.median(times))
+        self.assertEqual(result["baseline"]["p99_ms"], times[-1])
+        self.assertEqual(
+            [result["baseline"][k] for k in ("ok", "fail", "mismatch")], [3, 1, 1]
+        )
+        self.assertEqual(result["crossing"]["ok"], 0)
+        self.assertIsNone(result["crossing"]["mean_ms"])
+        self.assertEqual(evidence.summarize_reads([]), {})
+
+    def test_long_rich_histories_use_projected_bounded_packets_without_lost_rows(self):
+        count = 20000
+        records = [
+            {
+                "kind": "read",
+                "phase_start": "baseline" if i % 2 else "after",
+                "phase_end": "baseline" if i % 2 else "after",
+                "result": "ok",
+                "elapsed_ns": 9007199254740993 + i,
+                "actual": {"body_diagnostic": "x" * 1024},
+            }
+            for i in range(count)
+        ]
+        self.assertGreater(len(json.dumps(records).encode()), 8 * 1024**2)
+        packets = []
+        native = evidence._native_evidence
+
+        def capture(operation, **fields):
+            packets.append(json.dumps(fields).encode())
+            for record in fields["records"]:
+                self.assertEqual(
+                    set(record), {"phase_start", "phase_end", "result", "elapsed_ns"}
+                )
+            return native(operation, **fields)
+
+        with patch.object(evidence, "_native_evidence", side_effect=capture):
+            result = evidence.summarize_reads(records)
+        self.assertGreater(len(packets), 1)
+        self.assertLess(max(map(len, packets)), 1024**2 + 1024)
+        self.assertEqual(list(result), ["after", "baseline"])
+        for name, phase in result.items():
+            values = sorted(
+                record["elapsed_ns"] / 1e6
+                for record in records
+                if record["phase_start"] == name
+            )
+            self.assertEqual(phase["ok"], count // 2)
+            self.assertEqual(phase["mean_ms"], statistics.mean(values))
+            self.assertEqual(phase["p50_ms"], statistics.median(values))
+            self.assertEqual(phase["p99_ms"], values[math.ceil(len(values) * 0.99) - 1])
+
+    def test_malformed_duration_and_unknown_result_never_become_zero_failures(self):
+        record = {
+            "kind": "read",
+            "phase_start": "fault",
+            "phase_end": "fault",
+            "result": "ok",
+            "elapsed_ns": 1,
+        }
+        for value in (-1, 1.0, "1", None, True):
+            with (
+                self.subTest(value=value),
+                self.assertRaises(subprocess.CalledProcessError),
+            ):
+                evidence.summarize_reads([dict(record, elapsed_ns=value)])
+        with self.assertRaises(subprocess.CalledProcessError):
+            evidence.summarize_reads([dict(record, result="unknown")])
+
+    def test_duplicate_native_totals_and_unwritable_output_refuse(self):
+        text = b"hdrtype = 1\nTotal DRR_BEGIN records = 1\nTotal DRR_END records = 1\nTotal stream length = 1024\n"
+        self.assertFalse(
+            evidence.stream_complete(
+                subprocess.CompletedProcess(
+                    [], 0, text + b"Total DRR_END records = 0\n", b""
+                ),
+                1024,
+            )
+        )
+        binary = (
+            Path(evidence.__file__).absolute().parent.parent
+            / ".build/zfs-observe/debug/zfs-observe"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "readonly"
+            path.touch()
+            with path.open("rb") as output:
+                completed = subprocess.run(
+                    [binary, "evidence"],
+                    input='{"operation":"read-summary","records":[]}',
+                    text=True,
+                    stdout=output,
+                    stderr=subprocess.PIPE,
+                    env={},
+                    timeout=5,
+                )
+            self.assertNotEqual(completed.returncode, 0)
+            self.assertEqual(path.read_bytes(), b"")
+
+    def test_local_source_mismatch_and_linked_binary_refuse(self):
+        app = Path(evidence.__file__).absolute().parent
+        binary = app.parent / ".build/zfs-observe/debug/zfs-observe"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            source = root / "app/zfs-observe"
+            source.mkdir(parents=True)
+            for name in evidence.OBSERVER_INPUTS:
+                out = source / name
+                out.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(app / "zfs-observe" / name, out)
+            target = root / ".build/zfs-observe/debug/zfs-observe"
+            target.parent.mkdir(parents=True)
+            shutil.copyfile(binary, target)
+            target.chmod(0o700)
+            with patch.object(evidence, "__file__", str(root / "app/evidence.py")):
+                self.assertEqual(evidence.summarize_reads([]), {})
+                changed = source / "src/evidence.rs"
+                changed.write_bytes(changed.read_bytes() + b"\n// stale build\n")
+                with self.assertRaisesRegex(RuntimeError, "stale"):
+                    evidence.summarize_reads([])
+                target.unlink()
+                target.symlink_to(binary)
+                with self.assertRaisesRegex(RuntimeError, "unlinked"):
+                    evidence.summarize_reads([])
+
+    def test_archive_calls_real_native_admission_and_preserves_bad_stream(self):
+        run = subprocess.run
+        for bad in (0, 1, 2, 3, 4):
+            with tempfile.TemporaryDirectory() as temporary:
+                snapshot = []
+
+                def ssh(node, command):
+                    if command == "zpool list -H -o name":
+                        return "zfslab"
+                    if command.startswith("zfs snapshot -r"):
+                        snapshot.append(command.split("@")[-1])
+                    if command.startswith("zfs list -H -r -t snapshot"):
+                        return "zfslab@" + snapshot[0]
+                    return ""
+
+                def transport(args, **kwargs):
+                    if args[0] != "fake-ssh":
+                        return run(args, **kwargs)
+                    if args[1].startswith("zfs send"):
+                        kwargs["stdout"].write(b"x" * 1024)
+                        return subprocess.CompletedProcess(args, 0, None, b"")
+                    self.assertEqual(kwargs["stdin"].read(), b"x" * 1024)
+                    if bad in (3, 4):
+                        source = next(Path(temporary).glob("pool-archives/*/pool.zfs"))
+                        if bad == 3:
+                            replacement = source.with_suffix(".replacement")
+                            replacement.write_bytes(b"y" * 1024)
+                            replacement.replace(source)
+                        else:
+                            with source.open("r+b") as changed:
+                                changed.write(b"y" * 1024)
+                                changed.flush()
+                    text = f"hdrtype = 1\ntoname = zfslab@{snapshot[0]}\nTotal DRR_BEGIN records = 1\nTotal DRR_END records = 1\nTotal stream length = 1024\n"
+                    if bad == 1:
+                        text += "Incorrect checksum\n"
+                    return subprocess.CompletedProcess(args, 0, text.encode(), b"")
+
+                with (
+                    patch.object(evidence.subprocess, "run", side_effect=transport),
+                    patch.object(
+                        evidence.shutil,
+                        "disk_usage",
+                        return_value=SimpleNamespace(free=8 * 1024**3),
+                    ),
+                    (
+                        patch.object(
+                            evidence,
+                            "stream_complete",
+                            side_effect=RuntimeError("stale native gate"),
+                        )
+                        if bad in (2, 3, 4)
+                        else nullcontext()
+                    ),
+                ):
+                    if bad:
+                        with self.assertRaisesRegex(
+                            RuntimeError,
+                            (
+                                "preserve existing pool"
+                                if bad in (2, 3, 4)
+                                else "checksum verification"
+                            ),
+                        ):
+                            evidence.archive_pool(
+                                "source",
+                                Path(temporary),
+                                lambda node, command: ["fake-ssh", command],
+                                ssh,
+                            )
+                        self.assertEqual(
+                            len(
+                                list(
+                                    Path(temporary).glob("pool-archives/*/failure.json")
+                                )
+                            ),
+                            1,
+                        )
+                        self.assertFalse(
+                            list(Path(temporary).glob("pool-archives/*/verified.json"))
+                        )
+                        if bad in (3, 4):
+                            failure = json.loads(
+                                next(
+                                    Path(temporary).glob("pool-archives/*/failure.json")
+                                ).read_text()
+                            )
+                            self.assertEqual(
+                                failure["stage"], "native-stream-admission"
+                            )
+                            self.assertIn("identity changed", failure["error"])
+                    else:
+                        proof = evidence.archive_pool(
+                            "source",
+                            Path(temporary),
+                            lambda node, command: ["fake-ssh", command],
+                            ssh,
+                        )
+                        self.assertEqual(proof["bytes"], 1024)
+                        self.assertEqual(
+                            proof["sha256"], hashlib.sha256(b"x" * 1024).hexdigest()
+                        )
+                        self.assertEqual(
+                            len(
+                                list(
+                                    Path(temporary).glob(
+                                        "pool-archives/*/verified.json"
+                                    )
+                                )
+                            ),
+                            1,
+                        )
 
 
 if __name__ == "__main__":

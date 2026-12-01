@@ -1,9 +1,11 @@
 """Example-owned histories; never overwrite a prior test or recycle unarchived data."""
 
 import hashlib
+import heapq
 import json
+from pathlib import Path
+import stat
 import os
-import re
 import shlex
 import statistics
 import shutil
@@ -138,52 +140,128 @@ def reads_within(records, started_ns, ended_ns):
     ]
 
 
+OBSERVER_INPUTS = (
+    "Cargo.toml",
+    "Cargo.lock",
+    "build.rs",
+    "src/main.rs",
+    "src/evidence.rs",
+)
+
+
+def _native_evidence(operation, **fields):
+    app = Path(__file__).absolute().parent
+    binary = (
+        Path("/opt/lab/bin/zfs-observe")
+        if app == Path("/opt/lab/app")
+        else app.parent / ".build/zfs-observe/debug/zfs-observe"
+    )
+
+    def digest(path):
+        def identity():
+            value = path.lstat()
+            if not stat.S_ISREG(value.st_mode) or any(
+                p.is_symlink() for p in path.parents
+            ):
+                raise RuntimeError("Expected unlinked observer source/binary")
+            return (
+                value.st_dev,
+                value.st_ino,
+                value.st_size,
+                value.st_mtime_ns,
+                value.st_ctime_ns,
+            )
+
+        before = identity()
+        value = hashlib.sha256(path.read_bytes()).hexdigest()
+        if identity() != before:
+            raise RuntimeError("Observer source/binary changed while hashing")
+        return value
+
+    def identity():
+        material = "".join(
+            digest(app / "zfs-observe" / name) for name in OBSERVER_INPUTS
+        )
+        return hashlib.sha256(material.encode()).hexdigest(), digest(binary)
+
+    try:
+        before = identity()
+    except FileNotFoundError as error:
+        raise RuntimeError(
+            "Build the local observer with make build-observer"
+        ) from error
+    compiled = subprocess.check_output(
+        [binary, "--source-sha256"], env={}, text=True, timeout=15
+    ).strip()
+    if compiled != before[0] or identity() != before:
+        raise RuntimeError("Observer is stale; rebuild it before evidence admission")
+    output = subprocess.check_output(
+        [binary, "evidence"],
+        input=json.dumps({"operation": operation, **fields}),
+        env={},
+        text=True,
+        timeout=30,
+    )
+    if identity() != before:
+        raise RuntimeError("Observer changed during evidence admission")
+    return json.loads(output)
+
+
 def summarize_reads(records):
-    output = {}
-    for phase in sorted({r["phase_start"] for r in records if r.get("kind") == "read"}):
-        selected = [
-            r
-            for r in records
-            if r.get("kind") == "read" and r["phase_start"] == r["phase_end"] == phase
-        ]
-        values = sorted(r["elapsed_ns"] / 1e6 for r in selected if r["result"] == "ok")
-        output[phase] = {
-            "ok": len(values),
-            "fail": sum(r["result"] == "fail" for r in selected),
-            "mismatch": sum(r["result"] == "mismatch" for r in selected),
-            "mean_ms": statistics.mean(values) if values else None,
-            "p50_ms": statistics.median(values) if values else None,
-            "p99_ms": values[math.ceil(len(values) * 0.99) - 1] if values else None,
-            "scope": "Complete 64 MiB SHA256 read, including hashing; shared guest monotonic clock bounds native-action overlap. Small-sample p99 is effectively maximum.",
-        }
-    return output
+    output, chunk, chunk_bytes = {}, [], 0
+
+    def reduce_chunk():
+        for name, partial in _native_evidence("read-summary", records=chunk).items():
+            phase = output.setdefault(
+                name, {"ok": 0, "fail": 0, "mismatch": 0, "chunks": []}
+            )
+            for key in ("ok", "fail", "mismatch"):
+                phase[key] += partial[key]
+            phase["chunks"].append(partial["elapsed_ns"])
+
+    for record in records:
+        if record.get("kind") != "read":
+            continue
+        projected = {key: record[key] for key in ("phase_start", "phase_end")}
+        if projected["phase_start"] == projected["phase_end"]:
+            projected["result"] = record["result"]
+            if record["result"] == "ok":
+                projected["elapsed_ns"] = record["elapsed_ns"]
+        size = len(json.dumps(projected).encode()) + 2
+        if size > 1024**2:
+            raise RuntimeError("Reader phase sample exceeds 1 MiB")
+        if chunk and chunk_bytes + size > 1024**2:
+            reduce_chunk()
+            chunk, chunk_bytes = [], 0
+        chunk.append(projected)
+        chunk_bytes += size
+    if chunk or not output:
+        reduce_chunk()
+    for phase in output.values():
+        # Native buckets are sorted integers. Merge before Python's exact
+        # int/float division and statistics ratio rounding, independent of chunks.
+        values = [elapsed / 1e6 for elapsed in heapq.merge(*phase.pop("chunks"))]
+        phase.update(
+            {
+                "mean_ms": statistics.mean(values) if values else None,
+                "p50_ms": statistics.median(values) if values else None,
+                "p99_ms": values[math.ceil(len(values) * 0.99) - 1] if values else None,
+                "scope": "Complete 64 MiB SHA256 read, including hashing; shared guest monotonic clock bounds native-action overlap. Small-sample p99 is effectively maximum.",
+            }
+        )
+    return {name: output[name] for name in sorted(output)}
 
 
 def stream_complete(completed, size, expected_snapshots=()):
-    # zstream 2.2 can print a checksum error and still exit zero. Check its
-    # stderr, complete byte count and BEGIN/END balance, not exit status alone.
-    output = completed.stdout.decode(errors="replace")
-    begin = re.search(r"Total DRR_BEGIN records = (\d+)", output)
-    end = re.search(r"Total DRR_END records = (\d+)", output)
-    length = re.search(r"Total stream length = (\d+)", output)
-    header_types = list(map(int, re.findall(r"hdrtype = (\d+)", output)))
-    # libzfs_sendrecv sends a separate terminal END for each compound package.
-    # Every ordinary substream remains BEGIN/END-balanced.
-    compounds = header_types.count(2)
-    return (
-        completed.returncode == 0
-        and not completed.stderr
-        and "Expected checksum differs" not in output
-        and "Incorrect checksum" not in output
-        and begin
-        and end
-        and length
-        and int(begin[1]) > 0
-        and len(header_types) == int(begin[1])
-        and all(kind in (1, 2) for kind in header_types)
-        and int(end[1]) == int(begin[1]) + compounds
-        and int(length[1]) == size
-        and set(expected_snapshots) <= set(re.findall(r"toname = ([^\s]+)", output))
+    # Native admission checks zero-exit checksum diagnostics, byte count, ordinary
+    # BEGIN/END balance and each compound package's extra conclusion END.
+    return _native_evidence(
+        "stream",
+        exit_code=completed.returncode,
+        stderr_present=bool(completed.stderr),
+        stdout=completed.stdout.decode(errors="replace"),
+        size=size,
+        expected_snapshots=list(expected_snapshots),
     )
 
 
@@ -221,6 +299,18 @@ def archive_pool(node, results, ssh_args, ssh):
         raise RuntimeError(
             "native recursive snapshot inventory is empty; preserve original pool"
         )
+
+    def identity(value):
+        if not stat.S_ISREG(value.st_mode):
+            raise RuntimeError("pool archive is not a regular file")
+        return (
+            value.st_dev,
+            value.st_ino,
+            value.st_size,
+            value.st_mtime_ns,
+            value.st_ctime_ns,
+        )
+
     stream_path = root / "pool.zfs"
     with stream_path.open("xb") as output:
         completed = subprocess.run(
@@ -232,22 +322,58 @@ def archive_pool(node, results, ssh_args, ssh):
         )
         output.flush()
         os.fsync(output.fileno())
+        written_identity = identity(os.fstat(output.fileno()))
     if completed.returncode or completed.stderr:
         save(
             root / "failure.json",
             {"stage": "send", "error": completed.stderr.decode(errors="replace")},
         )
         raise RuntimeError("pool archive failed; existing pool must remain intact")
-    with stream_path.open("rb") as stream:
-        checked = subprocess.run(
-            ssh_args(node, "zstream dump"),
-            stdin=stream,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=600,
-            check=False,
+    checked = None
+    try:
+        # Never follow a replacement link or block opening a replacement FIFO.
+        descriptor = os.open(stream_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, "rb") as stream:
+
+            def unchanged():
+                if (
+                    identity(os.fstat(stream.fileno())) != written_identity
+                    or identity(stream_path.lstat()) != written_identity
+                ):
+                    raise RuntimeError("pool archive identity changed")
+
+            unchanged()
+            checked = subprocess.run(
+                ssh_args(node, "zstream dump"),
+                stdin=stream,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=600,
+                check=False,
+            )
+            unchanged()
+            admitted = stream_complete(checked, written_identity[2], expected)
+            if admitted:
+                stream.seek(0)
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+                unchanged()
+    except Exception as error:
+        save(
+            root / "failure.json",
+            {
+                "stage": "native-stream-admission",
+                "error": repr(error),
+                "stdout": checked.stdout.decode(errors="replace") if checked else "",
+                "native_stream_check_exit_code": (
+                    checked.returncode if checked else None
+                ),
+                "expected_dataset_snapshots": expected,
+            },
         )
-    if not stream_complete(checked, stream_path.stat().st_size, expected):
+        raise RuntimeError(
+            "pool archive admission failed; preserve existing pool"
+        ) from error
+    if not admitted:
         save(
             root / "failure.json",
             {
@@ -259,14 +385,12 @@ def archive_pool(node, results, ssh_args, ssh):
             },
         )
         raise RuntimeError("pool archive did not pass native checksum verification")
-    with stream_path.open("rb") as stream:
-        digest = hashlib.file_digest(stream, "sha256").hexdigest()
     proof = {
         "node": node,
         "snapshot": "zfslab@" + snapshot,
         "dataset_snapshots": expected,
         "archive": str(stream_path),
-        "bytes": stream_path.stat().st_size,
+        "bytes": written_identity[2],
         "sha256": digest,
         "native_stream_check_exit_code": checked.returncode,
         "native_stream_summary": checked.stdout.decode(errors="replace"),

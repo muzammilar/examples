@@ -113,6 +113,17 @@ fn reconstructed_source_roster_requires_all_hashes_and_regular_owned_paths() -> 
         roster.insert((*name).into(), hex_digest(name.as_bytes()));
     }
     cohort::verify_sources(&source, &roster, false)?;
+    // Earlier native observers had three locked inputs. Only explicit historical
+    // replay can select that roster; a partial new roster is never sufficient.
+    roster.remove("app/zfs-observe/build.rs");
+    roster.remove("app/zfs-observe/src/evidence.rs");
+    cohort::verify_sources(&source, &roster, true)?;
+    assert!(cohort::verify_sources(&source, &roster, false).is_err());
+    roster.insert(
+        "app/zfs-observe/build.rs".into(),
+        hex_digest(b"app/zfs-observe/build.rs"),
+    );
+    assert!(cohort::verify_sources(&source, &roster, true).is_err());
     Ok(())
 }
 

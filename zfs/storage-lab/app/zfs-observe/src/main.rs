@@ -1,3 +1,4 @@
+mod evidence;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -206,6 +207,11 @@ fn run() -> io::Result<()> {
     // Stdout can discard EBADF. Write to a duplicate descriptor so failed journals stay failed.
     let mut journal = BufWriter::new(File::from(io::stdout().as_fd().try_clone_to_owned()?));
     match arguments.as_slice() {
+        [mode] if mode == "--source-sha256" => {
+            writeln!(journal, "{}", env!("OBSERVER_SOURCE_SHA256"))?;
+            journal.flush()
+        }
+        [mode] if mode == "evidence" => evidence::run(io::stdin().lock(), &mut journal),
         [mode, file, expected, control] if mode == "read" => read_loop(
             Path::new(file),
             &expected_file(expected)?,
@@ -214,7 +220,7 @@ fn run() -> io::Result<()> {
         ),
         [mode, program, rest @ ..] if mode == "action" => action(program, rest, &mut journal),
         _ => Err(io::Error::other(
-            "usage: zfs-observe read FILE EXPECTED_JSON CONTROL | action COMMAND [ARGS]",
+            "usage: zfs-observe read FILE EXPECTED_JSON CONTROL | action COMMAND [ARGS] | evidence | --source-sha256",
         )),
     }
 }

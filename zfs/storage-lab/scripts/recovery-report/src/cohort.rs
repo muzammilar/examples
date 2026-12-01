@@ -22,10 +22,17 @@ const COMMON_SOURCES: [&str; 8] = [
     "app/test_evidence.py",
     "app/test_lab.py",
 ];
-pub(super) const OBSERVER_SOURCES: &[&str] = &[
+const LEGACY_OBSERVER_SOURCES: &[&str] = &[
     "app/zfs-observe/Cargo.toml",
     "app/zfs-observe/Cargo.lock",
     "app/zfs-observe/src/main.rs",
+];
+pub(super) const OBSERVER_SOURCES: &[&str] = &[
+    "app/zfs-observe/Cargo.toml",
+    "app/zfs-observe/Cargo.lock",
+    "app/zfs-observe/build.rs",
+    "app/zfs-observe/src/main.rs",
+    "app/zfs-observe/src/evidence.rs",
 ];
 pub(super) const NATIVE_RESOURCE_SOURCES: [&str; 7] = [
     "scripts/run.py",
@@ -49,8 +56,13 @@ pub(super) fn verify_sources(
     } else {
         &NATIVE_RESOURCE_SOURCES
     };
-    let observer = if historical && !sources.contains_key(OBSERVER_SOURCES[0]) {
+    let observer = if historical && !sources.contains_key(LEGACY_OBSERVER_SOURCES[0]) {
         &["app/observe.py"]
+    } else if historical
+        && !sources.contains_key("app/zfs-observe/build.rs")
+        && !sources.contains_key("app/zfs-observe/src/evidence.rs")
+    {
+        LEGACY_OBSERVER_SOURCES
     } else {
         OBSERVER_SOURCES
     };

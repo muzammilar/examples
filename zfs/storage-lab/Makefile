@@ -20,7 +20,7 @@ keys:
 	@mkdir -p state/ssh "$(RESULTS_DIR)"
 	@test -f state/ssh/id_ed25519 || ssh-keygen -q -t ed25519 -N '' -f state/ssh/id_ed25519
 build: keys build-recovery-report
-	@digest=$$($(RUN) observer-source-sha256) && OBSERVER_SOURCE_SHA256="$$digest" $(COMPOSE) build source
+	@digest=$$($(RUN) observer-source-sha256) && runtime=$$($(RUN) runtime-source-sha256) && OBSERVER_SOURCE_SHA256="$$digest" RUNTIME_SOURCE_SHA256="$$runtime" $(COMPOSE) build source
 
 docker-up: build
 	$(RUN) docker-up
@@ -28,7 +28,6 @@ up:
 	@mkdir -p "$(RESULTS_DIR)"
 	$(RUN) up
 unit-test: check-report check-observer
-	python3 -m unittest test_lifecycle
 	$(RUN) check-observer-image
 	$(COMPOSE) run --rm --entrypoint python3 runner -m unittest discover -s /opt/lab/app -p 'test_*.py'
 
@@ -73,8 +72,11 @@ build-observer:
 	@$(CARGO) build --locked --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_TARGET)"
 check-observer: build-observer
 	$(CARGO) fmt --manifest-path "$(OBSERVER_MANIFEST)" -- --check
-	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_TARGET)" -- -D warnings
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_TARGET)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_TARGET)" --all-targets -- -D warnings
 	python3 -m unittest -v test_observe_process
+	PYTHONPATH=app python3 -m unittest -v test_evidence test_lab
+	python3 -m unittest -v test_lifecycle
 
 override REPORT_MANIFEST := scripts/recovery-report/Cargo.toml
 override REPORT_TARGET := .build/recovery-report

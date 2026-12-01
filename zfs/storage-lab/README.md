@@ -493,3 +493,51 @@ a separately selected depth; this list does not restart paused experiments.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+### Native archive admission and final reader summaries
+
+The same local `app/zfs-observe` executable now admits the finalized `zstream dump`
+output before an archive can authorize pool reset. It checks the native exit and
+stderr, checksum diagnostics, exact byte count, BEGIN/header inventory, ordinary
+and compound END counts, and every expected dataset snapshot. Contradictory
+repeated totals are refused. This parses the native checker's output; it does not
+replace its CRC implementation or establish a new restore qualification. Failed
+admission, including an unavailable/stale checker, leaves the source pool intact
+and retains a failure receipt beside the unverified stream. Native verification
+and SHA256 read the same descriptor; device/inode, size, modification/change
+times and the current pathname must remain bound to the file written by send.
+Same-size replacement or in-place mutation is refused before publication.
+
+Rust also groups final reader observations by phase and counts successes,
+failures and mismatches. Only phase/result/duration fields cross that interface,
+in roughly 1 MiB chunks under the native 8 MiB request limit; rich or long
+histories are not truncated. Python merges the sorted integer duration buckets
+and retains its original division, `statistics.mean` and median rounding. Live
+reader polling and overlap checks still run in process without spawning a checker
+on every poll. This summary does not independently recheck body hashes; the
+reader and saved-history verifier retain those responsibilities.
+
+The Python bridge checks the executable’s embedded digest of its five source/build inputs.
+A separate runtime image label binds those inputs plus the packaged
+`app/evidence.py`, `app/lab.py` and `vm/boot.py`; Docker verifies the digest
+against the actual copied bytes. Missing/stale Python labels are refused before
+setup, tests or benchmarks, including retained images with matching Rust.
+The reachable-storage `docker-down` archive branch also requires that image
+before archival or deletion; already-empty idempotent teardown needs no image.
+Future runtime rosters include the complete native set. Explicit
+historical `SOURCE_ROOT` replay continues to support the earlier Python observer
+and three-file Rust observer; incomplete current rosters are rejected.
+
+Offline replay matched nine genuine verified stream receipts, the separately
+retained recheck of the original failed compound-stream gate, and five reader
+journals (788 records, 25 phases). The original failed receipt remains unchanged.
+All timing values and counts match the frozen Python reducer exactly. Controls
+include zero-exit corruption, missing snapshots, duplicate totals, malformed
+integer durations, stale/linked executables, unwritable output and a synthetic
+rich history above 8 MiB with exact full counts and percentiles. `make
+check-observer` runs three Rust controls, five process controls, 25 app controls
+and eight host lifecycle/image controls;
+`make check-report` checks historical/current source roster selection. The saved
+five-run report and 2,556,621,936 archive bytes also replayed in place without
+copies; the tracked report is unchanged. No new Docker/QEMU/guest/fault or
+performance run was performed for this extension.
