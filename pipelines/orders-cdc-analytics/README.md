@@ -46,6 +46,9 @@ concurrently against one fixture. Qualification is tracked in that project.
 - `docker/`, `docker-compose.yml`: pinned native images, example-owned roles/state.
 - `scripts/`: existing-style standard-library Python lifecycle, native API/replica
   checks, fault orchestration and resource collection; no repository-wide harness.
+- `project-report/`: local C++ evidence assembly for the ClickHouse-control and
+  historical-replay reports. Each project owns its generated
+  `.build/qualification.json`; tracked reports and lifecycle commands are preserved.
 - `reports/`: curated good/bad results once executed. Ignored `results/` preserves
   histories, original logs and generated input; `.build/` holds disposable artifacts.
 

@@ -22,6 +22,23 @@ Ignored parent `results/historical/<case>/` contains input/output and durable
 transaction receipts; this project's ignored `results/` contains controller logs
 and all-role resource samples. No other lab's state is required.
 
+`make report` builds the owning lab's local C++20 `project-report/` helper and
+existing native resource reducer. It atomically publishes a fresh
+`.build/qualification.json`, preserving the tracked report and failed original
+attempt. Host requirements are CMake 3.25+, nlohmann JSON 3.12+, OpenSSL 3 and
+Python 3.11+; use the repository's pinned compiler shell. The helper assembles
+native transaction/recovery records, full-check outcomes, source ACKs, historical
+reads, prepared batches, fixture-owned volume/lifecycle evidence and all failures.
+Python retains the exact median/nearest-rank arithmetic and source inventory;
+native resource accounting remains the existing authoritative reducer.
+Diagnostic non-JSON lines are omitted and complete unterminated JSON records
+are retained. Linked/escaping paths, duplicate JSON keys, nonfinite values and
+integers outside signed/unsigned 64-bit range refuse; metadata/log-frame/nesting
+limits are 32 MiB/64 MiB/64. Memory scales with retained records and samples.
+`native_reporter` identifies the current native/adapter build; the existing source
+inventory changes with this migration. Neither field rewrites historical build
+identity or authorizes cleanup. No live service or benchmark is rerun by reporting.
+
 Use native ARM64 Docker, Compose and Python 3.10+. Default 1,000,000 orders and
 10,000 customers are configurable through Make; the historical interval is the
 oldest one fifth of order IDs. Business timestamps are deliberately older while

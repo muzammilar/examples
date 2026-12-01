@@ -86,3 +86,16 @@ build-resource-evidence: guard-resource-evidence
 	cmake --build "$(RESOURCE_BUILD)" --parallel 1
 check-resource-evidence: build-resource-evidence
 	CDC_CHECK_RESOURCE_EVIDENCE=1 $(PYTHON) -m unittest discover -s tests -p test_resource_report.py
+
+# Project publishers share this lab's source and build, never another fixture.
+.PHONY: guard-project-report build-project-report check-project-report
+guard-project-report:
+	@test ! -L scripts && test ! -L project-report && test ! -L .build && test ! -L .build/project-report || { echo 'Refuse linked project report ancestry' >&2; exit 1; }
+	@for directory in project-report .build/project-report; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || exit 1; \
+	done
+build-project-report: guard-project-report
+	cmake -S project-report -B .build/project-report -DCMAKE_BUILD_TYPE=Release
+	cmake --build .build/project-report --parallel 1
+check-project-report: build-project-report build-resource-evidence
+	PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts $(PYTHON) -m unittest discover -s tests -p test_project_report.py

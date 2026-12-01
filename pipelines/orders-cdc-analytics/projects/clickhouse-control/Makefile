@@ -36,6 +36,7 @@ _down:
 docker-down:
 	COMPOSE_PROFILES=control $(MAKE) -C $(PARENT) docker-down PYTHON=$(PYTHON)
 report:
+	$(MAKE) -C $(PARENT) build-project-report build-resource-evidence PYTHON=$(PYTHON)
 	$(PYTHON) scripts/report.py
 
 .PHONY: serving-failure _failure test-production

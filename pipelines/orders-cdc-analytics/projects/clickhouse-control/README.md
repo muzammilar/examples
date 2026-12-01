@@ -21,6 +21,22 @@ project. No real cloud credentials, endpoints or host AWS configuration are used
 `make status` are independent entry points. `make test-production` runs the
 bounded serving failure, not every unimplemented production test.
 
+`make report` builds the owning lab's local C++20 `project-report/` helper and
+existing native resource reducer, then publishes `.build/qualification.json`
+atomically. The tracked report and original failed cases remain unchanged. Host
+report prerequisites are CMake 3.25+, nlohmann JSON 3.12+, OpenSSL 3 and Python
+3.11+; the repository's pinned compiler shell supplies the native dependencies.
+Event selection, query/source/trial grouping, witness and parent lifecycle/volume
+evidence are native. Python retains exact median/nearest-rank arithmetic and the
+existing resource report shape. Readable malformed diagnostic lines are skipped;
+complete valid records, including an unterminated final line, remain visible.
+Duplicate JSON keys, integers outside signed/unsigned 64-bit range, nonfinite
+numbers, linked paths and references outside the owning results tree refuse.
+Metadata is limited to 32 MiB, log frames to 64 MiB and nesting to 64; retained
+record/sample storage scales with the selected history. A native source/binary
+and adapter receipt is added as `native_reporter`. This is read-only report
+curation, without new workload, cleanup or durability qualification.
+
 ## What is being compared
 
 Both paths consume the **same completed backlog from its beginning**, not two
