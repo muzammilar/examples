@@ -65,7 +65,7 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **34,412 original Python lines**, with **18,116 to
+Validated removed source totals **34,560 original Python lines**, with **18,264 to
 Rust** and **16,296 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
@@ -289,6 +289,7 @@ only after the relevant original Python files can be removed.
 | ZFS fio report admission | Rust | 2,581 | Native report checks replaced six original computation lines. All 16 saved results passed, including six benchmark cells. Seventeen input hashes stayed unchanged. The former benchmark entry published empty job results under an offline control. The native gate refuses them. |
 | ZFS replication byte transfer | Rust | 2,581 | The stream copier replaced ten original lines. Offline subprocess controls verified exact full and interrupted copies, short input, nonzero exit, launch failure and timeout cleanup. Three archived reports and all nine stream phases retained their original values. Fresh ZFS replication remains unrun. |
 | Doris operator report curation | C++ | 1,185 | Native report assembly replaced 77 original lines. Twelve body-verification Jobs, two recoveries, five resource histories and 36 actor windows matched the original report. All 134 archived hashes stayed unchanged. The replay fixed the report generation timestamp to the saved value. |
+| CephFS resource collection | Rust | 4,619 | The 148-line Python collector was retired. All 42 saved resource windows reproduced the original summaries, and six curated reports stayed unchanged. New native reports bind the completion receipt and identify separate process epochs. Fresh Docker and QEMU collection remains unrun. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
