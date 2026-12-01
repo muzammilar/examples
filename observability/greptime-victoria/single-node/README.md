@@ -32,6 +32,53 @@ crash verdicts and later witness replay. Both use Cargo and the shared Rust
 resource reducer and write offline summaries to ignored `results/reports/`.
 Lifecycle/fault controllers are exclusive.
 
+### Resource collection
+
+Every observed Make target builds this example's `scripts/resource-observer/`
+Rust command into `.build/resource-observer`. It replaces the former host Python
+observer; it does not run another example or require a sibling's generated state.
+The collector uses a local Unix Docker socket, disables HTTP proxies/redirects,
+and records the existing raw CPU/memory/block-I/O/network counters. HTTP responses
+are bounded at 16 MiB and 15 seconds. Docker context discovery remains a trusted
+fixed CLI query. The foreground Make controller retains its own operation
+deadlines; there is no new whole-case deadline.
+
+Before starting Make, the collector checks the source/binary identity and every
+existing project container's checkout label. The controller receives the same
+explicit Unix endpoint. A restart during inspection/stats collection produces a
+collector gap, and the next epoch gets fresh configuration. A returned inspection
+with a different owner/container ID aborts capture instead of being treated as a
+transient gap. Configuration is
+otherwise recorded once per container epoch. The raw fields and reducer arithmetic
+are unchanged. The header now records the actual observer identity and marks
+unmeasured host co-tenancy honestly; `COMPARISON_COTENANCY` can record a run's
+explicit declaration.
+
+On capture failure or SIGINT/SIGTERM, sampling stops and the foreground controller
+is allowed to finish its recovery/cleanup. The outer command then fails, and raw
+samples remain. A terminal `resource-observation-<run>.json` seals the original
+capture file descriptor's bytes and completion outcome. Resource publication
+requires this matching successful seal for new native captures. Historical Python
+streams lack such a completion seal and retain their original interpretation.
+Startup-only captures may have no samples; new quantitative comparison windows
+with no valid actor samples cannot qualify resource publication. UTC/phase labels
+are read at poll start, as before; roles are sampled sequentially, not atomically.
+Counter rates use Docker's own counter timestamps. Host collector CPU is outside
+the containers' resource budgets and has not been separately measured.
+The private slice reducer checks its original complete stream before deriving a
+measurement window; standalone resource-report input should be the original
+`results/resources-<run>.jsonl`, not a derived slice.
+
+`make check-resource-observer` runs native format/strict Clippy and disposable
+Unix-HTTP/fake-Make controls, without Docker. Offline replay preserved all 28
+authentic streams (3,586 samples / 10,490 actor rows) and three curated reports.
+It compared 10,880 exact old/new configuration, counter and environment
+projections. API envelopes for that projection replay were reconstructed from
+retained payloads; original HTTP exchanges and new live measurements were not
+replayed. Failure, interrupt, wrong-checkout, source-drift and epoch-change behavior
+use synthetic local controls. Existing buffered-ACK losses and failed cases are
+unchanged. Fresh real-Docker observer validation remains pending.
+
 ## Data and architecture
 
 **1,000,000 metric points = 10,000 series × 100 timestamps**, with exact integer

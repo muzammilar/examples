@@ -7,49 +7,49 @@ export COMPOSE_PROJECT_NAME := obs-greptime-victoria-single
 COMPOSE := docker compose --project-name $(COMPOSE_PROJECT_NAME)
 .NOTPARALLEL:
 .PHONY: verify-retained retained-case check docker-up infrastructure up driver-control driver-case correctness common-case test status
-check: build-comparison-witness
+check: build-comparison-witness build-resource-observer
 	$(PYTHON) -m unittest discover -s tests
 	$(PYTHON) scripts/prepare.py
 	$(COMPOSE) --profile greptime --profile victoria --profile tools config --quiet
 	$(COMPOSE) build telemetry-workload
-docker-up: check
-	$(PYTHON) scripts/observe.py infrastructure PYTHON=$(PYTHON)
+docker-up: check build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" infrastructure PYTHON="$(PYTHON)"
 infrastructure: build-comparison-witness
 	$(PYTHON) scripts/control.py docker-up
 up:
 	$(PYTHON) scripts/control.py up
-driver-control:
-	$(PYTHON) scripts/observe.py driver-case PYTHON=$(PYTHON)
+driver-control: build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" driver-case PYTHON="$(PYTHON)"
 driver-case:
 	$(PYTHON) scripts/control.py driver-control
-correctness:
-	$(PYTHON) scripts/observe.py common-case PYTHON=$(PYTHON)
+correctness: build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" common-case PYTHON="$(PYTHON)"
 common-case:
 	$(PYTHON) scripts/control.py correctness
 test: correctness native-correctness
 status:
 	$(COMPOSE) ps --all
 
-verify-retained:
-	$(PYTHON) scripts/observe.py retained-case PYTHON=$(PYTHON)
+verify-retained: build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" retained-case PYTHON="$(PYTHON)"
 retained-case:
 	$(PYTHON) scripts/control.py verify-retained
 
 .PHONY: native-control native-case
-native-control:
-	$(PYTHON) scripts/observe.py native-case PYTHON=$(PYTHON)
+native-control: build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" native-case PYTHON="$(PYTHON)"
 native-case:
 	$(PYTHON) scripts/control.py native-control
 
 .PHONY: native-correctness native-full-case
-native-correctness:
-	$(PYTHON) scripts/observe.py native-full-case PYTHON=$(PYTHON)
+native-correctness: build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" native-full-case PYTHON="$(PYTHON)"
 native-full-case:
 	$(PYTHON) scripts/control.py native-correctness
 
 .PHONY: down remove docker-down
-down:
-	$(PYTHON) scripts/observe.py remove PYTHON=$(PYTHON)
+down: build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" remove PYTHON="$(PYTHON)"
 remove:
 	$(PYTHON) scripts/control.py down
 docker-down:
@@ -60,23 +60,23 @@ report: guard-comparison-build
 	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- baseline
 
 .PHONY: live-control live-case crash-metrics metrics-fault-case crash-logs logs-fault-case
-live-control:
-	$(PYTHON) scripts/observe.py live-case PYTHON=$(PYTHON)
+live-control: build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" live-case PYTHON="$(PYTHON)"
 live-case:
 	$(PYTHON) scripts/control.py live-control
-crash-metrics:
-	$(PYTHON) scripts/observe.py metrics-fault-case PYTHON=$(PYTHON)
+crash-metrics: build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" metrics-fault-case PYTHON="$(PYTHON)"
 metrics-fault-case:
 	$(PYTHON) scripts/control.py crash-metrics
-crash-logs:
-	$(PYTHON) scripts/observe.py logs-fault-case PYTHON=$(PYTHON)
+crash-logs: build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" logs-fault-case PYTHON="$(PYTHON)"
 logs-fault-case:
 	$(PYTHON) scripts/control.py crash-logs
 
 .PHONY: recover-witness witness-case
 export CASE
-recover-witness:
-	$(PYTHON) scripts/observe.py witness-case PYTHON=$(PYTHON)
+recover-witness: build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" witness-case PYTHON="$(PYTHON)"
 witness-case:
 	$(PYTHON) scripts/control.py recover-witness
 
@@ -88,18 +88,18 @@ recovery-report: guard-comparison-build
 	$(CARGO) run --quiet --locked --jobs 1 --manifest-path "$(COMPARISON_MANIFEST)" --target-dir "$(COMPARISON_TARGET)" -- recovery
 
 .PHONY: batch-screen batch-case query-screen query-case
-batch-screen:
-	$(PYTHON) scripts/observe.py batch-case PYTHON=$(PYTHON)
+batch-screen: build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" batch-case PYTHON="$(PYTHON)"
 batch-case:
 	$(PYTHON) scripts/control.py batch-screen
-query-screen:
-	$(PYTHON) scripts/observe.py query-case PYTHON=$(PYTHON)
+query-screen: build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" query-case PYTHON="$(PYTHON)"
 query-case:
 	$(PYTHON) scripts/control.py query-screen
 
 .PHONY: benchmark benchmark-case
-benchmark:
-	$(PYTHON) scripts/observe.py benchmark-case PYTHON=$(PYTHON)
+benchmark: build-resource-observer
+	"$(OBSERVER_BUILD)/debug/comparison-resource-observer" benchmark-case PYTHON="$(PYTHON)"
 benchmark-case:
 	$(PYTHON) scripts/control.py benchmark
 
@@ -142,3 +142,23 @@ driver-control driver-case correctness common-case verify-retained retained-case
 native-control native-case native-correctness native-full-case down remove docker-down \
 live-control live-case crash-metrics metrics-fault-case crash-logs logs-fault-case \
 recover-witness witness-case batch-screen batch-case query-screen query-case benchmark benchmark-case: build-comparison-witness
+
+# This example owns its native resource collector and all generated artifacts.
+override OBSERVER_MANIFEST := scripts/resource-observer/Cargo.toml
+override OBSERVER_BUILD := .build/resource-observer
+.PHONY: guard-resource-observer build-resource-observer check-resource-observer
+guard-resource-observer:
+	@test -d scripts && test ! -L scripts && test ! -L scripts/resource-observer && test ! -L .build && test ! -L "$(OBSERVER_BUILD)" || { echo 'Refuse linked resource observer ancestry' >&2; exit 1; }
+	@for directory in scripts/resource-observer "$(OBSERVER_BUILD)"; do \
+	  if test -d "$$directory"; then \
+	    links=$$(find "$$directory" -type l -print -quit) || exit 1; \
+	    test -z "$$links" || { echo 'Refuse linked observer inputs' >&2; exit 1; }; \
+	  fi; \
+	done
+build-resource-observer: guard-resource-observer
+	$(CARGO) build --locked --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_BUILD)"
+check-resource-observer: build-resource-observer build-comparison-witness
+	$(CARGO) fmt --manifest-path "$(OBSERVER_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_BUILD)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_BUILD)" --all-targets -- -D warnings
+	COMPARISON_OBSERVER_REQUIRED=1 PYTHONDONTWRITEBYTECODE=1 $(PYTHON) -m unittest discover -s tests -p test_resource_observer.py
