@@ -83,6 +83,21 @@ have offline fake-command controls; archived envelopes do not qualify them live.
 The ancillary `tempo-first-start.log` remains preserved. Historical reports and
 original failed workload verdicts are unchanged.
 
+### Tempo bounded and unbounded lookup
+
+`PLATFORM=grafana make tempo-routing-probe CASE=<case-id> REQUEST=9000` compares
+the native v1 and v2 APIs with and without time bounds. The source-bound Rust
+checker decodes both response envelopes, requires three distinct spans from the
+expected trace and compares their identities, names, parents and timestamps.
+All four response bodies and headers remain under ignored `results/`, including
+responses that disagree or fail.
+
+Offline replay matched the four saved lookups and preserved all ten input hashes.
+The baseline and unbounded v2 lookup each returned three spans. Bounded v1
+returned HTTP 404 and bounded v2 returned HTTP 200 with zero spans. The original
+equivalence check remains failed. A control with a duplicate span repeated three
+times now fails. The replay used saved elapsed times and made no live queries.
+
 ### Replay retained reports
 
 `make report CASE=<case-id> RESOURCES='results/resources-<run>.jsonl'` uses Cargo

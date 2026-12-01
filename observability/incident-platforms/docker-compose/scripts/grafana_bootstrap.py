@@ -18,6 +18,7 @@ INPUTS = (
     "src/main.rs",
     "src/workflow.rs",
     "src/docker.rs",
+    "src/tempo.rs",
 )
 SOURCE_LINKS = {
     "admission-history.go": "../../three-signal-incident/incident-workload/history.go",
@@ -51,6 +52,27 @@ def preflight():
             "Grafana bootstrap is stale; run make build-grafana-bootstrap"
         )
     return before
+
+
+def tempo_routing(request, pin):
+    if identity() != pin:
+        raise RuntimeError("Grafana evidence tool changed during Tempo lookup")
+    result = subprocess.run(
+        [BINARY, "tempo-routing"],
+        cwd=ROOT,
+        env={},
+        text=True,
+        input=json.dumps(request, allow_nan=False),
+        capture_output=True,
+        timeout=30,
+    )
+    if result.returncode:
+        raise RuntimeError(
+            result.stderr.strip() or "Native Tempo evidence check failed"
+        )
+    if identity() != pin:
+        raise RuntimeError("Grafana evidence tool changed during Tempo lookup")
+    return json.loads(result.stdout)
 
 
 def sources():

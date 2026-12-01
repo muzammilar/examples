@@ -1,4 +1,5 @@
 mod docker;
+mod tempo;
 mod workflow;
 use serde_json::{Value, json};
 use std::{
@@ -15,9 +16,11 @@ fn main() -> io::Result<()> {
         return io::stdout().flush();
     }
     let [mode] = args.as_slice() else {
-        return Err(invalid("Expected bootstrap, active or replay"));
+        return Err(invalid(
+            "Expected bootstrap, active, replay or tempo-routing",
+        ));
     };
-    if !["bootstrap", "active", "replay"].contains(&mode.as_str()) {
+    if !["bootstrap", "active", "replay", "tempo-routing"].contains(&mode.as_str()) {
         return Err(invalid("Unknown native Grafana operation"));
     }
     let mut body = Vec::new();
@@ -28,7 +31,9 @@ fn main() -> io::Result<()> {
         return Err(invalid("Oversized native Grafana request"));
     }
     let request: Value = serde_json::from_slice(&body).map_err(io::Error::other)?;
-    let value = if mode == "replay" {
+    let value = if mode == "tempo-routing" {
+        tempo::compare(&request)?
+    } else if mode == "replay" {
         workflow::replay(&request)?
     } else {
         let mut driver = docker::Docker::open(&env::current_dir()?, &request, mode)?;

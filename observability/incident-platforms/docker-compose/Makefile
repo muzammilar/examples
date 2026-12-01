@@ -76,9 +76,9 @@ queries-case:
 # Read-only bounded investigation; never republishes the preserved source.
 export REQUEST
 .PHONY: tempo-routing-probe tempo-routing-case
-tempo-routing-probe:
+tempo-routing-probe: build-grafana-bootstrap
 	$(PYTHON) scripts/observe.py tempo-routing-case PYTHON=$(PYTHON)
-tempo-routing-case:
+tempo-routing-case: build-grafana-bootstrap
 	$(PYTHON) scripts/tempo_routing.py
 
 override RESOURCE_FILTER_DEFINED := $(if $(filter undefined,$(origin PHASE_PREFIX)),no,yes)

@@ -10,6 +10,7 @@ fn main() {
         "src/main.rs",
         "src/workflow.rs",
         "src/docker.rs",
+        "src/tempo.rs",
     ] {
         println!("cargo:rerun-if-changed={name}");
         hashes.push_str(&format!(
