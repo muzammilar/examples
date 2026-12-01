@@ -157,6 +157,60 @@ def logs(identifier):
     )
 
 
+def target_exec(identifier, *arguments, check=True):
+    result = subprocess.run(
+        ["docker", "exec", "--user", "hadoop", identifier, *arguments],
+        cwd=lab.ROOT,
+        text=True,
+        capture_output=True,
+        timeout=120,
+    )
+    if check and result.returncode:
+        raise RuntimeError(f"NameNode command failed: {result.stderr}")
+    return result
+
+
+def process_start(stat):
+    fields = stat.rpartition(")")[2].split()
+    if len(fields) <= 19 or not fields[19].isascii() or not fields[19].isdecimal():
+        raise ValueError("Missing NameNode process start time")
+    return fields[19]
+
+
+def retire_actor(directory, mode, identifier):
+    info = json.loads(
+        subprocess.check_output(["docker", "inspect", identifier], text=True)
+    )[0]
+    labels = info["Config"]["Labels"]
+    if (
+        labels.get("com.docker.compose.project") != "hadoop-metadata-ha"
+        or labels.get("com.docker.compose.project.working_dir") != str(lab.ROOT)
+        or labels.get("com.docker.compose.service") != "files-" + mode
+    ):
+        raise ValueError("Unexpected actor ownership")
+    if info["State"]["Running"]:
+        subprocess.run(["docker", "stop", "--time", "20", identifier], check=True)
+    (directory / (mode + ".log")).write_text(logs(identifier))
+    save(
+        directory / (mode + "-container.json"),
+        json.loads(
+            subprocess.check_output(["docker", "inspect", identifier], text=True)
+        )[0],
+    )
+    subprocess.run(["docker", "rm", identifier], check=True)
+
+
+def undo_pause(target, pid, proc, start_ticks, standby):
+    current = target_exec(target, "cat", proc + "/stat", check=False)
+    if current.returncode != 0 or process_start(current.stdout) != start_ticks:
+        return
+    if lab.states()[standby].get("State") != "standby":
+        raise RuntimeError(
+            "Preserved the paused NameNode without proof the peer is standby"
+        )
+    target_exec(target, "kill", "-CONT", pid)
+
+
 def failover(directory, evidence):
     initial = directory / "before"
     initial.mkdir()
@@ -173,6 +227,7 @@ def failover(directory, evidence):
     )
     actors = {}
     recovered = False
+    pause_attempted = False
     try:
         for service, mode in (("files-writer", "writer"), ("files-reader", "reader")):
             name = "hdfs-ha-" + mode + "-" + run[:12]
@@ -212,38 +267,46 @@ def failover(directory, evidence):
                 text=True,
             )
         )[0]
+        target = identity["Id"]
+        labels = identity["Config"]["Labels"]
         if (
-            identity["Config"]["Labels"].get("com.docker.compose.project")
-            != "hadoop-metadata-ha"
+            labels.get("com.docker.compose.project") != "hadoop-metadata-ha"
+            or labels.get("com.docker.compose.project.working_dir") != str(lab.ROOT)
+            or labels.get("com.docker.compose.service") != old
+            or not re.fullmatch("[0-9a-f]{64}", target)
         ):
             raise ValueError("Wrong fault ownership")
-        pid = lab.execute(
-            old, "cat", "/control/hadoop-hadoop-namenode.pid"
+        pid = target_exec(
+            target, "cat", "/control/hadoop-hadoop-namenode.pid"
         ).stdout.strip()
-        if not pid.isdecimal() or int(pid) <= 1:
+        if not pid.isascii() or not pid.isdecimal() or int(pid) <= 1:
             raise ValueError("Unexpected native daemon PID")
-        cmdline = lab.execute(old, "cat", "/proc/" + pid + "/cmdline").stdout
-        if "org.apache.hadoop.hdfs.server.namenode.NameNode" not in cmdline:
-            raise ValueError("PID does not identify NameNode")
-        save(
-            directory / "before-injection.json",
-            {
-                "roles": before,
-                "node": old,
-                "pid": pid,
-                "container_id": identity["Id"],
-                "cmdline": cmdline,
-            },
-        )
+        proc = "/proc/" + pid
+        cmdline = target_exec(target, "cat", proc + "/cmdline").stdout
+        start_ticks = process_start(target_exec(target, "cat", proc + "/stat").stdout)
+        selected = {
+            "roles": before,
+            "node": old,
+            "pid": pid,
+            "container_id": target,
+            "cmdline": cmdline,
+            "start_ticks": start_ticks,
+            "project": labels.get("com.docker.compose.project"),
+            "service": labels.get("com.docker.compose.service"),
+            "checkout": str(lab.ROOT),
+            "working_dir": labels.get("com.docker.compose.project.working_dir"),
+        }
+        save(directory / "before-injection.json", selected)
+        evidence.check("fence-preflight", **selected)
         fence_since = (
             datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=1)
         ).isoformat()
         started = time.monotonic()
-        lab.execute(old, "kill", "-STOP", pid)
-        state = lab.execute(old, "cat", "/proc/" + pid + "/status").stdout
-        if not re.search(r"^State:\s+T", state, re.M):
-            raise ValueError("Native process not observed stopped")
+        pause_attempted = True
+        target_exec(target, "kill", "-STOP", pid)
+        state = target_exec(target, "cat", proc + "/status").stdout
         (directory / "paused-process.txt").write_text(state)
+        evidence.check("fence-paused", pid=pid, status=state)
         deadline = time.monotonic() + 60
         with (directory / "roles.jsonl").open("x") as observations:
             while time.monotonic() < deadline:
@@ -274,30 +337,27 @@ def failover(directory, evidence):
             "zkfc" + new[-1],
         ).stdout
         (directory / "fencing.log").write_text(fence_logs)
-        proofs = [
-            json.loads(line.split("OPENSSH_FENCE ", 1)[1])
-            for line in fence_logs.splitlines()
-            if "OPENSSH_FENCE {" in line
-        ]
-        if not any(
-            p.get("host") == old
-            and p.get("port") == 9000
-            and pid in p.get("pids", [])
-            and p.get("listener") == "refused"
-            for p in proofs
-        ):
-            raise ValueError(
-                "No native SSH kill proof; leader switch alone is insufficient"
-            )
-        old_pid = lab.execute(old, "test", "-e", "/proc/" + pid, check=False)
-        if old_pid.returncode == 0:
-            raise ValueError("Old NameNode process still exists after fencing")
+        old_pid = target_exec(target, "test", "-e", proc, check=False)
+        absence = {
+            "exit": old_pid.returncode,
+            "stdout": old_pid.stdout,
+            "stderr": old_pid.stderr,
+        }
+        save(directory / "fenced-process-absence.json", absence)
+        evidence.check(
+            "fence-complete",
+            node=old,
+            pid=pid,
+            roles=roles,
+            logs=fence_logs,
+            absence=absence,
+        )
         failover_seconds = time.monotonic() - started
         _, history = witness(run)
         acks_before = sum(r["event"] == "ack" for r in history)
         control(run, "phase", "recovery")
-        lab.execute(
-            old,
+        target_exec(
+            target,
             "hdfs",
             "--config",
             "/tmp/hadoop-role-conf",
@@ -340,39 +400,24 @@ def failover(directory, evidence):
             },
         )
     finally:
-        for mode, identifier in actors.items():
-            info = json.loads(
-                subprocess.check_output(["docker", "inspect", identifier], text=True)
-            )[0]
-            if (
-                info["Config"]["Labels"].get("com.docker.compose.project")
-                != "hadoop-metadata-ha"
-            ):
-                raise ValueError("Unexpected actor ownership")
-            if info["State"]["Running"]:
-                subprocess.run(
-                    ["docker", "stop", "--time", "20", identifier], check=True
-                )
-            (directory / (mode + ".log")).write_text(logs(identifier))
-            save(
-                directory / (mode + "-container.json"),
-                json.loads(
-                    subprocess.check_output(
-                        ["docker", "inspect", identifier], text=True
-                    )
-                )[0],
-            )
-            subprocess.run(["docker", "rm", identifier], check=True)
-        if not recovered:
-            # Remove STOP only if the same witnessed process still exists; never signal a recycled PID.
-            try:
-                current = lab.execute(
-                    old, "cat", "/proc/" + pid + "/cmdline", check=False
-                )
-                if current.returncode == 0 and current.stdout == cmdline:
-                    lab.execute(old, "kill", "-CONT", pid)
-            except (UnboundLocalError, RuntimeError):
-                pass
+        primary = sys.exc_info()[1]
+        cleanup_errors = []
+        try:
+            for mode, identifier in actors.items():
+                try:
+                    retire_actor(directory, mode, identifier)
+                except Exception as error:
+                    cleanup_errors.append(error)
+        finally:
+            if pause_attempted and not recovered:
+                try:
+                    undo_pause(target, pid, proc, start_ticks, new)
+                except Exception as error:
+                    cleanup_errors.append(error)
+        for error in cleanup_errors:
+            print(f"Failover cleanup failed: {error}", file=sys.stderr)
+        if cleanup_errors and primary is None:
+            raise RuntimeError("Failed to clean up the failover case") from cleanup_errors[0]
 
 
 def main():

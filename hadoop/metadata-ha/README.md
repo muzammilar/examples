@@ -63,6 +63,16 @@ Offline replay matched 15 retained inspections covering 168 file and 213 block
 observations. The replay used saved per-DataNode body receipts and verified 92
 unchanged input hashes, including the two failed fencing logs. No new HDFS fault ran.
 
+`make check-fencing-evidence` exercises the C++ NameNode admission checks. The
+controller pins the exact Compose container and process start time before pausing
+the JVM. Promotion requires a matching OpenSSH kill receipt, a refused listener
+and a clean missing-process probe. Other command failures leave the proof failed.
+Offline replay preserved two passes and two failures across 25 retained input
+files. Historical runs lack process-start ticks, NameNode ownership labels and
+raw absence results, so the replay supplied those fields separately. Four
+modified absence probes that the former gate accepted now fail. Fresh failover
+with this checker remains unrun.
+
 The seed defaults to 64 MiB; live files are 1 MiB, paced at 200 ms, with a 100 ms
 reader pause. Deterministic seed 42193 generates poorly compressible bytes.
 This is recovery traffic, not a throughput saturation benchmark. File publication

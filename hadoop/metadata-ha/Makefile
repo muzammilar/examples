@@ -47,3 +47,7 @@ build-replica-evidence: guard-replica-evidence
 	cmake --build .build/replica-evidence --parallel 1
 check-replica-evidence: build-replica-evidence
 	PYTHONPATH=scripts python3 -m unittest discover -s tests -p test_replica_evidence.py
+
+.PHONY: check-fencing-evidence
+check-fencing-evidence: build-replica-evidence
+	PYTHONPATH=scripts python3 -m unittest discover -s tests -p test_fencing_evidence.py

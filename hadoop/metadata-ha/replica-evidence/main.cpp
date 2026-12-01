@@ -223,16 +223,19 @@ json verify(const json &request) {
 }
 } // namespace
 
+nlohmann::json verify_fence(std::string_view mode,
+                            const nlohmann::json &request);
+
 int main(int argc, char **argv) {
   try {
-    require(argc == 2, "usage: hdfs-replica-evidence plan|verify");
+    require(argc == 2,
+            "usage: hdfs-replica-evidence "
+            "plan|verify|fence-preflight|fence-paused|fence-complete");
     const std::string_view command(argv[1]);
     if (command == "--source-sha256") {
       std::cout << HDFS_EVIDENCE_SOURCE_SHA256 << '\n';
       return 0;
     }
-    require(command == "plan" || command == "verify",
-            "unknown replica operation");
     std::string request;
     const std::size_t limit = 16 * 1024 * 1024;
     std::array<char, 4096> buffer;
@@ -245,8 +248,14 @@ int main(int argc, char **argv) {
     }
     require(!std::cin.bad(), "cannot read replica evidence request");
     const auto input = parse(request);
-    std::cout << (command == "plan" ? plan(input) : verify(input)).dump()
-              << '\n';
+    nlohmann::json result;
+    if (command == "plan")
+      result = plan(input);
+    else if (command == "verify")
+      result = verify(input);
+    else
+      result = verify_fence(command, input);
+    std::cout << result.dump() << '\n';
     std::cout.flush();
     return std::cout ? 0 : 1;
   } catch (const std::exception &error) {
