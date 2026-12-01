@@ -1,13 +1,18 @@
-export PYTHONPATH := $(CURDIR)/scripts:$(CURDIR)/tests
+override PROJECT_DIR := $(shell pwd -P)
+override PYTHONPATH := $(PROJECT_DIR)/scripts:$(PROJECT_DIR)/tests
+export PYTHONPATH
 SHELL := /bin/sh
-CLUSTER_NAME := greptime-operator
-KUBECONFIG := $(CURDIR)/results/kubeconfig
-export KUBECONFIG
-KUBECTL := kubectl --context kind-$(CLUSTER_NAME)
-HELM := helm --kube-context kind-$(CLUSTER_NAME)
-NAMESPACE := greptime-lab
+override CLUSTER_NAME := greptime-operator
+override KUBECONFIG := $(PROJECT_DIR)/results/kubeconfig
+override HELM_CONFIG_HOME := $(PROJECT_DIR)/results/helm/config
+override HELM_CACHE_HOME := $(PROJECT_DIR)/results/helm/cache
+override HELM_DATA_HOME := $(PROJECT_DIR)/results/helm/data
+export KUBECONFIG HELM_CONFIG_HOME HELM_CACHE_HOME HELM_DATA_HOME
+override KUBECTL := kubectl --kubeconfig "$(KUBECONFIG)" --context kind-$(CLUSTER_NAME)
+override HELM := helm --kubeconfig "$(KUBECONFIG)" --kube-context kind-$(CLUSTER_NAME)
+override NAMESPACE := greptime-lab
 SUPPORT_PROJECT := greptime-kind-support
-SUPPORT := $(MAKE) -C dependencies COMPOSE_PROJECT_NAME=$(SUPPORT_PROJECT) GARAGE_CONFIG_DIR=$(CURDIR)/config/generated RESULTS_DIR=$(CURDIR)/results/support
+SUPPORT := $(MAKE) -C dependencies COMPOSE_PROJECT_NAME=$(SUPPORT_PROJECT) GARAGE_CONFIG_DIR="$(PROJECT_DIR)/config/generated" RESULTS_DIR="$(PROJECT_DIR)/results/support"
 DB_VERSION ?= v1.3.1
 export DB_VERSION
 ifeq (,$(filter $(DB_VERSION),v1.3.0 v1.3.1))
@@ -17,7 +22,7 @@ SERIES ?= 10000
 POINTS ?= 100
 LOGS ?= 1000000
 export SERIES POINTS LOGS
-RUN := $(KUBECTL) -n $(NAMESPACE) exec client -- client
+override RUN := $(KUBECTL) -n $(NAMESPACE) exec client -- client
 .NOTPARALLEL:
 .PHONY: kind-up up test benchmark status cli down kind-down scale-out scale-in failover disk-failure scale-up scale-down rolling-restart chaos-node chaos-operator chaos-wal-quorum test-production
 kind-up: archive-lifecycle-rust prepare-rust

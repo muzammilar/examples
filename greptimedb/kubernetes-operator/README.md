@@ -20,8 +20,10 @@ pinned; all database/workload images used here run natively on ARM64.
 
 The cluster is `greptime-operator`, its explicit context is
 `kind-greptime-operator`, and its private kubeconfig is `results/kubeconfig`.
-The Makefile exports that file before kind creation. Every kubectl/Helm command
-specifies the context. No user default context is selected or changed.
+The Makefile exports that file before kind creation and passes it explicitly
+with the context to kubectl and Helm. Helm keeps its local state under
+`results/helm`. The offline Make check verifies those command arguments even
+with conflicting command-line overrides.
 
 `make check-controls` checks the Rust write-journal gates on the host. The
 recovery tests use them to count live acknowledged batches, check the WAL

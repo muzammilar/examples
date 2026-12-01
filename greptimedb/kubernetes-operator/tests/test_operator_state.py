@@ -2,12 +2,46 @@
 
 import copy
 import json
+from pathlib import Path
+import subprocess
 import unittest
 from unittest.mock import patch
 
 from operator_fixture import fixture
 import operator_state
 import runtime
+
+
+class MakeContext(unittest.TestCase):
+    def test_down_keeps_the_example_context_under_make_overrides(self):
+        root = Path(__file__).resolve().parents[1]
+        command = ["make", "-n", "down"]
+        original = subprocess.check_output(command, cwd=root, text=True)
+        changed = subprocess.check_output(
+            [
+                *command,
+                "CURDIR=/outside-fixture",
+                "PROJECT_DIR=/outside-fixture",
+                "CLUSTER_NAME=foreign",
+                "KUBECONFIG=/outside-fixture/kubeconfig",
+                "NAMESPACE=foreign",
+                "KUBECTL=unqualified-kubectl",
+                "HELM=unqualified-helm",
+                "RUN=unqualified-command",
+            ],
+            cwd=root,
+            text=True,
+        )
+        self.assertEqual(changed, original)
+        config = root / "results/kubeconfig"
+        self.assertIn(
+            f'kubectl --kubeconfig "{config}" --context kind-greptime-operator',
+            changed,
+        )
+        self.assertIn(
+            f'helm --kubeconfig "{config}" --kube-context kind-greptime-operator',
+            changed,
+        )
 
 
 class OperatorState(unittest.TestCase):
