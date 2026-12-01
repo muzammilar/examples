@@ -101,3 +101,101 @@ fn journals_cannot_rebind_samples_to_another_environment() {
     assert!(run(&[environment.clone(), sample, environment.clone()]).is_err());
     assert!(run(&[environment, json!({"type":"events","actors":[]})]).is_err());
 }
+
+fn native_rows() -> Vec<Value> {
+    let root = std::env::current_dir().unwrap().canonicalize().unwrap();
+    let observer = json!({"source_sha256":"a".repeat(64),"binary_sha256":"b".repeat(64),
+        "docker_endpoint":"unix:///owned/fake.sock","root":root,"project":"garage-s3-cluster","epoch_keys":true});
+    let mut rows = vec![json!({"type":"environment","run_id":42,"observer":observer})];
+    for (second, cpu, written, epoch) in [
+        (0, 10, 100, "2026-11-27T12:59:59Z"),
+        (1, 12, 120, "2026-11-27T12:59:59Z"),
+        (6, 100, 1000, "2026-11-27T13:00:04Z"),
+        (7, 103, 1030, "2026-11-27T13:00:04Z"),
+    ] {
+        let mut row = sample(second, cpu * 1_000_000_000, written, 0);
+        let id = "d".repeat(64);
+        row["actors"][0]["id"] = json!([id, epoch]).to_string().into();
+        row["actors"][0]["configuration"] = json!({"container_id":id,"started_at":epoch});
+        rows.push(row);
+    }
+    rows
+}
+
+fn sealed(root: &Path, raw: &str, header: &Value) -> std::path::PathBuf {
+    let path = root.join("resources-42.jsonl");
+    fs::write(&path, raw).unwrap();
+    let proof = json!({"run_id":42,"observer":header["observer"],"stream_sha256":format!("{:x}",Sha256::digest(raw.as_bytes())),
+        "complete":true,"controller_exit_code":0,"interrupted_by":null,"collector_error":null});
+    fs::write(root.join("resource-observation-42.json"), proof.to_string()).unwrap();
+    path
+}
+
+#[test]
+fn native_same_id_restart_excludes_cross_epoch_work() {
+    let rows = native_rows();
+    let result = run(&rows).unwrap();
+    let actors = result["actors"].as_array().unwrap();
+    assert_eq!(actors.len(), 2);
+    assert_eq!(actors[0]["counter_deltas"]["cpu_core_s"], 2.0);
+    assert_eq!(actors[1]["counter_deltas"]["cpu_core_s"], 3.0);
+    assert_eq!(actors[0]["counter_deltas"]["disk_write_bytes"], 20);
+    assert_eq!(actors[1]["counter_deltas"]["disk_write_bytes"], 30);
+    assert_eq!(result["collector_gap_actor_samples"], 0);
+    let mut bad = rows.clone();
+    bad[1]["actors"][0]["id"] = "d".repeat(64).into();
+    assert!(run(&bad).is_err());
+    bad = rows;
+    bad[1]["actors"][0]["counters"]["read"] = "2026-11-27T12:59:58Z".into();
+    assert!(run(&bad).is_err());
+}
+
+#[test]
+fn native_resource_report_requires_exact_successful_sealed_stream() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let rows = native_rows();
+    let raw = rows
+        .iter()
+        .map(|row| format!("{row}\n"))
+        .collect::<String>();
+    let path = sealed(&root, &raw, &rows[0]);
+    assert_eq!(
+        report(&path).unwrap()["actors"].as_array().unwrap().len(),
+        2
+    );
+    let receipt = root.join("resource-observation-42.json");
+    let old: Value = serde_json::from_slice(&fs::read(&receipt).unwrap()).unwrap();
+    for (key, value) in [
+        ("complete", json!(false)),
+        ("complete", json!("true")),
+        ("controller_exit_code", json!(0.0)),
+        ("run_id", json!(43)),
+        ("collector_error", json!("capture failed")),
+        ("interrupted_by", json!(15)),
+    ] {
+        let mut bad = old.clone();
+        bad[key] = value;
+        fs::write(&receipt, bad.to_string()).unwrap();
+        assert!(report(&path).is_err(), "{key}");
+    }
+    fs::write(&receipt, old.to_string()).unwrap();
+    fs::write(&path, format!("{raw}{{}}\n")).unwrap();
+    assert!(report(&path).is_err());
+    fs::write(&path, &raw).unwrap();
+    fs::remove_file(&receipt).unwrap();
+    assert!(report(&path).is_err());
+}
+
+#[test]
+fn native_valid_json_without_last_lf_is_not_a_complete_capture() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let rows = native_rows();
+    let raw = rows
+        .iter()
+        .map(|row| format!("{row}\n"))
+        .collect::<String>();
+    let path = sealed(&root, raw.trim_end_matches('\n'), &rows[0]);
+    assert!(report(&path).is_err());
+}

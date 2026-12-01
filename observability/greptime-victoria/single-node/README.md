@@ -300,3 +300,10 @@ whole-stack accounting and semantic differences. Source versions: GreptimeDB
 **1.3.1**, VictoriaMetrics **1.157.0**, VictoriaLogs **1.55.0**, Go **1.27.4**,
 OTLP protobufs **1.11.1** and Prometheus protobuf module **0.316.0**. Image digests
 and dependencies are pinned; no custom wire-format or Java helper was written.
+
+
+The resource collector source is also exposed through Garage's tracked local
+link. Garage invokes an explicit root/project/results profile and its own allowed
+Make targets; this example retains the existing default command profile, raw
+actor IDs, source checks and completion seals. Each example builds its own binary
+and owns its results. No shared Docker state or generated build directory is used.

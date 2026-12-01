@@ -162,6 +162,9 @@ pub(crate) struct Capture {
 }
 impl Capture {
     pub(crate) fn read(path: PathBuf) -> Result<Self> {
+        Self::read_limited(path, 512 * 1024 * 1024)
+    }
+    pub(crate) fn read_limited(path: PathBuf, limit: u64) -> Result<Self> {
         unlinked(&path)?;
         let meta = fs::symlink_metadata(&path)?;
         if !meta.is_file() {
@@ -175,10 +178,8 @@ impl Capture {
             return Err(invalid("Native capture changed before reading"));
         }
         let mut bytes = Vec::new();
-        (&mut file)
-            .take(512 * 1024 * 1024 + 1)
-            .read_to_end(&mut bytes)?;
-        if bytes.len() > 512 * 1024 * 1024 {
+        (&mut file).take(limit + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > limit {
             return Err(invalid("Oversized native capture"));
         }
         let value = serde_json::from_slice(&bytes)

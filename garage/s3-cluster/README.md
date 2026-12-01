@@ -84,8 +84,8 @@ No 2.5.0-versus-2.6.0 performance winner is established. The original live-crash
 not inject a fault inside multipart completion; the separate bounded follow-up
 below records those tests without changing the original trial's scope.
 
-To observe another case, use `RESULTS_DIR=... python3 scripts/observe.py failover`
-(or `verify`) with the same local fixture. `scripts/storage_usage.py` runs inside
+To observe another case, use `make observe OBSERVE_TARGET=failover RESULTS_DIR=results/<fixture>`
+Use `OBSERVE_TARGET=verify` for a read-only verification of the same local fixture. `scripts/storage_usage.py` runs inside
 the read-only audit container; `make resource-report` summarizes raw Docker
 counters and accounts for counter resets across container restart. No host cloud
 credentials or host filesystem storage paths are used.
@@ -499,6 +499,7 @@ garage/s3-cluster/
   Makefile
   docker-compose.yml
   scripts/control.py                 # fault orchestration and evidence capture
+  scripts/resource-observer -> ../../../observability/greptime-victoria/single-node/scripts/resource-observer
   scripts/traffic.py                 # independent paced writer and reader
   scripts/placement.py               # read native replica assignment table
   scripts/replica_audit.py           # read-only exact-owner/block-byte audit
@@ -957,3 +958,37 @@ actual retained peer rosters and preserves nine original marker/failure hashes;
 Docker ownership observations are projected. No live bootstrap or cold-reopen
 qualification ran for this migration. The four support labs retain Garage 2.5.0;
 the Garage S3 example retains its separately qualified 2.6.0 lifecycle.
+
+
+## Native resource collection
+
+`make observe OBSERVE_TARGET=verify RESULTS_DIR=results/<fixture>` replaces the
+old Python collector. It builds the tracked Rust collector into this example's
+`.build/resource-observer`, then runs one allowed local Make operation. The source
+link above shares maintained Unix-only Docker transport and child supervision;
+it never runs another example's Makefile or uses its generated state. Root,
+Compose project and results directory are explicit. The canonical results path
+is forwarded to child Make as an explicit checkout-relative assignment, overriding
+inherited Make flags so Compose keeps its `./results/...` mount in this checkout.
+Source/binary hashes, exact
+checkout labels and immutable Docker IDs are checked before collection. Public
+endpoints, proxy/redirect fallback, foreign checkouts and results escapes refuse.
+Run one observation/lifecycle operation at a time in this project.
+
+New streams retain their successful or failed completion receipt and exact raw
+stream SHA. `make resource-report` requires that matching successful receipt for
+a native stream; a failed/interrupted capture or changed body cannot publish a
+resource summary. Native actor keys include full Docker ID and StartedAt, with
+the original ID in each configuration. Cross-restart deltas are excluded rather
+than connecting unrelated counter epochs; collector misses stay explicit gaps.
+Historical untagged streams retain their original arithmetic and report shape.
+
+`make check-resource-observer check-report-native` runs offline projection,
+source/command/path guards, complete-seal and epoch controls. Replay reproduced all
+nine existing resource summaries and 4,749 payload projections from 429 samples
+and 4,616 actor observations; all nine raw hashes remained unchanged. API envelopes
+were reconstructed from the genuine saved payloads. This sandbox refused private
+Unix socket creation, so no Garage-specific socket handshake, new resource run,
+Docker fault or performance trial was executed. The shared collector's existing
+Greptime/Victoria profile is checked separately; its fake-socket results do not
+establish a new Garage runtime measurement.

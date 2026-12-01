@@ -1,5 +1,5 @@
 //! Explicit local Unix transport. Counter values remain raw Docker API values.
-use super::{PROJECT, Result, invalid};
+use super::{Result, invalid};
 use chrono::DateTime;
 use reqwest::{blocking::Client, redirect::Policy};
 use serde_json::{Value, json};
@@ -109,10 +109,12 @@ pub fn environment(version: &Value, info: &Value) -> Value {
 }
 pub struct Docker {
     client: Client,
+    project: String,
+    epoch_keys: bool,
     epochs: BTreeMap<String, String>,
 }
 impl Docker {
-    pub fn new(endpoint: &str) -> Result<Self> {
+    pub fn new(endpoint: &str, project: &str, epoch_keys: bool) -> Result<Self> {
         let client = Client::builder()
             .unix_socket(
                 endpoint
@@ -125,6 +127,8 @@ impl Docker {
             .build()?;
         Ok(Self {
             client,
+            project: project.into(),
+            epoch_keys,
             epochs: BTreeMap::new(),
         })
     }
@@ -164,7 +168,7 @@ impl Docker {
     }
     fn listing(&self, all: bool) -> Result<Vec<Value>> {
         let filters =
-            json!({"label":[format!("com.docker.compose.project={PROJECT}")]}).to_string();
+            json!({"label":[format!("com.docker.compose.project={}", self.project)]}).to_string();
         self.get(
             "/containers/json",
             &[
@@ -179,7 +183,7 @@ impl Docker {
     fn inspect(&self, id: &str, root: &Path) -> Result<Value> {
         let row = self.get(&format!("/containers/{id}/json"), &[])?;
         if row["Id"] != id
-            || row["Config"]["Labels"]["com.docker.compose.project"] != PROJECT
+            || row["Config"]["Labels"]["com.docker.compose.project"] != self.project
             || row["Config"]["Labels"]["com.docker.compose.project.working_dir"]
                 != root.to_string_lossy().as_ref()
         {
@@ -243,6 +247,12 @@ impl Docker {
                     return Err(invalid("Counters precede the container epoch").into());
                 }
                 actor["counters"] = counters(&stats);
+                if self.epoch_keys {
+                    let mut config = config.clone();
+                    config["container_id"] = id.clone().into();
+                    actor["configuration"] = config;
+                    actor["id"] = json!([id, epoch]).to_string().into();
+                }
                 Ok(())
             })();
             if let Err(error) = result {
