@@ -10,6 +10,7 @@ import subprocess
 ROOT = Path(__file__).absolute().parents[1]
 SOURCE = ROOT / "resource-report"
 BINARY = ROOT / ".build/resource-report/doris-operator-resources"
+INPUTS = ("CMakeLists.txt", "main.cpp", "topology.cpp")
 
 
 def regular(path):
@@ -37,7 +38,7 @@ def digest(path):
 
 
 def identity():
-    material = "".join(digest(SOURCE / name) for name in ("CMakeLists.txt", "main.cpp"))
+    material = "".join(digest(SOURCE / name) for name in INPUTS)
     return hashlib.sha256(material.encode()).hexdigest(), digest(BINARY)
 
 
@@ -69,6 +70,25 @@ class ResourceEvidence:
             raise RuntimeError(
                 "Stale resource reporter; run make build-resource-report"
             )
+
+    def topology(self, request):
+        if identity() != self.pin:
+            raise RuntimeError("Doris verifier changed during topology capture")
+        result = subprocess.run(
+            [BINARY, "topology"],
+            input=json.dumps(request, allow_nan=False),
+            env={},
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        if result.returncode:
+            raise ValueError(
+                result.stderr.strip() or "Native topology verification failed"
+            )
+        if identity() != self.pin:
+            raise RuntimeError("Doris verifier changed during topology verification")
+        return json.loads(result.stdout)
 
     def check(self, mode, path):
         if identity() != self.pin:

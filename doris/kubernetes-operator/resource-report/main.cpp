@@ -318,13 +318,24 @@ json native(const fs::path &root, const fs::path &directory) {
   return {{"storage", storage}, {"cgroups", cgroups}};
 }
 } // namespace
+nlohmann::json verify_topology(const nlohmann::json &request);
+
 int main(int argc, char **argv) {
   try {
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256")
       std::cout << DORIS_OPERATOR_RESOURCE_SOURCE_SHA256 << '\n';
-    else {
-      need(argc == 4,
-           "Usage: doris-operator-resources history|native ROOT PATH");
+    else if (argc == 2 && std::string_view(argv[1]) == "topology") {
+      constexpr std::size_t limit = 2 * 1024 * 1024;
+      std::string frame(limit + 1, '\0');
+      std::cin.read(frame.data(), static_cast<std::streamsize>(frame.size()));
+      frame.resize(static_cast<std::size_t>(std::cin.gcount()));
+      need(!std::cin.bad() && frame.size() <= limit &&
+               frame.find('\0') == frame.npos,
+           "Invalid Doris topology request frame");
+      std::cout << verify_topology(json::parse(frame)).dump() << '\n';
+    } else {
+      need(argc == 4, "Usage: doris-operator-resources history|native ROOT "
+                      "PATH | topology");
       const auto root = fs::absolute(argv[2]), path = fs::absolute(argv[3]);
       json result;
       if (std::string_view(argv[1]) == "history")

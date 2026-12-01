@@ -13,7 +13,8 @@ workload is the same million-order sequence-controlled upsert used in Compose.
 4. `make down` removes the example operator/database namespace and owned storage.
 5. `make kind-down` removes its kind cluster, private kubeconfig and workload image.
 
-Requires Docker, kind, Make, Python 3, Git and shasum. Checksum-pinned kubectl
+Requires Docker, kind, Make, Python 3, Git, shasum, CMake 3.25+, a C++20
+compiler and nlohmann-json 3.12+. Checksum-pinned kubectl
 1.37.3 is installed locally under ignored `results/tools/`. Every cluster command
 specifies `kind-doris-kubernetes-operator`; kind uses this directory's kubeconfig.
 No user context, Docker disk settings, AWS configuration or real cloud resources
@@ -25,6 +26,7 @@ are changed. All connections stay inside this local cluster.
 - `config/`: source/image pins, kubectl checksums and native FE/BE configuration.
 - `deploy/`: private kind, database CR and versioned-operator rendering patches.
 - `scripts/`: source materialization, capacity checks, resource observer and workload Jobs.
+- `resource-report/`: native resource reduction and topology verification.
 - `reports/`: curated executed results, when available. Raw evidence is ignored under `results/`.
 
 `make prepare` hardlinks/copies tracked Go source into ignored `.build/`, downloads
@@ -137,6 +139,19 @@ sizing. Scaling and deeper failure cases remain explicitly unrun above.
 [Operator source](https://github.com/apache/doris-operator/tree/26.0.1)
 · [Native Pod entry points](https://github.com/apache/doris-operator/blob/26.0.1/pkg/common/utils/resource/pod.go)
 · [CR/PVC API](https://github.com/apache/doris-operator/blob/26.0.1/api/doris/v1/types.go)
+
+## Native topology verification
+
+`make verify`, `make mutate` and both restart tests check physical placement
+after reading each fixed replica. The native verifier requires three distinct
+voting frontends, one leader, three distinct backends and 24 live replica
+records for eight tablets. Each role occupies all three example workers, with
+distinct persistent claims. `make check-topology` runs the host-only controls.
+
+Offline replay matched six saved membership captures and preserved 11 original
+hashes. The Pod placements came from nearby saved Kubernetes snapshots. The
+duplicate-backend and shared-claim controls now reject all 12 inconsistent
+copies of those inputs. No fresh kind exercise ran for this change.
 
 ## Offline resource report
 

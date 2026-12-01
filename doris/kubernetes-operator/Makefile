@@ -43,15 +43,15 @@ up: build
 	$(KUBECTL) -n doris-lab rollout status statefulset/orders-be --timeout=300s
 	python3 scripts/readiness.py
 	python3 scripts/workload.py setup
-test:
+test: build-resource-report
 	python3 scripts/workload.py seed
 	$(MAKE) verify
-verify:
+verify: build-resource-report
 	python3 scripts/workload.py verify $(REVISION) 0
 	python3 scripts/workload.py verify $(REVISION) 1
 	python3 scripts/workload.py verify $(REVISION) 2
 	python3 scripts/topology.py
-mutate:
+mutate: build-resource-report
 	python3 scripts/workload.py mutate
 	python3 scripts/workload.py verify 2 0
 	python3 scripts/workload.py verify 2 1
@@ -71,9 +71,9 @@ kind-down:
 	@test -z "$$(docker ps -aq --filter label=io.x-k8s.kind.cluster=$(CLUSTER))"
 
 .PHONY: backend-restart operator-restart test-production
-backend-restart:
+backend-restart: build-resource-report
 	python3 scripts/recovery.py backend $(REVISION)
-operator-restart:
+operator-restart: build-resource-report
 	python3 scripts/recovery.py operator $(REVISION)
 test-production:
 	$(MAKE) test
@@ -86,7 +86,7 @@ PYTHON ?= python3
 report: build-resource-report
 	$(PYTHON) scripts/report.py
 guard-resource-report:
-	@test ! -L scripts && test ! -L scripts/report.py && test ! -L scripts/resource_evidence.py && test ! -L resource-report && test ! -L .build && test ! -L .build/resource-report || { echo 'Refuse linked resource reporter ancestry' >&2; exit 1; }
+	@test ! -L scripts && test ! -L scripts/report.py && test ! -L scripts/resource_evidence.py && test ! -L scripts/topology.py && test ! -L resource-report && test ! -L .build && test ! -L .build/resource-report || { echo 'Refuse linked resource reporter ancestry' >&2; exit 1; }
 	@for directory in resource-report .build/resource-report; do \
 	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || { echo 'Refuse linked resource reporter files' >&2; exit 1; }; \
 	done
@@ -95,3 +95,7 @@ build-resource-report: guard-resource-report
 	cmake --build .build/resource-report --parallel 1
 check-resource-report: build-resource-report
 	PYTHONPATH=scripts $(PYTHON) -m unittest discover -s tests -p test_resource_report.py
+
+.PHONY: check-topology
+check-topology: build-resource-report
+	PYTHONPATH=scripts $(PYTHON) -m unittest discover -s tests -p test_topology.py

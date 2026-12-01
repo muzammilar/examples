@@ -168,7 +168,7 @@ class ResourceReport(unittest.TestCase):
     def test_equal_mtime_edited_source_is_stale(self):
         source = self.root / "source"
         source.mkdir()
-        for name in ("CMakeLists.txt", "main.cpp"):
+        for name in resource_evidence.INPUTS:
             (source / name).write_bytes((resource_evidence.SOURCE / name).read_bytes())
         path = source / "main.cpp"
         before = path.stat()
