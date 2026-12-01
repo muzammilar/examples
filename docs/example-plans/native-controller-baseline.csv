@@ -2,7 +2,7 @@ owner,python_files,original_python_lines,nonblank_lines,provisional_destination,
 cedardb/backup-recovery,5,2038,1930,C++,complete,2038
 cedardb/backup-recovery/projects/analytical-contention,4,1014,964,C++,complete,1014
 cedardb/backup-recovery/projects/transactional-mutations,6,2212,2114,C++,complete,2212
-ceph/filesystem-ha,40,4619,4282,Rust,partial,988
+ceph/filesystem-ha,40,4619,4282,Rust,partial,1002
 ceph/s3-cluster,21,2699,2460,Rust,partial,494
 clickhouse/iceberg,4,1543,1410,Python,planned,0
 clickhouse/s3-tiered-storage,4,702,645,Python,planned,0
@@ -12,7 +12,7 @@ doris/kubernetes-operator,12,1185,1106,Python,partial,122
 doris/single-node,1,63,59,Python,planned,0
 duckdb/zfs-recovery,13,4260,4006,C++,partial,442
 flink/docker-compose-cluster,4,212,193,Python,planned,0
-flink/kubernetes-operator,5,368,332,Python,planned,0
+flink/kubernetes-operator,5,368,332,Python,partial,9
 flink/single-node,2,96,87,Python,planned,0
 garage/s3-cluster,23,2710,2498,Rust,partial,577
 greptimedb/docker-compose-cluster,8,766,716,Rust,partial,238
@@ -52,7 +52,7 @@ pinot/delivery-status,2,660,614,Rust,partial,189
 pinot/kubernetes-helm,9,2112,1974,Rust,complete,2112
 pinot/single-node,1,270,252,Rust,complete,270
 pipelines/hdfs-spark-doris,16,1828,1692,Python,partial,179
-pipelines/mysql-flink-clickhouse-airflow,13,2430,2233,Python,partial,242
+pipelines/mysql-flink-clickhouse-airflow,13,2430,2233,Python,partial,340
 pipelines/orders-cdc-analytics,14,1732,1604,Python,partial,109
 pipelines/orders-cdc-analytics/projects/clickhouse-control,5,1222,1161,Python,planned,0
 pipelines/orders-cdc-analytics/projects/historical-replay,5,595,560,Python,planned,0
@@ -81,7 +81,7 @@ slatedb/kubernetes-application,12,2456,2253,Rust,complete,2456
 slatedb/single-node,4,239,216,C++,complete,239
 slatedb/writer-fencing,2,303,278,Rust,complete,303
 spark/docker-compose-cluster,5,339,314,Python,planned,0
-spark/kubernetes-operator,9,756,672,Python,planned,0
+spark/kubernetes-operator,9,756,672,Python,partial,17
 spark/single-node,5,325,294,Python,planned,0
 starrocks/docker-compose-cluster,8,1020,964,Python,partial,197
 starrocks/kubernetes-operator,7,1325,1245,Python,partial,205

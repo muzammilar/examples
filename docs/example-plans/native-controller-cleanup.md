@@ -65,8 +65,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **31,622 original Python lines**, with **16,798 to
-Rust** and **14,824 to C++**. The ledger keeps the provisional owner allocation.
+Validated removed source totals **31,760 original Python lines**, with **16,798 to
+Rust** and **14,962 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
 The Neon and Typesense evidence migrations count toward the Rust total.
@@ -251,6 +251,10 @@ only after the relevant original Python files can be removed.
 | HDFS teardown witness archives | C++ | 1,212 | The tar verifier replaced 14 original lines. Both export paths reproduced six receipts for 14 journals and 228 records. Missing fixture metadata and unidentified retained cases require proof before cleanup. The 22 retained inputs were unchanged. No fresh Docker teardown ran. |
 | DuckDB/ZFS fixture selection | C++ | 4,260 | The native selector replaced 44 original lines. Four saved registration sets and 13 obligations per healthy setup matched, as did four retained refusals. All 43 input hashes stayed unchanged. The existing archive and failed-retirement verifiers still decide whether state can be removed. |
 | HDFS/Spark/Doris topology | C++ | 1,828 | The native checks replaced 58 original lines. Replay matched 96 Doris observations, three published HDFS inventories and 450 replica hashes. The original degraded observation still fails. Four false-success controls now reject and 119 retained inputs stayed unchanged. |
+| CephFS backup manifest creation | C++ | 4,619 | The assembler replaced 14 original lines. Three archives and both ACK cuts per archive reproduced the original manifest for 1,788 acknowledgements and 119,214,080 archive bytes. Duplicate receipts and a changed final cut refuse. All 17 inputs remained unchanged. |
+| Flink operator fault and checkpoint admission | C++ | 368 | Worker selection and restore checks replaced nine original lines. Four retained histories matched across 80 observations. A restore counted before injection no longer qualifies. Deployment metadata and deletion replies were projected to exercise the new UID precondition offline. |
+| MySQL CDC witness and barrier checks | C++ | 2,430 | Native gates replaced 98 original lines. Replay reproduced nine reconciliations covering 5,953 ACKs, 20 group snapshots and nine output fences. Six failed artifacts stayed failed. Source SQL and barrier replies were reconstructed from the archives. All 107 retained inputs and three resource streams remained unchanged. |
+| Spark operator executor event proof | C++ | 756 | The verifier replaced 17 original lines. Both paths matched one native removal and one failed task from 126 events. Two old false-success cases now fail. All six inputs remained unchanged. The historical fault clock was projected and the new UID delete ran only with simulated responses. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
