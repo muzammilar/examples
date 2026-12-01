@@ -65,8 +65,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **32,335 original Python lines**, with **17,035 to
-Rust** and **15,300 to C++**. The ledger keeps the provisional owner allocation.
+Validated removed source totals **32,624 original Python lines**, with **17,048 to
+Rust** and **15,576 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
 The Neon and Typesense evidence migrations count toward the Rust total.
@@ -265,6 +265,9 @@ only after the relevant original Python files can be removed.
 | Neon Compose fault custody | Rust | 669 | The native policy replaced 50 original lines. Five saved reports matched across 133,600 ACKed rows and 30 unchanged inputs. The failed compute receipt stayed failed. The same-ID restart and pre-kill ACK controls reject false recovery evidence. Runtime ownership captures were projected. |
 | Doris Compose replica and outage evidence | C++ | 340 | Native qualification replaced 30 original lines. Two native topology snapshots and both outage attempts matched. All 50 retained hashes, including the wrong-column and immediate-read failures, stayed unchanged. Replay projected the Docker identity and held-state probes. A foreign checkout refuses before mutation. |
 | Iceberg history and closure receipts | C++ | 7,803 | Native selection moved 48 original lines. Four saved reverifications and 11 teardown receipt pairs matched. Two cases retained their original failed verdicts. The newest incomplete or tied verification and unclosed destroyed volumes refuse. All 42 input hashes stayed unchanged. |
+| ZFS pool archive evidence | Rust | 2,581 | Native archive admission and publication replaced 13 lines. Nine retained receipts matched, with 5,718,762,272 bytes hashed in place. One failed receipt and all 20 original input hashes remained intact. The replay mapped guest paths to saved local copies. |
+| Kafka Strimzi retirement evidence | C++ | 2,684 | Native archive checks replaced 43 lines. The manifest matched 1,505 of 1,535 entries. Thirty previously removed gzip files remain unavailable. Four failures and all 1,506 remaining hashes were preserved. The image labels and absence checks use projected runtime metadata. |
+| Orders Lakehouse reports | C++ | 2,118 | Native parsing and evidence assembly replaced 233 lines. All 15 phase results and resource counters matched exactly, including two failures. The replay preserved the checked-in report and all 214 retained hashes and required no runtime projections. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
