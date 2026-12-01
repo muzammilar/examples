@@ -57,7 +57,7 @@ pipelines/orders-cdc-analytics,14,1732,1604,Python,partial,109
 pipelines/orders-cdc-analytics/projects/clickhouse-control,5,1222,1161,Python,planned,0
 pipelines/orders-cdc-analytics/projects/historical-replay,5,595,560,Python,planned,0
 pipelines/orders-lakehouse,14,2118,1954,Python,planned,0
-pipelines/postgres-cdc-clickhouse,10,1484,1384,Python,partial,116
+pipelines/postgres-cdc-clickhouse,10,1484,1384,Python,partial,137
 postgres/citus-docker-compose-cluster,5,1298,1210,Python,partial,133
 postgres/customer-sharding,5,1045,971,Python,partial,87
 postgres/neon/branching-recovery,8,669,619,Python,partial,211
@@ -89,4 +89,4 @@ starrocks/single-node,4,344,331,Python,partial,105
 tools,1,121,118,Python,planned,0
 typesense/product-search,13,2996,2759,Python,partial,423
 vespa/phased-product-search,13,3163,2955,Python,planned,0
-zfs/storage-lab,13,2581,2374,Rust,partial,768
+zfs/storage-lab,13,2581,2374,Rust,partial,794

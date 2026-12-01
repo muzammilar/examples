@@ -43,6 +43,8 @@ the original tool output was unavailable.
 | Citus router group | The JSON comparison treated the largest unsigned integer as the router's signed `-1` group. The checker now compares signed and unsigned groups explicitly. All 48 retained reports still match and the overflow control rejects. |
 | Kafka Connect retained startup | An owner receipt skipped validation of the current runtime and let Compose start before detecting a foreign checkout. The native ownership check now runs first. A transport stub confirms the conflicting checkout triggers no Compose calls. |
 | Ceph S3 shared reporter | Updating the shared RustFS journal reader broke the Ceph build because one file guard was missing. Ceph now supplies the guard and uses the shared capture path. Both native build suites passed and all four Ceph prefixes replay exactly. |
+| ZFS stream and runner identity | The archive path could be replaced after `zstream dump`, causing the published digest to describe unchecked bytes. The controller hashes the same open file and guards its identity. Same-size replacement and in-place mutation preserve a failure receipt. A runner with matching Rust but stale Python now refuses archival before volume deletion. |
+| PostgreSQL CDC offset fence | Empty broker replies and partial zero-lag consumer reports could authorize publishing a fence. The native verifier requires all five configured partitions and exact agreement with the captured broker cut in both ClickHouse and each consumer group. Modified versions of five saved runs reproduced all three false-success cases. Direct-process controls also reject malformed request framing and offsets outside Kafka's signed range. |
 
 ## Performance bounds and measurement
 
@@ -63,6 +65,9 @@ performance measurements and does not revise published benchmark results.
   standalone preflight controls. [Makefile](../../garage/s3-cluster/Makefile)
 - The S3 CLI uses one command table for dispatch and usage. Executable tests check
   all 20 command labels and the existing argument diagnostics. [CLI](../../object-storage/s3-workload/src/main.rs)
+- Strimzi's retired Python histogram and its unused MirrorMaker export were removed.
+  The three Kafka offline suites passed with the native reporter.
+  [Reporter](../../kafka/strimzi-jbod/scripts/report.py)
 - The DuckDB native ACK cursor and ARC parser remain staged and test-only. The
   live archive checker keeps its source-hash binding. [Archive replay](../../duckdb/zfs-recovery/docs/archive-replay.md)
 - Cold-storage readback now supplies one Compose `--project-directory`. The
