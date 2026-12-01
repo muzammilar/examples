@@ -437,6 +437,13 @@ read-only clone matched source sizes and SHA-256 hashes before promotion.
 
 ## Measured fio performance
 
+The Rust admission gate checks each native fio report before publication. Full
+reads and writes must cover the configured byte range. Timed mixed I/O must show
+activity with valid unsigned byte counters and a successful job status. The
+offline checks replayed 16 saved fio results, including all six benchmark cells
+and five fault-case write/readback pairs. All 17 saved input hashes stayed the
+same. The empty-job and overflowing-byte controls exercise the report gate.
+
 Measured after all three correctness setups passed, with fresh pools and a
 256 MiB file per layout. One worker, sync engine, iodepth 1, buffered I/O;
 sequential write/read use 128 KiB blocks. Random 4 KiB, 70%-read workload runs

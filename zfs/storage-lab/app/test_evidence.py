@@ -70,11 +70,16 @@ class EvidenceTests(unittest.TestCase):
                 return ""
 
             snapshot = []
-            with patch.object(
-                evidence.subprocess,
-                "run",
-                return_value=subprocess.CompletedProcess(
-                    [], 0, b"", b"cannot send dataset"
+            with (
+                patch.object(
+                    evidence.subprocess,
+                    "run",
+                    return_value=subprocess.CompletedProcess(
+                        [], 0, b"", b"cannot send dataset"
+                    ),
+                ),
+                patch.object(
+                    shutil, "disk_usage", return_value=SimpleNamespace(free=8 * 1024**3)
                 ),
             ):
                 with self.assertRaisesRegex(RuntimeError, "archive failed"):

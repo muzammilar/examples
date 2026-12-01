@@ -26,6 +26,19 @@ enum Request {
     ReadSummary {
         records: Vec<Value>,
     },
+    Fio {
+        report: Value,
+        direction: IoDirection,
+        exact_bytes: Option<u64>,
+    },
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum IoDirection {
+    Read,
+    Write,
+    Mixed,
 }
 
 #[derive(Deserialize)]
@@ -204,6 +217,41 @@ fn read_summary(records: &[Value]) -> io::Result<Value> {
     Ok(Value::Object(output))
 }
 
+fn check_fio(report: &Value, direction: IoDirection, expected: Option<u64>) -> io::Result<()> {
+    let jobs = report["jobs"]
+        .as_array()
+        .filter(|jobs| !jobs.is_empty())
+        .ok_or_else(|| invalid("fio failed: no jobs in native output"))?;
+    let keys = match direction {
+        IoDirection::Read => &["read"][..],
+        IoDirection::Write => &["write"][..],
+        IoDirection::Mixed => &["read", "write"][..],
+    };
+    let total = jobs.iter().try_fold(0u64, |total, job| {
+        if job["error"].as_u64() != Some(0) {
+            return Err(invalid("fio failed: invalid or nonzero job status"));
+        }
+        keys.iter().try_fold(total, |total, &direction| {
+            let bytes = job[direction]["io_bytes"]
+                .as_u64()
+                .ok_or_else(|| invalid("fio failed: invalid native byte count"))?;
+            total
+                .checked_add(bytes)
+                .ok_or_else(|| invalid("fio failed: native byte total overflow"))
+        })
+    })?;
+    match (direction, expected) {
+        (IoDirection::Mixed, None) if total > 0 => Ok(()),
+        (IoDirection::Mixed, None) => Err(invalid("fio did not record any timed I/O")),
+        (IoDirection::Read | IoDirection::Write, Some(bytes)) if bytes > 0 && total == bytes => {
+            Ok(())
+        }
+        _ => Err(invalid(
+            "fio did not process the complete expected byte range",
+        )),
+    }
+}
+
 pub fn run(mut input: impl Read, output: &mut impl Write) -> io::Result<()> {
     let mut bytes = Vec::new();
     input.by_ref().take(LIMIT + 1).read_to_end(&mut bytes)?;
@@ -227,6 +275,17 @@ pub fn run(mut input: impl Read, output: &mut impl Write) -> io::Result<()> {
         )),
         Request::ArchiveProof(request) => archive_proof(request)?,
         Request::ReadSummary { records } => read_summary(&records)?,
+        Request::Fio {
+            report,
+            direction,
+            exact_bytes,
+        } => {
+            json!(
+                check_fio(&report, direction, exact_bytes)
+                    .err()
+                    .map(|error| error.to_string())
+            )
+        }
     };
     serde_json::to_writer(&mut *output, &result).map_err(io::Error::other)?;
     output.write_all(b"\n")?;

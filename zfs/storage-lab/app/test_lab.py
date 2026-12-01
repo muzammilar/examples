@@ -42,6 +42,39 @@ class FioCompletionTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "fio failed"):
             lab.checked_fio({"jobs": []}, 1)
 
+    def test_rejects_invalid_or_overflowing_native_counters(self):
+        for jobs in (
+            [{"error": False, "write": {"io_bytes": 1048576}}],
+            [{"error": 0, "write": {"io_bytes": -1}}],
+            [{"error": 0, "write": {"io_bytes": 1048576.0}}],
+            [{"error": 0, "write": {"io_bytes": size}} for size in (2**64 - 1, 1)],
+        ):
+            with (
+                self.subTest(jobs=jobs),
+                self.assertRaisesRegex(RuntimeError, "fio failed"),
+            ):
+                lab.checked_fio({"jobs": jobs}, 1)
+
+    def test_benchmark_refuses_empty_fio_report_through_entry_point(self):
+        with (
+            patch.object(lab, "reset"),
+            patch.object(lab, "ssh", side_effect=["", '{"jobs":[]}']),
+            patch.object(lab, "fio_file") as verify,
+            patch.object(lab, "save") as save,
+            self.assertRaisesRegex(RuntimeError, "no jobs"),
+        ):
+            lab.benchmark()
+        verify.assert_not_called()
+        save.assert_not_called()
+
+    def test_timed_mixed_io_requires_activity(self):
+        job = {"error": 0, "read": {"io_bytes": 0}, "write": {"io_bytes": 0}}
+        with self.assertRaisesRegex(RuntimeError, "did not record any timed I/O"):
+            lab.fio_evidence({"jobs": [job]}, "mixed")
+        job["write"]["io_bytes"] = 128
+        report = {"jobs": [job]}
+        self.assertIs(lab.fio_evidence(report, "mixed"), report)
+
 
 class PromotionGateTests(unittest.TestCase):
     def run_rejected_promotion(self, reason):

@@ -289,11 +289,16 @@ def fio_command(filename, mib, verify_only=False, rate=0):
 
 
 def checked_fio(value, mib, verification=False):
-    if not value.get("jobs") or any(j["error"] for j in value["jobs"]):
-        raise RuntimeError(f"fio failed: {value}")
     direction = "read" if verification else "write"
-    if sum(j[direction]["io_bytes"] for j in value["jobs"]) != mib * 1024**2:
-        raise RuntimeError("fio did not process the complete expected byte range")
+    return fio_evidence(value, direction, mib * 1024**2)
+
+
+def fio_evidence(value, direction, exact_bytes=None):
+    error = evidence._native_evidence(
+        "fio", report=value, direction=direction, exact_bytes=exact_bytes
+    )
+    if error is not None:
+        raise RuntimeError(error)
     return value
 
 
@@ -589,11 +594,12 @@ def benchmark():
             "--output-format=json",
         ]
         reports = {}
-        for name, options in [
-            ("sequential-write", ["--rw=write", "--bs=131072"]),
-            ("sequential-read", ["--rw=read", "--bs=131072"]),
+        for name, direction, options in [
+            ("sequential-write", "write", ["--rw=write", "--bs=131072"]),
+            ("sequential-read", "read", ["--rw=read", "--bs=131072"]),
             (
                 "random-70read",
+                "mixed",
                 [
                     "--rw=randrw",
                     "--rwmixread=70",
@@ -604,9 +610,8 @@ def benchmark():
             ),
         ]:
             value = json.loads(ssh("source", shlex.join(base + options), timeout=300))
-            if any(j["error"] for j in value["jobs"]):
-                raise RuntimeError("fio benchmark failed")
-            reports[name] = value
+            expected = None if direction == "mixed" else mib * 1024**2
+            reports[name] = fio_evidence(value, direction, expected)
         fio_file("source", "/srv/zfslab/data/verification.bin", 64)
         fio_file("source", "/srv/zfslab/data/verification.bin", 64, True)
         save(
