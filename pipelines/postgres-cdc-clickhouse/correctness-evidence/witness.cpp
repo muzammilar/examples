@@ -190,3 +190,5 @@ Json reconcile_witness(const Json &request) {
           {"total_acks", total},
           {"wrong_or_missing", 0}};
 }
+
+Json verified_cdc_replicas(const Json &rows) { return verified_replicas(rows); }

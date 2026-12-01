@@ -94,6 +94,31 @@ this dedicated handoff case. Do not erase a failed fixture or its ACK witness;
 use retained-state diagnosis/verification rather than rerunning seed.
 
 
+## Offline report admission
+
+`make report` builds the existing resource reducer and C++ correctness verifier,
+then publishes the current report atomically as `.build/qualification.json`.
+The tracked [historical qualification](reports/QUALIFICATION.json) is preserved.
+`make check-report-admission` runs focused native intake and publication controls
+without Docker. Direct curation requires those local binaries already built.
+
+The native intake selects the latest passing saved case, matching reconciled
+accounting bundle and snapshot/recovery resource stream. It requires exactly
+`ch1`, `ch2`, `ch3`, unique durability setting names, quorum 2, and exactly the
+three fsynced `cdc_history`, `customers_state`, `orders_state` tables on each host.
+It reuses the existing three-replica and native broker/group fence checks.
+Failed setup records and unrecognized actor phase labels remain in the report.
+
+All consumed evidence is hashed; file contents and selection candidates must
+remain unchanged through resource reduction and report construction. JSON files
+and individual actor/resource records are bounded at 4 MiB; resource streams
+and actor logs are read incrementally. Python retains the original timing sum,
+average and nearest-rank calculation, while the existing resource reducer is
+unchanged. The report's source manifest describes current curation sources,
+including the native admission files, and is distinct from the actors' actual
+build manifests. This is saved-evidence curation, not a new live recovery or
+performance qualification.
+
 ## Measured results
 
 The corrected five-command lifecycle completed, including a second exact

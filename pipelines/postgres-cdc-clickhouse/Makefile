@@ -35,7 +35,7 @@ remove: build-correctness-evidence
 	$(PYTHON) scripts/control.py down
 docker-down:
 	$(PYTHON) scripts/control.py docker-down
-report: build-resource-evidence
+report: build-resource-evidence build-correctness-evidence
 	$(PYTHON) scripts/curate.py
 
 override RESOURCE_SOURCE := resource-evidence
@@ -73,3 +73,7 @@ check-offset-evidence: build-correctness-evidence
 	CDC_CHECK_OFFSET_EVIDENCE=1 $(PYTHON) -m unittest discover -s tests -p test_offset_evidence.py
 check-witness-evidence: build-correctness-evidence
 	CDC_CHECK_WITNESS_EVIDENCE=1 $(PYTHON) -m unittest discover -s tests -p test_witness.py
+
+.PHONY: check-report-admission
+check-report-admission: build-resource-evidence build-correctness-evidence
+	CDC_CHECK_REPORT_ADMISSION=1 $(PYTHON) -m unittest discover -s tests -p test_report_admission.py -v

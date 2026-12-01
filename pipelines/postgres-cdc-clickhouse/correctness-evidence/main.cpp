@@ -157,11 +157,27 @@ Json read_request(std::size_t max_request_bytes) {
 }
 } // namespace
 
+nlohmann::ordered_json
+checked_cdc_group_fence(const nlohmann::ordered_json &request) {
+  const auto ends = broker_ends(request.at("ends"));
+  require_group_offsets(request.at("groups"), ends);
+  return fence(ends);
+}
+nlohmann::ordered_json report_admission(const nlohmann::ordered_json &request,
+                                        bool recheck);
+
 int main(int argc, char **argv) {
   try {
     const std::string_view action = argc == 2 ? argv[1] : "";
     if (action == "--source-sha256") {
       std::cout << CDC_EVIDENCE_SOURCE_SHA256 << '\n';
+      return 0;
+    }
+    if (action == "report-admission" || action == "report-bindings") {
+      std::cout << report_admission(read_request(16 * 1024 * 1024),
+                                    action == "report-bindings")
+                       .dump()
+                << '\n';
       return 0;
     }
     if (action == "witness") {

@@ -6,7 +6,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 find_package(nlohmann_json 3.12 REQUIRED)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 
-set(sources main.cpp witness.cpp)
+set(sources main.cpp witness.cpp report.cpp)
 set(inputs CMakeLists.txt ${sources})
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${inputs})
 set(hashes "")

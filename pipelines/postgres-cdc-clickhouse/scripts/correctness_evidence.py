@@ -18,7 +18,8 @@ def digest(path):
 
 def identity():
     sources = "".join(
-        digest(SOURCE / name) for name in ("CMakeLists.txt", "main.cpp", "witness.cpp")
+        digest(SOURCE / name)
+        for name in ("CMakeLists.txt", "main.cpp", "witness.cpp", "report.cpp")
     )
     return hashlib.sha256(sources.encode("ascii")).hexdigest(), digest(BINARY)
 
