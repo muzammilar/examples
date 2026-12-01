@@ -193,6 +193,148 @@ void check_receipt_fences(const json &clients, const json &saved) {
 }
 } // namespace
 
+json check_preservation_proof(const fs::path &case_path, const json &request) {
+  const auto &pins = request.at("pins");
+  require(request.at("witnesses").is_object() &&
+              request.at("selected_artifacts").is_object(),
+          "expected preservation artifact maps");
+  const auto run = string(pins.at("run_id"));
+  auto canonical = [](const json &value) {
+    const fs::path path(string(value));
+    require(path.is_absolute() && path == path.lexically_normal(),
+            "preservation requires canonical absolute paths");
+    return path;
+  };
+  const auto checkout = canonical(request.at("checkout"));
+  const auto case_root = owned(case_path, checkout);
+  const auto parent = owned(canonical(request.at("checkpoint")), checkout);
+  const auto root = owned(canonical(request.at("readback")), parent);
+  require(case_path.is_absolute() &&
+              case_path == case_path.lexically_normal() &&
+              case_root.filename() == run &&
+              root.parent_path() == parent / "native-readback",
+          "preservation case or readback identity differs");
+  json checked = json::object(), external = json::object();
+  auto key = [&](const fs::path &path) {
+    return path.lexically_relative(checkout).generic_string();
+  };
+  auto remember = [&](const fs::path &path, const std::string &sha) {
+    const auto name = key(path);
+    require(!checked.contains(name) || checked.at(name) == sha,
+            "preservation evidence changed between uses");
+    checked[name] = sha;
+  };
+  auto read = [&](const fs::path &path, const fs::path &owner) {
+    const auto body = bytes(path, owner);
+    remember(path, hash(body));
+    return parse_receipt(body);
+  };
+  auto add = [&](const fs::path &path, const fs::path &owner) {
+    const auto sha = digest(path, owner);
+    remember(path, sha);
+    external[key(path)] = sha;
+    return sha;
+  };
+  const auto invocation = read(root / "invocation.json", root);
+  const auto proof = read(root / "result.json", root).at("verification");
+  const auto directory = root / ("recovery-" + run) / "verifications" /
+                         relative_file(proof.at("verification_id"));
+  require(directory.parent_path() ==
+              root / ("recovery-" + run) / "verifications",
+          "invalid preservation verification directory");
+  const auto proof_path = directory / "verified.json";
+  const auto built = read(root / "built-source.json", root);
+  const auto proof_bytes = bytes(proof_path, root);
+  remember(proof_path, hash(proof_bytes));
+  require(exact_json(parse_receipt(proof_bytes), proof),
+          "saved restored proof differs from its pinned verification");
+  require(checked.at(key(proof_path)) == pins.at("proof_sha256") &&
+              invocation.at("case") ==
+                  case_root.lexically_relative(checkout).generic_string() &&
+              invocation.at("baseline_verification") ==
+                  pins.at("baseline_id") &&
+              invocation.at("baseline_sha256") == pins.at("baseline_sha256") &&
+              exact_json(invocation.at("source_witnesses"),
+                         request.at("witnesses")),
+          "native readback is not the pinned source-history replay");
+  check_cold_readback(checkout, {{"mode", "restored-proof"},
+                                 {"proof", proof},
+                                 {"baseline", request.at("baseline")},
+                                 {"run_id", run},
+                                 {"verification", proof.at("verification_id")},
+                                 {"binary_sha", built.at("binary_sha256")}});
+  const auto &body = proof.at("exports").at("duckdb").at("proof");
+  require(proof.at("passed") == false && proof.at("qualified") == false &&
+              proof.at("diagnostic") == true &&
+              proof.at("actor_lifecycle_passed") == false &&
+              proof.at("strict_mutation_history_passed") == true &&
+              proof.at("reader_contract_passed") == true &&
+              proof.at("snapshot").at("table_uuid") == pins.at("table_uuid") &&
+              integer(proof.at("snapshot").at("snapshot_id")) ==
+                  2119811354969392301LL &&
+              integer(body.at("acknowledged_rows")) == 3390000 &&
+              integer(body.at("rows_verified")) == 3390000 &&
+              body.at("canonical_body_sha256") == pins.at("body_sha256"),
+          "preservation must retain the original failed qualification and "
+          "exact bodies");
+  for (const auto &[name, expected] :
+       request.at("selected_artifacts").items()) {
+    const auto path = root / relative_file(name);
+    require(add(path, root) == string(expected),
+            "selected preservation artifact changed");
+  }
+  for (const auto &[name, expected] : request.at("witnesses").items()) {
+    const auto path = root / ("recovery-" + run) / relative_file(name);
+    require(add(path, root) == string(expected),
+            "restored witness copy changed");
+  }
+  for (const auto name :
+       {"invocation.json", "result.json", "archive-proof.json",
+        "archive.sha256", "storage.tar.gz", "files.sha256", "metadata.txt",
+        "restored-files.sha256", "restored-metadata.txt", "restore-volume.json",
+        "storage-stopped.json", "clickhouse-stopped.json", "backup-final.json",
+        "restore-final.json", "backup-console.log", "restore-console.log",
+        "backup-resources.json", "restore-resources.json"}) {
+    const auto sha = add(parent / name, parent);
+    if (std::string_view(name) == "storage.tar.gz")
+      require(sha == string(pins.at("archive_sha256")),
+              "cold archive is not the pinned original native fixture");
+  }
+  const auto metrics_path = directory / "storage-metrics.json";
+  const auto metrics = read(metrics_path, root);
+  require(proof.at("storage_metrics").at("sha256") ==
+              checked.at(key(metrics_path)),
+          "native readback storage measurement changed");
+  const auto versions_result = check_native_versions(
+      root, {{"directory", directory.lexically_relative(root).generic_string()},
+             {"proof", proof},
+             {"storage", metrics},
+             {"require_versions", true}});
+  const auto versions = read(directory / "native-versions.json", root);
+  require(versions.at("engine") == "v2.0.1" &&
+              versions.at("lab_binary_sha256") == built.at("binary_sha256"),
+          "native restored-reader binary/version differs");
+  for (const auto &[name, expected] : versions_result.at("artifacts").items())
+    require(add(root / relative_file(name), root) == string(expected),
+            "native version evidence changed after validation");
+  external[key(metrics_path)] = checked.at(key(metrics_path));
+  for (const auto &[name, expected] : checked.items())
+    require(digest(checkout / relative_file(name), checkout) ==
+                string(expected),
+            "preservation evidence changed during validation");
+  return {{"checkpoint", parent.lexically_relative(checkout).generic_string()},
+          {"checkpoint_id", parent.filename().string()},
+          {"archive_sha256", pins.at("archive_sha256")},
+          {"restore_volume", request.at("restored")},
+          {"verification_id", proof.at("verification_id")},
+          {"verification_sha256", pins.at("proof_sha256")},
+          {"table_uuid", pins.at("table_uuid")},
+          {"snapshot", proof.at("snapshot")},
+          {"acknowledged_rows", body.at("acknowledged_rows")},
+          {"body_sha256", pins.at("body_sha256")},
+          {"external_artifacts", external}};
+}
+
 json check_compound_receipt(const fs::path &case_path, const json &request) {
   static const std::regex archive_uuid(
       "[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}");

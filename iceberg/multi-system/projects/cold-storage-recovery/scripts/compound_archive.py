@@ -142,107 +142,27 @@ def _preservation(case, metadata):
         raise RuntimeError("source diagnostic body proof changed")
     root = parent / "native-readback" / READBACK_ID
     selected = cold_cleanup.plan(root, "readback")
-    invocation = cleanup.load(root / "invocation.json", root)
-    proof = cleanup.load(root / "result.json", root)["verification"]
-    directory = (
-        root / ("recovery-" + RUN_ID) / "verifications" / proof["verification_id"]
+    return run_evidence_checker(
+        ["--check-preservation-proof", str(case)],
+        request={
+            "checkout": str(control.ROOT),
+            "checkpoint": str(parent),
+            "readback": str(root),
+            "baseline": baseline,
+            "witnesses": witnesses,
+            "selected_artifacts": selected["artifacts"],
+            "restored": restored,
+            "pins": {
+                "run_id": RUN_ID,
+                "archive_sha256": ARCHIVE_SHA,
+                "baseline_id": BASELINE_ID,
+                "baseline_sha256": BASELINE_SHA,
+                "proof_sha256": PROOF_SHA,
+                "table_uuid": TABLE_UUID,
+                "body_sha256": BODY_SHA,
+            },
+        },
     )
-    proof_path = directory / "verified.json"
-    built = cleanup.load(root / "built-source.json", root)
-    if (
-        cleanup.digest(proof_path) != PROOF_SHA
-        or invocation["case"] != str(case.relative_to(control.ROOT))
-        or invocation["baseline_verification"] != BASELINE_ID
-        or invocation["baseline_sha256"] != BASELINE_SHA
-        or invocation["source_witnesses"] != witnesses
-    ):
-        raise RuntimeError("native readback is not the pinned source-history replay")
-    readback.validate_proof(
-        proof, baseline, RUN_ID, proof["verification_id"], built["binary_sha256"]
-    )
-    body = proof["exports"]["duckdb"]["proof"]
-    if (
-        proof["passed"] is not False
-        or proof["qualified"] is not False
-        or proof["diagnostic"] is not True
-        or proof["actor_lifecycle_passed"] is not False
-        or proof["strict_mutation_history_passed"] is not True
-        or proof["reader_contract_passed"] is not True
-        or proof["snapshot"]["table_uuid"] != TABLE_UUID
-        or proof["snapshot"]["snapshot_id"] != 2119811354969392301
-        or body["acknowledged_rows"] != 3390000
-        or body["rows_verified"] != 3390000
-        or body["canonical_body_sha256"] != BODY_SHA
-    ):
-        raise RuntimeError(
-            "preservation must retain the original failed qualification and exact bodies"
-        )
-    external = {
-        str((root / n).relative_to(control.ROOT)): sha
-        for n, sha in selected["artifacts"].items()
-    }
-    for name, expected in witnesses.items():
-        file = root / ("recovery-" + RUN_ID) / name
-        if cleanup.digest(cleanup.regular(file, root)) != expected:
-            raise RuntimeError("restored witness copy changed")
-        external[str(file.relative_to(control.ROOT))] = expected
-    for name in (
-        "invocation.json",
-        "result.json",
-        "archive-proof.json",
-        "archive.sha256",
-        "storage.tar.gz",
-        "files.sha256",
-        "metadata.txt",
-        "restored-files.sha256",
-        "restored-metadata.txt",
-        "restore-volume.json",
-        "storage-stopped.json",
-        "clickhouse-stopped.json",
-        "backup-final.json",
-        "restore-final.json",
-        "backup-console.log",
-        "restore-console.log",
-        "backup-resources.json",
-        "restore-resources.json",
-    ):
-        external[str((parent / name).relative_to(control.ROOT))] = cleanup.digest(
-            cleanup.regular(parent / name, parent)
-        )
-    metrics_path = directory / "storage-metrics.json"
-    metrics = cleanup.load(metrics_path, root)
-    if proof["storage_metrics"]["sha256"] != cleanup.digest(metrics_path):
-        raise RuntimeError("native readback storage measurement changed")
-    native_artifacts = {}
-    cleanup.check_native_versions(
-        directory, proof, metrics, {"duckdb_version": "2.0.1"}, native_artifacts, root
-    )
-    versions = cleanup.load(directory / "native-versions.json", root)
-    if (
-        versions["engine"] != "v2.0.1"
-        or versions["lab_binary_sha256"] != built["binary_sha256"]
-    ):
-        raise RuntimeError("native restored-reader binary/version differs")
-    external.update(
-        {
-            str((root / n).relative_to(control.ROOT)): sha
-            for n, sha in native_artifacts.items()
-        }
-    )
-    external[str(metrics_path.relative_to(control.ROOT))] = cleanup.digest(metrics_path)
-    return {
-        "checkpoint": str(parent.relative_to(control.ROOT)),
-        "checkpoint_id": CHECKPOINT_ID,
-        "archive_sha256": ARCHIVE_SHA,
-        "restore_volume": restored,
-        "verification_id": proof["verification_id"],
-        "verification_sha256": PROOF_SHA,
-        "table_uuid": TABLE_UUID,
-        "snapshot": proof["snapshot"],
-        "acknowledged_rows": body["acknowledged_rows"],
-        "body_sha256": BODY_SHA,
-        "external_artifacts": external,
-    }
 
 
 def _native_fences(clients):

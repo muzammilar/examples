@@ -34,6 +34,8 @@ std::int64_t latest_operation(const std::filesystem::path &case_path,
                               bool fixture_timestamps = false);
 nlohmann::json failed_preservation(const std::filesystem::path &case_path,
                                    const nlohmann::json &request);
+nlohmann::json check_preservation_proof(const std::filesystem::path &case_path,
+                                        const nlohmann::json &request);
 nlohmann::json check_compound_receipt(const std::filesystem::path &case_path,
                                       const nlohmann::json &request);
 nlohmann::json check_runtime_proof(const std::filesystem::path &lab,

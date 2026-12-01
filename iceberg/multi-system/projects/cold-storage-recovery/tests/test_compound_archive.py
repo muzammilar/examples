@@ -489,5 +489,139 @@ class CompoundPreservation(unittest.TestCase):
         self.assertFalse(json.loads(receipt.read_text())["data_preservation_passed"])
 
 
+class PreservationProof(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.checkout = Path(temporary.name).resolve()
+        self.case = self.checkout / "results/production" / archive.RUN_ID
+        self.case.mkdir(parents=True)
+        self.parent = self.checkout / "results/cold-storage" / archive.CHECKPOINT_ID
+        self.root = self.parent / "native-readback" / archive.READBACK_ID
+        self.directory = self.root / ("recovery-" + archive.RUN_ID) / "verifications/verification"
+        self.directory.mkdir(parents=True)
+        self.witness = self.root / ("recovery-" + archive.RUN_ID) / "writer.jsonl"
+        self.witness.write_text("retained witness\n")
+        self.witnesses = {"writer.jsonl": self.sha(self.witness)}
+        versions = {
+            "engine": "v2.0.1", "duckdb_go_version": "v2.20000.0",
+            "platform": "linux_arm64", "lab_binary_sha256": "a" * 64,
+            "extensions": [
+                {"name": name, "version": "abc", "sha256": "b" * 64,
+                 "installed": True, "loaded": False,
+                 "install_path": "/opt/duckdb/extensions/v2.0.1/linux_arm64/" + name + ".duckdb_extension"}
+                for name in ("avro", "httpfs", "iceberg")
+            ],
+        }
+        self.save(self.directory / "native-versions.json", versions)
+        version_ref = {"file": "native-versions.json", "sha256": self.sha(self.directory / "native-versions.json")}
+        self.save(self.directory / "storage-metrics.json", {"native_versions": version_ref})
+        body = {"acknowledged_rows": 3390000, "rows_verified": 3390000,
+                "canonical_body_sha256": archive.BODY_SHA}
+        self.proof = {
+            "run_id": archive.RUN_ID, "verification_id": "verification",
+            "integrity_passed": True, "config_sha256": "c" * 64,
+            "history_sha256": "d" * 64, "passed": False, "qualified": False,
+            "diagnostic": True, "actor_lifecycle_passed": False,
+            "strict_mutation_history_passed": True, "reader_contract_passed": True,
+            "snapshot": {"table_uuid": archive.TABLE_UUID, "snapshot_id": 2119811354969392301},
+            "exports": {name: {"proof": body} for name in ("duckdb", "clickhouse")},
+            "storage_metrics": {"sha256": self.sha(self.directory / "storage-metrics.json")},
+            "native_versions": version_ref,
+        }
+        self.save(self.directory / "verified.json", self.proof)
+        self.save(self.root / "result.json", {"verification": self.proof})
+        self.save(self.root / "built-source.json", {"binary_sha256": "a" * 64})
+        self.save(self.root / "invocation.json", {
+            "case": str(self.case.relative_to(self.checkout)), "baseline_verification": archive.BASELINE_ID,
+            "baseline_sha256": archive.BASELINE_SHA, "source_witnesses": self.witnesses,
+        })
+        for name in (
+            "invocation.json", "result.json", "archive-proof.json", "archive.sha256",
+            "storage.tar.gz", "files.sha256", "metadata.txt", "restored-files.sha256",
+            "restored-metadata.txt", "restore-volume.json", "storage-stopped.json",
+            "clickhouse-stopped.json", "backup-final.json", "restore-final.json",
+            "backup-console.log", "restore-console.log", "backup-resources.json", "restore-resources.json",
+        ):
+            (self.parent / name).write_text("retained " + name + "\n")
+        self.request = {
+            "checkout": str(self.checkout), "checkpoint": str(self.parent), "readback": str(self.root),
+            "baseline": copy.deepcopy(self.proof), "witnesses": self.witnesses,
+            "selected_artifacts": {"result.json": self.sha(self.root / "result.json")},
+            "restored": {"Name": "owned-restore"},
+            "pins": {"run_id": archive.RUN_ID, "archive_sha256": self.sha(self.parent / "storage.tar.gz"),
+                     "baseline_id": archive.BASELINE_ID, "baseline_sha256": archive.BASELINE_SHA,
+                     "proof_sha256": self.sha(self.directory / "verified.json"),
+                     "table_uuid": archive.TABLE_UUID, "body_sha256": archive.BODY_SHA},
+        }
+
+    @staticmethod
+    def sha(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    @staticmethod
+    def save(path, value):
+        path.write_text(json.dumps(value))
+
+    def check(self, request=None):
+        return archive.run_evidence_checker(
+            ["--check-preservation-proof", str(self.case)], request=request or self.request
+        )
+
+    def test_native_projection_retains_failed_verdict_and_artifact_closure(self):
+        result = self.check()
+        self.assertEqual(result["acknowledged_rows"], 3390000)
+        self.assertEqual(result["verification_sha256"], self.request["pins"]["proof_sha256"])
+        self.assertEqual(len(result["external_artifacts"]), 22)
+        for name, digest in result["external_artifacts"].items():
+            self.assertEqual(self.sha(self.checkout / name), digest)
+        self.assertFalse(json.loads((self.root / "result.json").read_text())["verification"]["passed"])
+
+    def test_archive_bytes_must_match_the_native_requested_pin(self):
+        request = copy.deepcopy(self.request)
+        request["pins"]["archive_sha256"] = "0" * 64
+        with self.assertRaisesRegex(RuntimeError, "pinned original native fixture"):
+            self.check(request)
+        archive_file = self.parent / "storage.tar.gz"
+        archive_file.write_bytes(b"replacement archive after Python admission")
+        with self.assertRaisesRegex(RuntimeError, "pinned original native fixture"):
+            self.check()
+
+    def test_changed_selected_witness_or_version_artifact_is_rejected(self):
+        for path in (self.witness, self.root / "result.json", self.directory / "native-versions.json",
+                     self.directory / "storage-metrics.json", self.directory / "verified.json"):
+            original = path.read_bytes()
+            with self.subTest(path=path):
+                path.write_bytes(original + b" ")
+                with self.assertRaises(RuntimeError):
+                    self.check()
+                path.write_bytes(original)
+
+    def test_unpinned_result_proof_and_verdict_type_changes_are_rejected(self):
+        for change in ({"passed": True}, {"diagnostic": 1}, {"actor_lifecycle_passed": True},
+                       {"snapshot": self.proof["snapshot"] | {"snapshot_id": 2119811354969392301.0}}):
+            with self.subTest(change=change):
+                self.save(self.root / "result.json", {"verification": self.proof | change})
+                with self.assertRaises(RuntimeError):
+                    self.check()
+        self.save(self.root / "result.json", {"verification": self.proof})
+
+    def test_linked_and_noncanonical_paths_are_rejected(self):
+        linked = self.root / "linked"
+        linked.symlink_to(self.root, target_is_directory=True)
+        for readback in (str(linked), str(self.root) + "/linked/.."):
+            with self.subTest(readback=readback), self.assertRaises(RuntimeError):
+                self.check(self.request | {"readback": readback})
+        linked.unlink()
+        target = self.parent / "backup-console.log"
+        original = target.read_bytes()
+        target.unlink()
+        target.symlink_to(self.parent / "restore-console.log")
+        with self.assertRaises(RuntimeError):
+            self.check()
+        target.unlink()
+        target.write_bytes(original)
+
+
 if __name__ == "__main__":
     unittest.main()

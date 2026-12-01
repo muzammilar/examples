@@ -70,6 +70,18 @@ rows** and all **391** retained hashes. The earlier failed preservation attempt
 still rejects. The recorded reader abort and storage OOM remain a failed live
 experiment. This check ran without a new fault or teardown.
 
+The compound preservation projection also runs in this checker. Python retains
+checkpoint, registered baseline and cleanup-plan selection; their existing native
+checks remain authoritative. The closure binds the saved result to the exact
+pinned `verified.json`, requires native archive bytes to match the original archive
+pin after Python selection, reuses native restored-proof and engine/version checks,
+and rechecks the witness, metrics and external artifact hashes before returning.
+It requires the original diagnostic/failed actor verdict and all 3,390,000 bodies;
+a preservation result never changes the original operational failure into a pass.
+Offline replay matched all 54 external artifact references and the prior typed
+projection. The completed and earlier failed preservation receipts remain intact.
+Fresh archival, Docker operations and recovery experiments were not run.
+
 The shared recovery controller also uses the checker to verify the running
 workload's source manifest and pinned storage settings. It refuses duplicate
 manifest entries, malformed binary hashes and conflicting cache settings.
