@@ -201,29 +201,32 @@ def remember_resources():
 
 
 def build_workloads(*, force=False):
-    prepare_workload.main()
-    materialized = lab.ROOT / ".build/enrichment"
-    files = [p for p in materialized.rglob("*") if p.is_file()]
-    tracked = lab.call(
-        [
-            "git",
-            "ls-files",
-            "-z",
-            "--",
-            "processor",
-            "proto",
-            "enrichment-observer/Dockerfile",
-        ]
-    ).split("\0")
-    files.extend(lab.ROOT / name for name in tracked if name)
-    digest = hashlib.sha256()
-    for path in sorted(files):
-        digest.update(str(path.relative_to(lab.ROOT)).encode() + b"\0")
-        digest.update(path.read_bytes())
-    source_hash = digest.hexdigest()
+    _, reporter_sha = retained_history.require_reporter()
     path = lab.STATE / "build.json"
+    if lab.STATE.resolve() != lab.STATE or path.is_symlink():
+        raise RuntimeError("linked workload build receipt ancestry")
+    prepare_workload.main()
+
+    def check(mode, **fields):
+        return retained_history.custody(mode, expected_sha=reporter_sha, **fields)
+
+    def workload_source():
+        tracked = lab.call(
+            [
+                "git",
+                "ls-files",
+                "-z",
+                "--",
+                "processor",
+                "proto",
+                "enrichment-observer/Dockerfile",
+            ]
+        ).split("\0")
+        return check("workload-sources", tracked=list(filter(None, tracked)))
+
+    sources = workload_source()
     receipt = json.loads(path.read_text()) if path.exists() else {}
-    images = lab.call(
+    listing = lab.call(
         [
             "docker",
             "image",
@@ -232,17 +235,16 @@ def build_workloads(*, force=False):
             "--format",
             "{{.Repository}}:{{.Tag}} {{.ID}}",
         ]
-    ).splitlines()
-    available = dict(line.split() for line in images)
-    if (
-        not force
-        and receipt.get("source_sha256") == source_hash
-        and receipt.get("images")
-        and all(
-            available.get(tag) == identity
-            for tag, identity in receipt["images"].items()
-        )
+    )
+    if check(
+        "reuse-workloads",
+        force=force,
+        receipt=receipt,
+        listing=listing,
+        **sources,
     ):
+        if workload_source() != sources:
+            raise RuntimeError("workload sources changed while checking image reuse")
         print(
             "Verified retained workload source and image IDs; no rebuild.", flush=True
         )
@@ -259,16 +261,21 @@ def build_workloads(*, force=False):
         ),
         flush=True,
     )
-    tags = (
-        lab.PROJECT + "-processor:latest",
-        "kafka-enrichment-witness-producer:dev",
-        "kafka-enrichment-observer:dev",
-    )
-    built = {
-        tag: json.loads(lab.call(["docker", "image", "inspect", tag]))[0]["Id"]
-        for tag in tags
-    }
-    lab.save(path, {"source_sha256": source_hash, "images": built}, replace=True)
+    inspections = {}
+    for tag in check("workload-tags"):
+        inspections[tag] = [
+            {
+                "Id": item["Id"],
+                "Config": {"Labels": (item.get("Config", {}).get("Labels") or {})},
+            }
+            for item in json.loads(lab.call(["docker", "image", "inspect", tag]))
+        ]
+    built = check("record-workloads", inspections=inspections, **sources)
+    if workload_source() != sources:
+        raise RuntimeError("workload sources changed while building images")
+    if lab.STATE.resolve() != lab.STATE or path.is_symlink():
+        raise RuntimeError("linked workload build receipt ancestry")
+    lab.save(path, built, replace=True)
 
 
 def start_infrastructure():
@@ -605,8 +612,13 @@ def teardown():
 
 
 def main():
-    if sys.argv[1] in {"docker-up", "up", "down", "docker-down"}:
+    if sys.argv[1] in {"docker-up", "up", "down", "docker-down", "workload-images"}:
         retained_history.require_reporter()
+        if (
+            lab.STATE.resolve() != lab.STATE
+            or (lab.STATE / "experiment.lock").is_symlink()
+        ):
+            raise RuntimeError("linked lifecycle state or lock")
     lab.STATE.mkdir(exist_ok=True)
     with (lab.STATE / "experiment.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -448,10 +448,10 @@ sends only the policy's labels, identities, mount names and running flag; comple
 foreign metadata is compared through deterministic SHA-256 digests. It does not
 send environment, health-log, volume-option or unrelated label values.
 
-`make docker-up`, `make up`, `make down` and `make docker-down` build and validate
-the source-bound tool before changing state. Direct lifecycle entry points refuse
-missing/stale tooling first. Read-only logs/CLI and explicit workload image builds
-retain their existing paths. Cleanup still tolerates already absent recorded
+`make docker-up`, `make up`, `make down`, `make docker-down` and `make workload-images`
+build and validate the source-bound tool before changing state. Direct lifecycle
+entry points refuse missing/stale tooling first. Read-only logs and CLI retain
+their existing paths. Cleanup still tolerates already absent recorded
 volumes. Workload image removal rechecks the tag's exact image ID immediately before
 removing that named tag without force; it never removes by image ID or removes
 unrelated aliases. The example lock serializes its own commands. Concurrent
@@ -465,6 +465,24 @@ image-removal calls and foreign resource transitions were reconstructed offline;
 those tests do not establish a fresh Docker cleanup or crash-interrupted archive
 qualification. Existing Docker volume receipts identify volumes by name, as before.
 No new live workload, recovery experiment or performance trial ran.
+
+### Workload build provenance
+
+`make up` reuses the three workload images when the retained source and build
+definition digests match and all three image IDs agree. `make workload-images`
+requests a fresh build. The native checker fingerprints the materialized context,
+tracked sources, new files matched by `processor/*.go`, and the effective Compose
+and Docker ignore files. Older receipts without a build definition digest trigger
+one rebuild. Python runs the build and gathers Docker metadata. Source changes
+during validation or construction abort before publishing a new receipt. A linked
+receipt or missing producer/observer ownership label also fails validation.
+
+Offline replay hashed **22 source files** and reproduced the fingerprints in
+**two saved receipts**. Replay also checked the legacy rebuild gate and six
+reuse/rebuild decisions for receipts carrying the added digest. Source and receipt
+bytes were unchanged. Image listings, labels and build responses were projected
+from the retained IDs. Fresh image builds and runtime workloads remain unrun for
+this migration.
 
 ### Offline copied-segment inspection
 

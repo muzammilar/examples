@@ -77,7 +77,7 @@ build-retained-history: guard-retained-history
 check-retained-history: build-retained-history
 	python3 -m unittest -v test_retained_history test_custody test_finalization
 check-controls: check-retained-history
-docker-up down docker-down verify-history: build-retained-history
+docker-up down docker-down verify-history workload-images: build-retained-history
 
 # Readiness collection stays Python; typed topology/CDC policy is read-only C++.
 up status: build-retained-history check-order-history-report

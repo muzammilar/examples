@@ -1,8 +1,10 @@
 #include "report.hpp"
 #include <algorithm>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace retained {
 namespace {
@@ -66,6 +68,77 @@ json owned(const json &snapshot, const std::string &project,
   }
   return result;
 }
+
+std::vector<std::string> workload_tags(const std::string &project) {
+  require(project == "kafka-connect-postgres-enrichment",
+          "unexpected workload build project");
+  return {project + "-processor:latest",
+          "kafka-enrichment-witness-producer:dev",
+          "kafka-enrichment-observer:dev"};
+}
+
+bool image_id(std::string_view id) {
+  return id.starts_with("sha256:") && id.size() == 71 &&
+         id.substr(7).find_first_not_of("0123456789abcdef") == id.npos;
+}
+
+bool reuse_workloads(const json &request, const std::string &project) {
+  if (request.at("force").get<bool>())
+    return false;
+  const auto source = digest(request.at("source_sha256"));
+  const auto definitions = digest(request.at("build_definitions_sha256"));
+  const auto &receipt = request.at("receipt");
+  const auto &recorded = receipt.value("images", json::object());
+  const auto tags = workload_tags(project);
+  if (receipt.value("source_sha256", json()) != source ||
+      receipt.value("build_definitions_sha256", json()) != definitions ||
+      !recorded.is_object() || recorded.size() != tags.size())
+    return false;
+  std::istringstream listing(request.at("listing").get<std::string>());
+  json available = json::object();
+  for (std::string line; std::getline(listing, line);) {
+    std::istringstream row(line);
+    std::string tag, id, extra;
+    row >> tag;
+    if (std::ranges::find(tags, tag) == tags.end())
+      continue;
+    require(bool(row >> id) && !(row >> extra) && image_id(id) &&
+                available.emplace(tag, id).second,
+            "invalid or repeated owned image listing");
+  }
+  for (const auto &tag : tags) {
+    const auto value = recorded.find(tag);
+    if (value == recorded.end() || !value->is_string() ||
+        !image_id(value->get_ref<const std::string &>()) ||
+        !available.contains(tag) || available.at(tag) != *value)
+      return false;
+  }
+  return true;
+}
+
+json record_workloads(const json &request, const std::string &project) {
+  const auto tags = workload_tags(project);
+  const auto &inspections = request.at("inspections");
+  require(inspections.is_object() && inspections.size() == tags.size(),
+          "incomplete workload image inspection");
+  json images = json::object();
+  for (const auto &tag : tags) {
+    const auto &rows = inspections.at(tag);
+    require(rows.is_array() && rows.size() == 1,
+            "expected one owned workload image");
+    const auto &row = rows.front();
+    const auto id = text(row.at("Id"));
+    require(image_id(id), "invalid workload image ID");
+    if (tag != tags.front())
+      require(label(row, "lab.example.system", true) == project,
+              "missing owned workload image label");
+    images[tag] = id;
+  }
+  return {{"source_sha256", digest(request.at("source_sha256"))},
+          {"build_definitions_sha256",
+           digest(request.at("build_definitions_sha256"))},
+          {"images", images}};
+}
 } // namespace
 std::string_view custody_source_sha256() { return RETAINED_SOURCE_SHA256; }
 
@@ -73,6 +146,14 @@ nlohmann::json custody(const nlohmann::json &request) {
   const auto mode = text(request.at("mode"));
   const auto project = text(request.at("project"));
   const auto root = text(request.at("root"));
+  if (mode == "workload-sources")
+    return workload_sources(root, request.at("tracked"));
+  if (mode == "workload-tags")
+    return workload_tags(project);
+  if (mode == "reuse-workloads")
+    return reuse_workloads(request, project);
+  if (mode == "record-workloads")
+    return record_workloads(request, project);
   if (mode == "mounted")
     return mounted(request.at("rows"));
   if (mode == "owned")

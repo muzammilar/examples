@@ -148,34 +148,102 @@ class LifecycleTests(unittest.TestCase):
     def test_reapply_build_skips_only_matching_sources_and_image_ids(self):
         with (
             tempfile.TemporaryDirectory() as temp,
-            patch.object(lab, "ROOT", Path(temp)),
-            patch.object(lab, "STATE", Path(temp) / "results"),
+            patch.object(lab, "ROOT", Path(temp).resolve()),
+            patch.object(lab, "STATE", Path(temp).resolve() / "results"),
             patch.object(lifecycle.prepare_workload, "main"),
             patch.object(lab, "compose") as compose,
         ):
             source = lab.ROOT / ".build/enrichment/producer/main.cpp"
             source.parent.mkdir(parents=True)
             source.write_text("first version")
+            processor = lab.ROOT / "processor"
+            processor.mkdir()
+            (lab.ROOT / "docker-compose.yml").write_text("services: {}\n")
             tags = (
                 lab.PROJECT + "-processor:latest",
                 "kafka-enrichment-witness-producer:dev",
                 "kafka-enrichment-observer:dev",
             )
+            images = {
+                tag: "sha256:" + str(index) * 64 for index, tag in enumerate(tags)
+            }
+
+            change_during_listing = False
 
             def call(args, **_kwargs):
                 if args[0] == "git":
                     return ""
                 if args[1:3] == ["image", "ls"]:
-                    return "\n".join(tag + " image-id" for tag in tags)
-                return json.dumps([{"Id": "image-id"}])
+                    if change_during_listing:
+                        source.write_text("during listing")
+                    return "\n".join(f"{tag} {id}" for tag, id in images.items())
+                return json.dumps(
+                    [
+                        {
+                            "Id": images[args[-1]],
+                            "Config": {"Labels": {"lab.example.system": lab.PROJECT}},
+                        }
+                    ]
+                )
 
             with patch.object(lab, "call", side_effect=call):
                 lifecycle.build_workloads()
                 lifecycle.build_workloads()
                 self.assertEqual(compose.call_count, 1)
-                source.write_text("changed version")
+                receipt_path = lab.STATE / "build.json"
+                partial = json.loads(receipt_path.read_text())
+                del partial["images"][tags[1]]
+                receipt_path.write_text(json.dumps(partial))
                 lifecycle.build_workloads()
                 self.assertEqual(compose.call_count, 2)
+                source.write_text("changed version")
+                lifecycle.build_workloads()
+                self.assertEqual(compose.call_count, 3)
+                self.assertEqual(json.loads(receipt_path.read_text())["images"], images)
+                (processor / "extra.go").write_text("package processor\n")
+                lifecycle.build_workloads()
+                self.assertEqual(compose.call_count, 4)
+                definitions = lab.ROOT / ".dockerignore"
+                definitions.write_text("results\n")
+                lifecycle.build_workloads()
+                self.assertEqual(compose.call_count, 5)
+                legacy = json.loads(receipt_path.read_text())
+                del legacy["build_definitions_sha256"]
+                receipt_path.write_text(json.dumps(legacy))
+                lifecycle.build_workloads()
+                self.assertEqual(compose.call_count, 6)
+                saved = receipt_path.read_bytes()
+                change_during_listing = True
+                with self.assertRaisesRegex(RuntimeError, "checking image reuse"):
+                    lifecycle.build_workloads()
+                self.assertEqual(compose.call_count, 6)
+                self.assertEqual(receipt_path.read_bytes(), saved)
+                change_during_listing = False
+                compose.side_effect = lambda *a, **kw: source.write_text("during build")
+                with self.assertRaisesRegex(
+                    RuntimeError, "sources changed while building"
+                ):
+                    lifecycle.build_workloads(force=True)
+                self.assertEqual(receipt_path.read_bytes(), saved)
+
+    def test_build_refuses_linked_materialized_source_before_docker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            build = root / ".build/enrichment"
+            build.mkdir(parents=True)
+            outside = root / "outside"
+            outside.write_text("unowned source")
+            (build / "linked").symlink_to(outside)
+            with (
+                patch.object(lab, "ROOT", root),
+                patch.object(lifecycle.prepare_workload, "main"),
+                patch.object(lab, "call", return_value="") as command,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "linked or special"):
+                    lifecycle.build_workloads()
+            self.assertEqual(
+                [call.args[0][0] for call in command.call_args_list], ["git"]
+            )
 
     def test_image_cleanup_refuses_unowned_tag(self):
         image = {"Id": "image-id", "Config": {"Labels": {}}}

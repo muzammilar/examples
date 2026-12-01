@@ -14,6 +14,8 @@ nlohmann::json finalization(const nlohmann::json &request);
 void verify_receipt(const nlohmann::json &result, std::string_view run_id,
                     std::string_view topic, bool mirrored);
 nlohmann::json custody(const nlohmann::json &request);
+nlohmann::json workload_sources(const std::filesystem::path &root,
+                                const nlohmann::json &tracked);
 nlohmann::json shutdown(const nlohmann::json &previous,
                         const nlohmann::json &stopped, std::istream &log,
                         bool docker_timestamps);

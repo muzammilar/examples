@@ -459,6 +459,66 @@ json setup(Evidence &files, const fs::path &root, const json &facts,
             {"zero_end_offsets", offsets}}}};
 }
 } // namespace
+json workload_sources(const fs::path &root, const json &tracked) {
+  require(root.is_absolute() && fs::canonical(root) == root &&
+              tracked.is_array(),
+          "expected owned build sources and tracked file list");
+  Evidence files(root);
+  const auto build = files.owned(root / ".build/enrichment", true);
+  std::set<fs::path> inputs;
+  for (const auto &entry : fs::recursive_directory_iterator(build)) {
+    require(!entry.is_symlink() &&
+                (entry.is_directory() || entry.is_regular_file()),
+            "linked or special materialized source");
+    if (entry.is_regular_file())
+      inputs.insert(entry.path());
+  }
+  require(!inputs.empty(), "no materialized workload sources");
+  for (const auto &value : tracked) {
+    const auto name = value.get<std::string>();
+    const fs::path relative(name);
+    require(!relative.empty() && !relative.is_absolute() &&
+                relative.generic_string() == name &&
+                relative.lexically_normal() == relative &&
+                name.find('\0') == name.npos &&
+                std::find(relative.begin(), relative.end(), "..") ==
+                    relative.end() &&
+                (*relative.begin() == "processor" ||
+                 *relative.begin() == "proto" ||
+                 relative == "enrichment-observer/Dockerfile"),
+            "unexpected tracked workload source path");
+    require(inputs.insert(files.owned(root / relative)).second,
+            "duplicate tracked workload source");
+  }
+  // Docker copies processor/*.go, including additions not yet in the index.
+  const auto processor = files.owned(root / "processor", true);
+  for (const auto &entry : fs::directory_iterator(processor))
+    if (entry.path().filename().string().ends_with(".go"))
+      inputs.insert(files.owned(entry.path()));
+
+  std::string body;
+  for (const auto &path : inputs) {
+    const auto name = path.lexically_relative(root).generic_string();
+    const auto data = files.bytes(path);
+    require(body.size() + name.size() + 1 + data.size() <= 32 * 1024 * 1024,
+            "workload sources exceed 32 MiB");
+    body.append(name);
+    body.push_back('\0');
+    body.append(data);
+  }
+  json definitions = {
+      {"docker-compose.yml", files.sha(root / "docker-compose.yml")}};
+  for (const auto *name : {".dockerignore", "processor/Dockerfile.dockerignore",
+                           "enrichment-observer/Dockerfile.dockerignore"}) {
+    const auto path = root / name;
+    definitions[name] =
+        files.present(path) ? json(files.sha(path)) : json(nullptr);
+  }
+  files.finish();
+  return {{"source_sha256", hash(body)},
+          {"build_definitions_sha256", hash(definitions.dump())}};
+}
+
 json check(std::string_view mode, const fs::path &state_label,
            const fs::path &case_label, const json &facts) {
   const auto state = fs::canonical(state_label);

@@ -85,10 +85,10 @@ def compression(paths):
     return _invoke(["--compression"], {"paths": [str(path) for path in paths]}, None)
 
 
-def custody(mode, **facts):
+def custody(mode, *, expected_sha=None, **facts):
     return _invoke(
         ["--custody"],
         dict(mode=mode, project=lab.PROJECT, root=str(lab.ROOT), **facts),
-        None,
+        expected_sha,
         timeout=30,
     )
