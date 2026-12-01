@@ -66,14 +66,18 @@ plus final exact output. This target builds the local checker with CMake 3.25+
 and nlohmann-json 3.12+. It binds the worker to the current Deployment UID,
 submits a Pod UID precondition and requires an increased restore count for the
 same job. A failed delete keeps the recorded intent for diagnosis.
-`make check-job-evidence` runs five offline controls. Replay matched the four
+`make check-job-evidence` includes five offline recovery controls. Replay matched the four
 retained histories, including the original worker and restore count of zero
 to one. The replay reconstructed the Deployment metadata and delete response
 from the retained ownership and result. Fresh kind fault execution remains unrun.
 
 `make storage-expand` recovers configured volume-slot
 exhaustion on retained storage. Faults and their evidence are separate from
-benchmarks. `make report` curates completed evidence without running a benchmark.
+benchmarks. `make report` rebuilds the retained qualification at
+`.build/qualification.json`, preserving both the tracked result and its deployed
+source hashes. The native resource reducer reproduced four histories with 472
+cgroup samples and the full original report. It rejects nonfinite rates and keeps
+the historical per-Pod counter deltas as lower-bound observations.
 
 Resource histories contain per-container CPU, memory, disk byte/operation counters
 and rates where observed. Device latency/queue depth, full network accounting,

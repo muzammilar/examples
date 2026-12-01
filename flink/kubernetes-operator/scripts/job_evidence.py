@@ -8,6 +8,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "job-evidence"
 BINARY = ROOT / ".build/job-evidence/flink-job-evidence"
+INPUTS = ("CMakeLists.txt", "main.cpp", "resources.cpp")
 
 
 def digest(path):
@@ -17,7 +18,7 @@ def digest(path):
 
 
 def identity():
-    contents = "".join(digest(SOURCE / name) for name in ("CMakeLists.txt", "main.cpp"))
+    contents = "".join(digest(SOURCE / name) for name in INPUTS)
     return hashlib.sha256(contents.encode("ascii")).hexdigest(), digest(BINARY)
 
 

@@ -105,19 +105,27 @@ Json read_request() {
 }
 } // namespace
 
+nlohmann::json resource_summary(const nlohmann::json &input);
+
 int main(int argc, char **argv) {
   try {
-    require(argc == 2, "Usage: flink-job-evidence victim|restoration");
+    require(argc == 2,
+            "Usage: flink-job-evidence victim|restoration|resources");
     const std::string_view mode(argv[1]);
     if (mode == "--source-sha256")
       std::cout << FLINK_SOURCE_SHA256 << '\n';
     else {
-      require(mode == "victim" || mode == "restoration",
-              "Unknown Flink evidence mode");
       const auto input = read_request();
-      std::cout
-          << (mode == "victim" ? victim(input) : restoration(input)).dump()
-          << '\n';
+      Json result;
+      if (mode == "victim")
+        result = victim(input);
+      else if (mode == "restoration")
+        result = restoration(input);
+      else if (mode == "resources")
+        result = resource_summary(input);
+      else
+        throw std::runtime_error("Unknown Flink evidence mode");
+      std::cout << result.dump() << '\n';
     }
     std::cout.flush();
     return std::cout ? 0 : 2;

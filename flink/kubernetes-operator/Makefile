@@ -59,7 +59,7 @@ storage-expand:
 verify:
 	$(KUBECTL) -n flink-lab exec object-verifier -- python /lab/objects.py verify | tee results/verification.json
 
-report:
+report: build-job-evidence
 	python3 scripts/report.py
 
 status:
@@ -88,4 +88,4 @@ build-job-evidence:
 	cmake -S job-evidence -B .build/job-evidence -DCMAKE_BUILD_TYPE=Release
 	cmake --build .build/job-evidence --parallel 1
 check-job-evidence: build-job-evidence
-	PYTHONPATH=scripts python3 -m unittest discover -s tests -p test_job_evidence.py
+	PYTHONPATH=scripts python3 -m unittest discover -s tests
