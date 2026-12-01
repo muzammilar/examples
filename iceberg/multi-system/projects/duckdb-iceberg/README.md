@@ -62,6 +62,25 @@ carry separate compiled receipts. The adapter checks all four production inputs
 and the binary before and after validation. The checker bounds evidence file
 sizes, rejects linked ancestry and rechecks the hashes of the parsed bytes.
 
+The same executable renders the maintenance SQL plan (`maintenance-plan`).
+Counts must be JSON integers, with
+`1 <= customers <= rows <= 10000000` and `1 <= batch <= rows // 5`; table names
+must match `duck_compact_` followed by 32 lowercase hex digits. The plan preserves
+the pinned engine/extensions, local endpoints, batches and ACK files, rollback,
+committed/no-op rewrites, retained snapshot read and negative-body rollback.
+The controller retains its input errors and owns execution and evidence writes.
+The composable `oracle_query` helper stays in Python for HTTP table expressions
+and the conflict/rejection plans. Independent ClickHouse readback SQL and its
+body verdict remain unchanged.
+
+Offline replay matched the exact 15,553-byte plans from three successful native
+maintenance runs and the complete current Python/native plan for partial final
+batches and the upper row boundary. Two older failed plans retain their original
+syntax/alias differences and failed reports. Conflict/rejection plan bytes also
+match the original query helper. This qualifies rendering only; it adds no fresh
+DuckDB, Docker or performance result. The existing row/batch limits can still
+produce a large SQL plan when the batch is tiny; they are not a memory bound.
+
 The checker evaluates the saved native SQL body aggregates and maintenance
 artifacts. The existing SQL drives the body checks. The checker verifies rollback,
 commit, retained/no-op snapshot identities, file and row counts, rewrite counters

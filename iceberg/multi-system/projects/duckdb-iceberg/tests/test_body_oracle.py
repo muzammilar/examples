@@ -1,5 +1,6 @@
 """Offline body/version oracle controls; synthetic artifacts and no database."""
 import importlib.util
+import hashlib
 import sys
 from types import SimpleNamespace
 import json
@@ -49,6 +50,31 @@ def artifacts(root):
 
 
 class BodyOracle(unittest.TestCase):
+    def test_maintenance_plan_exact_sql_and_partial_final_batch(self):
+        sql = oracle.evaluate("maintenance-plan", table="duck_compact_" + "a" * 32,
+                              rows=11, customers=3, batch=2)
+        self.assertEqual(hashlib.sha256(sql.encode()).hexdigest(),
+                         "17a67395b45045cb01fcaac3f8a40faccf0fb33ab8d2ed7cdc16b78d9f04ec9d")
+        self.assertIn("FROM range(10,11) t(i);", sql)
+        self.assertIn("CAST(getvariable('old_snapshot') AS UBIGINT)", sql)
+        self.assertEqual(sql.count("wrong-body-control"), 1)
+
+    def test_maintenance_plan_rejects_untyped_or_unsafe_inputs(self):
+        request = dict(table="duck_compact_" + "a" * 32, rows=10, customers=3, batch=2)
+        for name, values in {
+            "table": [None, 1, "events", "duck_compact_" + "A" * 32,
+                      "duck_compact_" + "a" * 32 + "; DROP SCHEMA lake.lab"],
+            "rows": [True, 10.0, "10", -1, 0, 10000001, 2**64],
+            "customers": [False, 3.0, "3", -1, 0, 11],
+            "batch": [True, 2.0, "2", -1, 0, 3, 2**64-1],
+        }.items():
+            for value in values:
+                with self.subTest(name=name, value=value), self.assertRaises(RuntimeError):
+                    oracle.evaluate("maintenance-plan", **(request | {name: value}))
+        for missing in request:
+            with self.subTest(missing=missing), self.assertRaises(RuntimeError):
+                oracle.evaluate("maintenance-plan", **{k: v for k, v in request.items() if k != missing})
+
     def test_exact_body_and_typed_mismatch_are_distinct_from_bad_evidence(self):
         self.assertIsNone(oracle.evaluate("check-rows", rows=10, value=body()))
         for change in ({"invalid_bodies": 1}, {"unique_ids": 9}, {"amount_total_cents": 54}):

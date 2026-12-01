@@ -31,109 +31,16 @@ count(*) FILTER (WHERE event_id IS NULL OR customer_id IS NULL
  OR payload_sha256 != sha256(CAST(event_id AS VARCHAR))) AS invalid_bodies
 FROM {source}"""
 
-
 def program(table, rows, customers, batch):
-    if not re.fullmatch(r"duck_compact_[0-9a-f]{32}", table):
+    if not isinstance(table, str) or not re.fullmatch(r"duck_compact_[0-9a-f]{32}", table):
         raise ValueError("fresh owned table identifier required")
-    if not (1 <= customers <= rows <= 10000000 and 1 <= batch <= rows // 5):
+    if any(type(n) is not int for n in (rows, customers, batch)) or not (
+        1 <= customers <= rows <= 10000000 and 1 <= batch <= rows // 5
+    ):
         raise ValueError("require positive bounded counts and at least five batches")
-    qualified = "lake.lab." + table
-    sql = [
-        "SET threads=2; SET memory_limit='1GB';",
-        "SET temp_directory='/results/spill'; SET max_temp_directory_size='1GB';",
-        "SET extension_directories=['/opt/duckdb/extensions']; LOAD httpfs; LOAD avro; LOAD iceberg;",
-        "SELECT CASE WHEN version()='v2.0.1' THEN true ELSE error('require native v2.0.1') END;",
-        "COPY (SELECT version() AS engine, platform FROM pragma_platform()) TO '/results/native.json' (FORMAT JSON, ARRAY true);",
-        "COPY (SELECT extension_name,extension_version,install_path,loaded FROM duckdb_extensions() WHERE extension_name IN ('avro','httpfs','iceberg') ORDER BY extension_name) TO '/results/extensions.json' (FORMAT JSON, ARRAY true);",
-        "CREATE SECRET local_s3 (TYPE S3, KEY_ID 'demo', SECRET 'demo', ENDPOINT 'storage:8333', URL_STYLE 'path', USE_SSL false);",
-        "CREATE SECRET local_catalog (TYPE ICEBERG, URI 'http://storage:8181', CLIENT_ID 'demo', CLIENT_SECRET 'demo');",
-        "ATTACH 's3://warehouse' AS lake (TYPE iceberg, SECRET local_catalog, URI 'http://storage:8181', READ_ONLY false);",
-        "CREATE SCHEMA IF NOT EXISTS lake.lab;",
-        f"CREATE TABLE {qualified} (event_id BIGINT,customer_id INTEGER,amount_cents BIGINT,payload_sha256 VARCHAR) WITH ('format-version'='2');",
-    ]
-
-    def copy(query, name):
-        sql.append(
-            f"COPY ({query}) TO '/results/{name}.json' (FORMAT JSON, ARRAY true);"
-        )
-
-    for lo in range(0, rows, batch):
-        hi = min(lo + batch, rows)
-        sql.append(
-            f"INSERT INTO {qualified} SELECT i,CAST(i%{customers} AS INTEGER),i%10000+1,sha256(CAST(i AS VARCHAR)) FROM range({lo},{hi}) t(i);"
-        )
-        copy(f"SELECT {lo} AS first_id,{hi} AS end_id", f"ack-{lo}")
-
-    def catalog(name):
-        copy(
-            f"SELECT metadata_location,metadata::JSON AS metadata FROM iceberg_load_table_response('{qualified}')",
-            name + "-catalog",
-        )
-
-    def state(name, source=qualified):
-        copy(oracle_query(source, rows, customers), name + "-rows")
-        catalog(name)
-
-    def files(name):
-        copy(f"SELECT * FROM iceberg_metadata('{qualified}')", name + "-files")
-        sql.append(
-            f"SET VARIABLE live_files=(SELECT list(DISTINCT file_path ORDER BY file_path) FROM iceberg_metadata('{qualified}') WHERE status <> 'DELETED' AND content='DATA');"
-        )
-        copy(
-            "SELECT count(*) AS column_chunks,sum(total_compressed_size) AS compressed_bytes,sum(total_uncompressed_size) AS uncompressed_bytes FROM parquet_metadata(getvariable('live_files'))",
-            name + "-compression",
-        )
-        copy(
-            "SELECT sum(num_rows) AS rows,sum(file_size_bytes) AS file_bytes,sum(footer_size) AS footer_bytes FROM parquet_file_metadata(getvariable('live_files'))",
-            name + "-parquet",
-        )
-
-    def rewrite(name):
-        sql.extend(
-            [
-                "SET enable_profiling='json';",
-                f"SET profiling_output='/results/{name}-profile.json';",
-                f"CALL iceberg_rewrite_data_files('{qualified}',target_file_size_bytes=>134217728,min_input_files=>2);",
-                "PRAGMA disable_profiling;",
-            ]
-        )
-
-    state("before")
-    files("before")
-    sql.append(
-        f"SET VARIABLE old_metadata=(SELECT metadata_location FROM iceberg_load_table_response('{qualified}'));"
+    return native_oracle(
+        "maintenance-plan", table=table, rows=rows, customers=customers, batch=batch
     )
-    sql.append(
-        f"SET VARIABLE old_snapshot=(SELECT snapshot_id FROM iceberg_snapshots('{qualified}') ORDER BY sequence_number DESC LIMIT 1);"
-    )
-    sql.append("BEGIN;")
-    rewrite("rollback")
-    copy(oracle_query(qualified, rows, customers), "inside-transaction-rows")
-    sql.append("ROLLBACK;")
-    state("rolled-back")
-    rewrite("committed")
-    state("committed")
-    files("committed")
-    copy(
-        oracle_query(
-            "iceberg_scan(getvariable('old_metadata'),snapshot_from_id=CAST(getvariable('old_snapshot') AS UBIGINT))",
-            rows,
-            customers,
-        ),
-        "retained-snapshot-rows",
-    )
-    rewrite("noop")
-    state("noop")
-    sql.extend(
-        [
-            "BEGIN;",
-            f"UPDATE {qualified} SET payload_sha256='wrong-body-control' WHERE event_id=0;",
-        ]
-    )
-    copy(oracle_query(qualified, rows, customers), "negative-body-rows")
-    sql.append("ROLLBACK;")
-    state("negative-rolled-back")
-    return "\n".join(sql) + "\n"
 
 
 def single(root, name):

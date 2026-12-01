@@ -36,6 +36,141 @@ std::int64_t snapshot(const json &value) {
           "expected positive bounded snapshot identity");
   return static_cast<std::int64_t>(n);
 }
+std::string body_query(const std::string &source, std::uint64_t rows,
+                       std::uint64_t customers) {
+  return "SELECT count(*) AS rows, count(DISTINCT event_id) AS unique_ids,\n"
+         "min(event_id) AS first_id, max(event_id) AS last_id,\n"
+         "sum(amount_cents) AS amount_total_cents,\n"
+         "count(*) FILTER (WHERE event_id IS NULL OR customer_id IS NULL\n"
+         " OR amount_cents IS NULL OR payload_sha256 IS NULL\n"
+         " OR event_id < 0 OR event_id >= " +
+         std::to_string(rows) + " OR customer_id != event_id % " +
+         std::to_string(customers) +
+         "\n OR amount_cents != event_id % 10000 + 1\n"
+         " OR payload_sha256 != sha256(CAST(event_id AS VARCHAR))) AS "
+         "invalid_bodies\n"
+         "FROM " +
+         source;
+}
+bool owned_table(std::string_view table) {
+  constexpr std::string_view prefix = "duck_compact_";
+  return table.starts_with(prefix) && table.size() == prefix.size() + 32 &&
+         std::all_of(table.begin() + prefix.size(), table.end(), [](char c) {
+           return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+         });
+}
+void plan_counts(std::uint64_t rows, std::uint64_t customers) {
+  require(customers >= 1 && customers <= rows && rows <= 10000000,
+          "require positive bounded plan counts");
+}
+std::string maintenance_plan(const json &request) {
+  const auto table = request.at("table").get<std::string>();
+  require(owned_table(table), "fresh owned table identifier required");
+  const auto rows = count(request.at("rows"));
+  const auto customers = count(request.at("customers"));
+  const auto batch = count(request.at("batch"));
+  plan_counts(rows, customers);
+  require(batch >= 1 && batch <= rows / 5,
+          "require at least five bounded batches");
+  const auto qualified = "lake.lab." + table;
+  std::string sql;
+  auto line = [&](const std::string &text) { sql += text + '\n'; };
+  auto copy = [&](const std::string &query, const std::string &name) {
+    line("COPY (" + query + ") TO '/results/" + name +
+         ".json' (FORMAT JSON, ARRAY true);");
+  };
+  line("SET threads=2; SET memory_limit='1GB';");
+  line("SET temp_directory='/results/spill'; SET "
+       "max_temp_directory_size='1GB';");
+  line("SET extension_directories=['/opt/duckdb/extensions']; LOAD httpfs; "
+       "LOAD avro; LOAD iceberg;");
+  line("SELECT CASE WHEN version()='v2.0.1' THEN true ELSE error('require "
+       "native v2.0.1') END;");
+  line("COPY (SELECT version() AS engine, platform FROM pragma_platform()) TO "
+       "'/results/native.json' (FORMAT JSON, ARRAY true);");
+  line("COPY (SELECT extension_name,extension_version,install_path,loaded FROM "
+       "duckdb_extensions() WHERE extension_name IN "
+       "('avro','httpfs','iceberg') ORDER BY extension_name) TO "
+       "'/results/extensions.json' (FORMAT JSON, ARRAY true);");
+  line("CREATE SECRET local_s3 (TYPE S3, KEY_ID 'demo', SECRET 'demo', "
+       "ENDPOINT 'storage:8333', URL_STYLE 'path', USE_SSL false);");
+  line("CREATE SECRET local_catalog (TYPE ICEBERG, URI 'http://storage:8181', "
+       "CLIENT_ID 'demo', CLIENT_SECRET 'demo');");
+  line("ATTACH 's3://warehouse' AS lake (TYPE iceberg, SECRET local_catalog, "
+       "URI 'http://storage:8181', READ_ONLY false);");
+  line("CREATE SCHEMA IF NOT EXISTS lake.lab;");
+  line("CREATE TABLE " + qualified +
+       " (event_id BIGINT,customer_id INTEGER,amount_cents "
+       "BIGINT,payload_sha256 VARCHAR) WITH ('format-version'='2');");
+  for (std::uint64_t lo = 0; lo < rows; lo += batch) {
+    const auto hi = std::min(lo + batch, rows);
+    line("INSERT INTO " + qualified + " SELECT i,CAST(i%" +
+         std::to_string(customers) +
+         " AS INTEGER),i%10000+1,sha256(CAST(i AS VARCHAR)) FROM range(" +
+         std::to_string(lo) + "," + std::to_string(hi) + ") t(i);");
+    copy("SELECT " + std::to_string(lo) + " AS first_id," + std::to_string(hi) +
+             " AS end_id",
+         "ack-" + std::to_string(lo));
+  }
+  auto state = [&](const std::string &name) {
+    copy(body_query(qualified, rows, customers), name + "-rows");
+    copy("SELECT metadata_location,metadata::JSON AS metadata FROM "
+         "iceberg_load_table_response('" +
+             qualified + "')",
+         name + "-catalog");
+  };
+  auto files = [&](const std::string &name) {
+    copy("SELECT * FROM iceberg_metadata('" + qualified + "')",
+         name + "-files");
+    line("SET VARIABLE live_files=(SELECT list(DISTINCT file_path ORDER BY "
+         "file_path) FROM iceberg_metadata('" +
+         qualified + "') WHERE status <> 'DELETED' AND content='DATA');");
+    copy("SELECT count(*) AS column_chunks,sum(total_compressed_size) AS "
+         "compressed_bytes,sum(total_uncompressed_size) AS uncompressed_bytes "
+         "FROM parquet_metadata(getvariable('live_files'))",
+         name + "-compression");
+    copy("SELECT sum(num_rows) AS rows,sum(file_size_bytes) AS "
+         "file_bytes,sum(footer_size) AS footer_bytes FROM "
+         "parquet_file_metadata(getvariable('live_files'))",
+         name + "-parquet");
+  };
+  auto rewrite = [&](const std::string &name) {
+    line("SET enable_profiling='json';");
+    line("SET profiling_output='/results/" + name + "-profile.json';");
+    line("CALL iceberg_rewrite_data_files('" + qualified +
+         "',target_file_size_bytes=>134217728,min_input_files=>2);");
+    line("PRAGMA disable_profiling;");
+  };
+  state("before");
+  files("before");
+  line("SET VARIABLE old_metadata=(SELECT metadata_location FROM "
+       "iceberg_load_table_response('" +
+       qualified + "'));");
+  line(
+      "SET VARIABLE old_snapshot=(SELECT snapshot_id FROM iceberg_snapshots('" +
+      qualified + "') ORDER BY sequence_number DESC LIMIT 1);");
+  line("BEGIN;");
+  rewrite("rollback");
+  copy(body_query(qualified, rows, customers), "inside-transaction-rows");
+  line("ROLLBACK;");
+  state("rolled-back");
+  rewrite("committed");
+  state("committed");
+  files("committed");
+  copy(body_query("iceberg_scan(getvariable('old_metadata'),snapshot_from_id="
+                  "CAST(getvariable('old_snapshot') AS UBIGINT))",
+                  rows, customers),
+       "retained-snapshot-rows");
+  rewrite("noop");
+  state("noop");
+  line("BEGIN;");
+  line("UPDATE " + qualified +
+       " SET payload_sha256='wrong-body-control' WHERE event_id=0;");
+  copy(body_query(qualified, rows, customers), "negative-body-rows");
+  line("ROLLBACK;");
+  state("negative-rolled-back");
+  return sql;
+}
 std::string hash(const std::string &body) {
   std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
   unsigned size = 0;
@@ -476,6 +611,8 @@ json verify_authority(Files &files, std::int64_t committed,
 } // namespace
 json evaluate(const json &request) {
   const auto mode = request.at("mode").get<std::string>();
+  if (mode == "maintenance-plan")
+    return maintenance_plan(request);
   if (mode == "check-rows") {
     check_rows(request.at("value"), count(request.at("rows")));
     return nullptr;

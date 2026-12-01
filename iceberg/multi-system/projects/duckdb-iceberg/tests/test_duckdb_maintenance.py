@@ -243,6 +243,20 @@ class NativeMaintenance(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             maintenance.check_rows(value, 10000)
 
+    def test_body_query_keeps_composable_sources_for_other_connectors(self):
+        for source in (
+            "evaluated",
+            "read('http://clickhouse:8123/?query=SELECT%20event_id', format='JSONEachRow')",
+            "iceberg_scan('s3://warehouse/metadata.json')",
+        ):
+            with self.subTest(source=source), patch.object(
+                maintenance, "native_oracle", side_effect=AssertionError("generic renderer is Python")
+            ):
+                sql = maintenance.oracle_query(source, 2000000, 10000)
+                self.assertTrue(sql.endswith("FROM " + source))
+                self.assertIn("event_id >= 2000000 OR customer_id != event_id % 10000", sql)
+                self.assertIn("payload_sha256 != sha256(CAST(event_id AS VARCHAR))", sql)
+
     def test_non_owned_identifiers_and_unbounded_counts_fail_before_runtime(self):
         for table, rows, customers, batch in [
             ("events", 2000000, 10000, 100000),
