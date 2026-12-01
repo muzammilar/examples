@@ -10,7 +10,7 @@ datasets/esci,7,1372,1262,Python,planned,0
 doris/docker-compose-cluster,4,340,307,Python,partial,50
 doris/kubernetes-operator,12,1185,1106,Python,partial,122
 doris/single-node,1,63,59,Python,planned,0
-duckdb/zfs-recovery,13,4260,4006,C++,partial,398
+duckdb/zfs-recovery,13,4260,4006,C++,partial,442
 flink/docker-compose-cluster,4,212,193,Python,planned,0
 flink/kubernetes-operator,5,368,332,Python,planned,0
 flink/single-node,2,96,87,Python,planned,0
@@ -19,7 +19,7 @@ greptimedb/docker-compose-cluster,8,766,716,Rust,partial,238
 greptimedb/kubernetes-operator,17,2588,2444,Rust,partial,560
 greptimedb/single-node,2,105,97,Rust,complete,105
 greptimedb/wal-bootstrap-reproducer,1,194,182,Rust,partial,0
-hadoop/metadata-ha,10,1212,1127,Python,partial,72
+hadoop/metadata-ha,10,1212,1127,Python,partial,86
 hadoop/single-node,3,120,113,Python,planned,0
 iceberg/multi-system,16,7803,7318,C++,partial,1471
 iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,partial,758
@@ -84,7 +84,7 @@ spark/docker-compose-cluster,5,339,314,Python,planned,0
 spark/kubernetes-operator,9,756,672,Python,planned,0
 spark/single-node,5,325,294,Python,planned,0
 starrocks/docker-compose-cluster,8,1020,964,Python,partial,197
-starrocks/kubernetes-operator,7,1325,1245,Python,partial,146
+starrocks/kubernetes-operator,7,1325,1245,Python,partial,205
 starrocks/single-node,4,344,331,Python,partial,105
 tools,1,121,118,Python,planned,0
 typesense/product-search,13,2996,2759,Python,partial,423

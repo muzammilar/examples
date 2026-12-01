@@ -65,8 +65,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **31,447 original Python lines**, with **16,739 to
-Rust** and **14,708 to C++**. The ledger keeps the provisional owner allocation.
+Validated removed source totals **31,564 original Python lines**, with **16,798 to
+Rust** and **14,766 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
 The Neon and Typesense evidence migrations count toward the Rust total.
@@ -247,6 +247,9 @@ only after the relevant original Python files can be removed.
 | Incident-platform lifecycle custody | Rust | 3,637 | The teardown and retirement gates replaced 84 lines. Offline replay covered 24 cases and 169 immutable inputs and could still distinguish a historical receipt from current stop authority. Omitting a publication journal now fails. No live teardown ran. |
 | HDFS NameNode fencing | C++ | 1,212 | Native checks replaced 21 lines and reproduced two retained passes and two failures across 25 files. A nonzero Docker command error no longer proves that the old process vanished. Historical PID ticks, ownership and absence status were projected. |
 | PostgreSQL CDC report admission | C++ | 1,484 | The reporter replaced 109 original lines. All non-manifest fields matched exactly with 69 unchanged inputs, including the failed setup. Four incomplete durability rosters now fail. Fresh reports publish under the ignored build directory. |
+| StarRocks operator admission | Rust | 1,325 | Native readiness and recovery observations replaced 59 original lines. Replay matched 13 membership and placement observations, five survivor pairs and 24 unchanged inputs. Initial placement rejects foreign workers and unexpected Pod ordinals. The original failed verification remains recorded. |
+| HDFS teardown witness archives | C++ | 1,212 | The tar verifier replaced 14 original lines. Both export paths reproduced six receipts for 14 journals and 228 records. Missing fixture metadata and unidentified retained cases require proof before cleanup. The 22 retained inputs were unchanged. No fresh Docker teardown ran. |
+| DuckDB/ZFS fixture selection | C++ | 4,260 | The native selector replaced 44 original lines. Four saved registration sets and 13 obligations per healthy setup matched, as did four retained refusals. All 43 input hashes stayed unchanged. The existing archive and failed-retirement verifiers still decide whether state can be removed. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
