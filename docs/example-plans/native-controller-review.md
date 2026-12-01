@@ -49,6 +49,8 @@ the original tool output was unavailable.
 | DuckDB SQL caller coverage | The first draft rejected the HTTP driver's composable SQL table expression. The maintained helper remains available to all callers. Full parent tests and retained HTTP, conflict and rejection controls passed after that correction. |
 | Iceberg compound archive identity | The Python archive pin and native artifact digest could describe different file versions. The native verifier compares the archive digest directly with the expected pin and rejects replaced bytes. The retained archive replays unchanged. |
 | Garage bootstrap ownership | Duplicate IDs could be assigned across layout roles, and a Compose project name alone could select another checkout. The planner requires a complete distinct peer roster. The controller binds running immutable container IDs to the checkout, excludes simultaneous initialization and refuses an invalid marker. |
+| Tempo duplicate spans | Three copies of one span could satisfy the original count and equivalence checks. The new projection requires distinct span IDs. The original four-query routing failure remains preserved. |
+| JuiceFS logical copy identity | Replaced metadata could be attributed to an archive verified against different bytes. The verifier binds the export plan and checks the same opened archive and journal files. A regular tar member with a trailing directory separator also refuses. The original successful archive and earlier failed status remained unchanged. |
 
 ## Performance bounds and measurement
 

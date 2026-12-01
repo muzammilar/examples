@@ -21,7 +21,7 @@ greptimedb/single-node,2,105,97,Rust,complete,105
 greptimedb/wal-bootstrap-reproducer,1,194,182,Rust,partial,0
 hadoop/metadata-ha,10,1212,1127,Python,partial,51
 hadoop/single-node,3,120,113,Python,planned,0
-iceberg/multi-system,16,7803,7318,C++,partial,1365
+iceberg/multi-system,16,7803,7318,C++,partial,1471
 iceberg/multi-system/projects/cold-storage-recovery,13,4863,4559,C++,partial,758
 iceberg/multi-system/projects/compactor-recovery,4,2109,2005,C++,partial,596
 iceberg/multi-system/projects/duckdb-clickhouse,1,414,373,C++,partial,39
@@ -30,7 +30,7 @@ iceberg/multi-system/projects/duckdb-clickhouse/http,2,297,265,C++,partial,48
 iceberg/multi-system/projects/duckdb-iceberg,7,1966,1849,C++,partial,356
 iceberg/multi-system/projects/manifest-interop,2,774,735,C++,partial,177
 iceberg/trino-minio,2,269,240,C++,planned,0
-juicefs/dependency-recovery,11,1716,1607,Rust,partial,565
+juicefs/dependency-recovery,11,1716,1607,Rust,partial,627
 kafka/connect-postgres-enrichment,9,2867,2649,C++,partial,470
 kafka/cross-cluster-mirroring,8,3005,2831,C++,partial,685
 kafka/strimzi-jbod,6,2684,2530,C++,partial,620
@@ -41,7 +41,7 @@ mysql/vitess-docker-compose-cluster,4,1117,1037,Python,partial,87
 object-storage,13,1800,1659,Rust,partial,0
 observability/clickstack-multi-instance,9,1584,1477,Rust,partial,291
 observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,1034
-observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,429
+observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,467
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,partial,100
 observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,445
 observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,partial,70
