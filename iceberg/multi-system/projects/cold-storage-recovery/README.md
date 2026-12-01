@@ -82,6 +82,25 @@ Offline replay matched all 54 external artifact references and the prior typed
 projection. The completed and earlier failed preservation receipts remain intact.
 Fresh archival, Docker operations and recovery experiments were not run.
 
+The separate reviewed-plan protocol in `scripts/failed_preservation.py` also
+uses the same executable. `planned_preservation.cpp` owns bounded receipt reads,
+latest-attempt selection and the saved source/fence/readback closure. Python keeps
+registered checkpoint/baseline/cleanup selection and live archival/publication;
+the existing native readback and version checks remain authoritative. Replay
+requires typed failed/diagnostic flags and `teardown_authorized: false`, rejects a
+newer incomplete or tied attempt, and rechecks the selected attempt after the
+external proof. The 4 MiB receipt bound also applies to the actual opened regular
+file, including nonblocking rejection of FIFOs and links. Archive hashes stream
+without copying or loading the checkpoint into memory.
+
+Offline old/native replay matched the full latest reviewed-plan receipt and its
+3,800,000 ACK rows in 380 batches, with 343 original and 63 external artifact
+references. All 661 frozen hashes, including the 1.19 GB checkpoint and the three
+attempt records, stayed unchanged. Isolated bounded receipt-selection controls
+matched the two completed preservation attempts and the failed attempt; neither
+completed receipt authorizes teardown. The prior fixed compound replay also
+remained exact, including its failed receipt. No live archival or cleanup ran.
+
 The shared recovery controller also uses the checker to verify the running
 workload's source manifest and pinned storage settings. It refuses duplicate
 manifest entries, malformed binary hashes and conflicting cache settings.

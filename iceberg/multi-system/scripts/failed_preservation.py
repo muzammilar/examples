@@ -10,7 +10,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import stat
 import time
 import uuid
 
@@ -23,6 +22,18 @@ import recovery_control as control
 
 PLANS = control.ROOT / "config/failed-preservation-plans.json"
 DIRECTORY = "preservation-receipts"
+
+
+def _native(operation, case, **fields):
+    return run_evidence_checker(
+        ["--check-planned-preservation", str(case)],
+        request={
+            "operation": operation,
+            "checkout": str(control.ROOT),
+            "plans": str(PLANS),
+            **fields,
+        },
+    )
 
 
 def read_plans():
@@ -119,59 +130,17 @@ def preservation(case, evidence):
         raise RuntimeError("baseline must retain its reviewed failed qualification")
     root = parent / "native-readback" / cleanup.valid_uuid(plan["readback"]["id"])
     selected = cold_cleanup.plan(root, "readback")
-    invocation = cleanup.load(root / "invocation.json", root)
-    proof = cleanup.load(root / "result.json", root)["verification"]
-    directory = (
-        root
-        / ("recovery-" + case.name)
-        / "verifications"
-        / cleanup.valid_uuid(proof["verification_id"])
+    return _native(
+        "projection",
+        case,
+        plan=plan,
+        checkpoint=str(parent),
+        readback=str(root),
+        baseline=baseline,
+        witnesses=witnesses,
+        selected_artifacts=selected["artifacts"],
+        restored=restored,
     )
-    built = cleanup.load(root / "built-source.json", root)
-    if (
-        cleanup.digest(directory / "verified.json") != plan["readback"]["proof_sha256"]
-        or invocation["case"] != str(case.relative_to(control.ROOT))
-        or invocation["baseline_verification"] != plan["baseline"]["verification_id"]
-        or invocation["baseline_sha256"] != plan["baseline"]["sha256"]
-        or invocation["source_witnesses"] != witnesses
-    ):
-        raise RuntimeError("restored proof does not replay the reviewed source witness")
-    cold_readback.validate_proof(
-        proof, baseline, case.name, proof["verification_id"], built["binary_sha256"]
-    )
-    native = {}
-    metrics = cleanup.load(directory / "storage-metrics.json", root)
-    cleanup.check_native_versions(
-        directory, proof, metrics, {"duckdb_version": "2.0.1"}, native, root
-    )
-    external = {
-        str((root / n).relative_to(control.ROOT)): sha
-        for n, sha in selected["artifacts"].items()
-    }
-    for name, sha in witnesses.items():
-        path = root / ("recovery-" + case.name) / name
-        if cleanup.digest(cleanup.regular(path, root)) != sha:
-            raise RuntimeError("restored witness bytes changed")
-    for scope in (parent, root):
-        for path in scope.iterdir():
-            cleanup.regular(path, scope)
-            if path.is_file():
-                external[str(path.relative_to(control.ROOT))] = cleanup.digest(path)
-    external.update(
-        {str((root / n).relative_to(control.ROOT)): sha for n, sha in native.items()}
-    )
-    external[str((directory / "storage-metrics.json").relative_to(control.ROOT))] = (
-        cleanup.digest(directory / "storage-metrics.json")
-    )
-    return {
-        "snapshot": proof["snapshot"],
-        "body_proof": proof["exports"]["duckdb"]["proof"],
-        "verification_id": proof["verification_id"],
-        "verification_sha256": plan["readback"]["proof_sha256"],
-        "checkpoint_id": parent.name,
-        "restore_volume": restored,
-        "external_artifacts": external,
-    }
 
 
 def native_fences(case, clients):
@@ -283,85 +252,24 @@ def archive(case):
 
 
 def read_receipt(path, case):
-    path = cleanup.regular(path, case)
-    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    with os.fdopen(os.open(path, flags), "rb") as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise RuntimeError("preservation receipt must be a regular file")
-        limit = 4 * 1024 * 1024
-        data = stream.read(limit + 1)
-        if len(data) > limit:
-            raise RuntimeError("preservation receipt exceeds 4 MiB")
-    return json.loads(data)
+    return _native("read", case, file=str(path), checkout=str(case))
 
 
 def replay(case):
     """Recheck the latest receipt offline; any newer incomplete attempt blocks it."""
     case = cleanup.regular(Path(case).absolute(), cleanup.results_root())
-    attempts = []
-    starts = set()
-    for directory in (case / DIRECTORY).glob("*"):
-        cleanup.regular(directory, case)
-        cleanup.valid_uuid(directory.name)
-        if not directory.is_dir():
-            raise RuntimeError("preservation attempt must be a directory")
-        invocation = read_receipt(directory / "invocation.json", case)
-        if (
-            invocation["run_id"] != case.name
-            or invocation["archive_id"] != directory.name
-        ):
-            raise RuntimeError("preservation invocation identity differs")
-        started = invocation["started_ns"]
-        if type(started) is not int or started <= 0 or started in starts:
-            raise RuntimeError("preservation attempt timestamps are invalid or tied")
-        starts.add(started)
-        attempts.append((started, directory, invocation))
-    if not attempts:
-        raise RuntimeError("failed case has no completed preservation receipt")
-    _, directory, invocation = max(attempts)
-    receipt = read_receipt(directory / "receipt.json", case)
-    if (
-        receipt.get("passed") is not False
-        or receipt.get("original_status") != "failed"
-        or receipt.get("data_preservation_passed") is not True
-        or receipt.get("teardown_authorized") is not False
-        or receipt.get("run_id") != case.name
-        or receipt.get("invocation") != invocation
-    ):
-        raise RuntimeError("preservation receipt is incomplete or changed its verdict")
-    plans, plan_sha256 = read_plans()
-    if invocation["plan_sha256"] != plan_sha256:
-        raise RuntimeError("preservation receipt plan changed")
-    evidence = original_evidence(case, plan=plans.get(case.name, {}))
+    selected = _native("select", case)
+    evidence = original_evidence(case, plan=selected["plan"])
     proof = preservation(case, evidence)
-    if (
-        receipt["artifacts"] != evidence["files"]
-        or receipt["preservation"] != proof
-        or receipt["native_heads"].get(case.name) != proof["snapshot"]
-    ):
-        raise RuntimeError(
-            "preserved source, witness, restore proof or native snapshot changed"
-        )
-    for name, sha in invocation["source_sha256"].items():
-        if cleanup.digest(local_path(directory, "controller-source/" + name)) != sha:
-            raise RuntimeError("preserved controller source changed")
-    saved = receipt["native_fences"]
-    identifiers = saved["all_container_ids"]
-    expected = {v["directory"]: v["record"] for v in evidence["clients"]}
-    if (
-        len(set(identifiers)) != len(identifiers)
-        or len(saved["fences"]) != len(expected)
-        or {v["directory"] for v in saved["fences"]} != set(expected)
-    ):
-        raise RuntimeError("saved runtime listing or fence set differs")
-    for fence in saved["fences"]:
-        record = expected[fence["directory"]]
-        native = record if record["id"] in identifiers else None
-        if fence["record"] != record or fence["native"] != native:
-            raise RuntimeError("saved native proof does not fence the original actor")
-    if not invocation["started_ns"] <= saved["observed_ns"] <= receipt["completed_ns"]:
-        raise RuntimeError("native fences do not belong to this preservation attempt")
-    return directory / "receipt.json"
+    result = _native(
+        "replay",
+        case,
+        selected=selected,
+        files=evidence["files"],
+        clients=evidence["clients"],
+        preservation=proof,
+    )
+    return Path(result)
 
 
 if __name__ == "__main__":

@@ -63,7 +63,11 @@ class FailedPreservation(unittest.TestCase):
                         }
                     )
                 )
-            with patch.object(preservation.cleanup, "results_root", return_value=root):
+            with (
+                patch.object(preservation.control, "ROOT", root),
+                patch.object(preservation, "PLANS", root / "plans.json"),
+                patch.object(preservation.cleanup, "results_root", return_value=root),
+            ):
                 with self.assertRaisesRegex(RuntimeError, "receipt is incomplete"):
                     preservation.replay(case)
 
@@ -93,7 +97,11 @@ class FailedPreservation(unittest.TestCase):
                         }
                     )
                 )
-            with patch.object(preservation.cleanup, "results_root", return_value=root):
+            with (
+                patch.object(preservation.control, "ROOT", root),
+                patch.object(preservation, "PLANS", root / "plans.json"),
+                patch.object(preservation.cleanup, "results_root", return_value=root),
+            ):
                 with self.assertRaisesRegex(
                     RuntimeError, "timestamps are invalid or tied"
                 ):
@@ -240,6 +248,219 @@ class FailedPreservation(unittest.TestCase):
         ):
             with self.assertRaises(OSError):
                 preservation.native_fences(Path("case"), [client])
+
+
+class PlannedReceipt(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name).resolve()
+        self.case = self.root / str(uuid.uuid4())
+        self.directory = self.case / preservation.DIRECTORY / str(uuid.uuid4())
+        self.directory.mkdir(parents=True)
+        self.plans = self.root / "plans.json"
+        self.save(self.plans, {self.case.name: {"case": self.case.name}})
+        self.invocation = {
+            "run_id": self.case.name,
+            "archive_id": self.directory.name,
+            "started_ns": 9007199254740993,
+            "plan_sha256": self.sha(self.plans),
+            "source_sha256": {
+                "scripts/control.py": self.sha_bytes(b"original controller")
+            },
+        }
+        source = self.directory / "controller-source/scripts/control.py"
+        source.parent.mkdir(parents=True)
+        source.write_bytes(b"original controller")
+        self.clients = []
+        for i in range(2):
+            record = {
+                "id": str(i + 1) * 64,
+                "image_id": "sha256:" + "a" * 64,
+                "restart_count": 0,
+                "state": {
+                    "Running": False,
+                    "Pid": 0,
+                    "ExitCode": 1,
+                    "StartedAt": "2026-11-22T00:00:00Z",
+                    "FinishedAt": "2026-11-22T00:00:01Z",
+                },
+            }
+            self.clients.append({"directory": "processes/" + str(i), "record": record})
+        (self.case / "failure.json").write_bytes(b"original failure")
+        self.files = {"failure.json": self.sha(self.case / "failure.json")}
+        self.proof = {
+            "snapshot": {"snapshot_id": 9007199254740995},
+            "external_artifacts": {},
+        }
+        self.receipt = {
+            "passed": False,
+            "original_status": "failed",
+            "data_preservation_passed": True,
+            "teardown_authorized": False,
+            "run_id": self.case.name,
+            "invocation": self.invocation,
+            "artifacts": self.files,
+            "preservation": self.proof,
+            "native_heads": {self.case.name: self.proof["snapshot"]},
+            "native_fences": {
+                "all_container_ids": [self.clients[0]["record"]["id"]],
+                "fences": [
+                    {
+                        "directory": c["directory"],
+                        "record": c["record"],
+                        "native": c["record"] if i == 0 else None,
+                    }
+                    for i, c in enumerate(self.clients)
+                ],
+                "observed_ns": self.invocation["started_ns"] + 1,
+            },
+            "completed_ns": self.invocation["started_ns"] + 2,
+        }
+        self.save(self.directory / "invocation.json", self.invocation)
+        self.save(self.directory / "receipt.json", self.receipt)
+        for obj, name, value in (
+            (preservation.control, "ROOT", self.root),
+            (preservation, "PLANS", self.plans),
+            (preservation.cleanup, "results_root", lambda: self.root),
+        ):
+            replacement = patch.object(obj, name, value)
+            replacement.start()
+            self.addCleanup(replacement.stop)
+
+    @staticmethod
+    def save(path, value):
+        path.write_text(json.dumps(value))
+
+    @staticmethod
+    def sha_bytes(body):
+        import hashlib
+
+        return hashlib.sha256(body).hexdigest()
+
+    def sha(self, path):
+        return self.sha_bytes(path.read_bytes())
+
+    def select(self):
+        return preservation._native("select", self.case)
+
+    def check(self, selected=None):
+        return preservation._native(
+            "replay",
+            self.case,
+            selected=selected or self.select(),
+            files=self.files,
+            clients=self.clients,
+            preservation=self.proof,
+        )
+
+    def test_actual_python_replay_keeps_failed_and_no_teardown(self):
+        with (
+            patch.object(
+                preservation,
+                "original_evidence",
+                return_value={
+                    "files": self.files,
+                    "clients": self.clients,
+                },
+            ),
+            patch.object(preservation, "preservation", return_value=self.proof),
+        ):
+            self.assertEqual(
+                preservation.replay(self.case), self.directory / "receipt.json"
+            )
+        self.assertFalse(
+            json.loads((self.directory / "receipt.json").read_text())[
+                "teardown_authorized"
+            ]
+        )
+
+    def test_newer_incomplete_attempt_and_selection_changes_block_old_success(self):
+        selected = self.select()
+        newer = self.case / preservation.DIRECTORY / str(uuid.uuid4())
+        newer.mkdir()
+        invocation = self.invocation | {
+            "archive_id": newer.name,
+            "started_ns": self.invocation["started_ns"] + 10,
+        }
+        self.save(newer / "invocation.json", invocation)
+        with self.assertRaises(RuntimeError):
+            self.select()
+        receipt = self.receipt | {
+            "invocation": invocation,
+            "completed_ns": invocation["started_ns"] + 2,
+        }
+        self.save(newer / "receipt.json", receipt)
+        with self.assertRaisesRegex(RuntimeError, "attempt changed"):
+            self.check(selected)
+
+    def test_verdict_types_snapshot_bits_and_duplicate_fences_fail_closed(self):
+        import copy
+
+        changes = []
+        for field in ("passed", "teardown_authorized", "data_preservation_passed"):
+            changed = copy.deepcopy(self.receipt)
+            changed[field] = int(changed[field])
+            changes.append(changed)
+        changed = copy.deepcopy(self.receipt)
+        changed["preservation"]["snapshot"]["snapshot_id"] = 9007199254740995.0
+        changes.append(changed)
+        changed = copy.deepcopy(self.receipt)
+        changed["native_fences"]["fences"][1] = changed["native_fences"]["fences"][0]
+        changes.append(changed)
+        changed = copy.deepcopy(self.receipt)
+        changed["native_fences"]["observed_ns"] = float(
+            changed["native_fences"]["observed_ns"]
+        )
+        changes.append(changed)
+        for changed in changes:
+            with self.subTest(receipt=changed):
+                self.save(self.directory / "receipt.json", changed)
+                with self.assertRaises(RuntimeError):
+                    self.check()
+        self.save(self.directory / "receipt.json", self.receipt)
+
+    def test_copied_source_and_saved_present_or_absent_native_state_are_bound(self):
+        source = self.directory / "controller-source/scripts/control.py"
+        source.write_text("changed controller")
+        with self.assertRaisesRegex(RuntimeError, "controller source changed"):
+            self.check()
+        source.write_bytes(b"original controller")
+        self.receipt["native_fences"]["fences"][0]["native"] = None
+        self.save(self.directory / "receipt.json", self.receipt)
+        with self.assertRaisesRegex(RuntimeError, "does not fence"):
+            self.check()
+
+    def test_original_artifact_mutation_after_admission_is_rejected(self):
+        (self.case / "failure.json").write_bytes(b"changed failure")
+        with self.assertRaisesRegex(
+            RuntimeError, "original preservation artifact changed"
+        ):
+            self.check()
+
+    def test_bounded_read_and_projection_archive_pin_refuse_before_other_evidence(self):
+        oversized = self.case / "large.json"
+        oversized.write_bytes(b"x" * (4 * 1024 * 1024 + 1))
+        with self.assertRaisesRegex(RuntimeError, "exceeds 4 MiB"):
+            preservation.read_receipt(oversized, self.case)
+        parent = self.root / "checkpoint" / str(uuid.uuid4())
+        readback = parent / "native-readback" / str(uuid.uuid4())
+        readback.mkdir(parents=True)
+        (parent / "storage.tar.gz").write_bytes(b"small synthetic archive")
+        plan = {
+            "case": self.case.name,
+            "checkpoint": {"id": parent.name, "archive_sha256": "0" * 64},
+            "readback": {"id": readback.name},
+        }
+        self.save(self.plans, {self.case.name: plan})
+        with self.assertRaisesRegex(RuntimeError, "original failed fixture"):
+            preservation._native(
+                "projection",
+                self.case,
+                plan=plan,
+                checkpoint=str(parent),
+                readback=str(readback),
+            )
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@
 namespace compound {
 std::string_view source_sha256();
 std::string_view preservation_source_sha256();
+std::string_view planned_preservation_source_sha256();
 std::string_view verification_source_sha256();
 std::string_view retirement_source_sha256();
 std::string_view cold_cleanup_source_sha256();
@@ -34,6 +35,9 @@ std::int64_t latest_operation(const std::filesystem::path &case_path,
                               bool fixture_timestamps = false);
 nlohmann::json failed_preservation(const std::filesystem::path &case_path,
                                    const nlohmann::json &request);
+nlohmann::json
+check_planned_preservation(const std::filesystem::path &case_path,
+                           const nlohmann::json &request);
 nlohmann::json check_preservation_proof(const std::filesystem::path &case_path,
                                         const nlohmann::json &request);
 nlohmann::json check_compound_receipt(const std::filesystem::path &case_path,

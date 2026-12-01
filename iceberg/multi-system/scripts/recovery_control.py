@@ -319,7 +319,7 @@ def sources():
         ROOT / "projects/cold-storage-recovery/scripts/compound_archive.py",
         *[ROOT / "projects/cold-storage-recovery/original-evidence" / name for name in (
             "CMakeLists.txt", "main.cpp", "evidence.cpp", "evidence.hpp",
-            "files.hpp", "prefault.cpp", "prefault.hpp", "preservation.cpp",
+            "files.hpp", "prefault.cpp", "prefault.hpp", "preservation.cpp", "planned_preservation.cpp",
             "verification.cpp", "retirement.cpp",
         )],
         ROOT / "projects/cold-storage-recovery/tests/test_compound_archive.py",

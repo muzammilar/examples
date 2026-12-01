@@ -7,6 +7,8 @@ int main(int argc, char **argv) {
   try {
     if (compound::source_sha256() != EVIDENCE_SOURCE_SHA256 ||
         compound::preservation_source_sha256() != EVIDENCE_SOURCE_SHA256 ||
+        compound::planned_preservation_source_sha256() !=
+            EVIDENCE_SOURCE_SHA256 ||
         compound::verification_source_sha256() != EVIDENCE_SOURCE_SHA256 ||
         compound::retirement_source_sha256() != EVIDENCE_SOURCE_SHA256 ||
         compound::cold_cleanup_source_sha256() != EVIDENCE_SOURCE_SHA256 ||
@@ -24,7 +26,8 @@ int main(int argc, char **argv) {
       throw std::runtime_error(
           "usage: compound-original-evidence CASE PROJECT | "
           "--failed-preservation CASE | --check-compound-receipt CASE | "
-          "--check-preservation-proof CASE | "
+          "--check-preservation-proof CASE | --check-planned-preservation CASE "
+          "| "
           "--prefault-MODE CASE | "
           "--check-verification CASE | --check-native-versions CASE | "
           "--check-clients CASE | --check-retirement-original CASE | "
@@ -50,6 +53,8 @@ int main(int argc, char **argv) {
       const auto request = nlohmann::json::parse(body);
       if (mode == "--failed-preservation")
         result = compound::failed_preservation(argv[2], request);
+      else if (mode == "--check-planned-preservation")
+        result = compound::check_planned_preservation(argv[2], request);
       else if (mode == "--check-preservation-proof")
         result = compound::check_preservation_proof(argv[2], request);
       else if (mode == "--check-compound-receipt")
