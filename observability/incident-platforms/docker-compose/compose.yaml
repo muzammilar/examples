@@ -130,10 +130,20 @@ volumes:
     labels:
       lab.incident-platforms.clickstack-checkout: '${PLATFORM_BOOTSTRAP_ROOT:-}'
   signoz-clickhouse:
+    labels:
+      lab.incident-platforms.signoz-checkout: '${PLATFORM_BOOTSTRAP_ROOT:-}'
   signoz-keeper:
+    labels:
+      lab.incident-platforms.signoz-checkout: '${PLATFORM_BOOTSTRAP_ROOT:-}'
   signoz-postgres:
+    labels:
+      lab.incident-platforms.signoz-checkout: '${PLATFORM_BOOTSTRAP_ROOT:-}'
   signoz-collector:
+    labels:
+      lab.incident-platforms.signoz-checkout: '${PLATFORM_BOOTSTRAP_ROOT:-}'
   signoz-keeper-image-data:
+    labels:
+      lab.incident-platforms.signoz-checkout: '${PLATFORM_BOOTSTRAP_ROOT:-}'
   grafana-prometheus:
     labels:
       lab.incident-platforms.grafana-checkout: '${GRAFANA_BOOTSTRAP_ROOT:-}'

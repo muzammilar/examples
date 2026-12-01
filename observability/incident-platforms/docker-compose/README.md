@@ -65,6 +65,41 @@ Docker mutations are outside the controller lock protocol.
   per query; requires healthy and recovery gates first.
 - `make status`: owned service states.
 
+### SigNoz bootstrap admission
+
+`PLATFORM=signoz make bootstrap-case` builds and invokes the same example-owned
+`platform-bootstrap` Rust tool. The existing `signoz.bootstrap()` entry point is a
+thin launcher; Rust executes the ordered image preparation, local ClickHouse
+helper build, filesystem check, base services, PostgreSQL/Keeper readiness,
+named schema migrator, app/collector readiness, effective-role inspection and
+terminal diagnostics. Both native and existing persistent-queue profiles retain
+their explicit project and Compose override. Workload, ACK/readback, stop and
+destruction policies remain in their existing controllers.
+
+Native commands use the fixed checkout's Compose file/project directory and an
+empty env file, anonymous Docker configuration, retained bounded output and the
+existing process-group fence. Commands have 660-second deadlines (logs 30
+seconds). Readiness polls check a 120-second budget before each probe; a running
+probe keeps its per-command deadline. There is no overall bootstrap deadline.
+The locally built ClickHouse
+role accepts only its fixed local tag, and its immutable container image must
+match the currently inspected build tag; upstream images remain digest-pinned.
+New SigNoz volumes carry a checkout label; unlabeled historical volumes require
+an exact attachment to an already inspected container owned by this checkout.
+Unproven detached data is refused and preserved. Passing status is written after
+diagnostics; setup/diagnostic errors retain a failing status and raw command
+outputs without removing native state or the failed migrator.
+
+`make check-signoz-bootstrap` runs the offline checks. Four genuine
+retained attempts replayed 86 stage artifacts exactly against the frozen Python
+bootstrap, with all 87 original files unchanged: three native-only setup passes
+and the original collector DNS/readiness timeout after migration/app health.
+The cohort contains two native and two persistent-queue attempts. The original
+Python traceback remains available. The checks covered offline replays and fake
+CLI controls. API/ownership inspection envelopes, image-cache presence, omitted poll repetitions and a
+missing `pg_isready` response are explicitly projected. This migration did not
+run Docker or establish new workload, recovery or performance qualification.
+
 ### ClickStack bootstrap admission
 
 `PLATFORM=clickstack make bootstrap-case` builds and runs this example's

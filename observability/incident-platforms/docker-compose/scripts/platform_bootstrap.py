@@ -1,4 +1,4 @@
-"""Source-bound launch of this lab's native Grafana/ClickStack bootstrap."""
+"""Source-bound launch of this lab's native Grafana/ClickStack/SigNoz bootstrap."""
 
 import hashlib
 import json
@@ -20,6 +20,7 @@ INPUTS = (
     "src/docker.rs",
     "src/tempo.rs",
     "src/clickstack.rs",
+    "src/signoz.rs",
 )
 SOURCE_LINKS = {
     "admission-history.go": "../../three-signal-incident/incident-workload/history.go",
@@ -35,7 +36,10 @@ def digest(path):
     if not path.is_file() or any(part.is_symlink() for part in (path, *path.parents)):
         raise RuntimeError("Missing or linked platform bootstrap input: " + str(path))
     with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
+        value = hashlib.sha256()
+        for block in iter(lambda: stream.read(65536), b""):
+            value.update(block)
+        return value.hexdigest()
 
 
 def identity():
@@ -106,8 +110,8 @@ def sources():
 def run(mode, *, platform="grafana"):
     if mode not in {"bootstrap", "active"}:
         raise ValueError(mode)
-    if platform not in {"grafana", "clickstack"} or (
-        platform == "clickstack" and mode != "bootstrap"
+    if platform not in {"grafana", "clickstack", "signoz"} or (
+        platform in {"clickstack", "signoz"} and mode != "bootstrap"
     ):
         raise ValueError("Unsupported native platform bootstrap")
     before = preflight()
@@ -117,9 +121,9 @@ def run(mode, *, platform="grafana"):
     ingress = selected_mode()
     expected_project = "obs-incident-platforms"
     if ingress == "persistent-queue":
-        if platform != "clickstack":
+        if platform not in {"clickstack", "signoz"}:
             raise RuntimeError("Unsupported bootstrap ingress mode")
-        expected_project += "-clickstack-persistent-queue"
+        expected_project += "-" + platform + "-persistent-queue"
     if caller_root != ROOT or PROJECT != expected_project:
         raise RuntimeError("Unexpected native bootstrap checkout/project")
     docker = shutil.which("docker")
@@ -127,7 +131,7 @@ def run(mode, *, platform="grafana"):
         raise RuntimeError("Docker CLI is required")
     manifest = sources() if mode == "bootstrap" else {}
     result = subprocess.run(
-        [BINARY, "clickstack-bootstrap" if platform == "clickstack" else mode],
+        [BINARY, platform + "-bootstrap" if platform != "grafana" else mode],
         cwd=ROOT,
         env={},
         text=True,

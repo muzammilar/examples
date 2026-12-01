@@ -239,7 +239,7 @@ pub fn replay(request: &Value) -> io::Result<Value> {
             Ok(())
         }
         fn actors(&mut self) -> io::Result<bool> {
-            if self.request["platform"] == "clickstack" {
+            if self.request["platform"] == "clickstack" || self.request["platform"] == "signoz" {
                 let output = self.output(
                     "compose",
                     &[
@@ -341,6 +341,8 @@ pub fn replay(request: &Value) -> io::Result<Value> {
     };
     let outcome = match if request["platform"] == "clickstack" {
         crate::clickstack::run(&mut saved)
+    } else if request["platform"] == "signoz" {
+        crate::signoz::run(&mut saved, request["attempt"].as_str().unwrap_or(""))
     } else {
         bootstrap(&mut saved)
     } {

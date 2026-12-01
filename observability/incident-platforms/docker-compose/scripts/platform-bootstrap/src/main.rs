@@ -1,5 +1,6 @@
 mod clickstack;
 mod docker;
+mod signoz;
 mod tempo;
 mod workflow;
 use serde_json::{Value, json};
@@ -18,12 +19,13 @@ fn main() -> io::Result<()> {
     }
     let [mode] = args.as_slice() else {
         return Err(invalid(
-            "Expected bootstrap, clickstack-bootstrap, active, replay or tempo-routing",
+            "Expected bootstrap, clickstack-bootstrap, signoz-bootstrap, active, replay or tempo-routing",
         ));
     };
     if ![
         "bootstrap",
         "clickstack-bootstrap",
+        "signoz-bootstrap",
         "active",
         "replay",
         "tempo-routing",
@@ -48,6 +50,8 @@ fn main() -> io::Result<()> {
         let mut driver = docker::Docker::open(&env::current_dir()?, &request, mode)?;
         let result = if mode == "clickstack-bootstrap" {
             clickstack::run(&mut driver)
+        } else if mode == "signoz-bootstrap" {
+            signoz::run(&mut driver, request["attempt"].as_str().unwrap())
         } else if mode == "bootstrap" {
             workflow::bootstrap(&mut driver)
         } else {

@@ -3,9 +3,7 @@
 import json
 import os
 from pathlib import Path
-import subprocess
 import time
-import traceback
 import uuid
 
 from ingress_mode import case_service, matches_case
@@ -13,7 +11,6 @@ from ingress_mode import case_service, matches_case
 from control import (
     ROOT,
     assert_exclusive_project,
-    DOCKER,
     ALL_BACKENDS,
     command,
     owned,
@@ -29,236 +26,10 @@ ROLES = {
     "signoz-app": (1500000000, 2 * 2**30),
     "signoz-collector": (1500000000, 2 * 2**30),
 }
-BASE = ["signoz-keeper", "signoz-clickhouse", "signoz-postgres"]
-
-
-def wait_for(description, probe, timeout=120):
-    until = time.monotonic() + timeout
-    last = ""
-    while time.monotonic() < until:
-        result = probe()
-        if result.returncode == 0:
-            return result
-        last = result.stdout + "\n" + result.stderr
-        time.sleep(1)
-    raise TimeoutError(description + " did not become ready: " + last[-2000:])
-
-
 def bootstrap():
-    assert_exclusive_project()
-    if command(
-        "ps", "--quiet", "incident-publisher", "incident-reader", "incident-workload"
-    ).stdout.strip():
-        raise RuntimeError("Live actors prevent changing platform")
-    for role in ALL_BACKENDS:
-        if role not in ROLES and command("ps", "--quiet", role).stdout.strip():
-            raise RuntimeError(
-                "Stop/preserve the previous native platform first: " + role
-            )
-    path = ROOT / "results/platforms/signoz/bootstrap" / uuid.uuid4().hex
-    path.mkdir(parents=True)
-    source_manifest(path)
-    configuration = json.loads(
-        command("--profile", "signoz", "config", "--format", "json").stdout
-    )
-    save(path / "configuration.json", configuration)
-    for role in ROLES:
-        for mount in configuration["services"][role].get("volumes", []):
-            if mount["type"] == "bind" and not Path(mount["source"]).is_file():
-                raise RuntimeError("Missing native bind file: " + mount["source"])
-    try:
-        anonymous = ROOT / ".build/anonymous-docker"
-        anonymous.mkdir(parents=True, exist_ok=True)
-        (anonymous / "config.json").write_text("{}\n")
-        for role in ROLES:
-            if role == "signoz-clickhouse":
-                continue
-            image = configuration["services"][role]["image"]
-            if subprocess.run(
-                [*DOCKER, "image", "inspect", image], capture_output=True
-            ).returncode:
-                with (path / (role + "-pull.log")).open("w") as log:
-                    subprocess.run(
-                        [
-                            DOCKER[0],
-                            "--config",
-                            str(anonymous),
-                            *DOCKER[1:],
-                            "pull",
-                            image,
-                        ],
-                        check=True,
-                        stdout=log,
-                        stderr=subprocess.STDOUT,
-                        timeout=660,
-                    )
-        build = command("build", "signoz-clickhouse")
-        (path / "helper-build.log").write_text(build.stdout + "\n" + build.stderr)
-        capacity = json.loads(tool("--mode=filesystem").stdout)
-        save(path / "filesystem.json", capacity)
-        if capacity["filesystem_available_bytes"] < 8 * 2**30:
-            raise RuntimeError("Fewer than 8 GiB free; do not start native input")
-        command("up", "--detach", "--no-recreate", "--pull", "never", *BASE)
-        version = wait_for(
-            "Native ClickHouse",
-            lambda: command(
-                "exec",
-                "--no-TTY",
-                "signoz-clickhouse",
-                "clickhouse-client",
-                "--password",
-                "Local-Signoz-only",
-                "--query",
-                "SELECT version() FORMAT JSONEachRow",
-                check=False,
-            ),
-        )
-        (path / "clickhouse-version.jsonl").write_text(version.stdout)
-        wait_for(
-            "Native PostgreSQL",
-            lambda: command(
-                "exec",
-                "--no-TTY",
-                "signoz-postgres",
-                "pg_isready",
-                "--username",
-                "signoz",
-                "--dbname",
-                "signoz",
-                check=False,
-            ),
-        )
-        pg = command(
-            "exec",
-            "--no-TTY",
-            "signoz-postgres",
-            "psql",
-            "--username",
-            "signoz",
-            "--dbname",
-            "signoz",
-            "--tuples-only",
-            "--command",
-            "SHOW server_version; SHOW fsync; SHOW synchronous_commit;",
-        )
-        (path / "postgres-settings.txt").write_text(pg.stdout)
-        keeper = wait_for(
-            "Native Keeper",
-            lambda: command(
-                "exec",
-                "--no-TTY",
-                "signoz-keeper",
-                "clickhouse-keeper-client",
-                "--host",
-                "localhost",
-                "--port",
-                "9181",
-                "--query",
-                "ls",
-                check=False,
-            ),
-        )
-        (path / "keeper-ready.txt").write_text(keeper.stdout)
-        migration = command(
-            "run",
-            "--no-deps",
-            "--name",
-            "obs-incident-platforms-signoz-migrator-" + path.name,
-            "signoz-migrator",
-            check=False,
-        )
-        (path / "migration.log").write_text(migration.stdout + "\n" + migration.stderr)
-        if migration.returncode:
-            raise RuntimeError(
-                "Native schema migration failed; retain all native state and migrator container"
-            )
-        command("up", "--detach", "--no-recreate", "--pull", "never", "signoz-app")
-        health = wait_for(
-            "Native SigNoz app",
-            lambda: command(
-                "exec",
-                "--no-TTY",
-                "signoz-app",
-                "wget",
-                "--quiet",
-                "--output-document=-",
-                "http://localhost:8080/api/v1/health",
-                check=False,
-            ),
-        )
-        (path / "app-health.json").write_text(health.stdout)
-        command(
-            "up", "--detach", "--no-recreate", "--pull", "never", "signoz-collector"
-        )
-        wait_for(
-            "Native collector",
-            lambda: command(
-                "exec",
-                "--no-TTY",
-                "signoz-app",
-                "wget",
-                "--quiet",
-                "--output-document=-",
-                "http://signoz-collector:13133",
-                check=False,
-            ),
-        )
-        effective = {}
-        for role, budget in ROLES.items():
-            row = owned(role)
-            if (
-                not row["State"]["Running"]
-                or (row["HostConfig"]["NanoCpus"], row["HostConfig"]["Memory"])
-                != budget
-            ):
-                raise RuntimeError("Effective native budget/topology differs: " + role)
-            effective[role] = {
-                "id": row["Id"],
-                "image": row["Image"],
-                "reference": row["Config"]["Image"],
-                "mounts": row["Mounts"],
-                "budget": budget,
-            }
-        save(path / "effective-roles.json", effective)
-        tables = command(
-            "exec",
-            "--no-TTY",
-            "signoz-clickhouse",
-            "clickhouse-client",
-            "--password",
-            "Local-Signoz-only",
-            "--query",
-            "SELECT database,name,engine FROM system.tables WHERE database LIKE 'signoz_%' ORDER BY database,name FORMAT JSONEachRow",
-        )
-        (path / "native-tables.jsonl").write_text(tables.stdout)
-        save(
-            path / "status.json",
-            {
-                "native_bootstrap_passed": True,
-                "workload_qualified": False,
-                "scope": "Native migration/services only; no corpus, independent value oracle or crash qualification yet",
-            },
-        )
-        print(path)
-    except BaseException:
-        (path / "failure.txt").write_text(traceback.format_exc())
-        save(
-            path / "status.json",
-            {"native_bootstrap_passed": False, "workload_qualified": False},
-        )
-        raise
-    finally:
-        for role in ROLES:
-            if command("ps", "--all", "--quiet", role).stdout.strip():
-                row = owned(role)
-                save(path / (role + "-state.json"), row["State"])
-                logs = subprocess.run(
-                    [*DOCKER, "logs", row["Id"]],
-                    text=True,
-                    capture_output=True,
-                    timeout=30,
-                )
-                (path / (role + ".log")).write_text(logs.stdout + "\n" + logs.stderr)
+    from platform_bootstrap import run
+
+    return run("bootstrap", platform="signoz")
 
 
 def active():

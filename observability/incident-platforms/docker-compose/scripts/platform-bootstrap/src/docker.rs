@@ -264,14 +264,16 @@ impl Docker {
             .filter(|s| s.starts_with("unix:///") && !s.contains(['\n', '\0']))
             .ok_or_else(|| invalid("Local Unix Docker endpoint required"))?
             .to_owned();
-        let platform = if mode == "clickstack-bootstrap" {
-            "clickstack"
-        } else {
-            "grafana"
+        let platform = match mode {
+            "clickstack-bootstrap" => "clickstack",
+            "signoz-bootstrap" => "signoz",
+            _ => "grafana",
         };
         let ingress = match request["ingress_mode"].as_str().unwrap_or("native") {
             "native" => "native",
-            "persistent-queue" if platform == "clickstack" => "persistent-queue",
+            "persistent-queue" if ["clickstack", "signoz"].contains(&platform) => {
+                "persistent-queue"
+            }
             _ => return Err(invalid("Unsupported bootstrap ingress mode")),
         };
         let expected_project = if ingress == "native" {
@@ -472,9 +474,10 @@ impl Docker {
                 .into_owned(),
         ];
         if self.ingress == "persistent-queue" {
-            let override_file = self
-                .root
-                .join("deploy/clickstack/persistent-queue/compose.yaml");
+            let override_file = self.root.join(format!(
+                "deploy/{}/persistent-queue/compose.yaml",
+                self.platform
+            ));
             unlinked(&override_file, false)?;
             argv.extend([
                 "--file".into(),
@@ -583,10 +586,33 @@ impl Runtime for Docker {
                 "/etc/otel/supervisor-data",
             ),
         ];
-        let mounts = if self.platform == "grafana" {
-            &grafana[..]
-        } else {
-            &clickstack[..]
+        let signoz = [
+            (
+                "signoz-clickhouse",
+                "signoz-clickhouse",
+                "/var/lib/clickhouse",
+            ),
+            (
+                "signoz-keeper",
+                "signoz-keeper",
+                "/var/lib/clickhouse-keeper",
+            ),
+            (
+                "signoz-keeper-image-data",
+                "signoz-keeper",
+                "/var/lib/clickhouse",
+            ),
+            (
+                "signoz-postgres",
+                "signoz-postgres",
+                "/var/lib/postgresql/data",
+            ),
+            ("signoz-collector", "signoz-collector", "/var/tmp"),
+        ];
+        let mounts = match self.platform {
+            "grafana" => &grafana[..],
+            "signoz" => &signoz[..],
+            _ => &clickstack[..],
         };
         for &(key, role, destination) in mounts {
             let expected = format!("{}_{}", self.project, key);
@@ -622,38 +648,53 @@ impl Runtime for Docker {
             {
                 return Err(invalid(format!(
                     "Unproven {} volume ownership: {expected}",
-                    if self.platform == "grafana" {
-                        "Grafana"
-                    } else {
-                        "ClickStack"
+                    match self.platform {
+                        "grafana" => "Grafana",
+                        "signoz" => "SigNoz",
+                        _ => "ClickStack",
                     }
                 )));
             }
         }
-        if self.platform == "clickstack" {
-            for (role, _, _) in crate::clickstack::ROLES {
-                for mount in config["services"][role]["volumes"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                {
-                    if mount["type"] == "bind" {
-                        let source = Path::new(
-                            mount["source"]
-                                .as_str()
-                                .ok_or_else(|| invalid("Missing native bind source"))?,
-                        );
-                        if !source.starts_with(&self.root)
-                            || source
-                                .components()
-                                .any(|c| c == std::path::Component::ParentDir)
-                        {
-                            return Err(invalid("Native bind source leaves this checkout"));
-                        }
-                        unlinked(source, false)?;
+        let roles = match self.platform {
+            "clickstack" => &crate::clickstack::ROLES[..],
+            "signoz" => &crate::signoz::ROLES[..],
+            _ => &[],
+        };
+        for &(role, _, _) in roles {
+            for mount in config["services"][role]["volumes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                if mount["type"] == "bind" {
+                    let source = Path::new(
+                        mount["source"]
+                            .as_str()
+                            .ok_or_else(|| invalid("Missing native bind source"))?,
+                    );
+                    if !source.starts_with(&self.root)
+                        || source
+                            .components()
+                            .any(|c| c == std::path::Component::ParentDir)
+                    {
+                        return Err(invalid("Native bind source leaves this checkout"));
                     }
+                    unlinked(source, false)?;
                 }
             }
+        }
+        if self.platform == "signoz" {
+            let build = &config["services"]["signoz-clickhouse"]["build"];
+            if build["context"].as_str() != self.root.join("docker").to_str()
+                || build["dockerfile"] != "Dockerfile.signoz-clickhouse"
+            {
+                return Err(invalid("Unexpected native helper build context"));
+            }
+            unlinked(
+                &self.root.join("docker/Dockerfile.signoz-clickhouse"),
+                false,
+            )?;
         }
         Ok(())
     }
@@ -712,11 +753,28 @@ impl Runtime for Docker {
         {
             return Err(invalid("Foreign container"));
         }
-        pinned(
-            row["Config"]["Image"]
-                .as_str()
-                .ok_or_else(|| invalid("Missing role image"))?,
-        )?;
+        let reference = row["Config"]["Image"]
+            .as_str()
+            .ok_or_else(|| invalid("Missing role image"))?;
+        if self.platform == "signoz" && role == "signoz-clickhouse" {
+            if reference != crate::signoz::LOCAL_IMAGE {
+                return Err(invalid("Unexpected native helper image"));
+            }
+            pinned(
+                row["Image"]
+                    .as_str()
+                    .ok_or_else(|| invalid("Missing helper image ID"))?,
+            )?;
+            let current = self.checked(&["image", "inspect", reference])?;
+            let images: Value = serde_json::from_str(&current.stdout).map_err(io::Error::other)?;
+            if images.as_array().is_none_or(|v| v.len() != 1) || images[0]["Id"] != row["Image"] {
+                return Err(invalid(
+                    "Retained helper differs from the current local build",
+                ));
+            }
+        } else {
+            pinned(reference)?;
+        }
         Ok(row)
     }
     fn image_available(&mut self, image: &str) -> io::Result<bool> {

@@ -12,6 +12,7 @@ fn main() {
         "src/docker.rs",
         "src/tempo.rs",
         "src/clickstack.rs",
+        "src/signoz.rs",
     ] {
         println!("cargo:rerun-if-changed={name}");
         hashes.push_str(&format!(

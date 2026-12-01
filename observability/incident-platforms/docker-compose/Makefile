@@ -158,3 +158,12 @@ endif
 .PHONY: check-lifecycle-custody
 check-lifecycle-custody: build-case-report
 	PYTHONPATH=scripts $(PYTHON) -m unittest discover -s tests -p test_lifecycle.py -v
+
+.PHONY: build-signoz-bootstrap check-signoz-bootstrap
+build-signoz-bootstrap: build-platform-bootstrap
+check-signoz-bootstrap: check-platform-bootstrap
+	SIGNOZ_BOOTSTRAP_TEST_REQUIRED=1 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=scripts:tests $(PYTHON) -m unittest -v test_signoz_bootstrap
+ifeq ($(PLATFORM),signoz)
+check: check-signoz-bootstrap
+bootstrap-case: build-platform-bootstrap
+endif
