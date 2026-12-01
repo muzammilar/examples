@@ -225,12 +225,13 @@ json verify(const json &request) {
 
 nlohmann::json verify_fence(std::string_view mode,
                             const nlohmann::json &request);
+nlohmann::json verify_witness_archive(const nlohmann::json &request);
 
 int main(int argc, char **argv) {
   try {
     require(argc == 2,
             "usage: hdfs-replica-evidence "
-            "plan|verify|fence-preflight|fence-paused|fence-complete");
+            "plan|verify|fence-preflight|fence-paused|fence-complete|witness-archive");
     const std::string_view command(argv[1]);
     if (command == "--source-sha256") {
       std::cout << HDFS_EVIDENCE_SOURCE_SHA256 << '\n';
@@ -253,6 +254,8 @@ int main(int argc, char **argv) {
       result = plan(input);
     else if (command == "verify")
       result = verify(input);
+    else if (command == "witness-archive")
+      result = verify_witness_archive(input);
     else
       result = verify_fence(command, input);
     std::cout << result.dump() << '\n';

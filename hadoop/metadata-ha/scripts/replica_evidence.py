@@ -9,7 +9,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "replica-evidence"
 BINARY = ROOT / ".build/replica-evidence/hdfs-replica-evidence"
-INPUTS = ("CMakeLists.txt", "main.cpp", "fence.cpp")
+INPUTS = ("CMakeLists.txt", "main.cpp", "fence.cpp", "witness_archive.cpp")
 
 
 def digest(path):

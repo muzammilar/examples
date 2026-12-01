@@ -14,8 +14,8 @@ not independent host, disk or availability-zone failures.
 5. `make docker-down` exports the witness again and removes only this Compose project's containers, volumes and network; images remain cached.
 
 Requires Docker Compose, Make and Python 3. The Docker build supplies the HDFS
-workload, Hadoop and its JVM. The host replica checker uses C++20, CMake 3.25+
-and nlohmann-json 3.12+. There are no host ports or host toolchain, SSH-key,
+workload, Hadoop and its JVM. The host evidence checker uses C++20, CMake 3.25+,
+nlohmann-json 3.12+, libarchive 3.7+ and OpenSSL 3+. There are no host ports or host toolchain, SSH-key,
 Docker-socket, device or cloud-credential mounts. Every service uses the owned
 internal network. Budget approximately 14 GiB of container memory limits plus
 Docker/build headroom. Do not run competing heavy benchmarks alongside this lab.
@@ -72,6 +72,16 @@ files. Historical runs lack process-start ticks, NameNode ownership labels and
 raw absence results, so the replay supplied those fields separately. Four
 modified absence probes that the former gate accepted now fail. Fresh failover
 with this checker remains unrun.
+
+`make check-witness-archive` exercises the teardown archive verifier. The
+controller exports the stopped workload's witness to disk, then the C++ checker
+reads the tar, hashes its exact bytes and verifies the registered journals
+before the controller removes state. A missing or invalid journal leaves the
+export in place and blocks cleanup. If the fixture index is missing, known
+cases require revalidation of their completed teardown archives. The verifier accepts tar files up to
+128 MiB. Offline replay matched six complete receipts covering 14 journals,
+228 records and 143,360 tar bytes. All 22 inputs remained unchanged. The
+teardown ordering checks used simulated Compose responses.
 
 The seed defaults to 64 MiB; live files are 1 MiB, paced at 200 ms, with a 100 ms
 reader pause. Deterministic seed 42193 generates poorly compressible bytes.

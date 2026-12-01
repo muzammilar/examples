@@ -36,7 +36,7 @@ docker-down:
 	python3 scripts/teardown.py infrastructure
 
 .PHONY: guard-replica-evidence build-replica-evidence check-replica-evidence
-test verify failover: build-replica-evidence
+test verify failover down docker-down: build-replica-evidence
 guard-replica-evidence:
 	@test ! -L .build && test ! -L scripts && test -f scripts/test.py && test ! -L scripts/test.py || { echo 'Expected a real build directory and local HDFS controller' >&2; exit 1; }
 	@for directory in replica-evidence .build/replica-evidence; do \
@@ -48,6 +48,8 @@ build-replica-evidence: guard-replica-evidence
 check-replica-evidence: build-replica-evidence
 	PYTHONPATH=scripts python3 -m unittest discover -s tests -p test_replica_evidence.py
 
-.PHONY: check-fencing-evidence
+.PHONY: check-fencing-evidence check-witness-archive
 check-fencing-evidence: build-replica-evidence
 	PYTHONPATH=scripts python3 -m unittest discover -s tests -p test_fencing_evidence.py
+check-witness-archive: build-replica-evidence
+	PYTHONPATH=scripts python3 -m unittest discover -s tests -p test_witness_archive.py
