@@ -7,6 +7,7 @@ import json
 import shutil
 
 from replica_proofs import audit_copies
+import history_evidence
 import os
 from pathlib import Path
 import subprocess
@@ -74,10 +75,7 @@ def save(path, value):
 
 
 def records(path):
-    if not path.exists():
-        return []
-    with path.open() as stream:
-        return [json.loads(line) for line in stream if line.endswith("\n")]
+    return history_evidence.check("records", path=str(Path(path).absolute()))
 
 
 def inspect_id(identity):
@@ -198,29 +196,7 @@ def primary(native):
 
 
 def window(events, start, end):
-    selected = [e for e in events if start <= e["time"] < end]
-    by_stage = {}
-    for event in selected:
-        stage = event["stage"]
-        item = by_stage.setdefault(stage, {"requests": 0, "rows": 0, "latency_ms": []})
-        item["requests"] += 1
-        item["rows"] += len(event.get("rows", []))
-        if "seconds" in event:
-            item["latency_ms"].append(event["seconds"] * 1000)
-    for item in by_stage.values():
-        values = sorted(item.pop("latency_ms"))
-        if values:
-            import math
-
-            item.update(
-                p50_ms=values[math.ceil(len(values) * 0.5) - 1],
-                p99_ms=values[math.ceil(len(values) * 0.99) - 1],
-                max_ms=values[-1],
-                latency_samples=len(values),
-            )
-        item["requests_per_second"] = item["requests"] / max(end - start, 0.000001)
-        item["rows_per_second"] = item["rows"] / max(end - start, 0.000001)
-    return by_stage
+    return history_evidence.check("window", events=events, start=start, end=end)
 
 
 def prove_progress(case, since, processes, successes=3):
@@ -229,23 +205,8 @@ def prove_progress(case, since, processes, successes=3):
             raise RuntimeError(
                 role + " exited during recovery; inspect its retained log"
             )
-    writes = [
-        e
-        for e in records(case / "writer.jsonl")
-        if e["stage"] == "ack"
-        and e.get("rows")
-        and e["time"] - e.get("seconds", 0) >= since
-    ]
-    reads = records(case / "reader.jsonl")
-    if any(e["stage"] == "wrong" for e in reads):
-        raise RuntimeError("reader detected wrong data")
-    return len(writes) >= successes and all(
-        sum(
-            e["stage"] == kind and e["time"] - e.get("seconds", 0) >= since
-            for e in reads
-        )
-        >= successes
-        for kind in ["get", "search"]
+    return history_evidence.check(
+        "progress", case=str(case.absolute()), since=since, successes=successes
     )
 
 
@@ -379,6 +340,7 @@ def experiment(action):
         and MODE != "cluster"
     ):
         raise RuntimeError("this role test requires cluster mode")
+    history_evidence.checker()
     RESULTS.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(ROOT).free < 4 * 1024**3:
         raise RuntimeError(
@@ -700,42 +662,32 @@ def experiment(action):
             log.close()
         ended = time.time()
         report["phases"] = markers
-        report["windows"] = {}
-        phases = list(markers.items())
-        for i, (phase, start) in enumerate(phases):
-            end = phases[i + 1][1] if i + 1 < len(phases) else ended
-            report["windows"][phase] = {
-                "seconds": end - start,
-                "writes": window(records(case / "writer.jsonl"), start, end),
-                "reads": window(records(case / "reader.jsonl"), start, end),
-            }
+        primary_error = sys.exc_info()[1]
+        history_error = None
+        try:
+            report.update(history_evidence.check(
+                "summary", case=str(case), markers=markers, ended=ended
+            ))
+        except BaseException as error:
+            history_error = error
+            report["history_evidence_error"] = str(error)
+            report.setdefault("error", "history observation failed: " + str(error))
+            report["windows"] = {}
+            report["observed_completion_gaps"] = {}
+            report["passed"] = False
         if report.get("cleanup_error"):
             report["passed"] = False
-        report["observed_completion_gaps"] = {}
-        for role, stages in [("writer", ["ack"]), ("reader", ["get", "search"])]:
-            events = records(case / (role + ".jsonl"))
-            for stage in stages:
-                times = sorted(e["time"] for e in events if e["stage"] == stage)
-                report["observed_completion_gaps"][stage] = {
-                    "successful_requests": len(times),
-                    "longest_gap_seconds": max(
-                        (b - a for a, b in zip(times, times[1:])), default=None
-                    ),
-                    "first_success_after_fencing_seconds": next(
-                        (
-                            e["time"] - markers["fenced"]
-                            for e in events
-                            if e["stage"] == stage
-                            and "fenced" in markers
-                            and e["time"] - e.get("seconds", 0) >= markers["fenced"]
-                        ),
-                        None,
-                    ),
-                }
         report["measurement_limits"] = (
             "Phases use response completion timestamps. Gaps include offered-load think time and polling; they are not exact native election times."
         )
-        save(case / "report.json", report)
+        try:
+            save(case / "report.json", report)
+        except BaseException as error:
+            original = primary_error or history_error
+            if original is None:
+                raise
+            if hasattr(original, "add_note"):
+                original.add_note("Could not retain history report: " + repr(error))
         print(
             json.dumps(
                 {
@@ -746,23 +698,23 @@ def experiment(action):
             ),
             flush=True,
         )
+        if history_error is not None:
+            if primary_error is None:
+                raise history_error
+            if hasattr(primary_error, "add_note"):
+                primary_error.add_note("History observation also failed: " + repr(history_error))
         if report.get("cleanup_error"):
-            raise RuntimeError("fault cleanup failed: " + report["cleanup_error"])
+            if primary_error is None:
+                raise RuntimeError("fault cleanup failed: " + report["cleanup_error"])
+            if hasattr(primary_error, "add_note"):
+                primary_error.add_note("Fault cleanup also failed: " + report["cleanup_error"])
 
 
 def reader_progress(case, since, process):
     if process.poll() is not None:
         raise RuntimeError("reader exited during verification")
-    values = records(case / "reader.jsonl")
-    if any(e["stage"] == "wrong" for e in values):
-        raise RuntimeError("reader found wrong data")
-    return all(
-        sum(
-            e["stage"] == kind and e["time"] - e.get("seconds", 0) >= since
-            for e in values
-        )
-        >= 3
-        for kind in ["get", "search"]
+    return history_evidence.check(
+        "reader-progress", case=str(case.absolute()), since=since
     )
 
 

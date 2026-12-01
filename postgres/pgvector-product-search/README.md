@@ -84,6 +84,35 @@ and SQL/commit, excluding witness fsync. A timed-out commit can still apply;
 its intent remains eligible in reconciliation but never becomes an ACK merely
 because its body is later visible.
 
+Host recovery-history observations use the local C++20 `history-evidence/` helper.
+The fault/test targets build it before image builds or controller mutations;
+`make check-history-evidence` and `make check-controls` run offline. CMake 3.25+,
+nlohmann JSON 3.12+ and the repository's pinned compiler shell are required for
+those commands. `PYTHON=/path/to/python3.13` selects the host controller/check
+interpreter. Guest PostgreSQL/SQL/ANN verification and Go actors are unchanged.
+
+The helper reads each opened journal's initial byte prefix and ignores its final
+unfinished JSON record. Later appends are observed by the next poll. It preserves
+Python's universal-newline decoding and rejects malformed completed records,
+invalid UTF-8, nonfinite observations, duplicate fields and linked/escaping paths.
+The writer owns an append-only journal; simultaneous rewrite-and-append is outside
+this snapshot contract. Metadata requests/individual records are limited to
+32 MiB and 64 JSON levels. Body/version integers retain signed/unsigned 64-bit
+values; operational integer seconds/latencies must stay in binary64's exact
+integer range. Memory scales with the selected records and latency samples.
+
+Progress still requires live host actors, nonempty ACKs and both fresh get/search
+results after the requested initiation-time barrier. Ambiguous attempts cannot
+count as ACKs, and any recorded wrong read refuses progress. Zero thresholds and
+negative operation durations refuse. Intervals must be finite and nonnegative;
+overflowing invocation-time subtraction refuses. Final windows remain half-open with the
+original nearest-rank percentiles and duration floor; final window/gap summaries
+read both journals once. They describe response-completion observations, including
+client pacing and deadlines, without claiming exact election time or capacity.
+History-reduction failures retain a failed report and preserve an earlier
+controller exception. Existing saved reports and failed recovery cases remain
+unchanged; missing historical full-copy gzip exports stay unavailable.
+
 The external fsynced witness records complete attempted and acknowledged inventory
 bodies/versions. Every case starts above all earlier attempted versions and checks
 all earlier histories, including failed cases. For this mutable inventory, the
