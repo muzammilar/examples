@@ -65,8 +65,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **31,966 original Python lines**, with **16,985 to
-Rust** and **14,981 to C++**. The ledger keeps the provisional owner allocation.
+Validated removed source totals **32,162 original Python lines**, with **16,985 to
+Rust** and **15,177 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
 The Neon and Typesense evidence migrations count toward the Rust total.
@@ -258,6 +258,8 @@ only after the relevant original Python files can be removed.
 | Greptime/Victoria resource observer | Rust | 2,767 | The local Unix observer retired the full 158-line Python collector. Replay matched all 28 streams and summaries with 3,586 samples and 10,490 actor rows. All 31 input hashes and both failed statuses stayed unchanged. Fake Unix API tests covered source and capture custody. Fresh workload and benchmark runs remain unrun. |
 | Typesense fixture admission | Rust | 2,996 | The gate replaced 29 original lines. Three deployment shapes supplied 21 ready checks and three projected bootstrap cases. Removed infrastructure and a changed bootstrap corpus failed the new gate. Two retained failures and all 63 inputs stayed unchanged. |
 | Kafka Connect report and verifier | C++ | 2,867 | Native checks replaced 19 original lines and removed a second gzip pass for wire bytes. Both message cohorts and both streams reproduced exact reports. The same verification gate matched 118 receipts and 10 survivor decisions. Copied receipts and raw-NUL records now fail. All three Kafka suites passed offline. |
+| Flink retained resource reports | C++ | 368 | The reducer replaced 49 original lines. Four histories and 472 cgroup samples matched, including the full tracked report and all 17 input hashes. Regenerated output stays under the build directory and keeps the historical source hashes. Nonfinite rates refuse. |
+| Vespa retained traffic reports | C++ | 3,163 | The reducer replaced 147 original lines and matched six saved cohorts across all 30 phases. The full cluster aggregation and three failure publishers matched. All 86 archived inputs stayed unchanged. Reversed or zero phase durations and nonfinite rates now refuse. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,
