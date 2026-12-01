@@ -306,6 +306,63 @@ class TopologyControls(unittest.TestCase):
     def evaluate(action, mode="cluster", **value):
         return check("topology", mode, control.ROOT, request={"action": action, **value})
 
+    def fixture_inspection(self, stage="ready"):
+        containers = self.containers()
+        volumes = {f"{control.PROJECT}_{role}": "initial" for role in containers}
+        corpus = {"products.jsonl": "c" * 64}
+        return {
+            "stage": stage,
+            "fixture": {
+                "id": "d" * 32,
+                "project": control.PROJECT,
+                "mode": "cluster",
+                "stage": stage,
+                "volumes": copy.deepcopy(volumes),
+                "server_images": {role: row["Image"] for role, row in containers.items()},
+                "corpus_sha256": dict(corpus),
+            },
+            "infrastructure": {
+                "project": control.PROJECT,
+                "mode": "cluster",
+                "removed": False,
+                "volumes": copy.deepcopy(volumes),
+            } if stage == "ready" else None,
+            "containers": containers,
+            "volumes": volumes,
+            "corpus_sha256": corpus,
+            "prior_faults": False,
+        }
+
+    def test_ready_fixture_matches_live_infrastructure_and_disks(self):
+        inspection = self.fixture_inspection()
+        self.assertIsNone(self.evaluate("fixture", inspection=inspection))
+        inspection["infrastructure"]["volumes"][f"{control.PROJECT}_ts2"] = "stale"
+        with self.assertRaisesRegex(RuntimeError, "matching live infrastructure"):
+            self.evaluate("fixture", inspection=inspection)
+        inspection = self.fixture_inspection()
+        inspection["volumes"][f"{control.PROJECT}_ts2"] = "replacement"
+        with self.assertRaisesRegex(RuntimeError, "changed data disks"):
+            self.evaluate("fixture", inspection=inspection)
+        inspection = self.fixture_inspection()
+        inspection["infrastructure"]["project"] = "foreign"
+        with self.assertRaisesRegex(RuntimeError, "matching live infrastructure"):
+            self.evaluate("fixture", inspection=inspection)
+
+    def test_bootstrap_recovery_binds_corpus_images_and_prior_faults(self):
+        inspection = self.fixture_inspection("initializing")
+        self.assertIsNone(self.evaluate("fixture", inspection=inspection))
+        inspection["prior_faults"] = True
+        with self.assertRaisesRegex(RuntimeError, "unexercised initializing fixture"):
+            self.evaluate("fixture", inspection=inspection)
+        inspection = self.fixture_inspection("initializing")
+        inspection["fixture"]["corpus_sha256"] = {"products.jsonl": "1" * 64}
+        with self.assertRaisesRegex(RuntimeError, "corpus changed"):
+            self.evaluate("fixture", inspection=inspection)
+        inspection = self.fixture_inspection("initializing")
+        inspection["containers"]["ts1"]["Image"] = "sha256:" + "b" * 64
+        with self.assertRaisesRegex(RuntimeError, "server image changed"):
+            self.evaluate("fixture", inspection=inspection)
+
     def test_inventory_binds_exact_runtime_listing_ids_and_roles(self):
         members = list(self.containers().values())[::-1]
         listed = [member["Id"][:12] for member in members]

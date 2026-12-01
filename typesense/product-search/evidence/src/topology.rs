@@ -127,6 +127,92 @@ fn hex_id(value: &str, size: usize) -> bool {
 
 type Fleet = BTreeMap<String, Container>;
 
+#[derive(Deserialize)]
+struct Fixture {
+    id: String,
+    project: String,
+    mode: String,
+    stage: String,
+    volumes: BTreeMap<String, String>,
+    server_images: BTreeMap<String, String>,
+    corpus_sha256: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct Infrastructure {
+    project: String,
+    mode: String,
+    removed: bool,
+    volumes: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct FixtureInspection {
+    stage: String,
+    fixture: Fixture,
+    infrastructure: Option<Infrastructure>,
+    containers: Fleet,
+    volumes: BTreeMap<String, String>,
+    corpus_sha256: BTreeMap<String, String>,
+    prior_faults: bool,
+}
+
+fn verify_fixture(inspection: &FixtureInspection, mode: &str, scope: &Scope<'_>) -> Result<()> {
+    fleet(&inspection.containers, scope)?;
+    let fixture = &inspection.fixture;
+    if !hex_id(&fixture.id, 32)
+        || fixture.project != PROJECT
+        || fixture.mode != mode
+        || fixture.stage != inspection.stage
+        || inspection.volumes.len() != scope.roles.len()
+        || !scope.roles.iter().all(|role| {
+            inspection
+                .volumes
+                .get(&format!("{PROJECT}_{role}"))
+                .is_some_and(|created| !created.is_empty())
+        })
+        || fixture.volumes != inspection.volumes
+    {
+        return Err(invalid(
+            "unready/foreign fixture or changed data disks; preserve and diagnose",
+        )
+        .into());
+    }
+    match inspection.stage.as_str() {
+        "ready" => {
+            if !inspection.infrastructure.as_ref().is_some_and(|infra| {
+                infra.project == PROJECT
+                    && infra.mode == mode
+                    && !infra.removed
+                    && infra.volumes == inspection.volumes
+            }) {
+                return Err(invalid("fixture has no matching live infrastructure").into());
+            }
+        }
+        "initializing" if !inspection.prior_faults => (),
+        _ => {
+            return Err(
+                invalid("bootstrap recovery requires an unexercised initializing fixture").into(),
+            );
+        }
+    }
+    if fixture.corpus_sha256.is_empty()
+        || !fixture.corpus_sha256.values().all(|hash| hex_id(hash, 64))
+        || fixture.corpus_sha256 != inspection.corpus_sha256
+    {
+        return Err(invalid("corpus changed after fixture binding").into());
+    }
+    if fixture.server_images.len() != scope.roles.len()
+        || inspection
+            .containers
+            .iter()
+            .any(|(role, container)| fixture.server_images.get(role) != Some(&container.image))
+    {
+        return Err(invalid("native server image changed outside a declared upgrade").into());
+    }
+    Ok(())
+}
+
 fn fleet(members: &Fleet, scope: &Scope<'_>) -> Result<()> {
     let mut ids = BTreeSet::new();
     if members.len() != scope.roles.len() {
@@ -393,6 +479,9 @@ enum Request {
         shard: usize,
         replacements: BTreeMap<String, String>,
     },
+    Fixture {
+        inspection: FixtureInspection,
+    },
 }
 
 pub fn evaluate(mode: &str, checkout: &str, request: &[u8]) -> Result<Value> {
@@ -410,6 +499,10 @@ pub fn evaluate(mode: &str, checkout: &str, request: &[u8]) -> Result<Value> {
         }],
     };
     match serde_json::from_slice(request)? {
+        Request::Fixture { inspection } => {
+            verify_fixture(&inspection, mode, &scope)?;
+            Ok(Value::Null)
+        }
         Request::Inventory { containers, listed } => inventory(&containers, &listed, &scope),
         Request::Transition {
             before,

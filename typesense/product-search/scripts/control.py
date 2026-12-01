@@ -198,29 +198,21 @@ def check_transition(case, before, after, target=None):
     topology("transition", case=case, before=before, after=after, target=target)
 
 
-def fixture_check():
+def fixture_check(stage="ready"):
     fixture = read(BASE / "fixture.json")
-    infra = read(INFRA)
     current = inventory()
-    if (
-        fixture["stage"] != "ready"
-        or fixture["project"] != PROJECT
-        or fixture["mode"] != MODE
-        or infra["mode"] != MODE
-        or fixture["volumes"] != volumes(current)
-    ):
-        raise RuntimeError(
-            "unready/foreign fixture or changed data disks; preserve and diagnose"
-        )
-    if (
-        fixture["corpus_sha256"]
-        != read(ROOT / "results/corpus/prepared/manifest.json")["sha256"]
-    ):
-        raise RuntimeError("corpus changed after fixture binding")
-    if any(
-        current[name]["Image"] != fixture["server_images"][name] for name in SERVICES
-    ):
-        raise RuntimeError("native server image changed outside a declared upgrade")
+    topology(
+        "fixture",
+        inspection={
+            "stage": stage,
+            "fixture": fixture,
+            "infrastructure": read(INFRA) if stage == "ready" else None,
+            "containers": current,
+            "volumes": volumes(current),
+            "corpus_sha256": read(ROOT / "results/corpus/prepared/manifest.json")["sha256"],
+            "prior_faults": stage == "initializing" and any(BASE.glob("fault-*")),
+        },
+    )
     return current
 
 
@@ -821,16 +813,7 @@ def docker_down():
 
 def recover_bootstrap():
     fixture = read(BASE / "fixture.json")
-    if (
-        fixture["stage"] != "initializing"
-        or fixture["mode"] != MODE
-        or fixture["project"] != PROJECT
-        or fixture["volumes"] != volumes(inventory())
-        or any(BASE.glob("fault-*"))
-    ):
-        raise RuntimeError(
-            "bootstrap recovery requires the same initial unexercised data volumes"
-        )
+    fixture_check("initializing")
     history()
     verify(BASE)
     fixture["stage"] = "ready"

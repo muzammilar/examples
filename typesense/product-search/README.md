@@ -349,6 +349,14 @@ The controller publishes the checked files under its existing lock. A torn write
 journal retains the previous history and records the reconciliation error with the
 original fault. Live request generation and replica readback remain Python and Go.
 
+The same checker admits ready and interrupted-bootstrap fixtures. Ready fixtures
+must match the current checkout, data volumes, live infrastructure, image IDs
+and corpus hashes. Bootstrap also rejects prior faults. Offline replay matched
+21 retained or projected ready checks across all three deployment shapes and
+three projected bootstrap checks. It preserved two failed statuses and all
+63 inputs. The older snapshots did not retain the live infrastructure and volume
+inspection envelopes. Fresh runtime checks remain unrun.
+
 `make check-evidence` runs the offline controls. `make replay-evidence MODE=cluster
 RESULTS_DIR=results/production/cluster` prints the report JSON without publishing
 it. Replay matched five retained reports and all 164 input hashes. The seven
