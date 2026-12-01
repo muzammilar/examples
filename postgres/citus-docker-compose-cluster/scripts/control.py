@@ -599,6 +599,7 @@ def metadata_signature(node):
 
 
 def wait_native(folder, deadline_seconds=180):
+    checker = placement_audit()
     members = groups()
     targets = {
         str(g): {
@@ -618,47 +619,30 @@ def wait_native(folder, deadline_seconds=180):
                 target = targets[str(group)]
                 if primary(group) != target["primary"]:
                     raise RuntimeError("primary changed during frozen WAL barrier")
-                expected = {f"s{group}n{r}" for r in range(3)} - {target["primary"]}
                 peers = json.loads(
                     sql(
                         target["primary"],
                         "SELECT coalesce(json_agg(json_build_object('node',application_name,'state',state,'sync',sync_state)),'[]') FROM pg_stat_replication",
                     )
                 )
-                if {
-                    p["node"] for p in peers if p["state"] == "streaming"
-                } != expected or not any(p["sync"] == "sync" for p in peers):
-                    raise RuntimeError("native redundancy incomplete")
                 native_name = sql(
                     primary(0),
                     f"SELECT nodename FROM pg_dist_node WHERE groupid={group} AND isactive AND noderole='primary'",
                 )
-                if native_name != target["primary"]:
-                    raise RuntimeError("Citus has not learned promoted primary")
-                states = {}
-                for replica in range(3):
-                    node = f"s{group}n{replica}"
-                    state = native_state(node)
-                    if state["system_id"] != expected_identity(folder, group) or state[
-                        "replica"
-                    ] != (node != target["primary"]):
-                        raise RuntimeError("wrong physical member/role: " + node)
-                    if (
-                        state["replica"]
-                        and sql(
-                            node,
-                            f"SELECT coalesce(pg_last_wal_replay_lsn()>='{target['lsn']}'::pg_lsn,false)",
-                        )
-                        != "t"
-                    ):
-                        raise RuntimeError("member behind frozen WAL barrier: " + node)
-                    states[node] = state
-                result[str(group)] = {
-                    "primary": target["primary"],
-                    "frozen_lsn": target["lsn"],
-                    "peers": peers,
-                    "members": states,
+                states = {
+                    node: native_state(node)
+                    for node in (f"s{group}n{replica}" for replica in range(3))
                 }
+                result[str(group)] = checker.check(
+                    "wal-group",
+                    group=group,
+                    primary=target["primary"],
+                    native_primary=native_name,
+                    frozen_lsn=target["lsn"],
+                    peers=peers,
+                    members=states,
+                    system_id=expected_identity(folder, group),
+                )
             return result
         except RuntimeError as error:
             last = str(error)

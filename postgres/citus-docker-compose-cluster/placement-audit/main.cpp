@@ -198,10 +198,12 @@ json parse(std::string_view raw) {
       });
 }
 } // namespace
+nlohmann::json wal_group(const nlohmann::json &request);
+
 int main(int argc, char **argv) {
   try {
     need(argc == 2,
-         "usage: citus-placement-audit validate|physical|inventory|complete");
+         "usage: citus-placement-audit validate|physical|inventory|complete|wal-group");
     const std::string_view mode(argv[1]);
     if (mode == "--source-sha256")
       std::cout << CITUS_PLACEMENT_SOURCE_SHA256 << '\n';
@@ -224,6 +226,8 @@ int main(int argc, char **argv) {
       else if (mode == "inventory") {
         inventory_check(request);
         result = physical(request.at("local"));
+      } else if (mode == "wal-group") {
+        result = wal_group(request);
       } else {
         need(mode == "complete", "unknown placement audit operation");
         complete(request);

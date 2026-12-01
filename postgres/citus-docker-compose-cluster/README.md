@@ -262,14 +262,23 @@ orphan or wrongly tagged copies. Coordinator metadata must match all 90 native
 placement triples. Known wrong-result counters must be zero; matching ambiguous
 commits and profile versions remain the Go oracle's responsibility.
 
-Python retains SQL collection, native role/WAL recovery, all mutations and the Go
-full-body/history verifier. `make up`, verification, observed cases, status and
+Python collects SQL observations and coordinates recovery. The Go workload
+still verifies full bodies and history. `make up`, verification, observed cases, status and
 cleanup build the auditor locally before their controller runs; setup builds it
 before workload images. Infrastructure `docker-up`/`docker-down` and the SQL shell
 keep their existing requirements. Direct controllers preflight the source-bound
 binary before transport. `make check-placement-audit` runs the focused host checks.
 Generated binaries stay under `.build/placement-audit`; source/binary identity is
 pinned across each controller run. Requests are bounded to 8 MiB.
+
+The native WAL gate requires the exact primary, two distinct streaming standbys
+and at least one synchronous standby. Each member's PostgreSQL state query
+supplies its system ID, recovery role and WAL position together. The gate
+checks that row against the frozen flush position without a second replay query.
+Offline replay reproduced all 200 group views across 48 saved reports, including
+five-worker scale cases. The older captures lack the router's standalone
+primary reply and the former replay-comparison reply, so those were projected.
+All 53 input files remained unchanged. Fresh recovery remains unrun.
 
 Each fresh worker check preserves `physical-inventory.json` before admission. A
 `checks/placement-audit-*.json` captures the final input and auditor pin before

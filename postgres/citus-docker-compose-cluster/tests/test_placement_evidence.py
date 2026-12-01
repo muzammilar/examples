@@ -68,6 +68,77 @@ class PlacementEvidence(unittest.TestCase):
         self.addCleanup(reset.stop)
         self.audit = placement_evidence.audit()
 
+    @staticmethod
+    def wal_group():
+        return {
+            "group": 0,
+            "primary": "s0n0",
+            "native_primary": "s0n0",
+            "frozen_lsn": "1/0",
+            "system_id": "7258842477792953025",
+            "peers": [
+                {"node": "s0n1", "state": "streaming", "sync": "sync"},
+                {"node": "s0n2", "state": "streaming", "sync": "async"},
+            ],
+            "members": {
+                f"s0n{index}": {
+                    "system_id": "7258842477792953025",
+                    "replica": index != 0,
+                    "started": "retained timestamp",
+                    "lsn": "1/0",
+                }
+                for index in range(3)
+            },
+        }
+
+    def test_native_wal_barrier_compares_exact_positions_and_physical_roles(self):
+        request = self.wal_group()
+        checked = self.audit.check("wal-group", **request)
+        self.assertEqual(checked["members"], request["members"])
+        request["members"]["s0n1"]["lsn"] = "0/FFFFFFFF"
+        with self.assertRaisesRegex(RuntimeError, "behind frozen WAL"):
+            self.audit.check("wal-group", **request)
+        request["members"]["s0n1"]["lsn"] = "100000000/0"
+        with self.assertRaisesRegex(RuntimeError, "Malformed native WAL"):
+            self.audit.check("wal-group", **request)
+        request = self.wal_group()
+        request["members"]["s0n1"]["replica"] = False
+        with self.assertRaisesRegex(RuntimeError, "Wrong physical member"):
+            self.audit.check("wal-group", **request)
+
+    def test_only_distinct_streaming_peers_supply_sync_evidence(self):
+        request = self.wal_group()
+        peer = request["peers"][0]
+        request["peers"].append(dict(peer, state="catchup"))
+        with self.assertRaisesRegex(RuntimeError, "redundancy incomplete"):
+            self.audit.check("wal-group", **request)
+        request = self.wal_group()
+        request["peers"][0]["sync"] = "async"
+        with self.assertRaisesRegex(RuntimeError, "No synchronous streaming standby"):
+            self.audit.check("wal-group", **request)
+
+    def test_live_barrier_reuses_same_identity_role_and_lsn_observation(self):
+        request = self.wal_group()
+
+        def sql(_node, statement):
+            if "pg_current_wal_flush_lsn()" in statement:
+                return request["frozen_lsn"]
+            if "pg_stat_replication" in statement:
+                return json.dumps(request["peers"])
+            if "pg_dist_node" in statement:
+                return request["native_primary"]
+            raise AssertionError(f"Unexpected additional query: {statement}")
+
+        with (
+            patch.object(control, "groups", return_value=[0]),
+            patch.object(control, "primary", return_value=request["primary"]),
+            patch.object(control, "sql", sql),
+            patch.object(control, "native_state", side_effect=request["members"].__getitem__),
+            patch.object(control, "expected_identity", return_value=request["system_id"]),
+        ):
+            result = control.wait_native(Path("."))
+        self.assertEqual(result["0"]["members"], request["members"])
+
     def test_three_and_five_worker_maps_and_allowed_ambiguous_commits(self):
         for count in (3, 5):
             report = full_report(count)

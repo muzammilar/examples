@@ -9,6 +9,7 @@ import subprocess
 ROOT = Path(__file__).absolute().parents[1]
 SOURCE = ROOT / "placement-audit"
 BINARY = ROOT / ".build/placement-audit/citus-placement-audit"
+INPUTS = ("CMakeLists.txt", "main.cpp", "wal.cpp")
 _checker = None
 
 
@@ -28,7 +29,7 @@ def digest(path):
 
 
 def identity():
-    source = "".join(digest(SOURCE / name) for name in ("CMakeLists.txt", "main.cpp"))
+    source = "".join(digest(SOURCE / name) for name in INPUTS)
     return hashlib.sha256(source.encode()).hexdigest(), digest(BINARY)
 
 
