@@ -339,11 +339,9 @@ json proof(const fs::path &path, std::string_view run,
            sha256(archive.journal.data(), archive.journal.size())},
           {"ambiguous_or_incomplete", attempts.size() - acks}};
 }
-} // namespace
-
-json validate_archive(const fs::path &root, const fs::path &archive,
-                      std::string_view run, const fs::path &witness) {
-  const auto folder = results(root);
+json external_proof(const fs::path &folder, const fs::path &archive,
+                    std::string_view run, const fs::path &witness,
+                    json *identity = nullptr) {
   const auto file = owned(archive, folder / "backups");
   require(id(run) && file.filename() == std::string(run) + ".tar" &&
               id(file.parent_path().filename().string()) &&
@@ -351,9 +349,79 @@ json validate_archive(const fs::path &root, const fs::path &archive,
           "Backup archive path identity differs");
   File external(owned(witness, folder / "exports"));
   auto journal = small_file(external);
-  auto verdict = proof(file, run, &journal);
+  auto verdict = proof(file, run, &journal, identity);
   external.unchanged();
   return verdict;
+}
+} // namespace
+
+json validate_archive(const fs::path &root, const fs::path &archive,
+                      std::string_view run, const fs::path &witness) {
+  return external_proof(results(root), archive, run, witness);
+}
+
+json backup_manifest(const fs::path &root, const json &request) {
+  const auto folder = results(root);
+  const auto backup = request.at("backup").get<std::string>();
+  const auto &source = request.at("fixture");
+  const auto &members = request.at("members");
+  require(id(backup) && id(source.at("id").get<std::string>()) &&
+              !source.at("fsid").get<std::string>().empty() &&
+              members.is_array() && !members.empty(),
+          "Invalid backup fixture or empty manifest");
+  std::set<std::string> runs;
+  json entries = json::array();
+  std::uint64_t acks = 0, bytes = 0;
+  for (const auto &member : members) {
+    const auto run = member.at("run").get<std::string>();
+    require(id(run) && runs.insert(run).second,
+            "Invalid or duplicate backup run");
+    const auto &receipts = member.at("receipts");
+    require(receipts.is_array() && receipts.size() == 1,
+            "Expected one guest backup transfer receipt");
+    auto entry = receipts.front();
+    const auto relative = fs::path("backups") / backup / (run + ".tar");
+    require(entry.at("event") == "backup_archive" &&
+                entry.at("path") == relative.generic_string(),
+            "Guest archive path differs from backup case");
+    const auto before = member.at("witness_before").get<std::string>();
+    const auto after = member.at("witness_after").get<std::string>();
+    json identity;
+    const auto actual =
+        external_proof(folder, folder / relative, run, before, &identity);
+    require(entry.at("sha256") == actual.at("sha256") &&
+                number(entry.at("archive_bytes")) ==
+                    number(actual.at("archive_bytes")),
+            "Archive differs from guest transfer receipt");
+    File witness(owned(after, folder / "exports"));
+    require(witness.size() <= journal_limit &&
+                file_sha256(witness) ==
+                    actual.at("journal_sha256").get<std::string>(),
+            "ACK cut changed while backing up");
+    witness.unchanged();
+    File archive(owned(folder / relative, folder / "backups"));
+    require(archive.identity() == identity,
+            "Archive changed after native validation");
+    archive.unchanged();
+    const auto row_acks = number(actual.at("acks")),
+               row_bytes = number(actual.at("bytes"));
+    require(row_acks <= UINT64_MAX - acks && row_bytes <= UINT64_MAX - bytes,
+            "Backup manifest counter overflow");
+    acks += row_acks;
+    bytes += row_bytes;
+    entry.update(actual);
+    entry["run"] = run;
+    entries.push_back(std::move(entry));
+  }
+  const auto &audit = request.at("audit");
+  require(acks == number(audit.at("total_acks")) &&
+              bytes == number(audit.at("acknowledged_bytes")) &&
+              runs.contains(source.at("run").get<std::string>()),
+          "Backup is missing an acknowledged case");
+  return {{"backup", backup},       {"source_fixture", source},
+          {"entries", entries},     {"total_acks", acks},
+          {"total_bytes", bytes},   {"quiescent_cut", true},
+          {"file_level_only", true}};
 }
 
 json validate_manifest(const fs::path &root, const fs::path &path) {

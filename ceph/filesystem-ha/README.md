@@ -273,11 +273,14 @@ make report-backup \
 
 The [native archive checks and publisher](scripts/backup-report/README.md)
 require host CMake 3.25+, a C++20 compiler, nlohmann JSON 3.12+, LibArchive 3.8+
-and OpenSSL 3. `make backup` checks each TAR against the external ACK cut.
+and OpenSSL 3. `make backup` forms the manifest only after the native checker
+matches each TAR with its single transfer receipt and both external ACK cuts.
+It rejects duplicate run IDs, changed journals and mismatched audit totals.
 `make restore` checks the whole manifest before creating the destination fixture.
 `make check-backup-report` runs the offline controls, which include linked and
 corrupt archives. The three retained TARs matched the original receipts for
-119,214,080 archive bytes and 1,788 ACKs. Publication reads only retained files.
+119,214,080 archive bytes and 1,788 ACKs. Offline replay also reproduced the
+original create manifest exactly. Publication reads only retained files.
 A fresh output path leaves the curated historical
 report untouched. With no output override, an identical existing report is
 preserved and different content is refused. The shared resource command uses the

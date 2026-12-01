@@ -2,6 +2,22 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+
+namespace {
+nlohmann::json read_request() {
+  std::string body;
+  char byte;
+  while (std::cin.get(byte)) {
+    if (body.size() >= 8 * 1024 * 1024)
+      throw std::runtime_error("Resource envelope exceeds 8 MiB");
+    body += byte;
+  }
+  if (std::cin.bad() || body.find('\0') != body.npos)
+    throw std::runtime_error("Invalid backup report request bytes");
+  return nlohmann::json::parse(body);
+}
+} // namespace
+
 int main(int argc, char **argv) {
   try {
     if (backup::source_sha256() != REPORT_SOURCE_SHA256 ||
@@ -19,25 +35,18 @@ int main(int argc, char **argv) {
       result = backup::validate_archive(argv[2], argv[3], argv[4], argv[5]);
     else if (argc == 4 && mode == "--validate-manifest")
       result = backup::validate_manifest(argv[2], argv[3]);
+    else if (argc == 3 && mode == "--backup-manifest")
+      result = backup::backup_manifest(argv[2], read_request());
     else if (argc == 6 && mode == "--inputs")
       result = backup::observations({argv[2], argv[3], argv[4], argv[5]});
-    else if (argc == 6 && mode == "--report") {
-      std::string body;
-      char c;
-      while (std::cin.get(c)) {
-        if (body.size() >= 8 * 1024 * 1024)
-          throw std::runtime_error("resource envelope exceeds 8 MiB");
-        body += c;
-      }
-      if (std::cin.bad())
-        throw std::runtime_error("resource envelope read failed");
-      result = backup::report({argv[2], argv[3], argv[4], argv[5]},
-                              nlohmann::json::parse(body));
-    } else
+    else if (argc == 6 && mode == "--report")
+      result =
+          backup::report({argv[2], argv[3], argv[4], argv[5]}, read_request());
+    else
       throw std::runtime_error(
           "Usage: --inputs|--report ROOT MANIFEST CREATE RESTORE; "
           "--validate-archive ROOT ARCHIVE RUN WITNESS; "
-          "--validate-manifest ROOT MANIFEST");
+          "--validate-manifest ROOT MANIFEST; --backup-manifest ROOT");
     if (!(std::cout << result.dump(2) << '\n' << std::flush))
       throw std::runtime_error("report write failed");
     return 0;

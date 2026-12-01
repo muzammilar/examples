@@ -63,7 +63,7 @@ def main():
         backup = uuid.uuid4().hex
         folder = lab.ROOT / "results/backups" / backup
         folder.mkdir(parents=True)
-        entries = []
+        members = []
         for case_file in sorted((lab.ROOT / "results/cases").glob("*/case.json")):
             case = json.loads(case_file.read_text())
             if case["fixture"] != fixture["id"] or case.get(
@@ -82,44 +82,32 @@ def main():
             (directory / (case["run"] + ".log")).write_text(
                 result.stdout + result.stderr
             )
-            row = next(
+            receipts = [
                 r
                 for r in checks.events(result.stdout)
                 if r.get("event") == "backup_archive"
+            ]
+            members.append(
+                {
+                    "run": case["run"],
+                    "witness_before": str(witness),
+                    "witness_after": str(checks.export(case["node"], case["run"])),
+                    "receipts": receipts,
+                }
             )
-            expected_path = f"backups/{backup}/{case['run']}.tar"
-            if row["path"] != expected_path:
-                raise RuntimeError("Guest archive path differs from backup case")
-            path = lab.ROOT / "results" / row["path"]
-            bodies = backup_report.native(
-                "--validate-archive", (path, case["run"], witness)
-            )
-            backup_report.check_reporter(identity)
-            if any(bodies[name] != row[name] for name in ("sha256", "archive_bytes")):
-                raise RuntimeError("Archive differs from guest transfer receipt")
-            again = checks.export(case["node"], case["run"])
-            if backup_report.digest(again) != bodies["journal_sha256"]:
-                raise RuntimeError("ACK cut changed while backing up")
-            entries.append(row | bodies | {"run": case["run"]})
-        if (
-            sum(row["acks"] for row in entries) != audit["total_acks"]
-            or sum(row["bytes"] for row in entries) != audit["acknowledged_bytes"]
-        ):
-            raise RuntimeError("Backup is missing an acknowledged case")
-        manifest = {
-            "backup": backup,
-            "source_fixture": fixture,
-            "entries": entries,
-            "total_acks": audit["total_acks"],
-            "total_bytes": audit["acknowledged_bytes"],
-            "quiescent_cut": True,
-            "file_level_only": True,
-        }
+        backup_report.check_reporter(identity)
+        manifest = backup_report.native(
+            "--backup-manifest",
+            (),
+            {"backup": backup, "fixture": fixture, "members": members, "audit": audit},
+        )
+        backup_report.check_reporter(identity)
         target = folder / "manifest.json"
         with target.open("x") as stream:
             stream.write(json.dumps(manifest, indent=2) + "\n")
             stream.flush()
             os.fsync(stream.fileno())
+        backup_report.sync_directory(folder)
         status = {"passed": True, "manifest": str(target.relative_to(lab.ROOT))}
     else:
         fsid = checks.ssh(0, "ceph fsid").stdout.strip()

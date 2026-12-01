@@ -18,4 +18,6 @@ nlohmann::json validate_archive(const std::filesystem::path &root,
                                 const std::filesystem::path &witness);
 nlohmann::json validate_manifest(const std::filesystem::path &root,
                                  const std::filesystem::path &manifest);
+nlohmann::json backup_manifest(const std::filesystem::path &root,
+                               const nlohmann::json &request);
 } // namespace backup

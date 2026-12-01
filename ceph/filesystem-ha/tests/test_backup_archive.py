@@ -132,6 +132,132 @@ class ArchiveChecks(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "external ACK cut"):
             self.validate()
 
+    def transfer_receipt(self):
+        return {
+            "event": "backup_archive",
+            "path": self.relative,
+            "archive_bytes": self.path.stat().st_size,
+            "sha256": hashlib.sha256(self.path.read_bytes()).hexdigest(),
+            "elapsed_s": 0.75,
+        }
+
+    def manifest_request(self):
+        after = self.external.with_name("after.jsonl")
+        after.write_bytes(self.witness)
+        return {
+            "backup": self.backup_id,
+            "fixture": {"id": "c" * 32, "run": self.run, "fsid": "old-fsid"},
+            "members": [
+                {
+                    "run": self.run,
+                    "witness_before": str(self.external),
+                    "witness_after": str(after),
+                    "receipts": [self.transfer_receipt()],
+                }
+            ],
+            "audit": {"total_acks": 1, "acknowledged_bytes": 128},
+        }
+
+    def assemble(self, request):
+        return backup.backup_report.native("--backup-manifest", (), request)
+
+    def test_create_matches_restorable_manifest(self):
+        self.archive()
+        request = self.manifest_request()
+        expected_entry = {
+            **self.transfer_receipt(),
+            **self.validate(),
+            "run": self.run,
+        }
+        result = self.assemble(request)
+        self.assertEqual(result["entries"], [expected_entry])
+        self.assertEqual(result["source_fixture"], request["fixture"])
+        self.assertEqual((result["total_acks"], result["total_bytes"]), (1, 128))
+        path = self.path.parent / "manifest.json"
+        path.write_text(json.dumps(result))
+        self.assertEqual(
+            backup.verify_manifest(path, self.identity)["manifest"], result
+        )
+
+    def test_manifest_refuses_duplicate_or_mismatched_guest_receipts(self):
+        self.archive()
+        guest = self.transfer_receipt()
+        request = self.manifest_request()
+        member = request["members"][0]
+        member["receipts"] = [guest, dict(guest, elapsed_s=5)]
+        with self.assertRaisesRegex(RuntimeError, "one guest backup transfer receipt"):
+            self.assemble(request)
+        member["receipts"] = [dict(guest, path="../wrong-archive")]
+        with self.assertRaisesRegex(RuntimeError, "archive path differs"):
+            self.assemble(request)
+        member["receipts"] = [dict(guest, archive_bytes=guest["archive_bytes"] + 1)]
+        with self.assertRaisesRegex(
+            RuntimeError, "differs from guest transfer receipt"
+        ):
+            self.assemble(request)
+
+    def test_final_manifest_rechecks_same_archive_and_witness(self):
+        self.archive()
+        request = self.manifest_request()
+        after = Path(request["members"][0]["witness_after"])
+        after.write_bytes(self.witness + b"\n")
+        with self.assertRaisesRegex(RuntimeError, "ACK cut changed"):
+            self.assemble(request)
+        after.write_bytes(self.witness)
+        self.archive(body=b"x" * 128)
+        with self.assertRaisesRegex(RuntimeError, "Actual backup bytes"):
+            self.assemble(request)
+
+    def test_create_refuses_repeated_runs_and_missing_audit_coverage(self):
+        self.archive()
+        request = self.manifest_request()
+        request["audit"]["total_acks"] = 2
+        with self.assertRaisesRegex(RuntimeError, "missing an acknowledged case"):
+            self.assemble(request)
+        request["members"] *= 2
+        with self.assertRaisesRegex(RuntimeError, "duplicate backup run"):
+            self.assemble(request)
+
+    def test_create_preserves_duplicate_guest_transfer_without_publishing_manifest(
+        self,
+    ):
+        self.path.parent.rmdir()
+        fixture = {"id": "c" * 32, "run": self.run, "fsid": "old-fsid"}
+        case = self.results / "cases" / self.run / "case.json"
+        case.parent.mkdir(parents=True)
+        case.write_text(
+            json.dumps({"fixture": fixture["id"], "node": 1, "run": self.run})
+        )
+
+        def native(*args, **kwargs):
+            if args == ("resources.py",):
+                return SimpleNamespace(stdout="{}", stderr="")
+            self.assertEqual(
+                args[:4], ("backup.py", "create", self.run, self.backup_id)
+            )
+            self.archive()
+            receipt = json.dumps(self.transfer_receipt())
+            return SimpleNamespace(stdout=receipt + "\n" + receipt, stderr="")
+
+        with (
+            patch.object(sys, "argv", ["backup.py", "create"]),
+            patch.object(
+                backup.uuid, "uuid4", return_value=SimpleNamespace(hex=self.backup_id)
+            ),
+            patch.object(backup.checks, "fixture", return_value=fixture),
+            patch.object(
+                backup.checks,
+                "audit",
+                return_value={"total_acks": 1, "acknowledged_bytes": 128},
+            ),
+            patch.object(backup.checks, "export", return_value=self.external),
+            patch.object(backup.lab, "native", side_effect=native),
+            self.assertRaisesRegex(RuntimeError, "one guest backup transfer receipt"),
+        ):
+            backup.main()
+        self.assertTrue(self.path.is_file())
+        self.assertFalse((self.path.parent / "manifest.json").exists())
+
     def test_raw_nul_in_witness_is_rejected(self):
         self.witness = self.witness[:-1] + b"\0invalid\n"
         self.external.write_bytes(self.witness)
