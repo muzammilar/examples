@@ -43,22 +43,6 @@ bool sibling(const fs::path &path, const Scope &scope) {
                                *relative.begin() == "current-http");
 }
 
-bool uuid_v4(std::string_view value) {
-  if (value.size() != 36 || value[14] != '4' ||
-      std::string_view("89ab").find(value[19]) == value.npos)
-    return false;
-  for (std::size_t i = 0; i < value.size(); ++i) {
-    if (i == 8 || i == 13 || i == 18 || i == 23) {
-      if (value[i] != '-')
-        return false;
-    } else if (std::string_view("0123456789abcdef").find(value[i]) ==
-               value.npos) {
-      return false;
-    }
-  }
-  return true;
-}
-
 Volume volume(const json &value) {
   Volume result{string(value.at("Name")), string(value.at("CreatedAt")),
                 string(value.at("Mountpoint"))};

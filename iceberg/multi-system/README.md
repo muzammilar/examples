@@ -97,6 +97,15 @@ removal declarations were reconstructed for replay. The normal host controls
 also refuse a missing closure record, a different catalog mount or a foreign
 volume with the configured name.
 
+The C++ gate selects the latest reverification and binds it to the recorded
+case, storage volume and base result. Missing or failed latest attempts and
+tied start times block cleanup. It also checks teardown receipts against the
+exact intent and case manifest for each destroyed volume. Offline replay matched
+four saved reverifications, including two whose original experiments remain
+failed, and eleven teardown receipt pairs. All 42 input hashes stayed unchanged.
+The replay used stored fixture stamps and case manifests. It ran without
+rerunning catalog queries, body readbacks or live cleanup.
+
 ## Future work / TODO
 
 Deferred checks for supported configurations; these are **not executed coverage**.

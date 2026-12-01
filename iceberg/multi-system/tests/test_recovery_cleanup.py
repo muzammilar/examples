@@ -602,6 +602,15 @@ class EvidenceGates(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             cleanup.check_case(self.case, self.stamp)
 
+    def test_same_start_cannot_hide_a_failed_reverification(self):
+        verified = reverify_receipt(self.case, self.stamp, identifier=OTHER)
+        competing = self.case / "reverifications" / THIRD
+        invocation = json.loads((verified / "invocation.json").read_text())
+        write(competing / "invocation.json", invocation | {"verification_id": THIRD})
+        write(competing / "receipt.json", {"passed": False})
+        with self.assertRaisesRegex(RuntimeError, "start is ambiguous"):
+            cleanup.check_case(self.case, self.stamp)
+
     def test_index_refuses_duplicate_torn_and_deleted_registered_case(self):
         with self.assertRaisesRegex(RuntimeError, "already registered"):
             cleanup.register_fixture(self.case)

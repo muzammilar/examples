@@ -2,6 +2,8 @@
 #include "files.hpp"
 #include <array>
 #include <map>
+#include <optional>
+#include <vector>
 
 namespace compound {
 std::string_view lifecycle_source_sha256() { return EVIDENCE_SOURCE_SHA256; }
@@ -211,6 +213,158 @@ void check_after(const json &request) {
               retained_ids(after, false) == retained_ids(before, false),
           "down unexpectedly changed retained storage or networks");
 }
+
+struct Document {
+  json value;
+  std::string sha;
+};
+
+Document document(const fs::path &path, const fs::path &root) {
+  const auto source = owned(path, root);
+  if (fs::symlink_status(source).type() == fs::file_type::not_found)
+    throw fs::filesystem_error(
+        "missing lifecycle evidence", source,
+        std::make_error_code(std::errc::no_such_file_or_directory));
+  const auto data = bytes(source, root);
+  require(data.find('\0') == data.npos, "NUL in lifecycle evidence");
+  using Event = json::parse_event_t;
+  std::vector<std::set<std::string>> keys;
+  auto value = json::parse(data, [&](int depth, Event event, json &entry) {
+    require(depth <= 32, "lifecycle JSON nesting exceeds 32");
+    if (event == Event::object_start)
+      keys.emplace_back();
+    else if (event == Event::object_end)
+      keys.pop_back();
+    else if (event == Event::key)
+      require(keys.back().insert(string(entry)).second,
+              "duplicate lifecycle evidence field");
+    return true;
+  });
+  return {std::move(value), hash(data)};
+}
+
+json case_reverification(const fs::path &lab, const json &request) {
+  const auto root = owned(string(request.at("case")), lab);
+  const auto run = root.filename().string();
+  require(uuid_v4(run), "invalid recovery case identity");
+  const auto &stamp = request.at("stamp");
+  const auto require_fresh = request.at("require_fresh").get<bool>();
+  const auto ignore = request.at("ignore_receipts").get<bool>();
+  const auto parent = owned(root / "reverifications", root);
+  struct Attempt {
+    std::int64_t start;
+    fs::path directory;
+    json invocation;
+  };
+  std::optional<Attempt> latest;
+  if (!ignore &&
+      fs::symlink_status(parent).type() != fs::file_type::not_found) {
+    require(fs::is_directory(parent), "invalid reverification directory");
+    std::set<std::int64_t> starts;
+    for (const auto &entry : fs::directory_iterator(parent)) {
+      const auto directory = owned(entry.path(), root);
+      const auto id = directory.filename().string();
+      require(entry.is_directory() && uuid_v4(id),
+              "reverification invocation identity differs");
+      auto invocation = document(directory / "invocation.json", root).value;
+      const auto start = integer(invocation.at("started_ns"));
+      require(
+          invocation.at("run_id") == run &&
+              invocation.at("verification_id") == id && start > 0 &&
+              starts.insert(start).second,
+          "reverification invocation identity differs or start is ambiguous");
+      if (!latest || start > latest->start)
+        latest = Attempt{start, directory, std::move(invocation)};
+    }
+  }
+  if (!latest) {
+    require(!require_fresh || stamp.at("last_case") == run,
+            "earlier UUID requires explicit verify-history after later cases");
+    return nullptr;
+  }
+  const auto receipt = document(latest->directory / "receipt.json", root);
+  const auto metadata = document(root / "case.json", root);
+  const auto base = owned(string(request.at("base_result")), root);
+  const auto &value = receipt.value;
+  require(value.at("passed") == true && value.at("run_id") == run &&
+              value.at("verification_id") ==
+                  latest->directory.filename().string() &&
+              value.at("invocation").dump() == latest->invocation.dump() &&
+              volume(value.at("volume")) ==
+                  volume(metadata.value.at("volume")) &&
+              value.at("case_sha256") == metadata.sha &&
+              value.at("base_result_sha256") == digest(base, root),
+          "reverification receipt identity or verdict differs");
+  require(!require_fresh || value.at("fixture").dump() == stamp.dump(),
+          "stale reverification fixture fingerprint");
+  return {{"directory",
+           latest->directory.lexically_relative(root).generic_string()},
+          {"receipt", value}};
+}
+
+void closed_fixtures(const fs::path &lab, const json &request) {
+  const auto project = string(request.at("project"));
+  auto results = lab / "results";
+  if (project == "iceberg-multi-system-current")
+    results /= "current";
+  else if (project == "iceberg-multi-system-current-http")
+    results /= "current-http";
+  else
+    require(project == "iceberg-multi-system", "foreign lifecycle project");
+  const auto lifecycle = owned(results / "lifecycle", lab);
+  std::map<Volume, const json *> checked;
+  for (const auto &group : list(request, "checked")) {
+    require(group.at("cases").is_array() &&
+                checked.emplace(volume(group.at("volume")), &group.at("cases"))
+                    .second,
+            "invalid or repeated checked fixture");
+  }
+  std::set<Volume> closed;
+  if (fs::symlink_status(lifecycle).type() != fs::file_type::not_found) {
+    require(fs::is_directory(lifecycle),
+            "invalid lifecycle evidence directory");
+    for (const auto &entry : fs::directory_iterator(lifecycle)) {
+      const auto directory = owned(entry.path(), lifecycle);
+      if (!entry.is_directory())
+        continue;
+      const auto source = directory / "receipt.json";
+      if (fs::symlink_status(source).type() == fs::file_type::not_found)
+        continue;
+      const auto receipt = document(source, directory).value;
+      if (receipt.at("action") != "docker-down" || receipt.at("passed") != true)
+        continue;
+      const auto intent = document(directory / "intent.json", directory);
+      require(receipt.at("project") == project &&
+                  intent.value.at("action") == "docker-down" &&
+                  receipt.at("intent_sha256") == intent.sha &&
+                  intent.value.at("fixtures").dump() ==
+                      receipt.at("fixtures").dump() &&
+                  receipt.at("image_tags_after") == json::object(),
+              "invalid closed-fixture teardown receipt");
+      check_after(receipt);
+      std::set<Volume> receipt_keys;
+      for (const auto &group : list(receipt, "fixtures")) {
+        const auto key = volume(group.at("volume"));
+        const auto found = checked.find(key);
+        require(receipt_keys.insert(key).second && found != checked.end() &&
+                    found->second->dump() == group.at("cases").dump(),
+                "closed fixture evidence changed or disappeared");
+        closed.insert(key);
+      }
+    }
+  }
+  if (!request.at("require_closure").get<bool>())
+    return;
+  const auto &active_record = request.at("active");
+  const auto active = active_record.is_null()
+                          ? std::optional<Volume>{}
+                          : std::optional<Volume>{volume(active_record)};
+  for (const auto &[key, cases] : checked) {
+    (void)cases;
+    require(active == key || closed.contains(key),
+            "missing teardown receipt for a destroyed/unknown fixture");
+  }
+}
 } // namespace
 
 nlohmann::json check_lifecycle(const std::filesystem::path &root,
@@ -239,6 +393,10 @@ nlohmann::json check_lifecycle(const std::filesystem::path &root,
     return ids;
   } else if (mode == "after") {
     check_after(request);
+  } else if (mode == "case-reverification") {
+    return case_reverification(evidence_files::owned(root, root), request);
+  } else if (mode == "closed-fixtures") {
+    closed_fixtures(evidence_files::owned(root, root), request);
   } else {
     throw std::runtime_error("unknown Iceberg lifecycle evidence mode");
   }

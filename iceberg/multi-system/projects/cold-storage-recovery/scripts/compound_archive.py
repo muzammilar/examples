@@ -105,7 +105,10 @@ def run_evidence_checker(arguments, *, request=None):
         timeout=120,
         env={},
     )
-    if completed.returncode == 3 and arguments[0] == "--check-fixture-registry":
+    if completed.returncode == 3 and arguments[0] in {
+        "--check-fixture-registry",
+        "--check-lifecycle",
+    }:
         raise FileNotFoundError(completed.stderr.strip())
     if completed.returncode:
         raise RuntimeError(completed.stderr.strip() or "Native evidence check failed")

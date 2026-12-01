@@ -304,35 +304,15 @@ def check_case(case, stamp, *, require_fresh=True, ignore_receipts=False):
         return preserved_case(case, stamp, require_fresh=require_fresh)
     metadata = load(case / "case.json", case)
     result, result_path, manifest = base_artifacts(case)
-    selected, receipt = result, None
-    attempts = []
-    for directory in [] if ignore_receipts else (case / "reverifications").glob("*"):
-        invocation = load(directory / "invocation.json", case)
-        if invocation["run_id"] != case.name or invocation[
-            "verification_id"
-        ] != valid_uuid(directory.name):
-            raise RuntimeError("reverification invocation identity differs")
-        attempts.append((invocation["started_ns"], directory, invocation))
-    if attempts:
-        _, directory, invocation = max(attempts)
-        receipt = load(directory / "receipt.json", case)
-        if (
-            receipt.get("passed") is not True
-            or receipt["run_id"] != case.name
-            or receipt["verification_id"] != directory.name
-            or receipt["invocation"] != invocation
-            or volume_key(receipt["volume"]) != volume_key(metadata["volume"])
-            or receipt["case_sha256"] != digest(case / "case.json")
-            or receipt["base_result_sha256"] != digest(result_path)
-        ):
-            raise RuntimeError("reverification receipt identity or verdict differs")
-        if require_fresh and receipt["fixture"] != stamp:
-            raise RuntimeError("stale reverification fixture fingerprint")
-        selected = receipt
-    elif require_fresh and stamp["last_case"] != case.name:
-        raise RuntimeError(
-            "earlier UUID requires explicit verify-history after later cases"
-        )
+    reverified = check_lifecycle(
+        "case-reverification",
+        case=str(case.absolute()),
+        base_result=str(result_path.absolute()),
+        stamp=stamp,
+        require_fresh=require_fresh,
+        ignore_receipts=ignore_receipts,
+    )
+    selected = result if reverified is None else reverified["receipt"]
     proof = check_verification(
         case,
         selected,
@@ -340,12 +320,12 @@ def check_case(case, stamp, *, require_fresh=True, ignore_receipts=False):
         manifest,
         stamp["latest_operation_ns"] if require_fresh else 0,
     )
-    if receipt is not None:
+    if reverified is not None:
+        directory = case / reverified["directory"]
         add_artifact(manifest, directory / "invocation.json", case)
         add_artifact(manifest, directory / "resources.json", case)
-    if receipt is not None and receipt["artifacts"] != manifest:
-        raise RuntimeError("reverification artifact manifest changed")
-    if receipt is not None:
+        if selected["artifacts"] != manifest:
+            raise RuntimeError("reverification artifact manifest changed")
         add_artifact(manifest, directory / "receipt.json", case)
     return {
         "case": str(case.relative_to(control.ROOT)),
@@ -535,36 +515,26 @@ def catalog_recoveries(storage, *, snapshots=False):
     return result
 
 
+def fixture_records(checked):
+    return [
+        {"volume": dict(zip(VOLUME_FIELDS, identity)), "cases": cases}
+        for identity, cases in checked.items()
+    ]
+
+
 def check_histories(groups=None, *, active_key=None, require_closure=False):
     groups = cases_by_volume() if groups is None else groups
     checked = {}
     for key, cases in groups.items():
         stamp = fixture_stamp(cases)
         checked[key] = [check_case(case, stamp) for case, _ in cases]
-    # Receipts preserve references to destroyed fixtures: deleting their directories is not silently ignored.
-    closed = set()
-    for path in results_root().glob("lifecycle/*/receipt.json"):
-        receipt = load(path, results_root())
-        if receipt["action"] == "docker-down" and receipt["passed"] is True:
-            intent = load(path.parent / "intent.json", results_root())
-            if (
-                receipt["project"] != control.PROJECT
-                or intent["action"] != receipt["action"]
-                or receipt["intent_sha256"] != digest(path.parent / "intent.json")
-                or intent["fixtures"] != receipt["fixtures"]
-                or receipt["image_tags_after"] != {}
-            ):
-                raise RuntimeError("invalid closed-fixture teardown receipt")
-            check_lifecycle("after", action="docker-down", after=receipt["after"])
-            for group in receipt["fixtures"]:
-                key = volume_key(group["volume"])
-                if key not in checked or checked[key] != group["cases"]:
-                    raise RuntimeError("closed fixture evidence changed or disappeared")
-                closed.add(key)
-    if require_closure and any(
-        key != active_key and key not in closed for key in checked
-    ):
-        raise RuntimeError("missing teardown receipt for a destroyed/unknown fixture")
+    check_lifecycle(
+        "closed-fixtures",
+        project=control.PROJECT,
+        checked=fixture_records(checked),
+        active=dict(zip(VOLUME_FIELDS, active_key)) if active_key is not None else None,
+        require_closure=require_closure,
+    )
     return checked
 
 
@@ -756,10 +726,7 @@ def teardown(action):
         )
     directory = results_root() / "lifecycle" / str(uuid.uuid4())
     directory.mkdir(parents=True)
-    fixtures = [
-        {"volume": dict(zip(VOLUME_FIELDS, identity)), "cases": cases}
-        for identity, cases in checked.items()
-    ]
+    fixtures = fixture_records(checked)
     control.save(
         directory / "intent.json",
         {

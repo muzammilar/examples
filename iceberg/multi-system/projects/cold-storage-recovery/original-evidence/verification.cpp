@@ -519,15 +519,8 @@ json fence(const json &ended) {
 }
 std::string canonical_uuid(const json &value) {
   const auto id = string(value);
-  require(id.size() == 36 && id[14] == '4' &&
-              std::string_view("89ab").find(id[19]) != std::string_view::npos,
+  require(uuid_v4(id),
           "expected canonical version-4 verification UUID");
-  for (std::size_t i = 0; i < id.size(); ++i)
-    require((i == 8 || i == 13 || i == 18 || i == 23)
-                ? id[i] == '-'
-                : std::string_view("0123456789abcdef").find(id[i]) !=
-                      std::string_view::npos,
-            "expected canonical verification UUID");
   return id;
 }
 json readonly_fences(ProofFiles &files, const json &request) {

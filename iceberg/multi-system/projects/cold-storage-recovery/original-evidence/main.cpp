@@ -93,8 +93,9 @@ int main(int argc, char **argv) {
     return 0;
   } catch (const std::filesystem::filesystem_error &error) {
     std::cerr << "compound-original-evidence: " << error.what() << '\n';
-    return argc == 3 &&
-                   std::string_view(argv[1]) == "--check-fixture-registry" &&
+    const auto mode = argc == 3 ? std::string_view(argv[1]) : "";
+    return (mode == "--check-fixture-registry" ||
+            mode == "--check-lifecycle") &&
                    error.code() == std::errc::no_such_file_or_directory
                ? 3
                : 2;

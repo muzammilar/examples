@@ -34,6 +34,18 @@ inline fs::path owned(const fs::path &path, const fs::path &case_path) {
 inline std::string string(const json &value) {
   return value.get<std::string>();
 }
+inline bool uuid_v4(std::string_view id) {
+  if (id.size() != 36 || id[14] != '4' ||
+      std::string_view("89ab").find(id[19]) == id.npos)
+    return false;
+  for (std::size_t i = 0; i < id.size(); ++i) {
+    const auto delimiter = i == 8 || i == 13 || i == 18 || i == 23;
+    if (delimiter ? id[i] != '-'
+                  : std::string_view("0123456789abcdef").find(id[i]) == id.npos)
+      return false;
+  }
+  return true;
+}
 inline std::int64_t integer(const json &value) {
   require(value.is_number_integer() &&
               (!value.is_number_unsigned() ||
