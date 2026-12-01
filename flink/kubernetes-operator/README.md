@@ -29,6 +29,7 @@ this lab. The operator chart is SHA-512 checked on install.
 | `deploy/storage/pressure/` | Preserved undersized four-slot failure profile |
 | `scripts/objects.py` | Local-only S3 setup probe and exact independent body oracle |
 | `scripts/job.py` | Native job/checkpoint gate, Pod fault and resource histories |
+| `job-evidence/` | C++20 worker ownership and post-fault checkpoint checks |
 | `reports/` | Compact measured outcomes, including failed startup/stall findings |
 
 The workload expects IDs 0–999,999, 10,000 customers and 599,500,000 cents. S3
@@ -61,7 +62,16 @@ qualification. See the [upstream client skew policy](https://kubernetes.io/relea
 
 Use `make task-recovery` immediately after a fresh `make up`, instead of normal
 `test`, to delete a worker after a completed checkpoint and require restoration
-plus final exact output. `make storage-expand` recovers configured volume-slot
+plus final exact output. This target builds the local checker with CMake 3.25+
+and nlohmann-json 3.12+. It binds the worker to the current Deployment UID,
+submits a Pod UID precondition and requires an increased restore count for the
+same job. A failed delete keeps the recorded intent for diagnosis.
+`make check-job-evidence` runs five offline controls. Replay matched the four
+retained histories, including the original worker and restore count of zero
+to one. The replay reconstructed the Deployment metadata and delete response
+from the retained ownership and result. Fresh kind fault execution remains unrun.
+
+`make storage-expand` recovers configured volume-slot
 exhaustion on retained storage. Faults and their evidence are separate from
 benchmarks. `make report` curates completed evidence without running a benchmark.
 

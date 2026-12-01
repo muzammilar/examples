@@ -1,11 +1,11 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 STORAGE_PROFILE ?= base
-CLUSTER_NAME := flink-kubernetes-operator
-KUBECONFIG := $(CURDIR)/results/kubeconfig
+override CLUSTER_NAME := flink-kubernetes-operator
+override KUBECONFIG := $(CURDIR)/results/kubeconfig
 export KUBECONFIG
-KUBECTL := "$(CURDIR)/results/tools/kubectl" --context kind-$(CLUSTER_NAME)
-HELM := helm --kube-context kind-$(CLUSTER_NAME)
+override KUBECTL := "$(CURDIR)/results/tools/kubectl" --context kind-$(CLUSTER_NAME)
+override HELM := helm --kube-context kind-$(CLUSTER_NAME)
 NODE_IMAGE := kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
 CHART_URL := https://downloads.apache.org/flink/flink-kubernetes-operator-1.16.1/flink-kubernetes-operator-1.16.1-helm.tgz
 CHART_SHA := c10d08e6246c987bc4513fb198112a52903eccec5616161e429c4f4a466c9181266c226509f591ec26e45a3ffb104febd5bb7c371c3c8132fe58cac40603d4fe
@@ -46,7 +46,7 @@ test:
 	python3 scripts/job.py test
 	$(MAKE) verify
 
-task-recovery:
+task-recovery: build-job-evidence
 	$(KUBECTL) -n flink-lab wait --for=create flinkdeployment/orders --timeout=180s
 	python3 scripts/job.py task-recovery
 	$(MAKE) verify
@@ -78,3 +78,14 @@ kind-down:
 	rm -f '$(KUBECONFIG)'
 	@for image in flink-operator-orders:lab flink-operator-objects:lab; do if docker image inspect $$image >/dev/null 2>&1; then docker image rm $$image; fi; done
 	@test -z "$$(docker ps -aq --filter label=io.x-k8s.kind.cluster=$(CLUSTER_NAME))"
+
+.PHONY: build-job-evidence check-job-evidence
+build-job-evidence:
+	@test ! -L .build && test ! -L job-evidence && test ! -L .build/job-evidence
+	@for directory in job-evidence .build/job-evidence; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; }; \
+	done
+	cmake -S job-evidence -B .build/job-evidence -DCMAKE_BUILD_TYPE=Release
+	cmake --build .build/job-evidence --parallel 1
+check-job-evidence: build-job-evidence
+	PYTHONPATH=scripts python3 -m unittest discover -s tests -p test_job_evidence.py
