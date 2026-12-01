@@ -65,8 +65,8 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **33,314 original Python lines**, with **17,465 to
-Rust** and **15,849 to C++**. The ledger keeps the provisional owner allocation.
+Validated removed source totals **33,374 original Python lines**, with **17,465 to
+Rust** and **15,909 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
 The Neon and Typesense evidence migrations count toward the Rust total.
@@ -273,6 +273,8 @@ only after the relevant original Python files can be removed.
 | Orders CDC project reports | C++ | 1,222 + 595 | Native evidence assembly replaced 216 original lines across ClickHouse control and historical replay. Twelve phases, including five failures, and ten resource streams matched exactly. Both checked-in reports and 250 retained hashes stayed unchanged. |
 | Iceberg cold restore process custody | C++ | 4,863 | Native process and network checks replaced 31 original lines. Fifteen captured process outcomes and 48 original hashes matched. The original exit 137 still rejects verifier qualification. Runtime identity and label envelopes were projected. |
 | ClickStack Compose bootstrap | Rust | 3,637 | Native bootstrap replaced 269 Python lines. Replay matched 166 saved artifacts and preserved 182 raw hashes and 30 curated reports. The offline suite also verified bounded cleanup when an exited CLI leader leaves descendants. Fresh Compose bootstrap remains unrun. |
+| Doris operator restart evidence | C++ | 1,185 | Native restart admission replaced 50 lines. Both archived restart runs replayed exactly, including nine original backend polls and 18 unchanged input hashes. The full final roster and PVC response envelopes were projected. A fresh kind restart remains unrun. |
+| Citus scale-out and scale-in evidence | C++ | 1,298 | Native job and placement checks replaced 10 lines. Both retained scale receipts matched, with 30 colocated placements, six stopped members and two WAL bounds. The old job-start reply and pre-stop snapshots were projected. A fresh scale run remains unrun. |
 
 The CedarDB survey found coupled controller/report imports, a broken fresh mutable
 cohort contract path, late local-Docker enforcement, shared checkout namespaces,

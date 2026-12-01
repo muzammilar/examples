@@ -8,7 +8,7 @@ clickhouse/iceberg,4,1543,1410,Python,planned,0
 clickhouse/s3-tiered-storage,4,702,645,Python,planned,0
 datasets/esci,7,1372,1262,Python,planned,0
 doris/docker-compose-cluster,4,340,307,Python,partial,80
-doris/kubernetes-operator,12,1185,1106,Python,partial,122
+doris/kubernetes-operator,12,1185,1106,Python,partial,172
 doris/single-node,1,63,59,Python,planned,0
 duckdb/zfs-recovery,13,4260,4006,C++,partial,442
 flink/docker-compose-cluster,4,212,193,Python,planned,0
@@ -58,7 +58,7 @@ pipelines/orders-cdc-analytics/projects/clickhouse-control,5,1222,1161,C++,parti
 pipelines/orders-cdc-analytics/projects/historical-replay,5,595,560,C++,partial,99
 pipelines/orders-lakehouse,14,2118,1954,C++,partial,233
 pipelines/postgres-cdc-clickhouse,10,1484,1384,Python,partial,307
-postgres/citus-docker-compose-cluster,5,1298,1210,Python,partial,159
+postgres/citus-docker-compose-cluster,5,1298,1210,Python,partial,169
 postgres/customer-sharding,5,1045,971,Python,partial,87
 postgres/neon/branching-recovery,8,669,619,Python,partial,300
 postgres/neon/kubernetes-statefulset,16,2311,2188,Python,partial,272
