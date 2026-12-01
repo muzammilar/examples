@@ -49,8 +49,16 @@ explicit Unix endpoint. A restart during inspection/stats collection produces a
 collector gap, and the next epoch gets fresh configuration. A returned inspection
 with a different owner/container ID aborts capture instead of being treated as a
 transient gap. Configuration is
-otherwise recorded once per container epoch. The raw fields and reducer arithmetic
-are unchanged. The header now records the actual observer identity and marks
+otherwise recorded once per container epoch. For native observer streams, the
+report folds each container ID/StartedAt epoch separately, retaining both in the
+actor configuration. Cross-epoch CPU/I/O deltas and utilization intervals are
+excluded even when restarted counters are larger; the report labels this scope
+and counts observed epoch boundaries. Unsampled restart edges remain unavailable.
+Native summaries also count actor samples with collector gaps. Aggregate memory
+keeps the legacy per-poll sum of available actors; gaps can lower that sum, so it
+does not estimate the complete fleet during missing observations.
+Historical Python streams retain their exact prior reduction. The header records
+the actual observer identity and marks
 unmeasured host co-tenancy honestly; `COMPARISON_COTENANCY` can record a run's
 explicit declaration.
 
