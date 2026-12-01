@@ -718,3 +718,5 @@ transport binding end to end and activation remain pending review.
 
 The Makefile is the entry point. Generated builds and raw evidence stay in
 ignored directories; the tracked reports do not replace those raw histories.
+
+The [native controller migration guide](docs/native-controller.md) maps the current C++ host checks and remaining integration work.
