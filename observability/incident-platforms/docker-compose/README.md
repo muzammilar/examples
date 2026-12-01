@@ -23,8 +23,30 @@ own volume, so this working checkout deliberately cannot complete `docker-down`.
 A fresh checkout with only passing cases can use the normal sequence. Full
 successful destruction/recreation of this new lab remains unrun. Automatic
 approval review rejected exercising live `docker-down` even as an expected-refusal
-test because a faulty guard could erase the failed dataset; five unit safety
+test because a faulty guard could erase the failed dataset; focused offline safety
 tests cover the refusal path. See [lifecycle evidence](reports/LIFECYCLE.json).
+
+`make check-lifecycle-custody` builds the local Rust case reporter and exercises
+source-pinned lifecycle admission with fake Docker transport. The same gate runs
+before direct OpenObserve setup/readback/stop/destruction commands. Python keeps
+the Docker ownership checks, full logical readback, controller lock and mutation;
+Rust selects preserved cases, hashes the exact witness roster, validates retired
+proofs and admits current stopped incarnations. Any backend publication evidence
+requires all three signal journals and an unchanged existing stopped-history fence;
+only an absent/empty backend with no publisher log is treated as unstarted.
+A failed volume inspection alone
+never establishes absence: a successful complete volume listing must agree.
+New verified-down receipts bind container ID, restart count, start/finish times and
+all current witness hashes. Historical receipts remain unchanged and readable,
+but need fresh verification before authorizing destruction. `preserve-stop`
+continues to publish an explicitly unverified receipt.
+
+Offline replay covers 24 real case directories, 158 witness files and 11 saved
+stop/down receipts, including the original failed/stale evidence. No saved full
+destruction or retirement registry exists; successful destruction, restart-race,
+linked-input and sparse-retirement controls are synthetic. No new live teardown,
+resource deletion or crash-cutpoint durability claim is made. Independent external
+Docker mutations are outside the controller lock protocol.
 
 ## Bounded cases
 

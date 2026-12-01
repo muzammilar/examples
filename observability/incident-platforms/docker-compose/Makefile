@@ -89,6 +89,7 @@ override RESOURCE_MANIFEST := scripts/resource-reducer/Cargo.toml
 override RESOURCE_BUILD := .build/resource-reducer
 .PHONY: report check-report resource-report check-resource-reducer guard-report-build build-case-report
 check driver-control verify-control full ingress-crash up test down: build-case-report
+driver-case verify-case setup-case test-case down-case full-case ingress-case queries queries-case docker-down preserve-stop: build-case-report
 guard-report-build:
 	@test ! -L .build && test ! -L "$(REPORT_BUILD)" && test ! -L "$(RESOURCE_BUILD)" || { echo 'Report build paths must be real directories' >&2; exit 1; }
 	@test ! -L scripts || { echo 'Report scripts must use the local source directory' >&2; exit 1; }
@@ -144,3 +145,7 @@ ifeq ($(PLATFORM),grafana)
 check: check-grafana-bootstrap
 bootstrap-case driver-control driver-case up setup-case test test-case verify-control verify-case full full-case ingress-crash ingress-case: build-grafana-bootstrap
 endif
+
+.PHONY: check-lifecycle-custody
+check-lifecycle-custody: build-case-report
+	PYTHONPATH=scripts $(PYTHON) -m unittest discover -s tests -p test_lifecycle.py -v

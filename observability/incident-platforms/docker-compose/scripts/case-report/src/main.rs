@@ -1,4 +1,5 @@
 //! Curate a retained platform case without starting its services or editing its source evidence.
+mod custody;
 mod history;
 mod live;
 
@@ -316,6 +317,24 @@ fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let root = env::current_dir()?;
     let value = match args.as_slice() {
+        [mode] if mode == "--source-sha256" => {
+            let mut output = io::stdout().lock();
+            writeln!(output, "{}", env!("CUSTODY_SOURCE_SHA256"))?;
+            output.flush()?;
+            return Ok(());
+        }
+        [mode] if mode == "--custody" => {
+            let mut raw = Vec::new();
+            io::stdin().take(LIMIT + 1).read_to_end(&mut raw)?;
+            if raw.len() as u64 > LIMIT {
+                return Err(invalid("Custody request too large"));
+            }
+            custody::check(
+                &root,
+                &serde_json::from_slice(&raw).map_err(io::Error::other)?,
+            )?
+        }
+
         [mode, directory, cutoff] if mode == "--live-ready" => {
             json!(live::ready(&root, Path::new(directory), cutoff)?)
         }
@@ -333,6 +352,7 @@ fn main() -> Result<()> {
     let mut output = io::stdout().lock();
     serde_json::to_writer(&mut output, &value).map_err(io::Error::other)?;
     writeln!(output)?;
+    output.flush()?;
     Ok(())
 }
 

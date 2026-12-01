@@ -1,6 +1,5 @@
 """Reconcile preserved acknowledgements before stopping or deleting owned state."""
 
-import hashlib
 import json
 import os
 import subprocess
@@ -14,41 +13,50 @@ from control import (
     command,
     owned,
     save,
-    retired,
     active_backend,
 )
 from experiments import fence, readback, running_actors
+from lifecycle_evidence import Checker
 
 SERVICES = ["openobserve", "openobserve-sync"]
 
 
 def cases(service):
-    for metadata in sorted((ROOT / "results/cases").glob("*/case.json")):
-        if (
-            not retired(metadata.parent)
-            and json.loads(metadata.read_text()).get("service", "openobserve")
-            == service
-        ):
-            yield metadata.parent
+    for relative in Checker(ROOT).check("cases", service=service):
+        yield ROOT / relative
 
 
 def witnesses():
+    return Checker(ROOT).check("witnesses")
+
+
+def incarnation_row(row):
     return {
-        str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
-        for name in [
-            "case.json",
-            "fixture.json",
-            "configuration.json",
-            "requests.jsonl",
-            "fenced.json",
-        ]
-        for path in sorted((ROOT / "results/cases").rglob(name))
+        "Id": row["Id"],
+        "RestartCount": row["RestartCount"],
+        "State": {
+            key: row["State"][key]
+            for key in (
+                "Running",
+                "Restarting",
+                "Paused",
+                "Dead",
+                "Pid",
+                "Status",
+                "StartedAt",
+                "FinishedAt",
+            )
+        },
+        "Mounts": [
+            {key: mount[key] for key in ("Type", "Name") if key in mount}
+            for mount in row["Mounts"]
+        ],
     }
 
 
 def stop_preserving():
-    if running_actors():
-        raise RuntimeError("Stop and reconcile live actors before stopping storage")
+    checker = Checker(ROOT)
+    checker.check("pre-stop", actors=running_actors())
     for service in SERVICES:
         if command("ps", "--all", "--quiet", service).stdout.strip():
             owned(service)
@@ -74,38 +82,49 @@ def stop_preserving():
 
 
 def remove():
-    active_backend()
-    if running_actors():
-        raise RuntimeError("A live actor prevents teardown")
+    checker = Checker(ROOT)
+    original = active_backend()
+    plan = checker.check("down-plan", service=SERVICE, actors=running_actors())
     destination = ROOT / "results/teardown-audits" / uuid.uuid4().hex
-    for case in cases(SERVICE):
+    for relative in plan["cases"]:
+        case = ROOT / relative
         directory = case / "openobserve"
-        if not any(directory.glob("*/requests.jsonl")):
-            continue
-        # Teardown must not create a new fence around an interrupted publication.
-        if not (directory / "fenced.json").exists():
-            raise RuntimeError(
-                "Unfenced publication requires explicit investigation: " + case.name
-            )
         fence(directory)
         readback(case / "fixture.json", directory, destination / case.name)
-    command("stop", SERVICE)
-    row = owned(SERVICE)
-    save(
-        ROOT / "results/verified-down" / (SERVICE + ".json"),
-        {
-            "service": SERVICE,
-            "container": row["Id"],
-            "witnesses": witnesses(),
-            "verified": True,
-            "scope": "All acknowledged logical values reconciled; original failures remain documented",
-        },
+    checker.check("down-stable", service=SERVICE, plan=plan, actors=running_actors())
+    current = owned(SERVICE)
+    for key in ("Id", "RestartCount"):
+        if current[key] != original[key]:
+            raise RuntimeError("Backend identity changed during readback")
+    if current["State"]["StartedAt"] != original["State"]["StartedAt"]:
+        raise RuntimeError("Backend restarted during readback")
+    subprocess.run(
+        [*DOCKER, "stop", "--time", "10", original["Id"]],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
     )
+    row = owned(SERVICE)
+    if (row["Id"], row["RestartCount"], row["State"]["StartedAt"]) != (
+        original["Id"],
+        original["RestartCount"],
+        original["State"]["StartedAt"],
+    ):
+        raise RuntimeError("Backend replaced or restarted during stop")
+    receipt = checker.check(
+        "down-receipt",
+        service=SERVICE,
+        plan=plan,
+        actors=running_actors(),
+        container=incarnation_row(row),
+    )
+    save(ROOT / "results/verified-down" / (SERVICE + ".json"), receipt)
 
 
 def destroy():
-    # A profile cannot authorize deleting another platform's volumes.
-    for role in [
+    checker = Checker(ROOT)
+    roles = [
         "prometheus",
         "loki",
         "tempo",
@@ -120,55 +139,82 @@ def destroy():
         "clickstack-mongo",
         "clickstack-app",
         "clickstack-collector",
-    ]:
-        if command("ps", "--all", "--quiet", role).stdout.strip():
-            raise RuntimeError(
-                "Native platform state requires its own verified teardown before project destruction"
-            )
-    if running_actors():
-        raise RuntimeError("A live actor prevents destruction")
+    ]
+    foreign = [
+        role for role in roles if command("ps", "--all", "--quiet", role).stdout.strip()
+    ]
+    actors = running_actors()
+    # Refuse foreign platforms/actors before collecting any cleanup candidate.
+    if foreign or actors:
+        checker.check("destroy", project=PROJECT, foreign_roles=foreign, actors=actors)
+    backends = []
     for service in SERVICES:
         if not command("ps", "--all", "--quiet", service).stdout.strip():
-            if any(cases(service)):
+            if list(cases(service)):
                 raise RuntimeError(
                     "Preserved cases lack their owned backend container: " + service
                 )
-            volume = subprocess.run(
+            probe = subprocess.run(
                 [*DOCKER, "volume", "inspect", PROJECT + "_" + service],
                 capture_output=True,
+                text=True,
+                timeout=60,
             )
-            if volume.returncode == 0:
-                raise RuntimeError(
-                    "Unverified detached volume must be preserved: " + service
-                )
+            backends.append(
+                {
+                    "service": service,
+                    "container": None,
+                    "volume_present": probe.returncode == 0,
+                }
+            )
             continue
         row = owned(service)
-        receipt = ROOT / "results/verified-down" / (service + ".json")
-        if not receipt.exists():
-            raise RuntimeError(
-                "No verified teardown receipt for " + service + "; preserve failed data"
-            )
-        value = json.loads(receipt.read_text())
-        if (
-            not value["verified"]
-            or value["container"] != row["Id"]
-            or value["witnesses"] != witnesses()
-            or row["State"]["Running"]
-        ):
-            raise RuntimeError("Stale teardown receipt or running backend: " + service)
+        volumes = []
         for mount in row["Mounts"]:
             if mount["Type"] == "volume":
-                metadata = json.loads(
+                (metadata,) = json.loads(
                     subprocess.check_output(
-                        [*DOCKER, "volume", "inspect", mount["Name"]], text=True
+                        [*DOCKER, "volume", "inspect", mount["Name"]],
+                        text=True,
+                        timeout=60,
                     )
-                )[0]
-                if (
-                    metadata.get("Labels", {}).get("com.docker.compose.project")
-                    != PROJECT
-                ):
-                    raise RuntimeError("Foreign volume prevents destruction")
-    active_cases = [case for service in SERVICES for case in cases(service)]
+                )
+                volumes.append(
+                    {
+                        "Name": metadata["Name"],
+                        "project": (metadata.get("Labels") or {}).get(
+                            "com.docker.compose.project"
+                        ),
+                    }
+                )
+        backends.append(
+            {"service": service, "container": incarnation_row(row), "volumes": volumes}
+        )
+    # An inspect error is unknown until successful complete listings prove absence.
+    names = subprocess.check_output(
+        [*DOCKER, "volume", "ls", "--quiet"], text=True, timeout=60
+    ).splitlines()
+    labelled = subprocess.check_output(
+        [
+            *DOCKER,
+            "volume",
+            "ls",
+            "--quiet",
+            "--filter",
+            "label=com.docker.compose.project=" + PROJECT,
+        ],
+        text=True,
+        timeout=60,
+    ).splitlines()
+    plan = checker.check(
+        "destroy",
+        project=PROJECT,
+        foreign_roles=foreign,
+        actors=actors,
+        backends=backends,
+        volume_names=names,
+        project_volume_names=labelled,
+    )
     command(
         "--profile",
         "openobserve",
@@ -194,10 +240,15 @@ def destroy():
         if remaining.strip():
             raise RuntimeError("Owned resources remain: " + kind)
     receipt = ROOT / "results/teardowns" / (uuid.uuid4().hex + ".json")
-    save(receipt, {"owned_resources_absent": True, "witnesses": witnesses()})
+    save(receipt, {"owned_resources_absent": True, "witnesses": plan["witnesses"]})
     registry = ROOT / "results/retired-cases.json"
     values = json.loads(registry.read_text()) if registry.exists() else {}
-    values.update({case.name: str(receipt.relative_to(ROOT)) for case in active_cases})
+    values.update(
+        {
+            case.name: str(receipt.relative_to(ROOT))
+            for case in (ROOT / relative for relative in plan["active_cases"])
+        }
+    )
     save(registry, values)
 
 

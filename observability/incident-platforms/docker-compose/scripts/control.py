@@ -154,19 +154,9 @@ def active_backend():
 
 
 def retired(case):
-    registry = ROOT / "results/retired-cases.json"
-    if not registry.exists():
-        return False
-    receipt = json.loads(registry.read_text()).get(case.name)
-    if receipt is None:
-        return False
-    proof = json.loads((ROOT / receipt).read_text())
-    if not proof.get("owned_resources_absent"):
-        raise RuntimeError("Retired case lacks verified cleanup")
-    for name, expected in proof["witnesses"].items():
-        if hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != expected:
-            raise RuntimeError("Retired witness changed: " + name)
-    return True
+    from lifecycle_evidence import Checker
+
+    return Checker(ROOT).check("retired", case=str(case.relative_to(ROOT)))
 
 
 def source_manifest(path):

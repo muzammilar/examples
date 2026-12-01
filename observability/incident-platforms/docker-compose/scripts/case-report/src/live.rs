@@ -37,7 +37,7 @@ fn same_file(left: &Metadata, right: &Metadata) -> bool {
     right.is_file() && left.dev() == right.dev() && left.ino() == right.ino()
 }
 
-fn stable(path: &Path, before: &Metadata, allow_appends: bool) -> Result<()> {
+pub(super) fn stable(path: &Path, before: &Metadata, allow_appends: bool) -> Result<()> {
     let after = fs::symlink_metadata(path)?;
     if !same_file(before, &after)
         || after.len() < before.len()
@@ -64,7 +64,7 @@ fn stable(path: &Path, before: &Metadata, allow_appends: bool) -> Result<()> {
     Ok(())
 }
 
-fn open(path: &Path) -> Result<(File, Metadata)> {
+pub(super) fn open(path: &Path) -> Result<(File, Metadata)> {
     let before = fs::symlink_metadata(path)?;
     if !before.is_file() {
         return Err(invalid("Expected a regular witness file"));
