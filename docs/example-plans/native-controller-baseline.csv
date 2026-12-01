@@ -45,7 +45,7 @@ observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,820
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,partial,100
 observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,482
 observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,partial,70
-observability/three-signal-incident/docker-compose,12,2010,1870,Rust,partial,393
+observability/three-signal-incident/docker-compose,12,2010,1870,Rust,partial,551
 ozone/s3-recovery,12,1702,1579,Rust,complete,1702
 ozone/single-node,4,352,325,Rust,complete,352
 pinot/delivery-status,2,660,614,Rust,partial,189
@@ -67,7 +67,7 @@ postgres/neon/single-node,3,183,173,Python,partial,105
 postgres/pgdog-docker-compose-cluster,6,1202,1121,Python,partial,87
 postgres/pgvector-product-search,9,2715,2532,Python,planned,0
 qdrant/turboquant,5,685,635,Python,partial,212
-rayforce/duckdb-comparison,8,1816,1707,C++,partial,55
+rayforce/duckdb-comparison,8,1816,1707,C++,partial,98
 rayforce/duckdb-comparison/projects/duckdb-recovery,4,1157,1100,C++,planned,0
 rayforce/duckdb-comparison/projects/ingestion,3,859,813,C++,partial,165
 rayforce/duckdb-comparison/projects/rayforce-aof,5,1182,1126,C++,partial,170
