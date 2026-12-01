@@ -299,6 +299,9 @@ def case(kind):
         str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
         for pattern in [
             "scripts/*.py",
+            "report-evidence/CMakeLists.txt",
+            "report-evidence/*.cpp",
+            "report-evidence/*.hpp",
             "orders-workload/*.go",
             "sql/*",
             "config/*",

@@ -1,4 +1,6 @@
+#include "evidence.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -18,57 +20,11 @@ namespace {
 namespace fs = std::filesystem;
 using nlohmann::json;
 
-void require(bool valid, const char *message) {
-  if (!valid)
-    throw std::runtime_error(message);
-}
-
-fs::path owned(const fs::path &path, const fs::path &root) {
-  const auto relative = path.lexically_relative(root);
-  require(!relative.empty() && path == path.lexically_normal() &&
-              std::ranges::none_of(
-                  relative,
-                  [](const auto &component) { return component == ".."; }) &&
-              path.string().find('\0') == std::string::npos,
-          "case evidence is outside its owned results tree");
-  for (auto parent = path; parent != root; parent = parent.parent_path())
-    require(!fs::is_symlink(fs::symlink_status(parent)),
-            "linked case evidence");
-  return path;
-}
-
-std::ifstream open_evidence(const fs::path &path, const fs::path &root) {
-  const auto file = owned(path, root);
-  require(fs::is_regular_file(fs::symlink_status(file)),
-          "missing or non-regular case evidence");
-  std::ifstream input(file, std::ios::binary);
-  require(bool(input), "cannot open case evidence");
-  return input;
-}
-
-json parse(std::string_view raw) {
-  require(raw.find('\0') == raw.npos, "NUL in case evidence");
-  using Event = json::parse_event_t;
-  std::vector<std::set<std::string>> keys;
-  return json::parse(raw, [&](int depth, Event event, json &value) {
-    require(depth <= 64, "case evidence nesting exceeds the limit");
-    if (event == Event::object_start)
-      keys.emplace_back();
-    else if (event == Event::key)
-      require(keys.back().insert(value.get<std::string>()).second,
-              "duplicate case evidence key");
-    else if (event == Event::object_end)
-      keys.pop_back();
-    return true;
-  });
-}
-
-json load(const fs::path &path, const fs::path &root) {
-  auto input = open_evidence(path, root);
-  const std::string raw{std::istreambuf_iterator<char>(input), {}};
-  require(!input.bad(), "cannot read case evidence");
-  return parse(raw);
-}
+using cdc::load;
+using cdc::open_evidence;
+using cdc::owned;
+using cdc::parse;
+using cdc::require;
 
 double mean(const std::vector<json> &samples) {
   // Combine sorted samples with Neumaier compensation, matching Python 3.13
@@ -335,15 +291,29 @@ json case_report(const fs::path &root, const json &request) {
 
 int main(int argc, char **argv) {
   try {
+    require(cdc::correctness_source_sha256() == CDC_REPORT_SOURCE_SHA256,
+            "Compiled correctness object differs from report source");
     if (argc == 2 && std::string_view(argv[1]) == "--source-sha256") {
       std::cout << CDC_REPORT_SOURCE_SHA256 << '\n' << std::flush;
       return std::cout ? 0 : 1;
     }
-    require(argc == 2, "usage: cdc-report-evidence CHECKOUT < case.json");
-    const std::string raw{std::istreambuf_iterator<char>(std::cin), {}};
-    require(!std::cin.bad(), "cannot read case request");
-    std::cout << case_report(fs::path(argv[1]), parse(raw)).dump() << '\n'
-              << std::flush;
+    const bool live = argc == 3 && std::string_view(argv[2]) == "--correctness";
+    require(
+        argc == 2 || live,
+        "usage: cdc-report-evidence CHECKOUT [--correctness] < request.json");
+    std::string raw;
+    std::array<char, 65536> chunk{};
+    while (std::cin.read(chunk.data(), chunk.size()) || std::cin.gcount()) {
+      require(raw.size() + static_cast<std::size_t>(std::cin.gcount()) <=
+                  64 * 1024 * 1024,
+              "Evidence request exceeds 64 MiB");
+      raw.append(chunk.data(), static_cast<std::size_t>(std::cin.gcount()));
+    }
+    require(std::cin.eof() && !std::cin.bad(), "cannot read case request");
+    const auto request = parse(raw);
+    const auto value = live ? cdc::correctness(fs::path(argv[1]), request)
+                            : case_report(fs::path(argv[1]), request);
+    std::cout << value.dump() << '\n' << std::flush;
     return std::cout ? 0 : 1;
   } catch (const std::exception &error) {
     std::cerr << "cdc-report-evidence: " << error.what() << '\n';

@@ -11,7 +11,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 BINARY = ROOT / ".build/report-evidence/cdc-report-evidence"
 NATIVE_INPUTS = tuple(
-    ROOT / "report-evidence" / name for name in ("CMakeLists.txt", "main.cpp")
+    ROOT / "report-evidence" / name
+    for name in ("CMakeLists.txt", "main.cpp", "correctness.cpp", "evidence.hpp")
 )
 KINDS = [
     "read-committed-control",

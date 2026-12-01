@@ -9,6 +9,17 @@ from lifecycle import bootstrap, destroy, initialize, remove
 
 def main():
     mode = sys.argv[1]
+    if mode in {
+        "test",
+        "connector-lifecycle",
+        "backfill-recovery",
+        "worker-recovery",
+        "verify",
+        "down",
+    }:
+        from correctness_evidence import CorrectnessEvidence
+
+        CorrectnessEvidence(ROOT)
     path = ROOT / "results" / (mode + "-" + str(time.time_ns()))
     path.mkdir(parents=True)
     if mode == "docker-up":

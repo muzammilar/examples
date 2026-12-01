@@ -58,8 +58,11 @@ existing data without reseeding. `make report` refuses to publish a passing
 qualification unless the latest required case of every type passed. It uses
 C++20, CMake 3.25+ and nlohmann-json 3.12+ for local evidence checks.
 `make check-report-evidence` runs offline controls for case identity,
-live-operation journals and publication. The five Docker lifecycle commands
-use the Go workload and Python controller and do not require a host C++ compiler.
+live-operation journals and publication. The Go workload and Python controller retain service I/O and fault/cleanup
+orchestration. `test`, standalone fault/verify commands and `down` now build and
+source-pin the existing host C++ tool before observers or mutations; they require
+CMake 3.25+, nlohmann-json 3.12+ and OpenSSL 3 development files. `docker-up` and
+`up` retain their existing build prerequisites.
 
 The native case reporter reproduced the four retained passing cases and their
 operation summaries from the original artifacts. Full publication replay kept all
@@ -72,6 +75,36 @@ checks reused saved evidence without rerunning the pipeline.
 The [recovery guide](docs/RECOVERY.md) records the exact case boundaries, controller
 failures, corrections and unrun future faults. Failed statuses remain failed even
 when their native recovery succeeded and a corrected case later passed.
+
+## Native correctness boundary
+
+`make check-correctness-evidence` exercises the active host oracle without any
+services. C++ pairs every durable intent/ACK, compares atomic source receipts and
+immutable insert bodies, requires three distinct recorded Go verifier hosts, and
+checks source partitions, committed output fences and each target's barrier
+rows. Missing, duplicate, ambiguous, truncated, linked or changed-run witnesses
+fail closed. A source receipt without an external ACK cannot be silently ignored;
+previously reconciled history references cannot disappear. Shipping corrections
+must describe the same fixed range as the source receipt. SQL's quoted 64-bit
+barrier counters remain supported with exact integer parsing.
+
+Python still fences MySQL grants, asks MySQL about the causal GTID cut, waits for
+Flink checkpoints and performs all SQL/Kafka/API collection and publication. The
+Go verifier still reads and compares complete source/target rows; a native receipt
+summary does not replace it. New cases record the host tool/source digest and
+include its sources in their manifests. Requests are bounded at 64 MiB, metadata
+at 32 MiB and each durable journal frame at 1 MiB; oversized or incomplete inputs
+refuse verification rather than publishing a pass.
+
+Offline original/native replay reproduces all nine retained reconciliation
+reports, including the final 5,953-ACK teardown report, while retaining failed
+statuses and original bytes. Journal prefixes and Go replica summaries are
+original observations. Source SQL receipt/insert rows and replica barrier query
+replies were not retained, so those transport envelopes are explicitly projected.
+The complete existing qualification publisher also reproduced its original
+output with all six failed attempts and three resource windows, without writing
+the tracked report. No new Docker lifecycle, recovery fault or throughput trial
+ran for this cutover.
 
 ## Measured results — 2026-11-28
 

@@ -75,3 +75,17 @@ check-report-evidence: build-report-evidence
 	CDC_CHECK_REPORT_EVIDENCE=1 $(PYTHON) -m unittest discover -s tests -p test_report_evidence.py
 check-resource-evidence: build-resource-evidence
 	CDC_CHECK_RESOURCE_EVIDENCE=1 $(PYTHON) -m unittest discover -s tests -p test_resource_report_evidence.py
+
+# Source-pin the host oracle before observers or correctness-sensitive actions.
+test test-production production-cases connector-lifecycle connector-case backfill-recovery backfill-case worker-recovery worker-case verify verify-retained down remove: build-report-evidence
+.PHONY: check-correctness-evidence
+check-correctness-evidence: build-report-evidence
+	CDC_CHECK_CORRECTNESS_EVIDENCE=1 $(PYTHON) -m unittest discover -s tests -p test_correctness_evidence.py
+
+.PHONY: guard-correctness-entrypoints
+guard-report-evidence: guard-correctness-entrypoints
+guard-correctness-entrypoints:
+	@test -d scripts && test ! -L scripts || { echo 'Refuse linked correctness scripts ancestry' >&2; exit 1; }
+	@for script in control.py correctness.py correctness_evidence.py curate.py lab.py; do \
+	  test -f "scripts/$$script" && test ! -L "scripts/$$script" || { echo 'Expected regular correctness entrypoints' >&2; exit 1; }; \
+	done
