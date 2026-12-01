@@ -386,21 +386,11 @@ json interrupted(Evidence &files, const fs::path &state, const fs::path &root) {
     else
       require(acknowledged == source_acknowledged,
               "source/enriched acknowledged counts differ");
-    require(result.at("strict_verification") == true &&
-                result.at("diagnostic_only") == false &&
-                integer(result.at("diagnostic_order_errors")) == 0 &&
-                result.at("topic") ==
-                    metadata.at(std::string_view(side) == "source"
-                                    ? "input"
-                                    : "output") &&
-                integer(result.at("acknowledged_loss")) == 0 &&
-                integer(result.at("corruption")) == 0 &&
-                integer(result.at("observed_acknowledged")) ==
-                    integer(result.at("acknowledged")) &&
-                result.at("run_id") == root.filename().string() &&
-                result.at("mirrored_offset_policy") ==
-                    json(std::string_view(side) == "enriched"),
-            "invalid post-interruption verification");
+    verify_receipt(
+        result, root.filename().string(),
+        metadata.at(std::string_view(side) == "source" ? "input" : "output")
+            .get<std::string>(),
+        std::string_view(side) == "enriched");
   }
   return true;
 }

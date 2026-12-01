@@ -35,7 +35,8 @@ bool jbod_healthy(const nlohmann::json &snapshot, const nlohmann::json &topics,
                   const std::string &cluster);
 nlohmann::json reconcile(const std::filesystem::path &root,
                          const nlohmann::json &plan,
-                         const nlohmann::json &phases, bool replication);
+                         const nlohmann::json &phases, bool replication,
+                         bool wire_bytes = false);
 nlohmann::json summarize_docker(const std::filesystem::path &path);
 nlohmann::json summarize_cri(const std::filesystem::path &path);
 } // namespace orders

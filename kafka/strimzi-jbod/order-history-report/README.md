@@ -38,6 +38,15 @@ and visible unacknowledged bodies remain distinct from ACKs. Repeated phase name
 first success following each fault marker, and failed latency samples retain
 the existing report meanings.
 
+The explicit `connect` mode uses the same replication reconciliation and also
+sums `wire_bytes` from each reader `message` whose Boolean `duplicate` flag is
+false. Accounting occurs in that same streamed decode, preserving the witness
+flag semantics even when repeated logical deliveries disagree with that flag.
+Other modes do not read these fields or add an output field. Counters must be
+nonnegative JSON integers and their sum must fit unsigned 64 bits; unsupported
+values refuse the whole report rather than round or wrap. Corrupt histories
+cannot publish a partial byte total.
+
 The Python event iterator and histogram remain available to controller code.
 Independent Kafka readback still qualifies the surviving messages. Earlier raw
 journals and report artifacts remain at their original paths.

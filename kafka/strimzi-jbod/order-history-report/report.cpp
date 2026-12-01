@@ -105,6 +105,7 @@ void events(const std::filesystem::path &path,
             "incomplete or corrupt gzip journal");
     for (std::size_t i = 0; i < output.size() - stream.avail_out; ++i) {
       if (output[i] == '\n') {
+        require(line.find('\0') == line.npos, "NUL in journal record");
         consume(json::parse(line));
         line.clear();
       } else {
@@ -118,8 +119,10 @@ void events(const std::filesystem::path &path,
     }
   }
   require(member && complete, "incomplete or corrupt gzip journal");
-  if (!line.empty())
+  if (!line.empty()) {
+    require(line.find('\0') == line.npos, "NUL in journal record");
     consume(json::parse(line));
+  }
 }
 std::array<unsigned char, 32> digest(const json &value) {
   const auto text = value.get<std::string>();
@@ -505,7 +508,7 @@ json summarize_docker(const std::filesystem::path &path) {
 }
 
 json reconcile(const std::filesystem::path &root, const json &plan,
-               const json &phases, bool replication) {
+               const json &phases, bool replication, bool wire_bytes) {
   const auto minimum = integer(plan.at("minimum_messages"));
   // The producers' documented maximum is two million minimum messages.
   require(minimum > 0 && minimum <= 2000000, "unsupported minimum_messages");
@@ -602,7 +605,8 @@ json reconcile(const std::filesystem::path &root, const json &plan,
   });
   for (std::size_t i = 0; i < intended; ++i)
     require(entries[i].state != 0, "gap in intended IDs");
-  std::uint64_t duplicates = 0, nonack = 0, observed = 0, missing = 0;
+  std::uint64_t duplicates = 0, nonack = 0, observed = 0, missing = 0,
+                serialized_bytes = 0;
   std::map<std::int64_t, Position> last;
   events(root / "reader.jsonl.gz", [&](const json &e) {
     const auto stage = e.at("stage").get<std::string>();
@@ -612,6 +616,17 @@ json reconcile(const std::filesystem::path &root, const json &plan,
           stage == "watermark_error")
         measure("read_" + stage, e, number(e.at("seconds")));
       return;
+    }
+    if (wire_bytes) {
+      // Preserve the witness flag policy, rather than deduplicating by ID:
+      // the former Connect pass counted every message flagged nonduplicate.
+      require(e.at("duplicate").is_boolean(), "invalid wire duplicate flag");
+      if (!e.at("duplicate").get<bool>()) {
+        const auto bytes = docker_counter(e.at("wire_bytes"));
+        require(bytes <= UINT64_MAX - serialized_bytes,
+                "wire byte accounting overflow");
+        serialized_bytes += bytes;
+      }
     }
     auto &item = entry(e);
     require(item.state != 0 && item.state != 4 &&
@@ -678,7 +693,7 @@ json reconcile(const std::filesystem::path &root, const json &plan,
   for (const auto &[key, h] : partitions)
     by_partition[std::to_string(key.first) + ":" + key.second] =
         h.summary(h.last - h.first);
-  return {
+  json result = {
       {"intended", intended},
       {"acknowledged", acknowledged},
       {"acknowledged_without_native_offset", unknown},
@@ -706,5 +721,8 @@ json reconcile(const std::filesystem::path &root, const json &plan,
          "producer wall-clock serialization to live reader observation"},
         {"read_watermark",
          "native ListOffsets RPC on partition 0; not a message body read"}}}};
+  if (wire_bytes)
+    result["wire_bytes"] = serialized_bytes;
+  return result;
 }
 } // namespace orders

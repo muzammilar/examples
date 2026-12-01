@@ -238,7 +238,13 @@ class Experiment:
         return snapshot
 
     def verify(self, case, side):
+        _, retained_sha = retained_history.require_reporter()
+        if getattr(self, "retained_sha", retained_sha) != retained_sha:
+            raise RuntimeError("Retained-history reporter changed during the experiment")
         actor = lab.STATE / "cases" / case / side
+        metadata = json.loads((actor.parent / "experiment.json").read_text())
+        plan = json.loads((actor / "case.json").read_text())
+        owner = lab.owner()["owner"]
         output = actor / "verifications" / uuid.uuid4().hex
         identity = lab.launch("witness-verifier", actor, output=output)
         try:
@@ -256,14 +262,10 @@ class Experiment:
                 lab.save(output / "cleanup-failed.json", {"error": str(cleanup)})
             raise
         result = json.loads((output / "verification.json").read_text())
-        if (
-            not result["strict_verification"]
-            or result["acknowledged_loss"]
-            or result["corruption"]
-            or result["observed_acknowledged"] != result["acknowledged"]
-            or result["mirrored_offset_policy"] != (side == "enriched")
-        ):
-            raise RuntimeError("strict full-body/ACK reconciliation failed")
+        retained_history.finalization(
+            "verification", result=result, side=side, case=case, plan=plan,
+            metadata=metadata, owner=owner, expected_sha=retained_sha
+        )
         return {"path": str(output.relative_to(lab.STATE)), "result": result}
 
     def crash(self, role):
@@ -630,16 +632,12 @@ class Experiment:
             }
         reports = {}
         for side in ["source", "enriched"]:
-            reports[side] = order_report.reconcile(
+            reports[side] = order_history.run_report(
                 self.root / side,
                 json.loads((self.root / side / "case.json").read_text()),
                 self.phases,
+                mode="connect",
                 expected_sha=self.reporter_sha,
-            )
-            reports[side]["wire_bytes"] = sum(
-                e["wire_bytes"]
-                for e in order_report.events(self.root / side / "reader.jsonl.gz")
-                if e["stage"] == "message" and not e["duplicate"]
             )
         sql_report = probes.reconcile(
             self.root, self.phases, expected_sha=self.retained_sha
@@ -655,12 +653,13 @@ class Experiment:
             target_role = json.loads((self.root / "fault-before.json").read_text())[
                 "Config"
             ]["Labels"]["com.docker.compose.service"]
-        for role, old in initial["identities"].items():
-            if role != target_role and (
-                final_native["identities"][role]["id"],
-                final_native["identities"][role]["start"],
-            ) != (old["id"], old["start"]):
-                raise RuntimeError("unrelated survivor restarted: " + role)
+        retained_history.finalization(
+            "survivors",
+            initial=initial["identities"],
+            final=final_native["identities"],
+            target=target_role,
+            expected_sha=self.retained_sha,
+        )
         self.recorder.stop()
         resource_report = metrics.summarize(
             self.root / "resources.jsonl.gz", expected_sha=self.reporter_sha

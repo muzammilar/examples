@@ -113,11 +113,11 @@ int main(int argc, char **argv) {
       return 0;
     }
     const auto mode = request.at("mode").get<std::string>();
-    if (mode != "same-log" && mode != "replication")
+    if (mode != "same-log" && mode != "replication" && mode != "connect")
       throw std::runtime_error("unknown reconciliation mode");
     const auto result = orders::reconcile(
         request.at("root").get<std::string>(), request.at("plan"),
-        request.at("phases"), mode == "replication");
+        request.at("phases"), mode != "same-log", mode == "connect");
     if (!(std::cout << result.dump(2) << '\n' << std::flush))
       throw std::runtime_error("report write failed");
     return 0;

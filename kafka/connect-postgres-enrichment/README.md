@@ -401,8 +401,8 @@ return. Limits are 4 MiB of captured facts, 32 MiB per evidence file, 1 MiB per
 journal record, 2 million SQL records and 10,000 retained cases; larger histories
 require separate qualification rather than silent truncation.
 
-The four explicit native production/build inputs carry one compiled source SHA in
-both translation units. The adapter checks source and binary identity across each
+The nine explicit native production/build inputs carry one compiled source SHA
+across every translation unit. The adapter checks source and binary identity across each
 validation, and normal experiments pin the helper binary through final SQL
 reconciliation. New experiment inventories record the actual `scripts/*.py`
 paths plus native source/binary identities. Existing archived metadata, including
@@ -497,3 +497,32 @@ files nor changes storage or prior evidence. Use quiescent copies, as before.
 Record counts come from CRC-checked batch headers; this is not a complete Kafka
 record/protobuf decoder, ACK oracle, transaction classifier or a new benchmark.
 The historical aborted/extra physical records retain their original disposition.
+
+## Native completion evidence
+
+Connect's live reconciliation requests the shared reporter's `connect` mode.
+It computes source/enriched serialized byte totals in the existing reader decode;
+there is no second Python gzip pass. The original policy counts messages flagged
+nonduplicate by the witness, rather than deriving a new deduplication rule.
+Strimzi and MirrorMaker retain their existing output shapes. Invalid typed byte
+counters or unsigned 64-bit overflow fail before a report is returned.
+
+The local `retained-history` tool binds each strict verifier receipt to its case
+run ID and topic, the source/enriched offset policy, and the experiment owner and
+case plan. Diagnostic-only or diagnostic-order-error receipts cannot pass. Live
+verification and interrupted-history reconciliation share that strict predicate.
+It also checks all ten initial/final role identities, exempting only the captured fault target
+from the survivor comparison. Native completion checks use the existing pinned
+source/binary adapter. Python still launches and stops verifiers, selects the
+fault, records phases and publishes results. A rejected verification file remains
+on disk; a successful receipt cannot promote an earlier failed experiment.
+`make check-controls` includes the offline completion controls. These changes do
+not exercise a new live Kafka/Connect run or change Java integration.
+
+Offline migration replay matched the complete former reports for two retained
+cohorts (1,001,024 and 2,001,024 ACKs), including serialized source/enriched totals
+of 71,851,532/113,670,118 and 144,740,532/228,336,918 bytes. All 118 saved strict
+verification decisions and ten final survivor decisions matched. Older archived
+cases with no remaining order journals qualify only their saved receipts here;
+their removed journal bytes are not reconstructed or claimed as replayed. The
+interrupted broker and stale-CDC failures remain at their original paths.

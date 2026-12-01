@@ -75,7 +75,7 @@ build-retained-history: guard-retained-history
 	@$(CMAKE) -S retained-history -B "$(RETAINED_BUILD)" >&2
 	@$(CMAKE) --build "$(RETAINED_BUILD)" --parallel 1 >&2
 check-retained-history: build-retained-history
-	python3 -m unittest -v test_retained_history test_custody
+	python3 -m unittest -v test_retained_history test_custody test_finalization
 check-controls: check-retained-history
 docker-up down docker-down verify-history: build-retained-history
 

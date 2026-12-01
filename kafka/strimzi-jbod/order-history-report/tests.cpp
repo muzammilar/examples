@@ -56,12 +56,20 @@ struct Fixture {
     }
     expect(gzclose(file) == Z_OK);
   }
+  void raw(const std::string &name, const std::string &contents) {
+    auto file = gzopen((root / (name + ".jsonl.gz")).c_str(), "wb");
+    if (!file)
+      throw std::runtime_error("gzip open failed");
+    expect(gzwrite(file, contents.data(), contents.size()) ==
+           static_cast<int>(contents.size()));
+    expect(gzclose(file) == Z_OK);
+  }
   void normal() {
     write("producer", json::array({intent, ack}));
     write("reader", json::array({message}));
   }
-  json run(bool replication = false) {
-    return orders::reconcile(root, plan, phases, replication);
+  json run(bool replication = false, bool wire_bytes = false) {
+    return orders::reconcile(root, plan, phases, replication, wire_bytes);
   }
   void reject(bool replication = false) {
     try {
@@ -74,6 +82,76 @@ struct Fixture {
 };
 int main() {
   try {
+    for (const std::string journal : {"producer", "reader"}) {
+      Fixture framing;
+      framing.message["duplicate"] = false;
+      framing.message["wire_bytes"] = 123;
+      framing.normal();
+      const auto expected = framing.run(true, true);
+      const auto final =
+          journal == "producer" ? framing.ack.dump() : framing.message.dump();
+      const auto prefix =
+          journal == "producer" ? framing.intent.dump() + "\n" : "";
+      framing.raw(journal, prefix + final);
+      expect(framing.run(true, true) ==
+             expected); // A valid final JSON record need not end in LF.
+      for (const std::string ending : {"", "\n"}) {
+        framing.raw(journal,
+                    prefix + final + std::string("\0hidden", 7) + ending);
+        for (const auto mode : {std::pair{false, false}, std::pair{true, false},
+                                std::pair{true, true}}) {
+          bool rejected = false;
+          try {
+            framing.run(mode.first, mode.second);
+          } catch (const std::exception &) {
+            rejected = true;
+          }
+          expect(rejected);
+        }
+      }
+    }
+    {
+      Fixture wire;
+      wire.message["duplicate"] = false;
+      wire.message["wire_bytes"] = 123;
+      wire.normal();
+      expect(!wire.run().contains("wire_bytes"));
+      expect(!wire.run(true).contains("wire_bytes"));
+      expect(wire.run(true, true)["wire_bytes"] == 123);
+      auto duplicate = wire.message;
+      duplicate["duplicate"] = true;
+      duplicate.erase("wire_bytes");
+      wire.write("reader", json::array({wire.message, duplicate}));
+      expect(wire.run(true, true)["wire_bytes"] == 123);
+      // The witness flag, not the reducer's logical deduplication, controls
+      // bytes.
+      wire.write("reader", json::array({wire.message, wire.message}));
+      expect(wire.run(true, true)["wire_bytes"] == 246);
+      wire.message["duplicate"] = true;
+      wire.normal();
+      expect(wire.run(true, true)["wire_bytes"] == 0);
+      for (const auto &bad : json::array({-1, true, "123", 1.5})) {
+        wire.message["duplicate"] = false;
+        wire.message["wire_bytes"] = bad;
+        wire.normal();
+        bool refused = false;
+        try {
+          wire.run(true, true);
+        } catch (const std::exception &) {
+          refused = true;
+        }
+        expect(refused);
+      }
+      wire.message["wire_bytes"] = UINT64_MAX;
+      wire.write("reader", json::array({wire.message, wire.message}));
+      bool refused = false;
+      try {
+        wire.run(true, true);
+      } catch (const std::exception &) {
+        refused = true;
+      }
+      expect(refused);
+    }
     Fixture f;
     f.normal();
     auto result = f.run();

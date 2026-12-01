@@ -9,6 +9,10 @@ std::string_view health_source_sha256();
 std::string_view compression_source_sha256();
 std::string_view shutdown_source_sha256();
 std::string_view custody_source_sha256();
+std::string_view finalization_source_sha256();
+nlohmann::json finalization(const nlohmann::json &request);
+void verify_receipt(const nlohmann::json &result, std::string_view run_id,
+                    std::string_view topic, bool mirrored);
 nlohmann::json custody(const nlohmann::json &request);
 nlohmann::json shutdown(const nlohmann::json &previous,
                         const nlohmann::json &stopped, std::istream &log,

@@ -18,6 +18,7 @@ INPUTS = (
     "compression.cpp",
     "shutdown.cpp",
     "custody.cpp",
+    "finalization.cpp",
 )
 
 
@@ -72,6 +73,12 @@ def check(mode, root, *, expected_sha=None, **facts):
 
 def health(mode, *, expected_sha=None, **facts):
     return _invoke(["--health"], dict(mode=mode, **facts), expected_sha, timeout=30)
+
+
+def finalization(mode, *, expected_sha=None, **facts):
+    return _invoke(
+        ["--finalization"], dict(mode=mode, **facts), expected_sha, timeout=30
+    )
 
 
 def compression(paths):
