@@ -9,7 +9,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 # Bind the compiled checker to exact production inputs, independent of mtimes.
-set(DUCKLAB_SOURCE_FILES CMakeLists.txt availability.cpp history.cpp history.hpp journal.cpp journal.hpp main.cpp resource_summary.cpp retirement.cpp runtime_admission.cpp suite_completion.cpp)
+set(DUCKLAB_SOURCE_FILES CMakeLists.txt availability.cpp history.cpp history.hpp journal.cpp journal.hpp main.cpp resource_summary.cpp retirement.cpp runtime_admission.cpp suite_completion.cpp prelaunch.cpp prelaunch.hpp prelaunch-case.json prelaunch-case.hpp.in)
 set(DUCKLAB_SOURCE_INPUT "")
 foreach(name IN LISTS DUCKLAB_SOURCE_FILES)
   file(SHA256 "${CMAKE_CURRENT_SOURCE_DIR}/${name}" digest)
@@ -25,6 +25,8 @@ foreach(name IN LISTS DUCKLAB_SOURCE_FILES)
     configure_file("${CMAKE_CURRENT_SOURCE_DIR}/${name}" "${compiled_sources}/${name}" COPYONLY)
   endif()
 endforeach()
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/prelaunch-case.json" PRELAUNCH_CASE_JSON)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/prelaunch-case.hpp.in" "${compiled_sources}/prelaunch-pins.hpp" @ONLY)
 add_library(history
   "${compiled_sources}/availability.cpp"
   "${compiled_sources}/history.cpp"
@@ -32,7 +34,8 @@ add_library(history
   "${compiled_sources}/resource_summary.cpp"
   "${compiled_sources}/retirement.cpp"
   "${compiled_sources}/runtime_admission.cpp"
-  "${compiled_sources}/suite_completion.cpp")
+  "${compiled_sources}/suite_completion.cpp"
+  "${compiled_sources}/prelaunch.cpp")
 target_include_directories(history PUBLIC ${compiled_sources})
 target_link_libraries(history PUBLIC nlohmann_json::nlohmann_json PRIVATE Boost::headers)
 if(NOT APPLE)
@@ -55,5 +58,9 @@ if(BUILD_TESTING)
   target_link_libraries(resource-test PRIVATE history)
   target_compile_options(resource-test PRIVATE -Wall -Wextra -Wpedantic -Werror)
   add_test(NAME resource-fold COMMAND resource-test)
-  set_tests_properties(history-oracle resource-fold PROPERTIES TIMEOUT 15)
+  add_executable(prelaunch-test prelaunch_test.cpp)
+  target_link_libraries(prelaunch-test PRIVATE history)
+  target_compile_options(prelaunch-test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+  add_test(NAME prelaunch-authority COMMAND prelaunch-test)
+  set_tests_properties(history-oracle resource-fold prelaunch-authority PROPERTIES TIMEOUT 15)
 endif()

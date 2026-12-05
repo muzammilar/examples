@@ -61,10 +61,53 @@ AUDIT_SOURCES = (
     "retirement.cpp",
     "runtime_admission.cpp",
     "suite_completion.cpp",
+    "prelaunch.cpp",
+    "prelaunch.hpp",
+    "prelaunch-case.json",
+    "prelaunch-case.hpp.in",
 )
 
 
+def host_archive_session_check():
+    """A crashed or uncertain native session blocks later lifecycle commands."""
+    marker = ROOT / "results/host-archive-session.json"
+    try:
+        marker.lstat()
+    except FileNotFoundError:
+        return
+    info = marker.lstat()
+    if (
+        any(path.is_symlink() for path in (marker, *marker.parents))
+        or not stat.S_ISREG(info.st_mode)
+        or stat.S_IMODE(info.st_mode) != 0o600
+        or info.st_uid != os.getuid()
+        or info.st_nlink != 1
+    ):
+        raise RuntimeError(
+            "unowned host archive session fence; manual diagnosis required"
+        )
+    receipt = json.loads(marker.read_text())
+    # Only the currently supervised preflight child can use its parent's session.
+    if (
+        len(sys.argv) > 1
+        and sys.argv[1] == "archive-session-preflight"
+        and isinstance(receipt, dict)
+        and type(receipt.get("controller_pid")) is int
+        and receipt["controller_pid"] == os.getppid()
+        and receipt["nonce"] == os.environ.get("DUCKLAB_HOST_ARCHIVE_SESSION_NONCE")
+        and receipt["nonce"].startswith(PROJECT + "-archive-")
+        and len(receipt["nonce"]) == len(PROJECT + "-archive-") + 32
+    ):
+        return
+    raise RuntimeError(
+        "host archive session active or unresolved; manual diagnosis required: "
+        + str(marker)
+    )
+
+
 def run(command, timeout=60, *, env=None):
+    if Path(command[0]).name == "docker":
+        host_archive_session_check()
     return subprocess.run(
         command,
         cwd=ROOT,
@@ -93,6 +136,7 @@ def inspect(name):
 
 def key_path_check():
     """Keys stay beneath real example-owned directories; missing state is valid."""
+    host_archive_session_check()
     directories = [*reversed((ROOT, *ROOT.parents)), ROOT / "state", ROOT / "state/ssh"]
     for path in directories:
         try:
@@ -292,7 +336,7 @@ def source_hashes(*, include_guest_archive=False):
         ROOT / "scripts/production.py",
         *ROOT.glob("recovery-audit/*.cpp"),
         *ROOT.glob("recovery-audit/*.hpp"),
-        ROOT / "recovery-audit/CMakeLists.txt",
+        *(ROOT / "recovery-audit" / name for name in AUDIT_SOURCES),
         ROOT / "Makefile",
         ROOT / "docker-compose.yml",
         ROOT / "deploy/compose.python.yml",
@@ -308,6 +352,7 @@ def source_hashes(*, include_guest_archive=False):
         ),
         ROOT / ".dockerignore",
         ROOT / "config/live-contract.json",
+        *(ROOT / "host-archive" / name for name in HOST_ARCHIVE_SOURCES),
     ]
     if include_guest_archive:
         paths.extend(
@@ -691,6 +736,35 @@ def verify_live_case(path):
     return reduce_audit("verify-live-case", paths=(ROOT, path.absolute()), timeout=900)
 
 
+def prelaunch_command(action, reference):
+    """Rust collects live authority; this adapter only binds its executable."""
+    identity = host_archive_identity()
+    requested = Path(reference).absolute()
+    if not requested.is_relative_to(ROOT) or ".." in requested.parts:
+        raise RuntimeError("owned prelaunch evidence required")
+    value = json.loads(
+        run(
+            [
+                str(ROOT / ".build/host-archive/release/ducklab-host-archive"),
+                "--" + action,
+                str(ROOT),
+                str(requested.relative_to(ROOT)),
+            ],
+            timeout=1800,
+            env=dict(os.environ, PYTHON=sys.executable),
+        )
+    )
+    if host_archive_identity() != identity:
+        raise RuntimeError("Rust prelaunch controller changed")
+    if not isinstance(value, dict) or value.get("passed") is not False:
+        raise RuntimeError("prelaunch disposition must remain a failed outcome")
+    return value
+
+
+def validate_prelaunch(path):
+    return prelaunch_command("validate-prelaunch", path)
+
+
 def retire_failed_suite(suite):
     suite = suite.absolute()
     evidence = reduce_audit("prepare-retirement", paths=(ROOT, suite))
@@ -764,12 +838,13 @@ def teardown_guard():
         "active_base": os.environ.get("RESULTS_DIR", "results/manual"),
     }
     plan = reduce_audit("fixture-selection", request, paths=(ROOT,))
-    for obligation in plan["obligations"]:
+    for obligation in sorted(plan["obligations"], key=lambda row: row["kind"] == "prelaunch"):
         path = Path(obligation["path"])
         {
             "archive": replay_archive,
             "retirement": validate_retirement,
             "live": verify_live_case,
+            "prelaunch": validate_prelaunch,
         }[obligation["kind"]](path)
     if reduce_audit("fixture-selection", request, paths=(ROOT,)) != plan:
         raise RuntimeError("teardown evidence selection changed during verification")
@@ -907,138 +982,135 @@ def archive_image_id():
     return image
 
 
-def archive_launch_identity(name, service, image):
-    ids = run(
-        ["docker", "ps", "-aq", "--no-trunc", "--filter", "name=^/" + name + "$"]
-    ).split()
-    # Lookup cardinality is checked before any ID is passed to Docker inspect.
-    if len(ids) != 1:
-        return runtime_admission(
-            "launch", ids=ids, name=name, service=service, image=image
+HOST_ARCHIVE_SOURCES = (
+    "Cargo.toml", "Cargo.lock", "build.rs", "src/main.rs", "src/process.rs", "src/workflow.rs", "src/prelaunch.rs", "src/prelaunch-case.json",
+)
+
+
+def host_archive_identity():
+    binary = ROOT / ".build/host-archive/release/ducklab-host-archive"
+    material = ""
+    for name in HOST_ARCHIVE_SOURCES:
+        path = ROOT / "host-archive" / name
+        if not path.is_file() or any(p.is_symlink() for p in (path, *path.parents)):
+            raise RuntimeError("expected unlinked Rust host archive source")
+        material += f"{name}:{hashlib.sha256(path.read_bytes()).hexdigest()}\n"
+    source = hashlib.sha256(material.encode()).hexdigest()
+    if not binary.is_file() or any(p.is_symlink() for p in (binary, *binary.parents)):
+        raise RuntimeError("Rust host archive missing; run make host-archive-build")
+    with binary.open("rb") as stream:
+        before = hashlib.file_digest(stream, "sha256").hexdigest()
+    compiled = run([str(binary), "--source-sha256"], timeout=15, env={})
+    with binary.open("rb") as stream:
+        after = hashlib.file_digest(stream, "sha256").hexdigest()
+    if compiled != source or before != after:
+        raise RuntimeError(
+            "Rust host archive changed or is stale; run make host-archive-build"
         )
-    return runtime_admission(
-        "launch",
-        ids=ids,
-        name=name,
-        service=service,
-        image=image,
-        container=inspect(ids[0]),
-    )
+    return source, after
 
 
 def verify_archives():
     key_path_check()
-    archive_mode = archive_runtime_mode()
-    service = "controller"
-    selected_image = None
-    if archive_mode == "cpp":
-        service = "archive-controller"
-        selected_image = archive_image_id()
-        if not selected_image:
-            raise RuntimeError(
-                "build the archive controller with make verify-archives ARCHIVE_RUNTIME=cpp"
-            )
-    history_image_preflight(service, selected_image)
-    base = (ROOT / os.environ.get("RESULTS_DIR", "results/manual")).resolve()
-    if not base.is_relative_to(ROOT / "results"):
-        raise RuntimeError("owned results directory required")
+    mode = archive_runtime_mode()  # Guest implementation remains python|cpp.
+    host = host_archive_identity()
+    audit = audit_identity(native_audit_binary())
+    base = ROOT / os.environ.get("RESULTS_DIR", "results/manual")
+    if (
+        not base.is_relative_to(ROOT / "results")
+        or ".." in base.parts
+        or any(p.is_symlink() for p in (base, *base.parents))
+    ):
+        raise RuntimeError("owned unlinked results directory required")
+    base.mkdir(parents=True, exist_ok=True)
     root = base / ("archive-controller-" + uuid.uuid4().hex)
-    root.mkdir(parents=True)
-    history.save(root / "started.json", {"utc_ns": time.time_ns()})
-    primary = run(COMPOSE + ["ps", "--all", "-q", "primary"])
-    before = inspect(primary)
-    history.save(root / "primary-before.json", state(before))
-    if not before["State"]["Running"]:
-        if before["State"]["Pid"]:
-            raise RuntimeError("old QEMU process not fenced")
-        run(["docker", "start", primary])
-    wait_healthy(primary)
-    # The native helper requires the old primary's service PID0 and inactive
-    # state before opening only independently named recovery clones.
-    name = PROJECT + "-archive-" + uuid.uuid4().hex
-    container = None
-    failure = None
-    history.save(
-        root / "launch.json", {"name": name, "service": service, "image": selected_image}
+    root.mkdir()
+    request = {
+        "archive_runtime": mode,
+        "boot_profile": "legacy" if len(COMPOSE_FILES) == 2 else "native",
+        "launch_name": PROJECT + "-archive-" + uuid.uuid4().hex,
+        "python": sys.executable,
+        "host_binary_sha256": host[1],
+        "adapter_sha256": hashlib.sha256(
+            (ROOT / "scripts/production.py").read_bytes()
+        ).hexdigest(),
+        "audit_binary_sha256": audit[1],
+        "audit_source_sha256": audit[0],
+        "audit_sources": [
+            (
+                name,
+                hashlib.sha256(
+                    (ROOT / "recovery-audit" / name).read_bytes()
+                ).hexdigest(),
+            )
+            for name in AUDIT_SOURCES
+        ],
+    }
+    # Rust owns its CLI groups and cleanup. Keep it in a separate session so
+    # an outer Make group stop cannot SIGKILL it midway through owned cleanup.
+    process = subprocess.Popen(
+        [
+            str(ROOT / ".build/host-archive/release/ducklab-host-archive"),
+            "--run",
+            str(ROOT),
+            str(root),
+        ],
+        cwd=ROOT,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
     )
     try:
-        command = COMPOSE + [
-            "run",
-            "-d",
-            "--pull",
-            "never",
-            "--name",
-            name,
-            "--entrypoint",
-            "/opt/venv/bin/python",
-            service,
-            "/opt/lab/app/archive_verify.py",
-        ]
-        env = None
-        if selected_image is not None:
-            env = dict(os.environ, DUCKLAB_ARCHIVE_IMAGE_REF=selected_image)
-        launched = run(command, env=env)
-        controller = archive_launch_identity(name, service, selected_image)
-        if controller is None or controller["Id"] != launched:
-            raise RuntimeError("archive controller identity differs from Compose output")
-        container = controller["Id"]
-        history.save(root / "controller-started.json", state(controller))
-        deadline = time.monotonic() + 1800
-        while time.monotonic() < deadline:
-            current = inspect(container)
-            if not current["State"]["Running"]:
-                break
-            time.sleep(0.5)
-        else:
-            raise RuntimeError("archive controller deadline exceeded")
-        history.save(root / "controller-stopped.json", state(current))
-        if current["State"]["ExitCode"]:
-            raise RuntimeError("archive verification failed; native storage retained")
-    except BaseException:
-        failure = traceback.format_exc()
-        history.save(root / "failure.json", {"passed": False, "error": failure})
-        if container is None:
+        output, diagnostic = process.communicate(
+            json.dumps(request, allow_nan=False), timeout=5400
+        )
+    except BaseException as original:
+        try:
+            process.send_signal(signal.SIGTERM)
+        except BaseException as signal_error:
+            original.add_note(
+                "Could not request Rust archive cleanup: " + repr(signal_error)
+            )
+        try:
+            process.communicate(timeout=600)
+        except BaseException as cleanup:
+            original.add_note("Rust archive cleanup unresolved: " + repr(cleanup))
             try:
-                controller = archive_launch_identity(name, service, selected_image)
-                if controller is not None:
-                    container = controller["Id"]
+                if any(path.is_symlink() for path in (root, *root.parents)):
+                    raise RuntimeError("linked archive case during interruption")
                 history.save(
-                    root / "launch-reconciled.json",
-                    {"controller": state(controller) if controller else None},
+                    root / "host-interruption-unresolved.json",
+                    {
+                        "passed": False,
+                        "error": repr(original),
+                        "cleanup_error": repr(cleanup),
+                    },
                 )
-            except Exception:
-                history.save(
-                    root / "launch-unresolved.json", {"error": traceback.format_exc()}
+            except BaseException as save_error:
+                original.add_note(
+                    "Could not retain unresolved host cleanup: " + repr(save_error)
                 )
         raise
-    finally:
-        if container:
-            try:
-                if inspect(container)["State"]["Running"]:
-                    run(["docker", "stop", "-t", "30", container], timeout=45)
-                stopped = inspect(container)
-                history.save(root / "controller-final.json", state(stopped))
-                if stopped["State"]["Running"]:
-                    raise RuntimeError("archive controller failed to stop")
-                with (root / "controller.log").open("x") as stream:
-                    subprocess.run(
-                        ["docker", "logs", container],
-                        check=True,
-                        stdout=stream,
-                        stderr=subprocess.STDOUT,
-                        timeout=30,
-                    )
-                    stream.flush()
-                    os.fsync(stream.fileno())
-            except BaseException:
-                history.save(
-                    root / "cleanup-failure.json",
-                    {"error": traceback.format_exc(), "original_error": failure},
-                )
-                if failure is None:
-                    raise
-    run(["docker", "rm", container])
-    history.save(root / "result.json", {"passed": True})
+    if process.returncode:
+        raise RuntimeError(
+            diagnostic.strip() or "Rust archive controller failed; evidence retained"
+        )
+    if (
+        host_archive_identity() != host
+        or audit_identity(native_audit_binary()) != audit
+    ):
+        raise RuntimeError("archive host or C++ authority changed during verification")
+    disposition = json.loads((root / "result.json").read_text())
+    if (
+        output.strip() != str(root)
+        or diagnostic.strip()
+        or not isinstance(disposition, dict)
+        or set(disposition) != {"passed"}
+        or disposition["passed"] is not True
+    ):
+        raise RuntimeError("Rust archive controller did not publish exact host success")
     print(str(root.relative_to(ROOT)), flush=True)
 
 
@@ -1212,9 +1284,13 @@ if __name__ == "__main__":
             "down-preflight",
             "register-fixture",
             "retire-failed-suite",
+            "prepare-prelaunch",
+            "finalize-prelaunch",
+            "validate-prelaunch",
             "full-test",
             "verify-archives",
             "archive-image-id",
+            "archive-session-preflight",
             "replay-archive",
             "replay-retirement",
             "teardown-guard",
@@ -1223,6 +1299,8 @@ if __name__ == "__main__":
         ),
     )
     parser.add_argument("case", nargs="?", type=Path)
+    parser.add_argument("--archive-service", choices=("controller", "archive-controller"))
+    parser.add_argument("--archive-image")
     args = parser.parse_args()
     if args.action == "key-path-check":
         key_path_check()
@@ -1234,6 +1312,10 @@ if __name__ == "__main__":
         crash()
     elif args.action == "register-fixture":
         register_fixture()
+    elif args.action in ("prepare-prelaunch", "finalize-prelaunch", "validate-prelaunch"):
+        if args.case is None:
+            parser.error("prelaunch management requires its source/archive/final reference")
+        print(json.dumps(prelaunch_command(args.action, args.case)))
     elif args.action == "retire-failed-suite":
         if args.case is None:
             parser.error("retire-failed-suite requires the failed full-suite directory")
@@ -1242,6 +1324,11 @@ if __name__ == "__main__":
         full_test()
     elif args.action == "verify-archives":
         verify_archives()
+    elif args.action == "archive-session-preflight":
+        if args.archive_service is None:
+            parser.error("archive-session-preflight requires --archive-service")
+        key_path_check()
+        history_image_preflight(args.archive_service, args.archive_image)
     elif args.action == "archive-image-id":
         print(archive_image_id())
     elif args.action == "replay-archive":

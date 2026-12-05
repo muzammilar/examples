@@ -18,6 +18,10 @@ SOURCES = (
     "retirement.cpp",
     "runtime_admission.cpp",
     "suite_completion.cpp",
+    "prelaunch.cpp",
+    "prelaunch.hpp",
+    "prelaunch-case.json",
+    "prelaunch-case.hpp.in",
 )
 LIMIT = 4 * 1024 * 1024
 _PIN = None

@@ -11,6 +11,45 @@ import time
 import duckdb
 import export_csv
 
+
+def catalogue_metadata(connection):
+    """Names-only persisted catalogue for the pinned 1.5.5 events workload."""
+    if duckdb.__version__ != "1.5.5":
+        raise RuntimeError("unsupported verification catalogue metadata version")
+    queries = {
+        "schemas": "SELECT schema_name FROM duckdb_schemas() WHERE database_name=current_database() AND NOT internal ORDER BY schema_name",
+        "tables": "SELECT schema_name,table_name FROM duckdb_tables() WHERE database_name=current_database() AND NOT internal AND NOT temporary ORDER BY schema_name,table_name",
+        "views": "SELECT schema_name,view_name FROM duckdb_views() WHERE database_name=current_database() AND NOT internal AND NOT temporary ORDER BY schema_name,view_name",
+        "sequences": "SELECT schema_name,sequence_name FROM duckdb_sequences() WHERE database_name=current_database() AND NOT temporary ORDER BY schema_name,sequence_name",
+        "functions": "SELECT schema_name,function_name,function_type FROM duckdb_functions() WHERE database_name=current_database() AND NOT internal ORDER BY schema_name,function_name,function_type",
+        "types": "SELECT schema_name,type_name FROM duckdb_types() WHERE database_name=current_database() AND NOT internal ORDER BY schema_name,type_name",
+    }
+    catalogue = {
+        "format": 1,
+        "database": connection.execute("SELECT current_database()").fetchone()[0],
+    }
+    for kind, query in queries.items():
+        rows = connection.execute(query).fetchall()
+        if any(
+            any(not isinstance(value, str) or not value for value in row)
+            for row in rows
+        ) or len(set(rows)) != len(rows):
+            raise RuntimeError("ambiguous or unsupported persisted catalogue metadata")
+        catalogue[kind] = [list(row) for row in rows]
+    catalogue["empty"] = not any(catalogue[kind] for kind in queries)
+    return catalogue
+
+
+def require_known_catalogue(catalogue):
+    if any(
+        catalogue[kind]
+        for kind in ("schemas", "views", "sequences", "functions", "types")
+    ) or any(row[0] != "main" for row in catalogue["tables"]):
+        raise RuntimeError(
+            "unsupported persisted catalogue objects; retain native generation"
+        )
+
+
 parser = argparse.ArgumentParser()
 parser.add_argument("mode", choices=("recover", "export"))
 parser.add_argument("database", type=Path)
@@ -26,12 +65,9 @@ with duckdb.connect(str(args.database), read_only=args.mode == "export") as conn
     connection.execute("SET enable_progress_bar=false")
     connection.execute("SET threads=2")
     connection.execute("SET memory_limit='512MB'")
-    tables = [
-        row[0]
-        for row in connection.execute(
-            "SELECT table_name FROM information_schema.tables WHERE table_schema='main' AND table_type='BASE TABLE' ORDER BY table_name"
-        ).fetchall()
-    ]
+    catalogue = catalogue_metadata(connection)
+    require_known_catalogue(catalogue)
+    tables = [row[1] for row in catalogue["tables"]]
     if args.mode == "recover":
         connection.execute("CHECKPOINT")
     else:
@@ -55,6 +91,7 @@ print(
                 }.items()
             },
             "tables": tables,
+            "catalogue": catalogue,
             "wall_ns": time.monotonic_ns() - started,
             "user_cpu_seconds": value.ru_utime,
             "system_cpu_seconds": value.ru_stime,

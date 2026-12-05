@@ -1,7 +1,10 @@
 #include "history.hpp"
+#include "prelaunch.hpp"
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cerrno>
+#include <unistd.h>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -487,6 +490,22 @@ json reconcile_legacy(const fs::path &csv, const fs::path &root,
                  {"wrong_duplicate_or_partial_rows", 0}});
   return result;
 }
+std::string sha256_descriptor(int descriptor, std::uint64_t expected_bytes) {
+  Digest digest;
+  std::array<char,65536> buffer{};
+  std::uint64_t consumed=0;
+  for (;;) {
+    const auto count=::read(descriptor,buffer.data(),buffer.size());
+    if (count==0) break;
+    if (count<0 && errno==EINTR) continue;
+    if (count<0 || static_cast<std::uint64_t>(count)>expected_bytes-consumed)
+      fail("opened hash input changed or could not be read");
+    digest.update(buffer.data(),static_cast<std::size_t>(count));
+    consumed+=static_cast<std::uint64_t>(count);
+  }
+  if (consumed!=expected_bytes) fail("opened hash input was truncated");
+  return digest.finish();
+}
 json witness_hashes(const fs::path &root) {
   json result = json::object();
   std::vector<fs::path> paths =
@@ -505,6 +524,7 @@ json witness_hashes(const fs::path &root) {
   return result;
 }
 json replay_archive(const fs::path &root) {
+  prelaunch_archive_guard(root);
   const auto data = load(root / "result.json");
   const auto base = root.parent_path();
   if (data.at("passed") != true || fs::exists(root / "failure.json") ||
@@ -524,6 +544,8 @@ json replay_archive(const fs::path &root) {
       if (!config && !generation)
         continue;
       const auto name = path.filename().string();
+      if (config && !generation && prelaunch_archive_case(root, path, data))
+        continue;
       if (!config || !generation ||
           !std::regex_match(name, std::regex("[0-9a-f]{32}")) ||
           load(path / "config.json").at("table") != "live_" + name)

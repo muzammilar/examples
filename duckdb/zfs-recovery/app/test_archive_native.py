@@ -66,7 +66,9 @@ def observation(mode, pins):
 class NativeDispatch(unittest.TestCase):
     def test_plain_lab_ssh_retains_actual_argv_and_legacy_uses_root(self):
         lab = types.SimpleNamespace(
-            SSH=["ssh", "-p", "2222"], ssh=Mock(return_value='{"mode":"recover"}')
+            SSH=["ssh", "-p", "2222"],
+            ssh=Mock(return_value='{"mode":"recover"}'),
+            ssh_args=Mock(return_value=["root-ssh", "primary", "helper"]),
         )
         history = types.SimpleNamespace(save=Mock())
         control = load("archive_verify", lab, history)
@@ -114,9 +116,26 @@ class NativeDispatch(unittest.TestCase):
             self.assertIn("*,ro,*)", command)
             self.assertTrue(command.endswith("exec " + shlex.join(exported)))
             run.reset_mock()
-            control.native_job(Path("/evidence"), "legacy", "recover", argv)
-            run.assert_not_called()
-            lab.ssh.assert_called_once_with("primary", shlex.join(argv), timeout=600)
+            run.return_value = subprocess.CompletedProcess(
+                [], 0, b'{"mode":"recover"}', b""
+            )
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                self.assertEqual(
+                    control.native_job(root, "legacy", "recover", argv),
+                    {"mode": "recover"},
+                )
+                self.assertEqual(
+                    (root / "native-ssh-legacy-recover.stdout").read_bytes(),
+                    b'{"mode":"recover"}',
+                )
+            lab.ssh_args.assert_called_once_with("primary", shlex.join(argv))
+            run.assert_called_once_with(
+                ["root-ssh", "primary", "helper"],
+                capture_output=True,
+                timeout=600,
+            )
+            lab.ssh.assert_not_called()
 
     def test_native_clone_flow_binds_pins_ownership_and_transferred_bytes(self):
         pins = descriptor()

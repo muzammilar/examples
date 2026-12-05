@@ -1,5 +1,6 @@
 override DUCKLAB_ROOT := $(shell pwd -P)
-override export PYTHONPATH := $(DUCKLAB_ROOT)/scripts:$(DUCKLAB_ROOT)/tests
+override PYTHONPATH := $(DUCKLAB_ROOT)/scripts:$(DUCKLAB_ROOT)/tests
+export PYTHONPATH
 SHELL := /bin/sh
 .DEFAULT_GOAL := keys
 override DUCKLAB_COMPOSE_FILES := --file "$(DUCKLAB_ROOT)/docker-compose.yml"
@@ -34,7 +35,10 @@ HISTORY_RUNTIME ?= python
 export HISTORY_RUNTIME
 ARCHIVE_RUNTIME ?= python
 export ARCHIVE_RUNTIME
-override export DUCKLAB_ARCHIVE_IMAGE_REF := duckdb-zfs-archive-controller:dev
+override DUCKLAB_ARCHIVE_IMAGE_REF := duckdb-zfs-archive-controller:dev
+export DUCKLAB_ARCHIVE_IMAGE_REF
+override DUCKLAB_TOOLS_IMAGE_REF := duckdb-zfs-recovery-tools:dev
+export DUCKLAB_TOOLS_IMAGE_REF
 override RUN := $(COMPOSE) run --rm --name duckdb-zfs-recovery-controller controller
 .NOTPARALLEL:
 .PHONY: docker-up up test disk-test crash-test replica-test benchmark status cli down docker-down keys check-controls test-production report-production verify-archives check-native-export check-native-fencing retire-failed-suite
@@ -50,7 +54,7 @@ boot-profile-check: native-build
 	python3 scripts/production.py boot-profile-check
 
 docker-up: boot-profile-check keys
-	$(COMPOSE) build primary
+	$(COMPOSE) build primary controller
 	$(COMPOSE) up -d --wait primary standby
 
 up: boot-profile-check
@@ -60,7 +64,7 @@ up: boot-profile-check
 test: boot-profile-check check-controls check-native-export check-native-fencing
 	python3 scripts/production.py full-test
 
-verify-archives: boot-profile-check
+verify-archives: boot-profile-check host-archive-build
 ifeq ($(ARCHIVE_RUNTIME),cpp)
 	@python3 scripts/production.py archive-image-id >/dev/null
 	$(COMPOSE) --profile tools build archive-controller
@@ -78,10 +82,11 @@ crash-test: native-build boot-profile-check
 
 check-controls: native-build
 	python3 -m unittest discover -s app -p 'test_*.py'
-	python3 -m unittest test_production test_runtime_admission test_suite_completion test_fixture_selection
+	python3 -m unittest test_production test_runtime_admission test_suite_completion test_fixture_selection test_host_archive
 
 check-native-export: key-path-check
 	$(COMPOSE) run --rm --entrypoint /opt/venv/bin/python controller /opt/lab/app/export_control.py
+	docker run --rm --pull=never --network none --read-only --entrypoint /opt/venv/bin/python $(DUCKLAB_TOOLS_IMAGE_REF) /opt/lab/app/catalogue_control.py
 
 check-native-fencing: key-path-check
 	$(COMPOSE) run --rm --entrypoint /opt/venv/bin/python controller /opt/lab/app/fencing_control.py
@@ -126,6 +131,7 @@ docker-down: native-build
 	  $(COMPOSE) --profile tools down --volumes --remove-orphans; \
 	  if [ -n "$$archive_image" ]; then docker image rm "$$archive_image"; fi
 	@if docker image inspect duckdb-zfs-lab:dev >/dev/null 2>&1; then docker image rm duckdb-zfs-lab:dev; fi
+	@if docker image inspect "$(DUCKLAB_TOOLS_IMAGE_REF)" >/dev/null 2>&1; then docker image rm "$(DUCKLAB_TOOLS_IMAGE_REF)"; fi
 	python3 scripts/production.py verify-teardown
 	@python3 scripts/production.py key-path-check && rm -f state/ssh/id_ed25519 state/ssh/id_ed25519.pub
 	@rmdir state/ssh state 2>/dev/null || true
@@ -188,3 +194,27 @@ native-boot-linux-check:
 .PHONY: check-history-native
 check-history-native: native-build
 	HISTORY_RUNTIME=cpp python3 -m unittest discover -s app -p 'test_*.py'
+
+# Rust owns the host archive session; ARCHIVE_RUNTIME still selects guest code.
+CARGO ?= cargo
+PYTHON ?= python3
+.PHONY: host-archive-build check-host-archive
+host-archive-build:
+	@test ! -L "$(DUCKLAB_ROOT)/host-archive" && test ! -L "$(DUCKLAB_ROOT)/.build" && test ! -L "$(DUCKLAB_ROOT)/.build/host-archive" || { echo 'Refuse linked Rust archive build ancestry'; exit 1; }
+	@for directory in "$(DUCKLAB_ROOT)/host-archive" "$(DUCKLAB_ROOT)/.build/host-archive"; do \
+	  test ! -d "$$directory" || { links=$$(find "$$directory" -type l -print -quit) && test -z "$$links"; } || exit 1; \
+	done
+	CARGO_BUILD_JOBS=1 CARGO_TARGET_DIR="$(DUCKLAB_ROOT)/.build/host-archive" $(CARGO) build --release --locked --offline --manifest-path "$(DUCKLAB_ROOT)/host-archive/Cargo.toml"
+check-host-archive: native-build host-archive-build
+	PYTHON="$(PYTHON)" CARGO_BUILD_JOBS=1 CARGO_TARGET_DIR="$(DUCKLAB_ROOT)/.build/host-archive" $(CARGO) test --release --locked --offline --manifest-path "$(DUCKLAB_ROOT)/host-archive/Cargo.toml" -- --test-threads=1
+
+check-controls: check-host-archive
+
+# Explicit failed-before-launch management; candidates never authorize cleanup.
+.PHONY: prepare-prelaunch finalize-prelaunch
+prepare-prelaunch: native-build host-archive-build
+	@test -n "$(SOURCE_ARCHIVE)" || { echo 'Set SOURCE_ARCHIVE to the preserved original source snapshot'; exit 1; }
+	python3 scripts/production.py prepare-prelaunch "$(SOURCE_ARCHIVE)"
+finalize-prelaunch: native-build host-archive-build
+	@test -n "$(ARCHIVE)" || { echo 'Set ARCHIVE to the verified same-fixture archive, after make down'; exit 1; }
+	python3 scripts/production.py finalize-prelaunch "$(ARCHIVE)"

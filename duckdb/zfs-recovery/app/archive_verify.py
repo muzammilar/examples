@@ -126,6 +126,58 @@ def fences():
     return {"passed": True, "nodes": observations}
 
 
+def captured_ssh(root, label, node, command, timeout=120, *, native_argv=None):
+    """Preserve the actual owned-guest reply before parsing metadata or JSON."""
+    if not re.fullmatch(r"[a-z0-9-]+", label):
+        raise ValueError("invalid native capture label")
+
+    def record(stdout, stderr, returncode, *, timed_out=False):
+        evidence = {
+            "returncode": returncode,
+            "utc_ns": time.time_ns(),
+            "node": node,
+            "ssh_command": command,
+            "native_argv": native_argv,
+            "timed_out": timed_out,
+        }
+        for channel, body in (("stdout", stdout), ("stderr", stderr)):
+            if body is None:
+                evidence[channel + "_available"] = False
+                continue
+            path = root / ("native-ssh-" + label + "." + channel)
+            with path.open("xb") as stream:
+                stream.write(body)
+                stream.flush()
+                os.fsync(stream.fileno())
+            evidence[channel + "_file"] = path.name
+            evidence[channel + "_sha256"] = hashlib.sha256(body).hexdigest()
+        directory = os.open(root, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+        history.save(root / ("native-ssh-" + label + ".json"), evidence)
+
+    try:
+        result = subprocess.run(
+            lab.ssh_args(node, command), capture_output=True, timeout=timeout
+        )
+    except subprocess.TimeoutExpired as original:
+        try:
+            record(original.stdout, original.stderr, None, timed_out=True)
+        except BaseException as preservation:
+            original.add_note(
+                "Preserving native SSH timeout also failed: " + repr(preservation)
+            )
+        raise
+    record(result.stdout, result.stderr, result.returncode)
+    if result.returncode:
+        raise RuntimeError(
+            f"{node} exit={result.returncode}: {command}\n{result.stdout.decode()[-500:]}\n{result.stderr.decode()[-3000:]}"
+        )
+    return result.stdout
+
+
 def native_job(
     root,
     token,
@@ -202,7 +254,16 @@ def native_job(
                     "unprivileged native helper failed: " + result.stderr
                 )
             return json.loads(result.stdout)
-        return json.loads(lab.ssh("primary", shlex.join(arguments), timeout=timeout))
+        return json.loads(
+            captured_ssh(
+                root,
+                token + "-" + mode,
+                "primary",
+                shlex.join(arguments),
+                timeout=timeout,
+                native_argv=arguments,
+            ).decode()
+        )
     except BaseException as error:
         failure = {"error": traceback.format_exc(), "argv": arguments}
         if as_lab:
@@ -275,15 +336,39 @@ def native_clone_exports(root, dataset, tables, *, native_runtime=None):
         f"zfs snapshot {snapshot}; zfs clone -o readonly=off {snapshot} {clone}",
     )
     recovered = native_job(
-        root, token, "recover", ["/opt/venv/bin/python", helper, "recover", path, output]
+        root,
+        token,
+        "recover",
+        ["/opt/venv/bin/python", helper, "recover", path, output],
     )
     if set(recovered["tables"]) != set(tables):
         raise RuntimeError(
             "unwitnessed native tables in " + dataset + ": " + repr(recovered["tables"])
         )
     lab.ssh("primary", "zfs set readonly=on " + clone)
+    captured_ssh(
+        root,
+        token + "-properties",
+        "primary",
+        shlex.join(
+            [
+                "zfs",
+                "get",
+                "-Hp",
+                "-o",
+                "name,property,value",
+                "guid,origin,readonly,mountpoint,mounted",
+                dataset,
+                snapshot,
+                clone,
+            ]
+        ),
+    )
     exported = native_job(
-        root, token, "export", ["/opt/venv/bin/python", helper, "export", path, output, *tables]
+        root,
+        token,
+        "export",
+        ["/opt/venv/bin/python", helper, "export", path, output, *tables],
     )
     expected_sources = {
         name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest()
@@ -353,6 +438,14 @@ def main():
         name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest()
         for name in sources
     }
+    producer = os.environ.get("DUCKLAB_ARCHIVE_PRODUCER_IMAGE")
+    if producer:
+        started["producer_image"] = {
+            "id": producer,
+            "source_sha256": {name: hashlib.sha256((Path(__file__).parent / name).read_bytes()).hexdigest() for name in (
+                "archive_verify.py", "archive_guest.py", "export_csv.py", "history.py", "lab.py", "history_native.py"
+            )},
+        }
     history.save(root / "started.json", started)
     try:
         runtime = history.runtime_proof()
@@ -389,7 +482,16 @@ def main():
         else:
             lab.ssh("primary", import_pool)
         lab.healthy_pool("primary")
-        raw = lab.ssh("primary", "zfs get -Hpr -o name,value guid ducklab")
+        raw = (
+            captured_ssh(
+                root,
+                "dataset-guids",
+                "primary",
+                "zfs get -Hpr -o name,value guid ducklab",
+            )
+            .decode()
+            .strip()
+        )
         datasets = {
             name: guid
             for line in raw.splitlines()
@@ -412,10 +514,14 @@ def main():
         # Inventory every retained generation, not only those with UUID manifests.
         # An unknown nonempty generation cannot be silently discarded at cleanup.
         inventory = {
-            node: lab.ssh(
+            node: captured_ssh(
+                root,
+                "generation-inventory-" + node,
                 node,
-                "zfs list -Hp -o name,guid,used,mountpoint -r ducklab; find /srv/ducklab -name events.duckdb -o -name events.duckdb.wal",
+                "zfs list -Hp -o name,guid,used,mountpoint,mounted -r ducklab; find /srv/ducklab -name events.duckdb -o -name events.duckdb.wal",
             )
+            .decode()
+            .strip()
             for node in lab.NODES
         }
         disk_guid = json.loads((lab.RESULTS / "disk-test.json").read_text())[

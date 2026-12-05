@@ -640,6 +640,46 @@ a separately selected depth; this list does not restart paused experiments.
 - [ ] Isolate Quack connect/query/fetch/close timing and qualify a supervised deadline with explicit ambiguous-write reconciliation.
 - [ ] Extend dependency/pressure/restore and archive-retention cases with independent readers and preserved historical acknowledgements.
 - [ ] Keep physical-host-loss durability and repeated fair recovery-performance comparisons unqualified until separately demonstrated.
+- [ ] Run an uninterrupted fresh full suite and retained setup on the final host-controller revision; the continued individual cases below do not qualify that sequence.
+
+## Host archive supervision
+
+`make verify-archives` now builds the local Rust host controller, which owns the
+bounded archive session and preserves failed or ambiguous launches. Guest
+`ARCHIVE_RUNTIME=python|cpp` selection remains available; the C++ checker owns
+body replay and fencing policy. See
+[build, offline controls and qualification limits](host-archive/README.md).
+
+The 2026-12-05 qualification used `ROWS=20000 CUSTOMERS=100 BATCH_ROWS=100
+CLIENTS=2`. Disk replacement recovered to ONLINE; the crash case verified
+**171,000 complete rows, including 151,000 acknowledged writes**, with no missing
+acknowledged or incorrect rows. Interrupted replication resumed; promotion left
+**200 acknowledged rows absent on the standby**, all retained in the fenced
+source export. The archive independently checked all four CSV bodies and three
+native clone generations before guarded teardown removed both VMs and volumes.
+See the [curated results, resource measurements and limits](reports/NATIVE_HOST_SUPERVISION.json).
+
+The original full-suite attempt remains **failed**: a missing host `sysctl` in
+PATH stopped configuration recording before the crash workload launched. The
+continued individual tests above do not turn that invocation into a pass.
+Final cleanup also exposed a C++ temporary-lifetime bug in our witness snapshot
+code; it was fixed and regression-tested. Its failed session, manual closure
+proof and original records remain preserved. The final receipt records only the
+exact pre-launch failure's disposition, with `passed:false`.
+
+These are controller/recovery diagnostics, not a new performance comparison.
+During archive verification the two VM roles reached approximately **200% of one
+CPU core**; peak sampled cgroup memory was **1.93 / 2.10 GiB** for primary/standby,
+including caches. ZFS root-dataset `compressratio` was **1.50 / 2.51**; the pools
+allocated **20.69 / 1.37 MiB**. Retained snapshots/clones are included, so these
+are filesystem observations rather than DuckDB-engine compression comparisons.
+Sampled container block-I/O deltas were **258.91 / 90.34 MiB read/written** on
+primary and **0.48 / 32.21 MiB** on standby. These are virtual-device counters;
+physical-host IOPS were unavailable.
+Successful replication batches had **90.77 ms p50 / 392.51 ms p99** at 100 rows per
+batch. Guarded teardown took **303.47 seconds**, including evidence validation;
+this is harness overhead, not database recovery time. An uninterrupted fresh
+full suite and retained setup on the final revision remain unrun.
 
 ## Host archive replay
 

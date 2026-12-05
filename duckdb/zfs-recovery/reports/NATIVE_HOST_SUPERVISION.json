@@ -1,0 +1,538 @@
+{
+  "date": "2026-12-05",
+  "qualification": "Targeted Rust host-supervision migration, archive correctness and guarded cleanup passed; source owner remains partially migrated. No new comparative performance benchmark.",
+  "input": {
+    "rows": 20000,
+    "customers": 100,
+    "batch_rows": 100,
+    "writers": 2,
+    "disk_gib_per_vdev": 16,
+    "vm_cpu_each": 2,
+    "vm_memory_gib_each": 3,
+    "duckdb_version": "1.5.5",
+    "quack_revision": "c154811"
+  },
+  "original_full_suite": {
+    "verdict": "failed before crash workload launch",
+    "cause": "Host PATH omitted sysctl while recording configuration; disk case had already passed. The original failed suite/config-only case remain byte-identical.",
+    "steps": [
+      {
+        "target": "disk-test",
+        "wall_ns": 181914240875,
+        "exit_code": 0
+      },
+      {
+        "target": "crash-test",
+        "wall_ns": 12035677916,
+        "exit_code": 2
+      }
+    ]
+  },
+  "disk": {
+    "replacement_seconds": 11.458799129999989,
+    "scrub_seconds": 9.315583505000177,
+    "acknowledged_at_fault": 1200,
+    "additional_acknowledged_while_degraded": 200,
+    "oracle": {
+      "rows": 20000,
+      "unique_ids": 20000,
+      "amount_cents": 100010000,
+      "invalid_rows": 0,
+      "acknowledged_missing": 0,
+      "missing_by_phase": {
+        "disk": 0
+      },
+      "duplicate_ids": 0
+    }
+  },
+  "crash": {
+    "rows_verified": 171000,
+    "seed_rows_verified": 20000,
+    "mutation_intents": 707,
+    "acknowledged_batches": 151,
+    "acknowledged_rows": 151000,
+    "applied_unacknowledged_batches": 0,
+    "acknowledged_missing": 0,
+    "wrong_duplicate_partial_or_unexpected_rows": 0,
+    "successful_reads_verified": 168,
+    "csv_bytes": 15914052,
+    "csv_sha256": "0f511d5bd183b9abdbd7c669b7710c8e428aa3e963b4e2b0428571850888d747"
+  },
+  "replication": {
+    "full_replication": {
+      "bytes": 834680,
+      "seconds": 3.4266271690003123,
+      "interrupted": false
+    },
+    "live_replication": {
+      "bytes": 25136,
+      "seconds": 3.8358488350004336,
+      "interrupted": false
+    },
+    "interrupted_replication": {
+      "bytes": 65536,
+      "seconds": 3.53923291800038,
+      "interrupted": true
+    },
+    "resumed_replication": {
+      "bytes": 1060656,
+      "seconds": 3.5346042939991094,
+      "interrupted": false
+    },
+    "promoted": {
+      "rows": 15000,
+      "unique_ids": 15000,
+      "amount_cents": 62507500,
+      "invalid_rows": 0,
+      "acknowledged_missing": 200,
+      "missing_by_phase": {
+        "seed": 0,
+        "live": 0,
+        "fault": 200
+      },
+      "duplicate_ids": 0
+    },
+    "after_promoted_writes": {
+      "rows": 16000,
+      "unique_ids": 16000,
+      "amount_cents": 63008000,
+      "invalid_rows": 0,
+      "acknowledged_missing": 0,
+      "missing_by_phase": {
+        "promoted": 0
+      },
+      "duplicate_ids": 0
+    },
+    "first_recovered_write_seconds": 32.65404705600031,
+    "batch_p50_seconds": 0.09077224999964528,
+    "batch_p99_seconds": 0.3925085829996533
+  },
+  "archive": {
+    "legacy_disk": {
+      "rows_verified": 20000,
+      "acknowledged_rows": 20000,
+      "missing_acknowledged_by_label": {},
+      "applied_unacknowledged_batches": 0,
+      "wrong_duplicate_or_partial_rows": 0,
+      "csv_sha256": "f10549c845cf345f8ec5dcc32dab4710d989c95a6323db68a96c45cd05deb29e",
+      "csv_bytes": 502735
+    },
+    "fenced_primary_source": {
+      "rows_verified": 15200,
+      "acknowledged_rows": 15200,
+      "missing_acknowledged_by_label": {},
+      "applied_unacknowledged_batches": 0,
+      "wrong_duplicate_or_partial_rows": 0,
+      "csv_sha256": "0e7c8e41b45ac5aa7a6c7f0e949dfc83d8b5b17b13793155a1eb4b4329687d79",
+      "csv_bytes": 373614
+    },
+    "promoted_standby": {
+      "rows_verified": 16000,
+      "acknowledged_rows": 16200,
+      "missing_acknowledged_by_label": {
+        "fault": 200
+      },
+      "applied_unacknowledged_batches": 0,
+      "wrong_duplicate_or_partial_rows": 0,
+      "csv_sha256": "fa9becc4280ad043b41d1290cd214b0b6b082cc25fbdd604596432a0fae915ce",
+      "csv_bytes": 394027
+    },
+    "native_generations": 3,
+    "native_raw_capture_files_verified": 36,
+    "witness_hashes_verified": 26,
+    "scope": "Every earlier UUID body and legacy disk ACK survives the whole sequence. Source-tail ACKs absent on the asynchronous destination are retained in the exported fenced source, not silently destroyed at cleanup. Read-only clones are verification copies on the same pool, not independent backups.",
+    "host_rust_source_sha256": "68416ade7f7f1089ec220317510536fcc2c2ab89d42977e061f37c6080f7fed0",
+    "host_rust_binary_sha256": "67d08b9f1e29a9f8d10294b0e2df9f91ad8bca5ee332edf27320f93d37d44075",
+    "archive_checker_source_sha256": "71203326e6a139ed5d5bfd84269f13b9f425d70b95cecabf774c39b0900d7e96",
+    "fixed_finalization_checker_source_sha256": "83018b7e46839f149d68f0e5ccf446f3f94b0dd59097464989ee1f60540b232c",
+    "tools_image": "sha256:8897359303baf17fd5f8029b0ac3de8a4e36a896fe5ce0ccbaf306156945dbfe"
+  },
+  "harness_failures_and_recovery": [
+    "Normal installed checks caught six Rust controls depending on ignored draft evidence. Self-contained synthetic fixtures now exercise the same private policy core; public review still uses compiled pins only.",
+    "Tracked raw-SSH and catalogue controls now execute the actual helper definitions. The old SSH-dispatch mock was updated for raw binary capture.",
+    "A dedicated tools image and its own build preserve retained VM images. Both are built during clean setup.",
+    "The first cleanup finalization crashed in a C++ temporary JSON iteration proxy (exit139). A named JSON lifetime and actual selection-hash regression fix it. Original failure/marker/validator binary are retained.",
+    "The dead management session was manually closed only after independent evidence review and fresh actor-absence, unchanged-fixture and inactive-guest proofs. This was not a workload disposition or deletion bypass. Fixed finalization then replayed the archive and validated fresh fencing."
+  ],
+  "failed_prelaunch_disposition": {
+    "status": "failed-before-launch",
+    "passed": false,
+    "original_raw_files_unchanged": 9,
+    "original_source_snapshot_files_unchanged": 58,
+    "manual_management_disposition_status": "failed-management-session-effects-reconciled"
+  },
+  "checks": {
+    "rust": 18,
+    "application_host": 28,
+    "host_controller": 64,
+    "cpp_ctest": 3,
+    "application_pinned_linux_image": 28,
+    "catalogue_pinned_linux_image": 4,
+    "rustfmt": "pass",
+    "strict_clippy": "pass",
+    "independent_reviews": "Source, test falsifiability, actual capture/CSV reconciliation and final runtime receipts checked separately.",
+    "sanitizer_scope": "An ignored old-code diagnostic log reports use-after-scope. A fixed sanitizer run was not completed; no fixed sanitizer pass is claimed."
+  },
+  "resource_scope": {
+    "environment": {
+      "type": "environment",
+      "run_id": 1796510397067223000,
+      "fixture": null,
+      "command": [
+        "make",
+        "verify-archives",
+        "ARCHIVE_RUNTIME=python"
+      ],
+      "environment": {
+        "NCPU": 11,
+        "MemTotal": 26216296448,
+        "KernelVersion": "6.12.76-linuxkit",
+        "OperatingSystem": "Docker Desktop",
+        "Driver": "overlayfs",
+        "ServerVersion": "29.5.3",
+        "docker_api": "1.54"
+      },
+      "cotenancy": "Retained DuckDB/ZFS recovery fixture; no concurrent workload, benchmark or competing build. Archive timings are functional diagnostics."
+    },
+    "archive_docker_role_samples": [
+      {
+        "container_id": "552afd0b0d53bbac22f2d55b372200b6ae09ae51b36d9093a79e72c35709615e",
+        "names": [
+          "/duckdb-zfs-recovery-standby-1"
+        ],
+        "samples": 435,
+        "cpu_percent_one_core_min_max": [
+          0.885984826209616,
+          199.50448331891874
+        ],
+        "cgroup_memory_bytes_min_max": [
+          2088505344,
+          2259202048
+        ],
+        "sampled_block_read_bytes_delta": 498176,
+        "sampled_block_write_bytes_delta": 33771520,
+        "counter_resets_skipped": 0
+      },
+      {
+        "container_id": "068079b6af59cb55c9f135562a2a45795a8f0da49e146cf60b7dd3932db815ac",
+        "names": [
+          "/duckdb-zfs-recovery-primary-1"
+        ],
+        "samples": 431,
+        "cpu_percent_one_core_min_max": [
+          1.1945280235130005,
+          200.85532775945265
+        ],
+        "cgroup_memory_bytes_min_max": [
+          80064512,
+          2071121920
+        ],
+        "sampled_block_read_bytes_delta": 271484416,
+        "sampled_block_write_bytes_delta": 94727168,
+        "counter_resets_skipped": 0
+      },
+      {
+        "container_id": "1bc80e6758a6dcb74a9fc8701f954ba3d58b8e00fe42d2d034ae346674b9fcfe",
+        "names": [
+          "/duckdb-zfs-recovery-archive-762b7c3a63bd49bfbcd9b3bddc076ae4"
+        ],
+        "samples": 164,
+        "cpu_percent_one_core_min_max": [
+          0.0,
+          25.824175195514815
+        ],
+        "cgroup_memory_bytes_min_max": [
+          24027136,
+          61001728
+        ],
+        "sampled_block_read_bytes_delta": 0,
+        "sampled_block_write_bytes_delta": 0,
+        "counter_resets_skipped": 0
+      }
+    ],
+    "native_guest_processes": [
+      {
+        "dataset": "ducklab/retained-data-006812bf0b6b405c827734fddb9dd190",
+        "mode": "recover",
+        "wall_s": 12.505585808,
+        "user_cpu_s": 12.58006,
+        "system_cpu_s": 6.146015,
+        "peak_rss_bytes": 108920832,
+        "guest_process_io": {
+          "rchar": 38494531,
+          "wchar": 8656144,
+          "syscr": 9107,
+          "syscw": 36,
+          "read_bytes": 85895120,
+          "write_bytes": 8658993,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "dataset": "ducklab/retained-data-006812bf0b6b405c827734fddb9dd190",
+        "mode": "export",
+        "wall_s": 4.80622464,
+        "user_cpu_s": 7.4359210000000004,
+        "system_cpu_s": 2.741225,
+        "peak_rss_bytes": 130060288,
+        "guest_process_io": {
+          "rchar": 9178133,
+          "wchar": 16416787,
+          "syscr": 310,
+          "syscw": 8,
+          "read_bytes": 7434276,
+          "write_bytes": 16420864,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "dataset": "ducklab/retained-data-c1971a5a63af4335a817d12596af44b0",
+        "mode": "recover",
+        "wall_s": 1.081491712,
+        "user_cpu_s": 5.322395,
+        "system_cpu_s": 0.711646,
+        "peak_rss_bytes": 60817408,
+        "guest_process_io": {
+          "rchar": 2361750,
+          "wchar": 1247,
+          "syscr": 284,
+          "syscw": 1,
+          "read_bytes": 16420,
+          "write_bytes": 4096,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "dataset": "ducklab/retained-data-c1971a5a63af4335a817d12596af44b0",
+        "mode": "export",
+        "wall_s": 0.974314576,
+        "user_cpu_s": 5.002264,
+        "system_cpu_s": 0.701828,
+        "peak_rss_bytes": 60555264,
+        "guest_process_io": {
+          "rchar": 2362389,
+          "wchar": 0,
+          "syscr": 284,
+          "syscw": 0,
+          "read_bytes": 12324,
+          "write_bytes": 0,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "dataset": "ducklab/data",
+        "mode": "recover",
+        "wall_s": 2.212204128,
+        "user_cpu_s": 6.453846,
+        "system_cpu_s": 1.127291,
+        "peak_rss_bytes": 67977216,
+        "guest_process_io": {
+          "rchar": 3163246,
+          "wchar": 791824,
+          "syscr": 291,
+          "syscw": 6,
+          "read_bytes": 940796,
+          "write_bytes": 794673,
+          "cancelled_write_bytes": 0
+        }
+      },
+      {
+        "dataset": "ducklab/data",
+        "mode": "export",
+        "wall_s": 1.253382032,
+        "user_cpu_s": 5.6311,
+        "system_cpu_s": 0.851644,
+        "peak_rss_bytes": 65273856,
+        "guest_process_io": {
+          "rchar": 2886677,
+          "wchar": 373614,
+          "syscr": 286,
+          "syscw": 3,
+          "read_bytes": 536612,
+          "write_bytes": 376832,
+          "cancelled_write_bytes": 0
+        }
+      }
+    ],
+    "host_phase_time": {
+      "root-prepare-live-corrected.log": {
+        "wall_s": 30.68,
+        "host_user_cpu_s": 22.98,
+        "host_system_cpu_s": 3.28,
+        "host_max_rss_bytes": 583827456
+      },
+      "root-archive-live.log": {
+        "wall_s": 445.05,
+        "host_user_cpu_s": 45.39,
+        "host_system_cpu_s": 10.22,
+        "host_max_rss_bytes": 44449792
+      },
+      "root-down-live.log": {
+        "wall_s": 20.91,
+        "host_user_cpu_s": 0.49,
+        "host_system_cpu_s": 0.47,
+        "host_max_rss_bytes": 34013184
+      },
+      "root-finalize-live.log": {
+        "wall_s": 32.99,
+        "host_user_cpu_s": 4.03,
+        "host_system_cpu_s": 2.24,
+        "host_max_rss_bytes": 107036672
+      },
+      "root-finalize-live-fixed.log": {
+        "wall_s": 81.86,
+        "host_user_cpu_s": 26.14,
+        "host_system_cpu_s": 5.0,
+        "host_max_rss_bytes": 583892992
+      },
+      "root-docker-down-live.log": {
+        "wall_s": 303.47,
+        "host_user_cpu_s": 249.47,
+        "host_system_cpu_s": 5.3,
+        "host_max_rss_bytes": 105955328
+      }
+    },
+    "limits": [
+      "Host time includes Make and child processes, including any required build. Max RSS is not simultaneous whole-stack peak memory.",
+      "Docker cgroup memory includes caches; samples omit first-counter lifetime totals and gaps/resets. Short one-shot actors may be missed.",
+      "Native CPU/RSS/IO are process-lifetime counters, including imports; native wall_s starts after imports/argument parsing. These intervals differ and must not be divided to infer CPU utilization.",
+      "Native process IO is guest-kernel accounting inside QEMU, not host physical IO. Docker did not expose physical IOPS here.",
+      "Container CPU percent uses delta CPU nanoseconds divided by elapsed per-actor Docker read timestamp, times 100 per core; it is not the Docker system-CPU-ratio formula.",
+      "These are bounded functional/recovery diagnostics on one physical host, not an uncontended performance comparison."
+    ]
+  },
+  "post_recovery_zfs": {
+    "primary": {
+      "size_bytes": 16642998272,
+      "allocated_bytes": 21696512,
+      "free_bytes": 16621301760,
+      "health": "ONLINE",
+      "root_dataset_compression_ratio": 1.5,
+      "dataset_properties": {
+        "ducklab": {
+          "compression": "lz4",
+          "compressratio": "1.50",
+          "used": "21573632",
+          "logicalused": "30399488",
+          "referenced": "114688",
+          "logicalreferenced": "47616",
+          "usedbysnapshots": "0"
+        },
+        "ducklab/data": {
+          "compression": "lz4",
+          "compressratio": "6.76",
+          "used": "458752",
+          "logicalused": "2007552",
+          "referenced": "245760",
+          "logicalreferenced": "1369600",
+          "usedbysnapshots": "212992"
+        },
+        "ducklab/retained-data-006812bf0b6b405c827734fddb9dd190": {
+          "compression": "lz4",
+          "compressratio": "1.44",
+          "used": "12668928",
+          "logicalused": "18147328",
+          "referenced": "12668928",
+          "logicalreferenced": "18147328",
+          "usedbysnapshots": "0"
+        },
+        "ducklab/retained-data-c1971a5a63af4335a817d12596af44b0": {
+          "compression": "lz4",
+          "compressratio": "1.17",
+          "used": "102400",
+          "logicalused": "55296",
+          "referenced": "102400",
+          "logicalreferenced": "55296",
+          "usedbysnapshots": "0"
+        }
+      }
+    },
+    "standby": {
+      "size_bytes": 16642998272,
+      "allocated_bytes": 1433600,
+      "free_bytes": 16641564672,
+      "health": "ONLINE",
+      "root_dataset_compression_ratio": 2.51,
+      "dataset_properties": {
+        "ducklab": {
+          "compression": "lz4",
+          "compressratio": "2.51",
+          "used": "1421312",
+          "logicalused": "1578496",
+          "referenced": "98304",
+          "logicalreferenced": "43008",
+          "usedbysnapshots": "0"
+        },
+        "ducklab/data": {
+          "compression": "lz4",
+          "compressratio": "4.15",
+          "used": "462848",
+          "logicalused": "1251328",
+          "referenced": "241664",
+          "logicalreferenced": "871424",
+          "usedbysnapshots": "221184"
+        },
+        "ducklab/retained-data-c1971a5a63af4335a817d12596af44b0": {
+          "compression": "lz4",
+          "compressratio": "1.00",
+          "used": "98304",
+          "logicalused": "43008",
+          "referenced": "98304",
+          "logicalreferenced": "43008",
+          "usedbysnapshots": "0"
+        }
+      }
+    }
+  },
+  "storage_scope": "Read-only post-recovery ZFS storage/compression observations. Native ZFS properties include retained datasets and snapshots; they are not DuckDB-engine compression or a cross-system benchmark.",
+  "cleanup": {
+    "at": "2026-12-05T23:24:32.107025+00:00",
+    "normal_make_down_exit": 0,
+    "normal_make_docker_down_exit": 0,
+    "post_cleanup_queries": {
+      "containers": "",
+      "volumes": "",
+      "networks": "",
+      "vm_image_tag": "",
+      "tools_image_tag": ""
+    },
+    "original_raw_hashes_verified": 9,
+    "archive_witness_hashes_verified": 26,
+    "original_source_snapshot_hashes_verified": 58,
+    "archive_result_sha256": "125865dde790d9fa21febed3e8ffac81e64e3d3cd91213f951da2ec0c795b183",
+    "host_archive_lease_absent": true,
+    "scope": "Owned runtime resources removed after fresh guarded validation. Original failed records, source snapshot, archive CSV bodies and witnesses remain."
+  },
+  "remaining": [
+    "Uninterrupted fresh five-command full suite with this final revision and repeated retained setup remain unrun; executed setup, continued individual faults, archive, down and guarded docker-down are listed separately.",
+    "No new capacity, cold/warm query, pressure, restore or native C++ guest-archive qualification is claimed.",
+    "Generic orphan recovery and unresolved remote-launch recovery remain unsupported; preserve guards and diagnose those cases.",
+    "This host-controller port retires 68 original Python lines; the remaining Python workload and guest archive are not migrated."
+  ],
+  "evidence_sha256": {
+    "results/native-host-20261205/archive-verification-a8b4cf4d3ade446db99150576dc22521/result.json": "125865dde790d9fa21febed3e8ffac81e64e3d3cd91213f951da2ec0c795b183",
+    "results/native-host-20261205/disk-test.json": "329e0999aafa19d4eee3022f35fc1e16da8c35853d01c24f98a78a93aff8a8d7",
+    "results/native-host-20261205/replica-test.json": "bac4e7bf85f2464fa49afa9ed99c2568ffeacd76b135e24c81042455777847c9",
+    "results/native-host-20261205/migration-cleanup.json": "7648a8b20119a5a532eae65314935163791ba6d85c3996b5c2e88616a574f1ec",
+    "results/native-host-20261205/migration-storage.json": "d15c586bce846dd547e8b483273a17285aea519acbdb4097821795c54f031983",
+    "results/native-host-20261205/prelaunch-dispositions/5bc4072aa5004e829174421711310cc5/final.json": "686c3b9b2772fd9e90243781ef965d169b85a1d430d0ca96c6206a4b9efc2b50",
+    ".build/host-archive-live/prelaunch-draft/freeze.json": "6d54ea332de15375871fc4ca3882108eaa2ea2b37930a1116bbdba9b6cbf4926",
+    "results/native-host-20261205/full-suite-354c5adbc46444fb8ad657c1f84ab74a/failure.json": "14304b6f28b07895caa57959f304f5de059066ec11282cfbc07d5daa9a33ce47",
+    "results/native-host-20261205/manual-management-closure-2c32a7ecd7eb47e690c1aa5b60c1856b/disposition.json": "0daece082e871e28171b48b4d7b62119b3e8ca0935766e81a53b2a4cd1c9248a",
+    "results/native-host-20261205/manual-management-closure-2c32a7ecd7eb47e690c1aa5b60c1856b/closed.json": "5b951119708fcc369e6c42c941e35c12d1ef9390337b0335fa717ff72277b52d",
+    "results/native-host-20261205/prelaunch-management-e6c767d56a22ce6b4fe571812a0c45c4/failure.json": "ffa090efec7e46e2c234b84c155e4739583525e938841b6c7c40b828a3edbcf7",
+    "results/resources-1796510397067223000.jsonl": "1067d4d5f27cc6664b6d22382d98940a1c66971946122d329dee46113481e5ee",
+    ".build/host-archive-live/prelaunch-draft/root-prepare-live-corrected.log": "f51102f5b2376e3c25291f5e4f4ccc8130d0c862f1db295bb2c352a284fbee53",
+    ".build/host-archive-live/prelaunch-draft/root-archive-live.log": "b98d193b42fcd52fd693e9dc19bd6a26a8e39f94a1427f53ad10a526cdd824b6",
+    ".build/host-archive-live/prelaunch-draft/root-down-live.log": "3ff7cd6aa920876179f14bfad8ff9c488523ab14365c02aa2d2177e736685d93",
+    ".build/host-archive-live/prelaunch-draft/root-finalize-live.log": "66fca666d44fb4d9968378bedf77cd3542d03cca70ef3f7bf2f27c345d942b33",
+    ".build/host-archive-live/prelaunch-draft/root-finalize-live-fixed.log": "bbfd15edf8762ddd107ab007794f636ca24d2510cd04f6e9c3ea275f80748f5c",
+    ".build/host-archive-live/prelaunch-draft/root-docker-down-live.log": "8af8ce9ab7dec8ba1b49159504cb839860c2a1d8fd82fa266604f872192eedcd",
+    ".build/host-archive-live/prelaunch-draft/root-final-offline-combination.log": "aab7b18d96b55db7a699a98ff1e84cba0025608b928980fcc7bd765fbb9c7e16",
+    ".build/host-archive-live/prelaunch-draft/root-fmt-final.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    ".build/host-archive-live/prelaunch-draft/root-clippy-final.log": "7b4412037f5cda3408a1e840381c8950f1dc142bc210033d3ac4c7f2b48e968e",
+    ".build/host-archive-live/prelaunch-draft/root-image-app-controls-exec.log": "e81af3ba81b441a84f32b19f63ac3b13c23bc9aa61058b7cd9fc4fa880e551c7",
+    ".build/host-archive-live/prelaunch-draft/root-image-catalogue-controls.log": "694086e69969b49e846be222b57db8c20a41598b07140d5358f16eb053820b47",
+    ".build/host-archive-live/prelaunch-lifetime-6dd85f2860734d71b5c62720184dad3b/normal-native-check.log": "7e57bd68020d6a1496d811d8d3ccbf03a536fca637d52a92e8fddd843a859942"
+  }
+}

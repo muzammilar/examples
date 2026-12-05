@@ -1,5 +1,6 @@
 #pragma once
 #include <filesystem>
+#include <cstdint>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <string_view>
@@ -21,6 +22,8 @@ json availability(const json &records);
 json resource_summary(const json &records);
 json load(const fs::path &path);
 std::string sha256_file(const fs::path &path);
+// Hash exactly the already-opened regular file prefix, refusing growth/short reads.
+std::string sha256_descriptor(int descriptor, std::uint64_t expected_bytes);
 std::string sha256(const std::string &value);
 std::vector<json> events(const fs::path &path);
 json body(std::int64_t id, std::int64_t first, std::int64_t end,

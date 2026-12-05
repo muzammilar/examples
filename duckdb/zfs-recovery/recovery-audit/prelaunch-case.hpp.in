@@ -1,0 +1,4 @@
+#pragma once
+namespace ducklab {
+inline constexpr char prelaunch_case_json[] = R"PRELAUNCH(@PRELAUNCH_CASE_JSON@)PRELAUNCH";
+}

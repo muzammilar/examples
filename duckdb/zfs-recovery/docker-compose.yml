@@ -36,10 +36,17 @@ services:
   controller:
     profiles: [tools]
     platform: linux/arm64
-    image: duckdb-zfs-lab:dev
+    image: ${DUCKLAB_TOOLS_IMAGE_REF:-duckdb-zfs-recovery-tools:dev}
+    build:
+      context: .
+      dockerfile: vm/Dockerfile
+      target: native-runtime
+      args:
+        LOCAL_UID: ${LOCAL_UID:-1000}
     entrypoint: [/opt/venv/bin/python, /opt/lab/app/lab.py]
     user: ${LOCAL_UID:-1000}:${LOCAL_GID:-1000}
     environment:
+      DUCKLAB_ARCHIVE_PRODUCER_IMAGE: ${DUCKLAB_ARCHIVE_PRODUCER_IMAGE:-}
       HISTORY_RUNTIME: ${HISTORY_RUNTIME:-python}
       QUERY_RUNS: ${QUERY_RUNS:-20}
       BENCH_ROWS: ${BENCH_ROWS:-200000}

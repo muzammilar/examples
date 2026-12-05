@@ -363,7 +363,7 @@ class HistoryImageAdmissionTests(unittest.TestCase):
         with patch.dict(
             production.os.environ, {"HISTORY_RUNTIME": "cpp"}
         ), patch.object(production, "run", return_value=json.dumps(receipt)) as run:
-            for action in (production.crash, production.verify_archives, production.full_test):
+            for action in (production.crash, production.history_image_preflight, production.full_test):
                 with self.subTest(action=action.__name__), self.assertRaisesRegex(
                     RuntimeError, "tools image"
                 ):

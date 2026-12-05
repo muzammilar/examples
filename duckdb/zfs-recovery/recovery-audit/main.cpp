@@ -1,4 +1,5 @@
 #include "history.hpp"
+#include "prelaunch.hpp"
 #include "journal.hpp"
 #include <array>
 #include <charconv>
@@ -11,7 +12,8 @@ int main(int argc, char **argv) {
         ducklab::resource_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
         ducklab::retirement_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
         ducklab::runtime_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
-        ducklab::suite_source_sha256() != DUCKLAB_SOURCE_DIGEST)
+        ducklab::suite_source_sha256() != DUCKLAB_SOURCE_DIGEST ||
+        ducklab::prelaunch_source_sha256() != DUCKLAB_SOURCE_DIGEST)
       throw std::runtime_error(
           "compiled audit objects have different source identities");
     ducklab::json result;
@@ -36,7 +38,8 @@ int main(int argc, char **argv) {
     const bool suite =
         (action == "suite-completion" || action == "suite-replay") && argc == 4;
     const bool selection = action == "fixture-selection" && argc == 3;
-    if (selection || live_reconcile || publication || suite ||
+    const bool prelaunch = action == "validate-prelaunch" && argc == 4;
+    if (selection || prelaunch || live_reconcile || publication || suite ||
         (argc == 2 &&
          (action == "resource-summary" || action == "availability" ||
           action == "runtime-admission"))) {
@@ -53,6 +56,8 @@ int main(int argc, char **argv) {
       const auto request = ducklab::json::parse(body);
       if (selection)
         result = ducklab::fixture_selection(argv[2], request);
+      else if (prelaunch)
+        result = ducklab::validate_prelaunch(argv[2], argv[3], request);
       else if (live_reconcile)
         result = action == "reconcile-request"
                      ? ducklab::reconcile(argv[2], argv[3], request)
@@ -93,6 +98,7 @@ int main(int argc, char **argv) {
           "usage: ducklab-history reconcile CSV HISTORY CONFIG | legacy CSV "
           "HISTORY OPTIONS | witness-hashes ROOT | replay-archive ARCHIVE | "
           "prepare-retirement OWNER SUITE | validate-retirement OWNER SUITE | "
+          "validate-prelaunch OWNER FINAL < CURRENT_RUNTIME | "
           "verify-live-case OWNER CASE | "
           "live-publication OWNER CASE < OBJECT | "
           "suite-completion OWNER SUITE < OBJECT | suite-replay OWNER SUITE < "

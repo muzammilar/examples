@@ -2,9 +2,10 @@
 
 `scripts/production.py:replay_archive` delegates its ordered CSV, complete-body,
 intent/ACK and historical proof checks to `recovery-audit/ducklab-history`.
-The duplicate Python archive iteration is removed. Guest actors, native exports,
-VM startup, fixture ownership, process fencing and teardown authorization remain
-in the Python controller. C++ also checks the saved evidence for retiring a
+The duplicate Python archive iteration is removed. Python still runs guest actors
+and native exports. The Rust host supervisor owns the archive session's CLI and
+VM-start operations; Python retains the other lifecycle entry points. Native
+ownership, body and fencing checks continue to gate teardown. C++ also checks the saved evidence for retiring a
 failed full suite. Teardown requires the separate live authorization checks.
 
 `Acknowledgements::poll` in `journal.cpp` and `verify_arc` in `history.cpp`
@@ -26,8 +27,9 @@ make native-replay-retirement FAILED_SUITE=results/<run>/full-suite-<id>
 ```
 
 The lock pins LLVM 22.1.8, nlohmann JSON 3.12.0 and Boost 1.91 headers. macOS SHA256 uses the system
-CommonCrypto SDK. Linux requires OpenSSL 3 development files and is unverified
-here. All build output stays in this example's ignored `.build/recovery-audit/`.
+CommonCrypto SDK. Linux requires OpenSSL 3 development files. The tools-image
+build exercised the earlier checker on Linux; the final lifetime fix was tested
+on macOS, and a fresh fixed Linux build remains unrun. All build output stays in this example's ignored `.build/recovery-audit/`.
 No guest binary is built or copied by this host integration.
 
 `native-replay` calls the real `production.py replay-archive` command. Make also
@@ -49,7 +51,9 @@ offline-replay scope and empty stderr. CMake embeds a digest of the exact
 production C++/header/CMake bytes; before accepting success, Python recomputes
 and compares that digest. The ordered inputs are `CMakeLists.txt`,
 `availability.cpp`, `history.cpp`, `history.hpp`, `journal.cpp`, `journal.hpp`,
-`main.cpp`, `resource_summary.cpp` and `retirement.cpp`.
+`main.cpp`, `resource_summary.cpp`, `retirement.cpp`, `runtime_admission.cpp`,
+`suite_completion.cpp`, `prelaunch.cpp`, `prelaunch.hpp`, `prelaunch-case.json`
+and `prelaunch-case.hpp.in`.
 CMake hashes each file and then hashes the ordered file names and digests.
 Content-named build inputs and a receipt from each compiled source file prevent
 mixed objects when patched files retain older or equal timestamps.

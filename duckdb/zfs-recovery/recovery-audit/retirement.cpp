@@ -1,4 +1,5 @@
 #include "history.hpp"
+#include "prelaunch.hpp"
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -375,6 +376,8 @@ void verify_fences(const json &fences) {
 }
 } // namespace
 
+void verify_prelaunch_fences(const json &fences) { verify_fences(fences); }
+
 json fixture_selection(const fs::path &requested_owner, const json &request) {
   const auto owner = fs::absolute(requested_owner);
   require(owner == owner.lexically_normal() && fs::canonical(owner) == owner,
@@ -439,6 +442,16 @@ json fixture_selection(const fs::path &requested_owner, const json &request) {
   }
   std::sort(suites.begin(), suites.end());
   std::sort(live.begin(), live.end());
+  std::set<fs::path> prelaunch_receipts;
+  const auto prelaunch = [&](const fs::path &directory) {
+    const auto receipt = prelaunch_final_obligation(owner, directory);
+    if (!receipt)
+      return false;
+    hashes.update(prelaunch_selection_evidence(owner, *receipt));
+    if (prelaunch_receipts.insert(*receipt).second)
+      obligations.push_back({{"kind", "prelaunch"}, {"path", receipt->string()}});
+    return true;
+  };
   for (const auto &config : suites) {
     selection_document(evidence, config, hashes);
     const auto suite = config.parent_path();
@@ -453,6 +466,8 @@ json fixture_selection(const fs::path &requested_owner, const json &request) {
     const bool failed = present("failure.json");
     const bool finalization_failed = present("finalization-failure.json");
     if (!complete || failed || finalization_failed) {
+      if (prelaunch(suite))
+        continue;
       require(present("retirement.json"),
               "incomplete full suite must preserve native state");
       obligations.push_back({{"kind", "retirement"}, {"path", suite.string()}});
@@ -462,6 +477,8 @@ json fixture_selection(const fs::path &requested_owner, const json &request) {
   }
   for (const auto &config : live) {
     selection_document(evidence, config, hashes);
+    if (prelaunch(config.parent_path()))
+      continue;
     obligations.push_back(
         {{"kind", "live"}, {"path", config.parent_path().string()}});
   }
