@@ -1,14 +1,11 @@
 """Projected native API envelopes; no Docker or network calls."""
 
-import ast
 import copy
 import json
 from pathlib import Path
 import subprocess
-import sys
 import tempfile
 import unittest
-from unittest.mock import Mock
 
 from recovery_evidence import RecoveryEvidence, ROOT, BINARY
 
@@ -216,19 +213,9 @@ class RecoveryTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "changed"):
             policy.check("target", graph=graph(), mode="disk", alternate=None)
 
-    def test_direct_wrong_checkout_precedes_docker(self):
-        with tempfile.TemporaryDirectory(dir=ROOT / ".build") as directory:
-            result = subprocess.run(
-                [sys.executable, str(ROOT / "scripts/fault.py"), "recover"],
-                cwd=directory,
-                capture_output=True,
-                text=True,
-                env={},
-            )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("owned example checkout", result.stderr)
 
     def test_make_builds_each_fault_entry_before_controller(self):
+        program = ".build/deployment-controller/debug/qdrant-deployment-controller"
         for target in ("failover", "write-leader-failure", "disk-failure", "recover"):
             with self.subTest(target=target):
                 result = subprocess.run(
@@ -240,8 +227,10 @@ class RecoveryTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertLess(
                     result.stdout.index("shard-recovery/Cargo.toml"),
-                    result.stdout.index("python3 scripts/fault.py"),
+                    result.stdout.index(program),
                 )
+                if target == "recover":
+                    self.assertNotIn("observation-report/Cargo.toml", result.stdout)
         result = subprocess.run(
             ["/usr/bin/make", "recover", "CARGO=false"],
             cwd=ROOT,
@@ -249,39 +238,6 @@ class RecoveryTests(unittest.TestCase):
             capture_output=True,
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn("python3 scripts/fault.py", result.stdout)
-
-    def test_actual_ack_barrier_refuses_empty_state_before_points(self):
-        tree = ast.parse((ROOT / "scripts/fault.py").read_text())
-        node = next(
-            n
-            for n in tree.body
-            if isinstance(n, ast.FunctionDef) and n.name == "ack_barrier"
-        )
-        with tempfile.TemporaryDirectory(dir=ROOT / ".build") as directory:
-            root = Path(directory)
-            (root / "fault-test.jsonl").write_text(
-                "".join(json.dumps(r) + "\n" for r in self.journal())
-            )
-            api = Mock(side_effect=lambda h, m, p: {**cluster(h), "local_shards": []})
-            namespace = {
-                "policy": self.policy,
-                "ROOT": root,
-                "case": "test",
-                "json": json,
-                "hosts": HOSTS,
-                "api": api,
-                "wait": lambda predicate, description: predicate(),
-            }
-            exec(
-                compile(ast.Module(body=[node], type_ignores=[]), "fault.py", "exec"),
-                namespace,
-            )
-            with self.assertRaises(RuntimeError):
-                namespace["ack_barrier"]()
-            self.assertEqual(api.call_count, 3)
-            self.assertTrue(all(c.args[1] == "GET" for c in api.call_args_list))
-
-
+        self.assertNotIn(program, result.stdout)
 if __name__ == "__main__":
     unittest.main()

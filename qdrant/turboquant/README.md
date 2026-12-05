@@ -4,7 +4,7 @@ A three-peer Qdrant **1.18.3** cluster compares float32 RAM, float32 on disk,
 scalar int8 and TurboQuant 4-bit vectors. All four collections use the same
 **100,000 points × 384 dimensions**, 100 customers, three explicit customer shard
 keys and **three copies per shard**. Each server has 1 CPU / 2 GiB; the benchmark
-container has 2 CPUs / 2 GiB. No host ports are published.
+container has 2 CPUs / 2 GiB. The Compose network is internal; no host ports are published.
 
 ## Quick start
 
@@ -69,20 +69,28 @@ per customer group on each replica. Final full verification checks all four
 collections. Phase reports separate successful/failed request latency and counts.
 A frozen acknowledged-ID barrier proves catch-up while new writes continue.
 
-The fault targets build the local Rust shard-recovery policy and the phase
-reporter before contacting Docker. They require Cargo and Python 3.11 or newer.
-The tracked links in `scripts/` use the existing GreptimeDB phase reporter and
-Neon host bridge; this example owns both binaries under `.build/`.
-`make recover` builds the shard policy and resumes disk replacement without
-starting workload actors or requiring the phase reporter. Run
-`make check-shard-recovery check-observation-report` for offline controls.
+The fault targets build the local Rust controller, shard-recovery policy and phase
+reporter before contacting Docker. They require Rust/Cargo 1.98+; Python 3.11+
+remains for benchmark/lifecycle glue and independent policy controls.
+The tracked phase-report source link in `scripts/` and the controller's two
+supervision source links are materialized/built inside this example's ignored
+`.build/`; no sibling Makefile or generated state is used.
+`make recover` builds the controller and shard policy without restarting the live
+writer/reader or requiring the phase reporter. It runs a one-shot Go full-body
+verifier after repair. Run
+`make check-deployment-controller check-shard-recovery check-observation-report`
+for offline controls.
 
 [`shard-recovery/`](shard-recovery/) owns native peer/shard admission, fault target
 selection, ordered lost-replica/re-replication plans and the frozen ACK-ID barrier.
-[`scripts/recovery_evidence.py`](scripts/recovery_evidence.py) binds the current
-compiled source and binary before each policy call, including direct `recover`.
-Python retains API transport, fault injection, pending replacement state and
-cleanup; the Go verifier still checks complete vectors and payloads independently.
+[The Rust controller](deployment-controller/README.md) owns API transport, faults,
+pending replacement state, workload custody and cleanup; it pins the policy and
+phase source/binaries. The unchanged Go verifier still checks complete vectors
+and payloads independently. Controller API requests now execute the existing Go
+`/probe api` inside an owned peer instead of a one-shot workload container.
+Recovery timing/resource observations are diagnostics; this transport change does
+not establish a new performance comparison. The Python policy wrapper remains
+only for offline controls.
 The barrier now requires all nine customer-shard copies and rejects duplicate
 point IDs. Readiness requires one common Raft leader. ACK capture inventories only
 the descriptor's initial bounded length; later append records belong to the next
@@ -98,6 +106,38 @@ API envelopes were not retained: topology and point-response envelopes used in
 these controls are explicitly reconstructed from the 36 saved physical placements
 and peer IDs. This qualifies policy compatibility and rejection controls, not a
 new live recovery run, Docker custody, or fault/cleanup transport.
+
+The controller migration additionally passes **26 Rust controls**, formatting and
+strict Clippy. Four genuine phase summaries still match exactly: **19,766 ACK
+points and 1,402 reads**. Projected Docker controls cover ownership, stale rejoin,
+unsealed storage, deadlines and unresolved verifier closure. Fresh native
+controller passed a fresh 10,000-point-per-collection fixture on 2026-12-05:
+setup, retained-state setup, full verification and all four serial recovery cases.
+Separate `make down` and `make docker-down` then passed; no owned containers,
+volumes or network remained, and all 67 original evidence hashes stayed unchanged.
+The final independent verifier checked all **36 physical shard copies** and
+**17,866 acknowledged recovery points**, with **zero missing acknowledged points
+or incorrect vectors, payloads or routing**. Of 18,100 attempted recovery points,
+234 lacked acknowledgements; these are ambiguous outcomes, not confirmed losses.
+
+| Recovery case | Target | Seconds, including the 30-second hold | Cumulative ACK points |
+|---|---|---:|---:|
+| Raft-leader crash/rejoin | q0 | 42.86 | 3,966 |
+| Medium-ordering write-leader crash/rejoin | q1 | 39.80 | 7,966 |
+| Permanent disk loss and native rebuild | q2 | 53.93 | 13,366 |
+| Crash after rebuild | q1 | 45.81 | 17,866 |
+
+Fault receipts record exit 137 and stopped incarnations; disk recovery removed
+the owned q2 volume and admitted a new peer identity. These are functional
+diagnostics on a shared host, not a repeat of the historical performance study.
+Peer CPU samples ranged from **0.30% to 80.64% of one core**; observed cgroup
+memory ranged from **37.35 to 447.38 MiB**, including cache. Sampled peer block-I/O
+deltas totalled **20.23 MiB read / 308.42 MiB written**; unsampled restart intervals
+are excluded and Docker did not expose IOPS. Post-recovery allocated storage was
+**226.84 / 226.70 / 124.96 MiB** on q0/q1/q2. Native memory reports are retained,
+but recovery churn gives TurboQuant more points, so these footprints do not
+establish a compression comparison. See the [curated evidence and scope](reports/NATIVE_CONTROLLER_RECOVERY.json).
+The historical runtime results below retain their original scope.
 
 ## Measured results
 

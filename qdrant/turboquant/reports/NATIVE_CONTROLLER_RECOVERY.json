@@ -1,0 +1,299 @@
+{
+  "date": "2026-12-05",
+  "purpose": "Focused native-controller functional/recovery qualification, not a new comparative benchmark",
+  "input": {
+    "points_per_collection": 10000,
+    "dimensions": 384,
+    "collections": 4,
+    "customers": 100,
+    "customer_shards": 3,
+    "copies_per_shard": 3
+  },
+  "environment": {
+    "type": "environment",
+    "run_id": 1796506204939426000,
+    "fixture": null,
+    "command": [
+      "make",
+      "test-production"
+    ],
+    "environment": {
+      "NCPU": 11,
+      "MemTotal": 26216296448,
+      "KernelVersion": "6.12.76-linuxkit",
+      "OperatingSystem": "Docker Desktop",
+      "Driver": "overlayfs",
+      "ServerVersion": "29.5.3",
+      "docker_api": "1.54"
+    },
+    "cotenancy": "Qdrant three-peer functional migration fixture; retained DuckDB promoted standby and offline Rust/C++ work may overlap. Timings are diagnostic, not comparative performance."
+  },
+  "controller": {
+    "source_sha256": "076dd1a3eb96f3f997ed832694c9ddba02762b3a0532a84b8aff6ba176951c0c",
+    "binary_sha256": "98088aa4f46db9aa60e7c56030605adc6b1443d22ef681e6133353c15df5bbbb"
+  },
+  "deployment_source_sha256": {
+    "docker-compose.yml": "1eefd2e6365e8907a2c6d6834cca1fa71e96a71c0dab2649beb1e7eba3352907",
+    "quantization-workload/Dockerfile": "8b64a95b895cd12aaf5f23d346d844f13365b89dcc96e544e3dd2df6a4df24ba",
+    "Makefile": "a6629e8da6cfa354722d10b43cad42881e34e5378a3ea4ac611c5cc66e150db7"
+  },
+  "cases": [
+    {
+      "case": "disk-20261205T213226-49297",
+      "target": "q2",
+      "recovery_seconds_including_30s_hold": 53.928168333,
+      "removed_volume": "qdrant-turboquant_q2",
+      "old_peer_id": 724163219902353,
+      "replacement_peer_ids": [
+        724163219902353,
+        3645164089392375
+      ],
+      "reconciliation": {
+        "acknowledged_points": 13366,
+        "attempted_points": 13500,
+        "cases": 3,
+        "copies": {
+          "turbo4": {
+            "customers-0": 3,
+            "customers-1": 3,
+            "customers-2": 3
+          }
+        },
+        "full_baseline": false,
+        "missing_acknowledged": 0,
+        "scope": "every physical local shard; all recovery vector components/payloads; base vectors checked only when full_baseline=true",
+        "wrong_values_or_routing": 0
+      }
+    },
+    {
+      "case": "process-20261205T213029-46165",
+      "target": "q0",
+      "recovery_seconds_including_30s_hold": 42.855567917,
+      "removed_volume": null,
+      "old_peer_id": 4139540846799525,
+      "replacement_peer_ids": null,
+      "reconciliation": {
+        "acknowledged_points": 3966,
+        "attempted_points": 4000,
+        "cases": 1,
+        "copies": {
+          "turbo4": {
+            "customers-0": 3,
+            "customers-1": 3,
+            "customers-2": 3
+          }
+        },
+        "full_baseline": false,
+        "missing_acknowledged": 0,
+        "scope": "every physical local shard; all recovery vector components/payloads; base vectors checked only when full_baseline=true",
+        "wrong_values_or_routing": 0
+      }
+    },
+    {
+      "case": "process-20261205T213342-51719",
+      "target": "q1",
+      "recovery_seconds_including_30s_hold": 45.806455833,
+      "removed_volume": null,
+      "old_peer_id": 4615403358281797,
+      "replacement_peer_ids": null,
+      "reconciliation": {
+        "acknowledged_points": 17866,
+        "attempted_points": 18100,
+        "cases": 4,
+        "copies": {
+          "turbo4": {
+            "customers-0": 3,
+            "customers-1": 3,
+            "customers-2": 3
+          }
+        },
+        "full_baseline": false,
+        "missing_acknowledged": 0,
+        "scope": "every physical local shard; all recovery vector components/payloads; base vectors checked only when full_baseline=true",
+        "wrong_values_or_routing": 0
+      }
+    },
+    {
+      "case": "write-leader-20261205T213128-47780",
+      "target": "q1",
+      "recovery_seconds_including_30s_hold": 39.803332708,
+      "removed_volume": null,
+      "old_peer_id": 4615403358281797,
+      "replacement_peer_ids": null,
+      "reconciliation": {
+        "acknowledged_points": 7966,
+        "attempted_points": 8100,
+        "cases": 2,
+        "copies": {
+          "turbo4": {
+            "customers-0": 3,
+            "customers-1": 3,
+            "customers-2": 3
+          }
+        },
+        "full_baseline": false,
+        "missing_acknowledged": 0,
+        "scope": "every physical local shard; all recovery vector components/payloads; base vectors checked only when full_baseline=true",
+        "wrong_values_or_routing": 0
+      }
+    }
+  ],
+  "final_reconciliation": {
+    "acknowledged_points": 17866,
+    "attempted_points": 18100,
+    "cases": 4,
+    "copies": {
+      "float-disk": {
+        "customers-0": 3,
+        "customers-1": 3,
+        "customers-2": 3
+      },
+      "float-ram": {
+        "customers-0": 3,
+        "customers-1": 3,
+        "customers-2": 3
+      },
+      "scalar8": {
+        "customers-0": 3,
+        "customers-1": 3,
+        "customers-2": 3
+      },
+      "turbo4": {
+        "customers-0": 3,
+        "customers-1": 3,
+        "customers-2": 3
+      }
+    },
+    "full_baseline": true,
+    "missing_acknowledged": 0,
+    "scope": "every physical local shard; all recovery vector components/payloads; base vectors checked only when full_baseline=true",
+    "wrong_values_or_routing": 0
+  },
+  "physical_shard_copies": 36,
+  "attempted_without_acknowledgement": 234,
+  "unacknowledged_semantics": "Ambiguous outcomes; not known failed writes or measured acknowledged data loss",
+  "peer_resource_observations": [
+    {
+      "container_id": "010769d2ff1c05b857ea97bae622f821e523b9ab0b0b8e8f6e47792eedce790d",
+      "names": [
+        "/qdrant-turboquant-q2-1"
+      ],
+      "samples": 139,
+      "cpu_percent_one_core_min_max": [
+        0.31162824553530316,
+        26.186109107204206
+      ],
+      "cgroup_memory_bytes_min_max": [
+        416018432,
+        469114880
+      ],
+      "sampled_block_read_bytes_delta": 0,
+      "sampled_block_write_bytes_delta": 43196416
+    },
+    {
+      "container_id": "4ed1e88defcc9fbc5e89ba3aac409b2b4c54f5641001f143739f3d0f8c182614",
+      "names": [
+        "/qdrant-turboquant-q1-1"
+      ],
+      "samples": 238,
+      "cpu_percent_one_core_min_max": [
+        0.29830575038567925,
+        25.278728086213302
+      ],
+      "cgroup_memory_bytes_min_max": [
+        122736640,
+        464486400
+      ],
+      "sampled_block_read_bytes_delta": 3407872,
+      "sampled_block_write_bytes_delta": 58929152
+    },
+    {
+      "container_id": "25ff2571e745aa9f25e28ba88f80ff9e290df6962b5e83b835855934470167eb",
+      "names": [
+        "/qdrant-turboquant-q0-1"
+      ],
+      "samples": 269,
+      "cpu_percent_one_core_min_max": [
+        0.33081289259687147,
+        80.64333838464873
+      ],
+      "cgroup_memory_bytes_min_max": [
+        62607360,
+        452558848
+      ],
+      "sampled_block_read_bytes_delta": 17731584,
+      "sampled_block_write_bytes_delta": 82472960
+    },
+    {
+      "container_id": "81a1b82a50047187f8f9f8e1506589e9b72e505b9445f48fa627647bd5789187",
+      "names": [
+        "/qdrant-turboquant-q2-1"
+      ],
+      "samples": 124,
+      "cpu_percent_one_core_min_max": [
+        0.3235295732860667,
+        64.15649309119348
+      ],
+      "cgroup_memory_bytes_min_max": [
+        39161856,
+        462168064
+      ],
+      "sampled_block_read_bytes_delta": 73728,
+      "sampled_block_write_bytes_delta": 138805248
+    }
+  ],
+  "post_recovery_allocated_storage_kib": {
+    "q0": 232284,
+    "q1": 232140,
+    "q2": 127960
+  },
+  "limits": [
+    "Small functional fixture; historical 100000-point benchmark unchanged",
+    "Resource sample deltas exclude first-sample lifetime counters and unsampled shutdown/start intervals; page cache is included in cgroup memory",
+    "Block IOPS unavailable from Docker counters; no synthetic estimate",
+    "Native memory reports and allocated disk bytes have different scopes; sparse logical files are not physical allocation",
+    "No equal-cardinality compression comparison: turbo4 includes additional recovery writes",
+    "Healthy phase progress and exact final body/routing recovery are checked; reader baseline does not establish read-after-write consistency",
+    "Full crash-resume cutpoint matrix and broader production scenarios remain unrun"
+  ],
+  "evidence_sha256": {
+    "results/disk-20261205T213226-49297-result.json": "429aa4a6e595b4d04baed40cc1c5aa84cf6fbd36b80cae5553c9c111095aca77",
+    "results/disk-20261205T213226-49297-fault-established.json": "cf6d2da275841e548f8b30cb88b8b116d4b7881161250d1f80cb72a94d7dfd9b",
+    "results/disk-20261205T213226-49297-controller-closure.json": "3d926454b15126cc630f8a61cff538c0333644d1e9e9938c7a8be40bc44aac88",
+    "results/disk-20261205T213226-49297-verifier-closure.json": "50712f39b59dc075c88f7554fc19e0c7048703acc850575f5f77a263c99829ee",
+    "results/process-20261205T213029-46165-result.json": "d6ff8c49b55c2a4b6621a3d2c451be2db1a5e749000eff612e38e5a27c5b3f40",
+    "results/process-20261205T213029-46165-fault-established.json": "6486e1d33831a7ed0697e26317e174dc5dca2a2228f2e2ca1a1a87789d0c4d20",
+    "results/process-20261205T213029-46165-controller-closure.json": "3d926454b15126cc630f8a61cff538c0333644d1e9e9938c7a8be40bc44aac88",
+    "results/process-20261205T213029-46165-verifier-closure.json": "f36d0c274e61696c1dc96ce4a05942a4c02f62768a1e06d59f1f08c7332bd1f1",
+    "results/process-20261205T213342-51719-result.json": "49f2a44cd141d63d66b09320ad4b898f494ee53475f0d43bb145b623c443194b",
+    "results/process-20261205T213342-51719-fault-established.json": "97cd93fdbd86d7cc93324425228f74c80bc3c39a5f8bb64cc0db999a424554fd",
+    "results/process-20261205T213342-51719-controller-closure.json": "3d926454b15126cc630f8a61cff538c0333644d1e9e9938c7a8be40bc44aac88",
+    "results/process-20261205T213342-51719-verifier-closure.json": "a7320e3bbf0ff752d9ad147c209c72c613863a6d5cde1a78d1a84fce0ed82fca",
+    "results/write-leader-20261205T213128-47780-result.json": "5044d6bb0620278121985aff2c4a4ee952db8827643ca81c9966ccf40525cd0e",
+    "results/write-leader-20261205T213128-47780-fault-established.json": "eec4a2cbbf36a0e4a6057cd9f72a7d06eddaaffb4e478ab455e0c1390ac94fa4",
+    "results/write-leader-20261205T213128-47780-controller-closure.json": "3d926454b15126cc630f8a61cff538c0333644d1e9e9938c7a8be40bc44aac88",
+    "results/write-leader-20261205T213128-47780-verifier-closure.json": "7f1fb10b7ecf465ce5debd6cf34f121f7764a88379a3c15cb5577edb57a14920",
+    "results/recovery-history.json": "ad4a6ba651ed03d17b4d948510a98260b0116ca20d1fd8986432674958b95385",
+    "results/physical-placement.json": "d2377a2a0cec0b49265cff2443c1d04c29f63f8428f6abb0564ee1ba76047757",
+    "results/migration-storage.json": "b565b61725daa3bb741773c728a58792b785f4648845371bc4db558187e4da17",
+    "results/resources-1796506204939426000.jsonl": "2805c0c080b354aca877527cb2d6d0213d1f87080a3229ffa646b1d1d520f653",
+    "results/cleanup.json": "a71ca34f521197585492e9489cefa35f3a7b810ff8911bf65099234640bb3052",
+    ".build/migration-live/down.log": "327e9500df1a5cb7dba7b04673627d6f637be8f862f91da3df2eb67188e9688e",
+    ".build/migration-live/docker-down.log": "ba05d6db7df6ccf16d87dfae6005c1362e6721e2a96d8f618834428e8706b5b3",
+    ".build/migration-live/original-evidence-mapping.json": "fac29d5f5717603367851129b3e6518c1df05650cd6291d31981b8e98355d965",
+    ".build/migration-live/retained-up-proof.json": "bad12a6eff155a8a875a97b77f7299ce15bffb8ab86b639d9d4878afd698d177"
+  },
+  "lifecycle": {
+    "setup": true,
+    "retained_setup": true,
+    "full_test": true,
+    "four_case_production_test": true,
+    "down": true,
+    "docker_down": true,
+    "post_cleanup_owned_containers": 0,
+    "post_cleanup_owned_volumes": 0,
+    "post_cleanup_owned_networks": 0,
+    "retained_original_files_sha256_verified": 67,
+    "scope": "Normal lifecycle commands run separately; post-cleanup Docker label queries returned empty. No source or raw result histories removed."
+  }
+}

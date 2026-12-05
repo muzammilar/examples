@@ -1,1 +1,0 @@
-../../../postgres/neon/kubernetes-statefulset/scripts/production_observations.py

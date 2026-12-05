@@ -1,0 +1,23 @@
+[package]
+name = "qdrant-deployment-controller"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+nix = { version = "0.30", features = ["signal", "process"] }
+signal-hook = "0.3"
+
+[build-dependencies]
+sha2 = "0.10"
+
+[dev-dependencies]
+tempfile = "=3.23.0"
+
+[profile.dev]
+debug = 0
+incremental = false

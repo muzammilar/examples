@@ -63,3 +63,6 @@ volumes:
   q0: {}
   q1: {}
   q2: {}
+networks:
+  default:
+    internal: true
