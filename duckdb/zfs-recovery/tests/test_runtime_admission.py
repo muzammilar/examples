@@ -72,8 +72,11 @@ class RuntimeAdmissionTests(unittest.TestCase):
         compose["name"] = "another-project"
         native_run = production.run
         expected = [
-            "docker", "compose", "--project-name", production.PROJECT,
-            "--project-directory", str(production.ROOT), "--profile", "tools",
+            "docker", "compose", "--env-file", "/dev/null",
+            "--project-name", production.PROJECT,
+            "--project-directory", str(production.ROOT),
+            *(argument for path in production.COMPOSE_FILES for argument in ("--file", path)),
+            "--profile", "tools",
             "config", "--format", "json",
         ]
 

@@ -1,7 +1,16 @@
-export PYTHONPATH := $(CURDIR)/scripts:$(CURDIR)/tests
+override DUCKLAB_ROOT := $(shell pwd -P)
+override export PYTHONPATH := $(DUCKLAB_ROOT)/scripts:$(DUCKLAB_ROOT)/tests
 SHELL := /bin/sh
 .DEFAULT_GOAL := keys
-override COMPOSE := docker compose --project-name duckdb-zfs-recovery --project-directory "$(CURDIR)"
+override DUCKLAB_COMPOSE_FILES := --file "$(DUCKLAB_ROOT)/docker-compose.yml"
+ifneq ($(strip $(COMPOSE_FILE)),)
+ifeq ($(COMPOSE_FILE),$(DUCKLAB_ROOT)/docker-compose.yml:$(DUCKLAB_ROOT)/deploy/compose.python.yml)
+override DUCKLAB_COMPOSE_FILES += --file "$(DUCKLAB_ROOT)/deploy/compose.python.yml"
+else ifneq ($(COMPOSE_FILE),$(DUCKLAB_ROOT)/docker-compose.yml)
+$(error COMPOSE_FILE must select this example's base file or documented legacy profile)
+endif
+endif
+override COMPOSE := docker compose --env-file /dev/null --project-name duckdb-zfs-recovery --project-directory "$(DUCKLAB_ROOT)" $(DUCKLAB_COMPOSE_FILES)
 LOCAL_UID := $(shell id -u)
 LOCAL_GID := $(shell id -g)
 export LOCAL_UID LOCAL_GID

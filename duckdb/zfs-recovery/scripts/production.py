@@ -17,13 +17,34 @@ import time
 import traceback
 import uuid
 
-sys.path.insert(0, str(Path(__file__).parents[1] / "app"))
+ROOT = Path(__file__).absolute().parents[1]
+for source in (ROOT / "scripts/production.py", ROOT / "app/history.py"):
+    if not source.is_file() or any(
+        parent.is_symlink() for parent in (source, *source.parents)
+    ):
+        raise RuntimeError("Missing or linked host-controller source: " + str(source))
+ROOT = ROOT.resolve()
+sys.path.insert(0, str(ROOT / "app"))
 import history
 
-ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "duckdb-zfs-recovery"
+COMPOSE_FILES = [str(ROOT / "docker-compose.yml")]
+if os.environ.get("COMPOSE_FILE") == ":".join(
+    [*COMPOSE_FILES, str(ROOT / "deploy/compose.python.yml")]
+):
+    COMPOSE_FILES.append(str(ROOT / "deploy/compose.python.yml"))
+elif os.environ.get("COMPOSE_FILE", "") not in ("", COMPOSE_FILES[0]):
+    raise RuntimeError("COMPOSE_FILE must select this example's base file or documented legacy profile")
+for filename in COMPOSE_FILES:
+    path = Path(filename)
+    if not path.is_file() or any(
+        parent.is_symlink() for parent in (path, *path.parents)
+    ):
+        raise RuntimeError("Missing or linked example Compose file: " + filename)
 COMPOSE = [
-    "docker", "compose", "--project-name", PROJECT, "--project-directory", str(ROOT),
+    "docker", "compose", "--env-file", "/dev/null", "--project-name", PROJECT,
+    "--project-directory", str(ROOT),
+    *(argument for path in COMPOSE_FILES for argument in ("--file", path)),
     "--profile", "tools",
 ]
 CONTROLLER_SERVICES = ("controller", "live-controller", "archive-controller")

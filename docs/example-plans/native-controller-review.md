@@ -65,6 +65,19 @@ the original tool output was unavailable.
 | Doris operator report qualification | The old report accepted a wrong body count, mismatched revision, stale backend host or mixed frontend cluster IDs. The native curator checks each Job and its output, then binds topology to the saved Pod roster. Equal newest modification times require an unambiguous cohort. All 34 offline controls passed. |
 | Greptime and MirrorMaker kind selection | Make command-line overrides could replace kubectl or Helm with commands lacking the private context. Both examples pin the checkout, kubeconfig, namespace and full context. The old override behavior reproduced in dry runs. The corrected dry runs and both offline suites passed. |
 
+## December 5 follow-up
+
+DuckDB/ZFS Make commands accepted an overridden `CURDIR`, directing Compose to
+a different checkout after the Python guard checked the actual example. The
+Make and host-controller paths now pin the same project, physical checkout and
+explicit Compose files. Both preserve the documented owned legacy profile and
+reject other `COMPOSE_FILE` values. They use an explicit empty environment file;
+the controller also rejects linked configuration and source ancestry before
+importing its history helper. Fifteen lifecycle
+dry runs covered three supported file selections under command-line overrides,
+and all 60 existing host-controller checks passed on Python 3.13.15. This was
+offline validation and adds no migrated-line credit or fresh recovery result.
+
 ## Performance bounds and measurement
 
 These are source-derived bounds and evidence investigations. The review ran no new
