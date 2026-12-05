@@ -70,7 +70,7 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **34,560 original Python lines**, with **18,264 to
+Validated removed source totals **35,444 original Python lines**, with **19,148 to
 Rust** and **16,296 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
@@ -80,9 +80,17 @@ Pinot's migration retired its two shared-source aliases and the final 113 SlateD
 helper lines they referenced.
 
 After the CedarDB family, the completed controller ports covered SlateDB
-Kubernetes, Ozone S3 recovery and Pinot Kubernetes. The next partial ports use C++
-for DuckDB/ZFS archive replay and Rust for the shared S3 workload. Count retirement
-only after the relevant original Python files can be removed.
+Kubernetes, Ozone S3 recovery and Pinot Kubernetes. Earlier partial ports added
+C++ DuckDB/ZFS archive replay and the Rust S3 workload candidate. The resumed
+work ported GreptimeDB Compose operations to Rust; the fresh crash case caught
+270 missing acknowledged log rows, and the new bootstrap guard refuses that
+unsafe fixture before seeding. Remaining live recovery cases are blocked, not
+passed. Qdrant's native controller passed the fresh four-case recovery sequence,
+retained setup, full physical-copy verification and owned teardown. It retired
+397 additional original Python lines beyond previously counted policy/report
+ports; the independent Go oracle remains unchanged. DuckDB/ZFS host archive
+supervision uses Rust but remains under qualification. Count retirement only
+after the relevant original Python implementation can be removed safely.
 
 | Source owner | Destination | Original Python lines | Validation/status |
 |---|---|---:|---|
@@ -96,7 +104,8 @@ only after the relevant original Python files can be removed.
 | Pinot Kubernetes | Rust | 2,112 | Three independent reviews, 83 offline tests, native lifecycle and repeated cleanup. 40,000 control ACKs and 400,000 fault-case ACKs with exact latest-state reconciliation. Three live queries timed out during the worker pause. Historical trials replayed separately. |
 | Pinot delivery status | Rust | 660 | The retained-evidence publisher retired 189 original Python lines. Replay matched four cases, including two failed setups, four resource observation groups and both gzip corpus ratios for 440,000 aggregate ACKs. All 222 existing inputs were unchanged. Docker was unnecessary for this replay. |
 | GreptimeDB single-node | Rust | 105 | Complete build-context and archive migration. Two canonical Go 1.25.4 lifecycles verified 64 metrics and 72 logs per backend. The Python and Rust archive paths matched six ownership-bound files and 18 historical files. Wrong-project attempts and a retained reseed were rejected. The Rust archiver is now the default. |
-| GreptimeDB Compose cluster and Kubernetes operator | Rust | 766 + 2,588 | The context and archival work retired 213 original Python lines. Offline archive checks matched 43 Compose and 214 Kubernetes paths. The shared fault-observation reducer retired another 188 lines. Both default adapters reproduced 69 phases from 23 retained cases with 6,271 write ACKs and 6,888 read outcomes. Live fault execution with this reporter remains unrun. |
+| GreptimeDB Compose cluster and Kubernetes operator | Rust | 766 + 2,588 | The context and archival work retired 213 original Python lines. Offline archive checks matched 43 Compose and 214 Kubernetes paths. The shared fault-observation reducer retired another 188 lines. Both default adapters reproduced 69 phases from 23 retained cases with 6,271 write ACKs and 6,888 read outcomes. These were historical offline replays; the separate fresh Compose result follows below. |
+| GreptimeDB Compose operations | Rust | 766 | Four complete scripts retired 487 additional original lines; the Kubernetes observation bridge remains. Nineteen Rust and eight host controls pass, with ten exact configs, four retained phase replays and 113 preserved evidence hashes. Fresh readback passed 20,000 metrics and 10,000 logs per backend before the crash; afterward 270 log rows remained missing, while all 35,300 live metric ACK rows reconciled. The known unsafe WAL bootstrap was confirmed and the new guard rejected real `make up` without changing witnesses. Disk replacement, scaling and a healthy startup control remain unrun. |
 | GreptimeDB operator readiness | Rust | 2,588 | The role and generation guard retired 53 original Python lines. It passed 21 local fixture checks. All 23 retained production reports stayed intact. A fresh Kubernetes rollout with the guard remains unrun. |
 | GreptimeDB WAL admission | Rust | 2,588 | The native guard retired 67 original Python lines. Replay matched all three retained checks, including the unsafe initialization, with 36 offset-zero records and unchanged receipt bytes. Sixteen offline controls passed. A fresh rollout remains unrun. |
 | GreptimeDB operator region placement | Rust | 2,588 | The scale planner replaced 30 original Python lines. It reproduced both saved moves and all 12 region owners after drain. Duplicate peer registrations and wrong Pod ordinals reject the plan. The Go SQL CLI preserves full-width IDs. Fresh kind execution remains unrun. |
@@ -283,6 +292,7 @@ only after the relevant original Python files can be removed.
 | Kubernetes incident kind identity | Rust | 2,106 | The native gate retired the original 37-line identity module. Two archived teardowns and two workload builds matched. The stale SigNoz witness set still refuses teardown. All 70 saved input hashes stayed unchanged, with runtime identities projected. |
 | HDFS and Spark fault custody | C++ | 1,828 | Native selection and fault admission replaced 48 lines. Both original controller outcomes matched across 1,187 Spark events and 20 unchanged files. Four wrong-executor, host, reason or timestamp controls now reject. The original DataNode repair deadline remains failed. |
 | Qdrant TurboQuant shard recovery | Rust | 685 | Native readiness, frozen ACK barriers and repair planning replaced 67 lines. Four saved journals and 25 ordered repair actions matched with 67 unchanged hashes and projected API envelopes. Empty replica inventories and inconsistent Raft leaders now refuse. |
+| Qdrant TurboQuant recovery controller | Rust | 685 | Retired 397 additional original Python lines. Fresh 10,000-point/collection setup, retained setup, four serial faults and full 36-copy verification passed: 17,866 ACK recovery points, zero acknowledged loss or wrong bodies/routing; 234 attempted points remain unacknowledged/ambiguous. Normal teardown removed all owned resources. All 67 original hashes stayed unchanged. Timings/resources are diagnostics, not a repeated benchmark. [Evidence](../../qdrant/turboquant/reports/NATIVE_CONTROLLER_RECOVERY.json) |
 | Rayforce/DuckDB workload logs | C++ | 1,816 | The new decoder replaced 43 original lines. Two genuine archived profiles, 36 process logs and 3,492 operation records matched the original reducer. The active controller replay used saved inspections and samples with a projected controller wall clock. The 60 query summaries and checked-in report are unchanged. |
 | Three-signal resource collection | Rust | 2,010 | The 158-line Python collector was retired. All 16 saved windows and five phase-filtered replays matched exactly, and all 13 tracked reports stayed unchanged. New captures bind the byte stream to its completion receipt and separate restart epochs. Those controls run offline. Fresh Docker collection remains unrun. |
 | DuckDB WAL recovery activity | C++ | 1,157 | Native phase metrics replaced 77 original lines. Five archived runs matched over 829 resource snapshots, 34,474 history events and 61 operation windows. The full selected report matched its original measurements and 330 input hashes remained unchanged. A synthetic 70,000-operation control verified support for larger histories without adding benchmark results. |

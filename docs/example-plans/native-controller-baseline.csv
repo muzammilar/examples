@@ -15,7 +15,7 @@ flink/docker-compose-cluster,4,212,193,Python,planned,0
 flink/kubernetes-operator,5,368,332,Python,partial,58
 flink/single-node,2,96,87,Python,planned,0
 garage/s3-cluster,23,2710,2498,Rust,partial,725
-greptimedb/docker-compose-cluster,8,766,716,Rust,partial,238
+greptimedb/docker-compose-cluster,8,766,716,Rust,partial,725
 greptimedb/kubernetes-operator,17,2588,2444,Rust,partial,560
 greptimedb/single-node,2,105,97,Rust,complete,105
 greptimedb/wal-bootstrap-reproducer,1,194,182,Rust,partial,0
@@ -66,7 +66,7 @@ postgres/neon/orders-workload,2,414,372,Python,planned,0
 postgres/neon/single-node,3,183,173,Python,partial,105
 postgres/pgdog-docker-compose-cluster,6,1202,1121,Python,partial,87
 postgres/pgvector-product-search,9,2715,2532,Python,partial,86
-qdrant/turboquant,5,685,635,Python,partial,212
+qdrant/turboquant,5,685,635,Python,partial,609
 rayforce/duckdb-comparison,8,1816,1707,C++,partial,98
 rayforce/duckdb-comparison/projects/duckdb-recovery,4,1157,1100,C++,partial,77
 rayforce/duckdb-comparison/projects/ingestion,3,859,813,C++,partial,165

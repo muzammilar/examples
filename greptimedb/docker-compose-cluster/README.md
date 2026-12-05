@@ -4,6 +4,10 @@ Three-region metrics and event-time logs on native GreptimeDB, with Kafka-compat
 remote WAL, replicated Garage S3 and an independent etcd metadata quorum. Matched
 VictoriaMetrics and VictoriaLogs baselines receive exactly the same generated data.
 
+The latest [process-crash check](reports/NATIVE_CONTROLLER_RECOVERY.json) **failed**:
+270 of 10,000 acknowledged log rows were missing after recovery from an unsafe WAL
+bootstrap. Startup now refuses that condition; the failed run remains documented below.
+
 ## Quick start
 
 1. `make docker-up` — start and configure the owned storage/WAL/metadata services and database roles.

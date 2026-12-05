@@ -78,6 +78,54 @@ dry runs covered three supported file selections under command-line overrides,
 and all 60 existing host-controller checks passed on Python 3.13.15. This was
 offline validation and adds no migrated-line credit or fresh recovery result.
 
+The new DuckDB host archive supervisor initially released its admission marker
+after a locally fenced Docker command even when remote launch or stop remained
+unresolved. Two independent reviews reproduced this gap. The production entry
+point now uses the same lease handoff as the controls: every error after launch
+intent retains the marker, and both Rust and Python successors refuse it before
+transport. Controls check the still-running remote fixture as well as the marker;
+a separate successful handoff verifies release. Eleven Rust, 64 host and 24
+application controls pass, with two C++ archive checks. Historical replay preserves
+three successful full-body archives and one failed export; all 68 input hashes
+are unchanged. These are offline checks, not a fresh QEMU/ZFS recovery result.
+
+The new host supervisor also persisted full Docker inspection output before
+rejecting a foreign checkout. Inspection now projects only the ownership,
+process and resource fields before capture. A fake foreign primary exercises the
+actual session and verifies five private sentinels never reach its recordings.
+Live template checks cover both owned VMs and the healthless controller; the
+initial optional-health lookup failure remains recorded separately. The final
+template safely produces a null status for a controller without a health check.
+
+GreptimeDB's first live native recovery invocation failed during admission:
+Docker's template projection accessed a volume-only `Name` field on a bind mount.
+The failure preceded workload actors and fault injection; its command captures
+remain preserved. The corrected projection emits an empty name for non-volume
+mounts and retains strict named-volume validation. Running the exact source
+template against all 30 owned containers verified 18 non-volume mounts and 34
+named volumes. The small fixture's initial independent readback verified 20,000
+metric samples and 10,000 logs per backend with no missing, duplicate or wrong
+values. The retry reached the real fault and failed the full-data gate: 270
+acknowledged baseline log rows remained missing through both frontends, despite
+35,300 live metric ACK rows reconciling without loss. The affected WAL topic's
+offset-zero record contains application data, metadata logged failed WAL
+activation, and replay started at offset one. The known bootstrap boundary was
+not guarded in this Compose startup. Subsequent destructive cases were stopped;
+the failed fixture and original evidence remain preserved. This is a failed
+backend durability result, not another passing recovery measurement.
+
+Qdrant's native controller completed its focused live qualification with three
+1-CPU/2-GiB peers and 10,000 baseline vectors per collection. The actual fault
+receipts record stopped exit-137 incarnations, permanent q2 volume loss and a new
+peer identity. Final full-body verification checked all 36 physical shard copies
+and 17,866 acknowledged recovery points without missing or wrong data. The 234
+unacknowledged attempted points remain ambiguous. Retained setup preserved both
+seed witnesses; separate normal teardown commands removed all owned runtime
+resources, while all 67 original evidence hashes stayed unchanged. The resource
+summary discloses shared-host contention, counter gaps, unavailable IOPS and
+unequal post-recovery cardinalities; it establishes no new performance or
+compression winner. [Curated evidence](../../qdrant/turboquant/reports/NATIVE_CONTROLLER_RECOVERY.json)
+
 ## Performance bounds and measurement
 
 These are source-derived bounds and evidence investigations. The review ran no new
