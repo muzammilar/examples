@@ -131,9 +131,13 @@ class OperatorPhaseReporter(unittest.TestCase):
             check=True,
             timeout=20,
         )
-        self.assertIn("helm --kube-context kind-starrocks-operator", run.stdout)
         self.assertIn(
-            "kubectl --context kind-starrocks-operator -n starrocks-lab", run.stdout
+            f'helm --kubeconfig "{ROOT}/results/kubeconfig" --kube-context kind-starrocks-operator',
+            run.stdout,
+        )
+        self.assertIn(
+            f'kubectl --kubeconfig "{ROOT}/results/kubeconfig" --context kind-starrocks-operator -n starrocks-lab',
+            run.stdout,
         )
         self.assertIn("python3 scripts/operations.py ready", run.stdout)
         self.assertIn(
@@ -211,10 +215,12 @@ class OperatorPhaseReporter(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(
-            contact.read_text().splitlines()[:4],
+            contact.read_text().splitlines()[:6],
             [
                 str(path / "results/kubeconfig"),
                 f"{path}/scripts:{path}/tests",
+                "--kubeconfig",
+                str(path / "results/kubeconfig"),
                 "--kube-context",
                 "kind-starrocks-operator",
             ],
