@@ -1,9 +1,12 @@
 # Recent-example cleanup and native-language migration
 
-User-selected scope: examples changed during the last month, followed by a
-Rust/C++ migration measured by **original Python source lines**, approximately
-one third Rust, one third C++, one third retained Python. This is a staged cleanup,
-not a claim that the migration or a repository-wide review is complete.
+User-selected scope: examples changed during the last month, with migration
+measured by **original Python source lines**. The original allocation was
+approximately one third Rust, one third C++, one third retained Python.
+On 2026-12-05, the user selected Rust for new ports in the remainder of this
+migration and allowed Rust to dominate the final allocation. Completed C++ ports
+remain part of the migration. This choice applies to this task only.
+This is a staged cleanup; completion still requires the gates below.
 
 ## Frozen baseline
 
@@ -27,7 +30,9 @@ These are source groups, not 91 independent deployments.
 | C++ | 48,783 | 34.66% |
 | Retained Python | 45,596 | 32.39% |
 
-The ledger records a proposed allocation, not completed work. Start Rust with
+The ledger preserves the initial proposed allocation and records completed work
+separately. Its destination column does not override the task's later Rust choice.
+The initial plan started Rust with
 Pinot and Ozone minimal controllers; the minimal SlateDB controller starts C++.
 Keep each example's Make lifecycle and ownership boundaries. Rebalance allocations
 when a language binding or integration requires Python: retain PySpark, native

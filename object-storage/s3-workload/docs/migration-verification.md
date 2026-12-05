@@ -1,5 +1,13 @@
 # Native candidate verification
 
+On 2026-12-05, the existing offline suite passed again with installed Rust
+1.98.1, one build job, incremental compilation disabled and debug information
+disabled. All 47 checks passed: 32 library tests, two CLI tests and 13 evidence
+tests. Fixtures used local loopback HTTP and temporary files. The repository's
+Nix shell could not be realized offline, so this run invoked the installed
+compiler and Cargo directly. Consumer activation, Python retirement and live
+backend recovery qualification remain pending.
+
 2026-11-29, repository-pinned Nix shell, `EXAMPLES_LOAD_DOTENV=0`, one Cargo build
 job, debug information disabled, target directory `object-storage/.build/target`.
 
