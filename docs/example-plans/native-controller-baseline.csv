@@ -10,7 +10,7 @@ datasets/esci,7,1372,1262,Python,planned,0
 doris/docker-compose-cluster,4,340,307,Python,partial,80
 doris/kubernetes-operator,12,1185,1106,Python,partial,249
 doris/single-node,1,63,59,Python,planned,0
-duckdb/zfs-recovery,13,4260,4006,C++,partial,442
+duckdb/zfs-recovery,13,4260,4006,C++,partial,510
 flink/docker-compose-cluster,4,212,193,Python,planned,0
 flink/kubernetes-operator,5,368,332,Python,partial,58
 flink/single-node,2,96,87,Python,planned,0

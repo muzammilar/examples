@@ -126,6 +126,22 @@ summary discloses shared-host contention, counter gaps, unavailable IOPS and
 unequal post-recovery cardinalities; it establishes no new performance or
 compression winner. [Curated evidence](../../qdrant/turboquant/reports/NATIVE_CONTROLLER_RECOVERY.json)
 
+The installed DuckDB supervisor checks exposed six tests that depended on ignored
+draft evidence, an unwired dedicated tools-image tag and a stale SSH mock. The
+fixtures are now self-contained, both local images have explicit build ownership,
+and tracked raw-capture/catalogue controls execute the actual helper definitions.
+The real archive passed independent raw capture, GUID/clone/catalogue and complete
+four-CSV reconciliation. Finalization then crashed in a C++ JSON temporary's
+iteration proxy. Keeping that JSON alive fixes the path; a regression calls the
+actual snapshot helper and verifies appended ACKs change its hash. The original
+validator binary, failed receipts and management marker remain preserved. Manual
+session closure followed fresh actor-absence, unchanged-fixture and inactive-guest
+proofs; it did not authorize data deletion. Corrected finalization and normal
+freshly guarded teardown subsequently passed. The original full-suite preflight
+failure remains failed, and the standby's 200 acknowledged-row gap remains in the
+report alongside its complete fenced-source export. No new performance comparison
+or fixed sanitizer pass is claimed. [Curated results](../../duckdb/zfs-recovery/reports/NATIVE_HOST_SUPERVISION.json)
+
 ## Performance bounds and measurement
 
 These are source-derived bounds and evidence investigations. The review ran no new

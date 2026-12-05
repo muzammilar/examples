@@ -70,7 +70,7 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **35,444 original Python lines**, with **19,148 to
+Validated removed source totals **35,512 original Python lines**, with **19,216 to
 Rust** and **16,296 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
@@ -89,7 +89,10 @@ passed. Qdrant's native controller passed the fresh four-case recovery sequence,
 retained setup, full physical-copy verification and owned teardown. It retired
 397 additional original Python lines beyond previously counted policy/report
 ports; the independent Go oracle remains unchanged. DuckDB/ZFS host archive
-supervision uses Rust but remains under qualification. Count retirement only
+supervision retired 68 original Python lines after real archive, finalization and
+guarded cleanup checks; its original failed full-suite invocation remains failed.
+The owner stays partial, with fresh uninterrupted setup/test and retained setup
+still unrun on the final revision. Count retirement only
 after the relevant original Python implementation can be removed safely.
 
 | Source owner | Destination | Original Python lines | Validation/status |
@@ -293,6 +296,7 @@ after the relevant original Python implementation can be removed safely.
 | HDFS and Spark fault custody | C++ | 1,828 | Native selection and fault admission replaced 48 lines. Both original controller outcomes matched across 1,187 Spark events and 20 unchanged files. Four wrong-executor, host, reason or timestamp controls now reject. The original DataNode repair deadline remains failed. |
 | Qdrant TurboQuant shard recovery | Rust | 685 | Native readiness, frozen ACK barriers and repair planning replaced 67 lines. Four saved journals and 25 ordered repair actions matched with 67 unchanged hashes and projected API envelopes. Empty replica inventories and inconsistent Raft leaders now refuse. |
 | Qdrant TurboQuant recovery controller | Rust | 685 | Retired 397 additional original Python lines. Fresh 10,000-point/collection setup, retained setup, four serial faults and full 36-copy verification passed: 17,866 ACK recovery points, zero acknowledged loss or wrong bodies/routing; 234 attempted points remain unacknowledged/ambiguous. Normal teardown removed all owned resources. All 67 original hashes stayed unchanged. Timings/resources are diagnostics, not a repeated benchmark. [Evidence](../../qdrant/turboquant/reports/NATIVE_CONTROLLER_RECOVERY.json) |
+| DuckDB/ZFS host archive supervision | Rust | 4,260 | Retired 68 original lines. Real archive, fresh finalization and guarded cleanup passed after preserving the failed preflight and fixing a C++ validator crash. Full verification retains 151,000 crash ACKs and the source copy of the standby’s 200-row asynchronous gap. 18 Rust, 28 application, 64 host, three CTests and four image catalogue controls pass. Fresh uninterrupted full suite/retained setup remain unrun. [Evidence](../../duckdb/zfs-recovery/reports/NATIVE_HOST_SUPERVISION.json) |
 | Rayforce/DuckDB workload logs | C++ | 1,816 | The new decoder replaced 43 original lines. Two genuine archived profiles, 36 process logs and 3,492 operation records matched the original reducer. The active controller replay used saved inspections and samples with a projected controller wall clock. The 60 query summaries and checked-in report are unchanged. |
 | Three-signal resource collection | Rust | 2,010 | The 158-line Python collector was retired. All 16 saved windows and five phase-filtered replays matched exactly, and all 13 tracked reports stayed unchanged. New captures bind the byte stream to its completion receipt and separate restart epochs. Those controls run offline. Fresh Docker collection remains unrun. |
 | DuckDB WAL recovery activity | C++ | 1,157 | Native phase metrics replaced 77 original lines. Five archived runs matched over 829 resource snapshots, 34,474 history events and 61 operation windows. The full selected report matched its original measurements and 330 input hashes remained unchanged. A synthetic 70,000-operation control verified support for larger histories without adding benchmark results. |
