@@ -50,12 +50,14 @@ command launches Docker or owns a database deployment.
   profiles and IMDS are never loaded. Region is explicitly `us-east-1`;
   path-style routing and SDK checksums when required are explicit. Custom
   credential overrides supported by the old example are not accepted here.
-- The SDK uses one total attempt, a 3-second connection timeout and a 15-second
-  read timeout. Reads stream the complete body through SHA-256; no ETag checksum
-  shortcuts. Every GET body has one 15-second total deadline and rejects a chunk
-  before hashing if it would exceed the witnessed size. Connection/header,
-  mutation execution and error-close deadline behavior remains unverified. The explicit HTTP-only
-  native transport disables proxy discovery and keeps at most 32 idle
+- The SDK uses one total attempt, a 3-second connection timeout, a 15-second
+  response-header timeout and a 15-second total SDK operation deadline (including
+  mutation/error response parsing). Reads stream the complete body through SHA-256;
+  no ETag checksum shortcuts. Every GET body has one 15-second total deadline and rejects a chunk
+  before hashing if it would exceed the witnessed size. Streaming GET bodies use
+  their separate deadline after headers, so 15 seconds is not a whole-GET bound.
+  Actual connection-timeout and live-backend parity remain unverified. The explicit
+  HTTP-only native transport disables proxy discovery and keeps at most 32 idle
   connections per host; workload concurrency remains bounded separately.
 - A PUT error is ambiguous; attempted bytes and successful ACKs are separate.
   Mutations are not blindly replayed. Churn uses the Linux monotonic clock shared

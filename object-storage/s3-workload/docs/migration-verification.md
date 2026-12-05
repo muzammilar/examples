@@ -1,9 +1,10 @@
 # Native candidate verification
 
-On 2026-12-05, the existing offline suite passed again with installed Rust
-1.98.1, one build job, incremental compilation disabled and debug information
-disabled. All 47 checks passed: 32 library tests, two CLI tests and 13 evidence
-tests. Fixtures used local loopback HTTP and temporary files. The repository's
+On 2026-12-05, the offline suite passed with installed Rust 1.98.1, one build job,
+incremental compilation disabled and debug information disabled. Following the
+SDK operation deadline change, all 50 checks passed serially: 35 library tests,
+two CLI tests and 13 evidence tests (the earlier unchanged suite passed 47).
+Fixtures used local loopback HTTP and temporary files. The repository's
 Nix shell could not be realized offline, so this run invoked the installed
 compiler and Cargo directly. Consumer activation, Python retirement and live
 backend recovery qualification remain pending.
@@ -64,8 +65,9 @@ The SDK's explicit HTTP-only transport disables environment proxy discovery,
 uses the static lab credentials, and caps idle pool size at 32. One request attempt
 is configured. A loopback PUT control verifies complete payload signing. GET body
 deadlines and size ceilings now have adversarial chunked-stream fixtures.
-Connection/header, mutation execution and error-close deadline fixtures plus live
-backend readback are still required before claiming complete timeout equivalence. Range bodies now have a bounded
+Connection establishment and live-backend timeout/readback qualification remain
+required before claiming complete timeout equivalence. The later SDK deadline
+controls below cover response headers and selected mutation/error bodies. Range bodies now have a bounded
 100-byte streaming oracle and one total body deadline, with healthy, stalled and
 oversized/chunked-excess HTTP 206 fixtures. Native admin authentication, all healthy S3
 cases, retained state, fault integration and consumer-specific materialization
@@ -135,3 +137,41 @@ Repeated successful case runs retain their earlier completed journals. The
 current manifest selects its own run seal; older completed run hashes are not
 incorrectly compared against a later mutable manifest. A local repeated-run
 control verifies this behavior while retaining both ACK histories.
+
+## SDK operation deadline controls
+
+The SDK now has a 15-second total operation deadline in addition to its existing
+3-second connect and 15-second response-header timeouts, with one request attempt.
+This bounds SDK request execution and response parsing. Streaming GET bodies retain
+their separate 15-second absolute deadline after headers; this is not a claim that
+a complete GET takes at most 15 seconds.
+
+The loopback controls shorten only the SDK operation deadline to 200 ms, retaining
+the 15-second header limit. Six cases withhold or trickle response headers,
+HTTP 200 CopyObject bodies and HTTP 503 error bodies without completing them.
+Each must produce an SDK timeout within one second, preserve an ambiguous mutation
+receipt, close the connection within the fixture's two-second observation window,
+and permit a healthy PUT on the same SDK client. Request paths distinguish that
+PUT from an unintended retry. These controls exercise response parsing and local
+cancellation cleanup; they do not inject connection-establishment delay.
+
+A separate control invokes the actual seed worker path at concurrency one. A PUT
+whose headers never arrive must finish with a retained ambiguous attempt, prevent
+the next entry from being admitted, and withhold the seed manifest/report. A later
+healthy operation must still succeed. This does not replace the existing
+multi-worker draining or external-cancellation controls.
+
+Actual connection timeout, upload backpressure, platform-specific cleanup behavior
+and per-backend fault/deadline parity remain live-test gates. These asynchronous
+SDK timers do not establish preemption of synchronous parser or finalizer CPU work.
+No consumer was
+activated, Python source retired or historical benchmark changed by this patch.
+
+Verification command: `cargo test --locked --offline --manifest-path
+object-storage/s3-workload/Cargo.toml -- --test-threads=1`, using the installed
+toolchain and existing `object-storage/.build/target` with the build settings
+above. The raw local log is retained at
+`object-storage/.build/migration/sdk-operation-deadline-tests.log` (ignored).
+`cargo fmt -- --check` and offline `cargo clippy --all-targets -- -D warnings`
+also passed for this source, with logs beside the test log. These checks establish
+the bounded native candidate behavior above, not consumer or network qualification.

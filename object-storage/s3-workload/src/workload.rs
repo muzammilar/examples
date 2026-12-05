@@ -91,6 +91,10 @@ pub fn sdk_config(endpoint: &str) -> Result<aws_sdk_s3::Config> {
             TimeoutConfig::builder()
                 .connect_timeout(Duration::from_secs(3))
                 .read_timeout(Duration::from_secs(15))
+                // The connector's read timeout ends at response headers.
+                // Bound request execution and XML/error parsing as well; GET
+                // streaming bodies retain their separate absolute deadline.
+                .operation_timeout(Duration::from_secs(15))
                 .build(),
         )
         .request_checksum_calculation(RequestChecksumCalculation::WhenRequired)
@@ -1061,6 +1065,256 @@ mod tests {
         assert!(headers.contains("content-md5:"));
         assert!(headers.contains("x-amz-meta-version: 2"));
         assert!(!headers.contains("unsigned-payload"));
+    }
+    #[test]
+    fn sdk_deadlines_and_single_attempt_are_explicit() {
+        let config = sdk_config("http://s3:9000").unwrap();
+        let timeouts = config.timeout_config().unwrap();
+        assert_eq!(timeouts.connect_timeout(), Some(Duration::from_secs(3)));
+        assert_eq!(timeouts.read_timeout(), Some(Duration::from_secs(15)));
+        assert_eq!(timeouts.operation_timeout(), Some(Duration::from_secs(15)));
+        assert_eq!(config.retry_config().unwrap().max_attempts(), 1);
+    }
+
+    // These sockets have already connected. They exercise response headers,
+    // mutation/error body parsing and cancellation close, not connect timeout.
+    fn deadline_fixture(
+        initial: &'static [u8],
+        trickle: &'static [u8],
+    ) -> (Store, std::thread::JoinHandle<(Vec<String>, bool)>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        listener.set_nonblocking(true).unwrap();
+        let server = std::thread::spawn(move || {
+            let accept = || {
+                let expires = Instant::now() + Duration::from_secs(3);
+                loop {
+                    match listener.accept() {
+                        Ok((mut socket, _)) => {
+                            socket.set_nonblocking(false).unwrap();
+                            socket
+                                .set_read_timeout(Some(Duration::from_secs(1)))
+                                .unwrap();
+                            socket
+                                .set_write_timeout(Some(Duration::from_secs(1)))
+                                .unwrap();
+                            let mut header = Vec::new();
+                            let mut byte = [0];
+                            while !header.ends_with(b"\r\n\r\n") {
+                                assert!(header.len() < 16 * 1024);
+                                socket.read_exact(&mut byte).unwrap();
+                                header.push(byte[0]);
+                            }
+                            return (socket, String::from_utf8(header).unwrap());
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            assert!(Instant::now() < expires, "missing fixture request");
+                            std::thread::sleep(Duration::from_millis(2));
+                        }
+                        Err(error) => panic!("fixture accept: {error}"),
+                    }
+                }
+            };
+            let (mut failed, request) = accept();
+            failed.write_all(initial).unwrap();
+            failed
+                .set_read_timeout(Some(Duration::from_millis(20)))
+                .unwrap();
+            let closure = std::thread::spawn(move || {
+                let expires = Instant::now() + Duration::from_secs(2);
+                let mut byte = [0];
+                while Instant::now() < expires {
+                    if !trickle.is_empty()
+                        && let Err(error) = failed.write_all(trickle)
+                    {
+                        match error.kind() {
+                            std::io::ErrorKind::BrokenPipe
+                            | std::io::ErrorKind::ConnectionReset
+                            | std::io::ErrorKind::ConnectionAborted => return true,
+                            _ => panic!("fixture trickle write: {error}"),
+                        }
+                    }
+                    match failed.read(&mut byte) {
+                        Ok(0) => return true,
+                        Ok(_) => panic!("unexpected bytes after empty mutation request"),
+                        Err(error)
+                            if matches!(
+                                error.kind(),
+                                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                            ) => {}
+                        Err(error)
+                            if matches!(
+                                error.kind(),
+                                std::io::ErrorKind::ConnectionReset
+                                    | std::io::ErrorKind::ConnectionAborted
+                            ) =>
+                        {
+                            return true;
+                        }
+                        Err(error) => panic!("fixture close probe: {error}"),
+                    }
+                }
+                false
+            });
+            let (mut healthy, next) = accept();
+            healthy
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            (vec![request, next], closure.join().unwrap())
+        });
+        let config = sdk_config("http://s3:9000").unwrap();
+        let timeout = config
+            .timeout_config()
+            .unwrap()
+            .to_builder()
+            .operation_timeout(Duration::from_millis(200))
+            .build();
+        let config = config
+            .to_builder()
+            .endpoint_url(endpoint)
+            .timeout_config(timeout)
+            .build();
+        (
+            Store {
+                s3: Client::from_conf(config),
+                root: history_root(),
+            },
+            server,
+        )
+    }
+
+    #[tokio::test]
+    async fn operation_deadline_bounds_headers_mutation_and_error_bodies() {
+        const OK: &[u8] =
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+        const ERROR: &[u8] = b"HTTP/1.1 503 Service Unavailable\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n";
+        const CHUNK: &[u8] = b"1\r\n \r\n";
+        for (name, initial, trickle) in [
+            ("stalled headers", b"".as_slice(), b"".as_slice()),
+            (
+                "trickled headers",
+                b"HTTP/1.1 200 OK\r\nX-Slow: ".as_slice(),
+                b"x".as_slice(),
+            ),
+            ("stalled mutation body", OK, b"".as_slice()),
+            ("trickled mutation body", OK, CHUNK),
+            ("stalled error body", ERROR, b"".as_slice()),
+            ("trickled error body", ERROR, CHUNK),
+        ] {
+            let (store, server) = deadline_fixture(initial, trickle);
+            let journal = Journal::create(&store.root, "cases").unwrap();
+            let id = journal
+                .attempt("copy", json!({"key":"deadline-copy"}))
+                .unwrap();
+            let started = Instant::now();
+            let result = tokio::time::timeout(
+                Duration::from_secs(2),
+                store
+                    .s3
+                    .copy_object()
+                    .bucket(BUCKET)
+                    .key("deadline-copy")
+                    .copy_source(format!("{BUCKET}/source"))
+                    .send(),
+            )
+            .await
+            .expect("SDK operation deadline did not terminate mutation");
+            assert!(
+                matches!(&result, Err(aws_sdk_s3::error::SdkError::TimeoutError(_))),
+                "{name}: {result:?}",
+            );
+            assert!(started.elapsed() >= Duration::from_millis(100), "{name}");
+            assert!(started.elapsed() < Duration::from_secs(1), "{name}");
+            journal.outcome(&id, &result, Value::Null).unwrap();
+            store
+                .publish_put(&journal, "healthy", vec![], 0)
+                .await
+                .unwrap();
+            let inventory = crate::publication::inventory(&store.root).unwrap();
+            assert_eq!(inventory["ambiguous"], 1, "{name}");
+            assert_eq!(inventory["acknowledged"], 1, "{name}");
+            let (requests, closed) = tokio::task::spawn_blocking(move || server.join().unwrap())
+                .await
+                .unwrap();
+            assert!(closed, "{name}: timed-out connection was not closed");
+            assert_eq!(requests.len(), 2, "{name}: mutation was retried");
+            assert_eq!(requests[0].split_whitespace().next(), Some("PUT"));
+            assert_eq!(
+                requests[0]
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap()
+                    .split('?')
+                    .next(),
+                Some("/lab-objects/deadline-copy"),
+            );
+            assert!(
+                requests[0]
+                    .to_ascii_lowercase()
+                    .contains("x-amz-copy-source:")
+            );
+            assert_eq!(requests[1].split_whitespace().next(), Some("PUT"));
+            assert_eq!(
+                requests[1]
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap()
+                    .split('?')
+                    .next(),
+                Some("/lab-objects/healthy"),
+            );
+            fs::remove_dir_all(store.root).unwrap();
+        }
+    }
+    #[tokio::test]
+    async fn operation_deadline_stops_seed_admission_without_manifest() {
+        let (store, server) = deadline_fixture(b"", b"");
+        let started = Instant::now();
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            store.seed_entries(
+                [
+                    ("data/timed-out".into(), 0),
+                    ("data/not-admitted".into(), 0),
+                ],
+                1,
+            ),
+        )
+        .await
+        .expect("seed did not finish after its issued mutation timed out");
+        assert!(result.is_err());
+        assert!(started.elapsed() < Duration::from_secs(1));
+        let inventory = crate::publication::inventory(&store.root).unwrap();
+        assert_eq!(inventory["operations"].as_array().unwrap().len(), 1);
+        assert_eq!(inventory["ambiguous"], 1);
+        assert_eq!(inventory["acknowledged"], 0);
+        assert!(!store.root.join("manifest.json").exists());
+        assert!(!store.root.join("seed.json").exists());
+        store.put("healthy", vec![], 0).await.unwrap();
+        let (requests, closed) = tokio::task::spawn_blocking(move || server.join().unwrap())
+            .await
+            .unwrap();
+        assert!(closed);
+        assert_eq!(requests.len(), 2);
+        assert_eq!(
+            requests[0]
+                .split_whitespace()
+                .nth(1)
+                .unwrap()
+                .split('?')
+                .next(),
+            Some("/lab-objects/data/timed-out")
+        );
+        assert_eq!(
+            requests[1]
+                .split_whitespace()
+                .nth(1)
+                .unwrap()
+                .split('?')
+                .next(),
+            Some("/lab-objects/healthy")
+        );
+        fs::remove_dir_all(store.root).unwrap();
     }
     #[tokio::test]
     async fn corruption_and_staleness_fail() {
