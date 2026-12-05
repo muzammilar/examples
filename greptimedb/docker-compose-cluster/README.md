@@ -15,8 +15,9 @@ VictoriaMetrics and VictoriaLogs baselines receive exactly the same generated da
 Requires ARM64 Docker (tested native aarch64), Compose with `include` support,
 Python 3, Rust 1.98+ with Cargo, and at least 24 GiB Docker RAM for the complete
 local comparison. Services and the Go workload run in Docker. The host uses
-Python for orchestration and Rust for build context preparation and lifecycle
-archiving.
+Rust for fault/scale orchestration, dependency configuration, build context
+preparation and lifecycle archiving. Python remains for the shared Garage
+bootstrap transport.
 
 After `make down` and `make docker-down`, the next `make docker-up` archives the
 finished results before provisioning new containers. It requires a successful
@@ -245,3 +246,94 @@ nine original hashes were replayed with projected Docker observations; no live
 bootstrap/reopen ran. This support lab retains Garage 2.5.0. See the
 [shared bootstrap contract](../../garage/s3-cluster/README.md#garage-bootstrap-admission)
 for credential, publication and interruption limits.
+
+
+### Native operational controller
+
+`make config`, `make failover`, `make disk-failure`, `make scale-out`, and
+`make scale-in` build and invoke the example-local Rust
+[`deployment-controller`](deployment-controller/). It generates the same nine
+Garage dependency configurations and HAProxy configuration, supervises bounded
+Docker commands, validates exact region sets and serial migrations, and retains
+full container IDs, process start times, checkout labels and mounted-volume
+identity before changing resources. The existing Go workload and independent
+full-body verifier are unchanged. Healthy before/after phases require acknowledged
+writes as well as successful independent reads; a running writer that produces
+only ambiguous outcomes cannot qualify. The phase reporter is built locally and its
+source and binary digests are pinned into the controller build.
+
+The controller uses one explicit local Unix Docker endpoint (`DOCKER_HOST`, or
+`unix:///var/run/docker.sock`) and an example-owned anonymous Docker config.
+It does not load user Docker contexts or auth configuration. Existing failed or
+partial case evidence blocks a repeat; archive the stopped lifecycle through the
+normal `make docker-up` path rather than overwriting journals. Workload actors
+carry per-invocation labels and remain inspectable after failure. Raw command
+stdout/stderr and refused inspections are retained under
+`results/process-evidence/` and `results/controller-attempts/`.
+
+`make check-controller` runs offline policy, ownership, deadline and capture
+controls. Native runtime inspections used in the migration replay are projected
+fixtures: the old archives contain workload journals and result summaries, not
+original Docker inspections. Historical replay does not establish fresh runtime
+qualification. The live migration check below is a separate, failed recovery run;
+the earlier measured outcomes remain unchanged.
+
+### Native controller validation — 2026-12-05
+
+A small correctness fixture used `SERIES=10000 POINTS=2 LOGS=10000`, with the
+complete topology above on the same 11-CPU / 24.42-GiB local Docker VM. Before
+fault injection, the independent Go verifier checked **20,000 metric samples and
+10,000 log bodies per backend**, with zero missing, duplicate or wrong values.
+This was a functional migration check, not another performance comparison.
+
+The first native attempt failed before injection because its Docker template
+read a volume-only field on bind mounts. The fixed template was exercised against
+all **30 actual container IDs**, including **18 non-volume mounts and 34 named
+volumes**. Failed captures were retained; the retry did not reseed data.
+
+The process-crash retry then exposed a database durability failure:
+
+| Check | Observed result |
+|---|---|
+| Live metric writes | 35,300 acknowledged rows; all recovered; one ambiguous batch, with 34 additional exact rows visible |
+| Independent baseline reader | No wrong, missing or stale metric values; 34 request errors during the operation |
+| Full post-recovery metrics | All 20,000 samples per backend verified |
+| Full post-recovery Greptime logs | **9,730 / 10,000**; **270 missing**; repeated verification and both frontends confirmed the shortfall |
+| Remaining destructive cases | Disk replacement and scale-out/in **not run** after the failed correctness gate |
+
+All missing IDs belong to the first 1,000-row ingestion batch and the 27 tenants
+in the first string partition. Metadata logged failed `WalProvider` activation
+with `LeaderNotAvailable` for `greptimedb_wal_topic_3`. Its offset-zero record
+contains a real application entry for region `4402341478400`, with **25,891 payload
+bytes**, instead of the required empty native no-op. Recovery logs show that region
+replaying offsets 1–9 and recovering **2,430 of its expected 2,700 rows**. This
+matches the already isolated [failed-bootstrap / offset-zero replay boundary](../wal-bootstrap-reproducer/README.md).
+The controller did not delete storage or log records in this process-only case.
+
+The [curated run report](reports/NATIVE_CONTROLLER_RECOVERY.json) preserves the
+failed verdict, controller identity and raw-evidence hashes. Original ACKs,
+missing-ID lists, both frontend SQL responses, backend logs and CPU/memory/block-I/O
+time series remain ignored under
+`results/` and `.build/migration-live/`; no throughput winner is claimed. The
+failed fixture was not reseeded or automatically repaired. A healthy bootstrap
+control and the remaining recovery cases are still required for qualification.
+
+Startup now checks all 12 WAL topics after metadata starts and before datanodes
+start; `make up` checks again before ingestion. The independent
+`make check-wal-bootstrap` command requires an empty native no-op at partition
+zero, offset zero, in every topic. It records a uniquely named
+`results/wal-bootstrap-check-*.json` receipt and refuses missing, unreadable or
+application-bearing records. Its command budget is 60 seconds with a 20-second
+limit per broker read; process fencing can add cleanup time. A refusal leaves
+state available for diagnosis and does not repair a topic or replay lost writes.
+Read-only `make test` remains available. This guard does not change the failed
+run above into a passing result.
+
+An interrupted native child-group fence creates
+`results/controller-fence-unresolved.json`. Both native commands and normal
+stateful Make targets, including archival, refuse further operations while that
+marker exists; inspect the retained command captures and processes manually.
+Ordinary signals attempt every cleanup action and preserve the original error.
+Abrupt controller death still requires manual diagnosis. The unchanged legacy
+`docker-down` implementation is not newly qualified as recovery from an
+unfinished fault case; this port does not claim automatic crash-resume teardown.

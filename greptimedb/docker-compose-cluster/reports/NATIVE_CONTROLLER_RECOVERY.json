@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-05",
+  "verdict": "FAIL",
+  "scope": "Focused functional migration validation; no new performance comparison",
+  "versions": {
+    "greptimedb": "1.3.1",
+    "redpanda": "26.2.3",
+    "garage": "2.5.0"
+  },
+  "runtime_controller": {
+    "source_sha256": "a0f074e6f6a4be264c1102880ae3e3c5c3266857c4d00fa4a575313e7fb52857",
+    "binary_sha256": "3cf1b523ddd1d1021872e64fe511e70a81940928f07645432b14d1450a209ac1"
+  },
+  "fixture": {
+    "series": 10000,
+    "points": 2,
+    "logs": 10000,
+    "initial_full_readback_passed": true
+  },
+  "post_process_crash": {
+    "metric_samples_per_backend_verified": 20000,
+    "live_metric_rows": {
+      "acknowledged": 35300,
+      "ambiguous_batches": 1,
+      "duplicates": 0,
+      "missing_acknowledged": 0,
+      "observed_attempted": 35334,
+      "wrong_values": 0
+    },
+    "greptime_logs_expected": 10000,
+    "greptime_logs_observed": 9730,
+    "greptime_logs_missing": 270,
+    "both_frontends_confirmed": true,
+    "repeat_full_readback_failed": true,
+    "missing_ids": "all i in [0,1000) where str(i%100) < \"33\""
+  },
+  "wal_evidence": {
+    "topic": "greptimedb_wal_topic_3",
+    "region": 4402341478400,
+    "metadata_activation": "WalProvider failed with LeaderNotAvailable",
+    "offset_zero": "application Full entry, entry_id=0, value-bytes=25891; expected empty no-op",
+    "replayed_offsets": [
+      1,
+      9
+    ],
+    "recovered_region_rows": 2430,
+    "expected_region_rows": 2700
+  },
+  "remaining_cases": {
+    "disk_failure": "blocked by correctness failure",
+    "scale_out": "blocked by correctness failure",
+    "scale_in": "blocked by correctness failure"
+  },
+  "recovery": "No reseed, blind retry or repair. Failed fixture and original witnesses retained. Bootstrap guard and separate healthy control do not change this verdict.",
+  "measurement_limits": "Raw CPU/memory/block-I/O counters retained for this functional fixture. No uncontended performance ranking, compression comparison or new capacity claim.",
+  "evidence_sha256": {
+    ".build/migration-live/post-failure-independent-sql.json": "4c4e65f544bab241e6437d8ee6a37575a77cd4e7a92042c7d029a8172cc3a287",
+    ".build/migration-live/post-failure-missing-ids.json": "2dad993bc2a0222422faae92de8144887be0398acce47fdd84bd0c1a4464c089",
+    ".build/migration-live/wal-topic3-offset0.txt": "cf9ef64b4769f66a11595f40b3c6d40b69e4b7f1220b0ad7e70d5a9a8e5995f5",
+    "results/process-observations.json": "91e1a7a32fe65b1d353e22704f3f7cbc1f03b59ef4b6461a3c2a27258a9960f8",
+    "results/fault-process-reconciliation.json": "5e30513240b49175596d18488fe9957a8a185b2b980e9d359a1b9d6732645201",
+    "results/fault-process.jsonl": "39565dd3e5ac641030168329d3d359539f426b52c7a3658b309593310b777582",
+    "results/journal.jsonl": "95d4574899a8352b0b0e9d28ce5fbab5dd4bbd07fa8ebcbcb5c2d2d60559c40e",
+    "results/migration-environment.json": "44bddddec5240ea359e5fc9914d2084a91a61281e233ad994c6016958da92758",
+    "results/resources-1796499515885533000.jsonl": "479a13d496162702fe262c769ceca4a2ae0cd5c30151b550b1eef718c5ee3a72",
+    "results/resources-1796499539623469000.jsonl": "2504ff6fcf69204aa70b1ef97d49dd1a50c0206b33df5f7741119d00ffb10e33",
+    "results/resources-1796499676366262000.jsonl": "98dddea59304ef621cc351cd4efbcf7a3b9c3aba8f1915e9b8467ed16b66ce68",
+    "results/resources-1796499884721780000.jsonl": "3b4810f77aea75cef5f19455e1a315b58bb4c438d6ef53d58295e2bbfec82514"
+  }
+}

@@ -1,10 +1,8 @@
-import os
-from pathlib import Path
-
-out = Path(os.environ.get("GARAGE_CONFIG_DIR", "config/generated"))
-out.mkdir(parents=True, exist_ok=True)
-for i in range(9):
-    (out / f"garage{i}.toml").write_text(f'''metadata_dir = "/meta"
+use serde_json::{Map, Value};
+pub fn files() -> Value {
+    let mut files = Map::new();
+    for index in 0..9 {
+        let body = r###"metadata_dir = "/meta"
 data_dir = "/data"
 metadata_snapshots_dir = "/meta/snapshots"
 db_engine = "sqlite"
@@ -16,19 +14,21 @@ metadata_auto_snapshot_interval = "1h"
 compression_level = "none"
 block_size = "1M"
 block_ram_buffer_max = "64MiB"
-rpc_secret = "{"a1" * 32}"
+rpc_secret = "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
 rpc_timeout_msec = 5000
 rpc_bind_addr = "0.0.0.0:3901"
-rpc_public_addr = "garage{i}:3901"
+rpc_public_addr = "garage{index}:3901"
 [s3_api]
 api_bind_addr = "0.0.0.0:3900"
 s3_region = "us-east-1"
 [admin]
 api_bind_addr = "0.0.0.0:3903"
 admin_token = "local-only-garage-admin-token"
-''')
-(out / "haproxy.cfg").write_text(
-    """global
+"###
+        .replace("{index}", &index.to_string());
+        files.insert(format!("garage{index}.toml"), Value::String(body));
+    }
+    let mut proxy = r###"global
   maxconn 256
 resolvers docker
   nameserver dns 127.0.0.11:53
@@ -53,10 +53,11 @@ frontend health
   http-request return status 200 content-type text/plain string ready
 backend garage
   balance roundrobin
-"""
-    + "".join(
-        f"  server garage{i} garage{i}:3900 check resolvers docker resolve-prefer ipv4 init-addr libc,none inter 1s fall 2 rise 2\n"
-        for i in range(9)
-    )
-)
-Path(os.environ.get("RESULTS_DIR", "results/manual")).mkdir(parents=True, exist_ok=True)
+"###
+    .to_owned();
+    for index in 0..9 {
+        proxy.push_str(&format!("  server garage{index} garage{index}:3900 check resolvers docker resolve-prefer ipv4 init-addr libc,none inter 1s fall 2 rise 2\n"));
+    }
+    files.insert("haproxy.cfg".into(), Value::String(proxy));
+    Value::Object(files)
+}

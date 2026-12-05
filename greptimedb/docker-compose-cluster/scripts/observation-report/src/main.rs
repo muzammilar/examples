@@ -316,6 +316,13 @@ fn summarize(writer: &Path, reader: &Path, bounds: Bounds) -> Result<Value> {
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let [flag] = args.as_slice()
+        && flag == "--source-sha256"
+    {
+        writeln!(io::stdout().lock(), "{}", env!("PHASE_SOURCE_SHA256"))?;
+        io::stdout().flush()?;
+        return Ok(());
+    }
+    if let [flag] = args.as_slice()
         && flag == "--phase-protocol"
     {
         writeln!(io::stdout().lock(), "writer-reader-phase-report/1")?;
