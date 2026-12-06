@@ -15,7 +15,7 @@ check:
 docker-up: check
 	./scripts/lab.sh docker-up
 up test failover: check
-	$(PYTHON) scripts/observe.py $@-case PYTHON=$(PYTHON)
+	"$(OBSERVER_BUILD)/debug/incident-resource-observer" $@-case PYTHON=$(PYTHON)
 .PHONY: up-case test-case failover-case
 up-case test-case failover-case:
 	./scripts/lab.sh $(patsubst %-case,%,$@)
@@ -47,3 +47,18 @@ check-report: guard-report-build
 	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(REPORT_MANIFEST)" --target-dir "$(REPORT_TARGET)" --all-targets -- -D warnings
 report: build-report
 	@"$(REPORT_TARGET)/debug/slatedb-fencing-report"
+
+# Materialize the tracked stateless observer source; own Cargo build and results.
+override OBSERVER_MANIFEST := .build/resource-observer-source/Cargo.toml
+override OBSERVER_BUILD := .build/resource-observer
+.PHONY: prepare-resource-observer build-resource-observer check-resource-observer
+prepare-resource-observer:
+	sh scripts/resource-observer/prepare-source.sh '../../../observability/incident-platforms/docker-compose/scripts/resource-observer'
+build-resource-observer: prepare-resource-observer
+	$(CARGO) build --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_BUILD)"
+check-resource-observer: prepare-resource-observer
+	$(CARGO) fmt --manifest-path "$(OBSERVER_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_BUILD)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_BUILD)" --all-targets -- -D warnings
+	$(PYTHON) -m unittest discover -s tests -p test_observer_endpoint.py -v
+up test failover: build-resource-observer

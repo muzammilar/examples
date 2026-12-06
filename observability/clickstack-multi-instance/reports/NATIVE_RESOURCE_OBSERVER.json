@@ -1,0 +1,42 @@
+{
+  "scope": "Whole stateless resource observer transport and observed child lifecycle, qualified for this caller; no new backend or performance qualification",
+  "local_binary_sha256": "936fdc22452d169bcb205b5f4a3ad08d66928a365506971bc7e25d2b87cc94a6",
+  "offline_checks": "Local source materialization, Cargo fmt/test/Clippy, three library tests, five real-process Unix HTTP modes, two actual-controller endpoint routing/rejection fixtures all passed",
+  "actual_capture": {
+    "passed": true,
+    "scope": "Actual local Docker observer capture only; no backend lifecycle or benchmark claim",
+    "binary_sha256": "936fdc22452d169bcb205b5f4a3ad08d66928a365506971bc7e25d2b87cc94a6",
+    "observer_exit": 1,
+    "frames": 6,
+    "actor_samples": 5,
+    "actor_id": "5a411d15a29e75a02271b101b2c6b904ed2d9224f953976b9f0117cd7c15e44c",
+    "journals": [
+      {
+        "path": ".build/native-observer-live-final-20261205/results/resources-1796517129433309000.jsonl",
+        "sha256": "1f7f41c8007f826d8fd8ed481884942c0d3e2cbc43ce915c269df2159096c027"
+      }
+    ],
+    "example": "observability/clickstack-multi-instance",
+    "verification_path": ".build/native-observer-live-final-20261205/verification.json",
+    "verification_sha256": "e0b003e233c038601bd692b08c75bfcbe04f8e7e27462bb9bb93a5b72285251b",
+    "cotenancy": "Isolated observer correctness fixture; Garage recovery cluster active; no benchmark.",
+    "asserted_configuration": {
+      "image_id": "sha256:8c6b55d891584afded3ab1b91063a703ecc8ff2481302b691773648ffa806226",
+      "image_reference": "haproxy:3.2.8-alpine",
+      "memory_limit_bytes": 67108864,
+      "nano_cpus": 250000000,
+      "started_at": "2026-12-06T00:32:09.354686214Z"
+    }
+  },
+  "frozen_raw_curated_inputs": 20,
+  "all_frozen_inputs_unchanged": true,
+  "source": "scripts/resource-observer tracked link; regular copies under own ignored .build/resource-observer-source; own Cargo target",
+  "original_python_credit": 0,
+  "limits": [
+    "SIGTERM intentionally returns1 and preserves failure diagnostic",
+    "Accepted process-group SIGKILL fences further userspace in that group; no descendant-reap, completed-kernel-I/O or setsid containment claim",
+    "Same-ID container restarts do not re-emit configuration metadata",
+    "curl per API request changes observer overhead; no timing parity or performance winner claimed",
+    "Fresh full backend lifecycle is unrun; existing failed results unchanged"
+  ]
+}

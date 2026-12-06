@@ -2,7 +2,7 @@
 
 ## Quick start
 
-Run from this directory. Requires local Docker Compose, Python 3.13 and Rust 1.98; workload
+Run from this directory. Requires local Docker Compose, Python 3.13, Rust 1.98, Cargo and curl; workload
 Go, official OTLP protobufs, vet and tests build inside Docker. The default is the
 separate OpenObserve **synchronous-WAL** profile. Select the native
 [ClickStack component](deploy/clickstack/) with `export PLATFORM=clickstack` before
@@ -217,6 +217,35 @@ record. It also hashes the stopped histories and validates existing fences.
 Offline replay matched 60 readiness checks across 15 reader journals and 22
 fences. All 103 input hashes stayed unchanged. A fresh Compose run remains unrun.
 
+The observed Make targets now build and invoke `scripts/resource-observer/`, a
+Rust controller using `curl` over an explicit local Unix socket. `DOCKER_HOST`
+takes precedence; when absent, bounded Docker context discovery supplies it. The
+observer pins that socket into its child Make environment and clears
+`DOCKER_CONTEXT`; each local controller honors the same endpoint.
+It preserves raw Docker resource frames, phase labels, initial environment,
+co-tenancy and observed command exit codes. `make check-resource-observer` runs
+self-contained Unix HTTP and child-process fixtures; those fixtures require
+permission to bind a temporary Unix socket. `curl` must support `--fail-with-body`
+and `--unix-socket`. The observer no longer invokes Python.
+
+The [offline migration audit](reports/NATIVE_RESOURCE_OBSERVER.json) replayed
+5,997 retained resource frames from 66 journals by reconstructing their saved API
+fields. This checks the collection projection, with exception wording normalized;
+it is not a fresh API capture or live lifecycle. All 96 raw/curated inputs kept
+their hashes. Fresh full-platform lifecycle validation remains unrun. Request transport
+has a 15-second overall deadline; interruption may wait for the current request
+before fencing the observed child process group. Configuration remains emitted
+once per container ID, so same-ID restarts do not produce new configuration
+epochs. Counter resets still require the reducer's timestamp/counter rules.
+Spawning curl per API call changes observer overhead; no timing equivalence or
+performance winner follows from these checks. Observer failures retain the
+journal and persist `results/resource-observer-failure-*.json` diagnostics. The
+controller reserves its child's PID until an owned-group SIGKILL is accepted,
+then reaps the leader with a deadline. This fences further userspace execution
+in that group; it does not prove completed kernel I/O, reap every descendant,
+or contain a process that leaves the group with `setsid`. Signal failures return
+nonzero and are recorded. Backend state is never reset.
+
 `make resource-report WINDOW=results/resources-<run>.jsonl` prints just Docker
 counter summaries. Pass `PHASE_PREFIX` for comma-separated phase prefixes. The
 same reducer source serves the ClickStack replica, Pinot delivery, SlateDB
@@ -367,3 +396,22 @@ The original availability failure remains failed. Historical Loki query-window
 recovery and a negative time-filtered Tempo lookup are documented separately.
 All native profiles are stopped with their data retained; no destructive teardown
 is qualified. See the [comparison and remaining boundaries](../docs/COMPARISON.md).
+
+### Native observer activation — 2026-12-05
+
+The whole 161-line Python observer and its three borrowed source links are retired.
+The tracked Rust source also serves ClickStack multi-instance, Pinot delivery and
+SlateDB fencing through explicit local source links. Each borrower materializes
+regular copies and builds in its own ignored `.build/`; no sibling generated files
+or Makefile is used. Actual controller routing fixtures verify that the selected
+Unix socket reaches both observation and child commands, including when the current
+Docker context points elsewhere.
+
+All four local builds passed fmt, Clippy, Unix HTTP/process fixtures and controller
+endpoint checks. Each final Docker capture recorded six frames and five samples
+from its exact owned fixture actor, verified at 64 MiB / 250 mCPU. Intentional
+SIGTERM returned 1 and preserved its failure receipt. These captures shared the
+Docker VM with Garage recovery and establish observer correctness only. All
+139 frozen original raw/curated inputs across the four examples retained their
+hashes. The [activation audit](reports/NATIVE_RESOURCE_OBSERVER.json) preserves
+per-caller raw paths/hashes, prior binary captures, review fixes and remaining limits.

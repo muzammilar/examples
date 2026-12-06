@@ -1,0 +1,212 @@
+{
+  "scope": "Rust resource-observer replacement; offline projection and fixture tests plus bounded actual Docker transport captures; no backend or performance qualification",
+  "original_observe_sha256": "e6a52c857bfb2a6bd149dba02d46369c916d2bcd92bfa0b7a4183869b6f17ba2",
+  "frozen_inputs": 97,
+  "raw_resource_journals": 66,
+  "replayed_resource_frames": 5997,
+  "replay": "Reconstructed API collection fields from retained actor records; exact emitted actor projections match, except error text normalized to the original capture. This is not an independent recapture or transport/runtime proof.",
+  "fixture_checks": [
+    "metadata emitted once per container ID",
+    "disappearing actors retain collector_error without fabricated counters",
+    "real curl handles chunked HTTP and non-200 responses on a disposable Unix socket",
+    "remote and relative endpoints rejected",
+    "real binary preserves observed child exit 17",
+    "SIGTERM stops the observed process group and prevents delayed descendant writes",
+    "malformed required Docker configuration aborts instead of emitting null budgets",
+    "stalled HTTP stats response interrupted by SIGTERM cannot continue into the next actor",
+    "explicit local DOCKER_HOST overrides context discovery",
+    "API-list failure preserves an observer failure receipt and fences the started child group"
+  ],
+  "limits": [
+    "Fresh full platform/backend lifecycle remains unrun; four owned observer captures do not qualify backend recovery",
+    "Per-request HTTP transport has a 15-second whole-request deadline; interruption can wait for the current request",
+    "Configuration emitted once per container ID, including across same-ID restarts; collector metadata does not identify every restart epoch",
+    "curl process per API request adds observer overhead; no performance equivalence or ranking claimed",
+    "Raw captures and all failed Grafana/SigNoz/collector outcomes are unchanged"
+  ],
+  "raw_and_curated_sha256_manifest": "77c422b3563d564514dd40614f903f049946f0233ad2c05f54b306cf5fc8115a",
+  "fixture_diagnosis": "An initial sleep-two-seconds descendant assertion failed once, then passed unchanged. Its marker could run before observer exit, so it did not distinguish active workload execution from escaped cleanup. The fixture now releases the descendant write only after observer exit, with a separate surviving control proving the release/oracle can write. This correction is test design evidence, not proof of the earlier failure mechanism.",
+  "fencing_contract": "Leader PID remains reserved with waitid(WNOWAIT) until owned process-group SIGKILL is accepted; the leader is then reaped with a deadline. This prevents further userspace execution in that group, not completion of kernel I/O, every descendant being reaped, or containment of setsid escapes. Signal errors fail nonzero and persist failure JSON.",
+  "endpoint_contract": "Explicit DOCKER_HOST takes precedence; absent override uses context discovery with a 15-second limit. Both reject non-Unix/relative endpoints. Observer pins selected socket in child DOCKER_HOST and clears DOCKER_CONTEXT; all four local controllers honor it.",
+  "actual_capture_runs": [
+    {
+      "passed": true,
+      "scope": "Actual local Docker observation and expected SIGTERM failure; not backend or performance qualification",
+      "binary_sha256": "cc6dffbb2fb4c3bf511e2a60912b57ba9bcafacc463c9af7cb8e0c5902237885",
+      "observer_exit": 1,
+      "frames": 9,
+      "actor_samples": 8,
+      "actor_ids": [
+        "52a2616364304fed29967ec6bad94bffa1f07d460d60405974078286e7278d6a"
+      ],
+      "expected_actor_id": "52a2616364304fed29967ec6bad94bffa1f07d460d60405974078286e7278d6a",
+      "resource_journals": [
+        {
+          "path": ".build/live-observer-20261205/results/resources-1796516208191360000.jsonl",
+          "sha256": "c7aaca8536bf7dca5a706709426a645f3bce457a1c53e00222b330a80f05f7fc"
+        }
+      ],
+      "verification_path": ".build/live-observer-20261205/verification.json",
+      "verification_sha256": "f15a9e07335ad8fae9283f930220d4f58d08da0f5362279f8770af0999788039",
+      "qualification": "Prior tested binary; final diagnostic-only binary requires separate recapture."
+    },
+    {
+      "passed": true,
+      "scope": "Actual local Docker observation; SIGTERM intentionally fails observation; not a performance benchmark",
+      "binary_sha256": "cc95b20f4ce424c3a0295ecae03265652c085893d223050977c9d6bf914e48c4",
+      "observer_exit": 1,
+      "frames": 9,
+      "actor_samples": 8,
+      "actor_ids": [
+        "8bdc09bf3929964033ec03406ab3e447ca2c70017fd8884765e20f1f0ac847e4"
+      ],
+      "resources": [
+        {
+          "path": ".build/live-observer-final-20261205/results/resources-1796516349460348000.jsonl",
+          "sha256": "8b97ed16f146dfebcb74764cc33070dfc190ca6bdeba787aed42ab2a1ffdf3ad"
+        }
+      ],
+      "verification_path": ".build/live-observer-final-20261205/verification.json",
+      "verification_sha256": "810919a2e977e4a8cf7d95be54b0de04d52a02c6eca3243b811d23d8f2c78e4a",
+      "qualification": "Prior binary before observer-to-controller endpoint pinning; not final activation evidence."
+    }
+  ],
+  "final_binary_sha256": "936fdc22452d169bcb205b5f4a3ad08d66928a365506971bc7e25d2b87cc94a6",
+  "retired_original_python_lines": 161,
+  "remaining_gate": null,
+  "review_findings_resolved": [
+    "Retained leader PID with waitid(WNOWAIT) until group signal; bounded fallible reap",
+    "Metadata null/malformed configuration no longer emits successful samples",
+    "Interruption checked before/after HTTP and before each actor",
+    "Descendant-created readiness and post-observer-exit release oracle",
+    "Shared Python observer had three tracked borrowers outside incident-platforms; original was retained until all four local native activations qualified, then retired",
+    "Review found observer/case endpoint mismatch and context drift; explicit socket binding and actual-controller routing fixtures now prevent it"
+  ],
+  "materialization_controls": {
+    "path": ".build/materialization-check-2y32xl0l/checks.json",
+    "sha256": "da6e12ecc3ea216dfbb5a9535bf9b356fb6eadbf0c14e202db670f874a502d34",
+    "accepted": [
+      "first setup",
+      "separate retained setup"
+    ],
+    "rejected": [
+      "symlinked generated source parent",
+      "foreign Cargo configuration"
+    ]
+  },
+  "retired_source_links": [
+    "observability/clickstack-multi-instance/scripts/observe.py",
+    "pinot/delivery-status/scripts/observe.py",
+    "slatedb/writer-fencing/scripts/observe.py"
+  ],
+  "qualified_caller_captures": [
+    {
+      "passed": true,
+      "scope": "Actual local Docker observer capture only; no backend lifecycle or benchmark claim",
+      "binary_sha256": "936fdc22452d169bcb205b5f4a3ad08d66928a365506971bc7e25d2b87cc94a6",
+      "observer_exit": 1,
+      "frames": 6,
+      "actor_samples": 5,
+      "actor_id": "13f66ceaf3f441652445c524ac2202191d5da2a6935ae96a03c933289cc3a30a",
+      "journals": [
+        {
+          "path": ".build/native-observer-live-final-20261205/results/resources-1796517124132799000.jsonl",
+          "sha256": "e5ec9d14f99bfd2671ed05a3d109af2413ddce8d459b7bc1d5cd5dd70560195f"
+        }
+      ],
+      "example": "observability/incident-platforms/docker-compose",
+      "verification_path": ".build/native-observer-live-final-20261205/verification.json",
+      "verification_sha256": "c0ce836ed82e83d534785f2c827cb89e27bd223273d56751e4e9d7b6f638708e",
+      "cotenancy": "Isolated observer correctness fixture; Garage recovery cluster active; no benchmark.",
+      "asserted_configuration": {
+        "image_id": "sha256:8c6b55d891584afded3ab1b91063a703ecc8ff2481302b691773648ffa806226",
+        "image_reference": "haproxy:3.2.8-alpine",
+        "memory_limit_bytes": 67108864,
+        "nano_cpus": 250000000,
+        "started_at": "2026-12-06T00:32:04.024132545Z"
+      }
+    },
+    {
+      "passed": true,
+      "scope": "Actual local Docker observer capture only; no backend lifecycle or benchmark claim",
+      "binary_sha256": "936fdc22452d169bcb205b5f4a3ad08d66928a365506971bc7e25d2b87cc94a6",
+      "observer_exit": 1,
+      "frames": 6,
+      "actor_samples": 5,
+      "actor_id": "5a411d15a29e75a02271b101b2c6b904ed2d9224f953976b9f0117cd7c15e44c",
+      "journals": [
+        {
+          "path": ".build/native-observer-live-final-20261205/results/resources-1796517129433309000.jsonl",
+          "sha256": "1f7f41c8007f826d8fd8ed481884942c0d3e2cbc43ce915c269df2159096c027"
+        }
+      ],
+      "example": "observability/clickstack-multi-instance",
+      "verification_path": ".build/native-observer-live-final-20261205/verification.json",
+      "verification_sha256": "e0b003e233c038601bd692b08c75bfcbe04f8e7e27462bb9bb93a5b72285251b",
+      "cotenancy": "Isolated observer correctness fixture; Garage recovery cluster active; no benchmark.",
+      "asserted_configuration": {
+        "image_id": "sha256:8c6b55d891584afded3ab1b91063a703ecc8ff2481302b691773648ffa806226",
+        "image_reference": "haproxy:3.2.8-alpine",
+        "memory_limit_bytes": 67108864,
+        "nano_cpus": 250000000,
+        "started_at": "2026-12-06T00:32:09.354686214Z"
+      }
+    },
+    {
+      "passed": true,
+      "scope": "Actual local Docker observer capture only; no backend lifecycle or benchmark claim",
+      "binary_sha256": "936fdc22452d169bcb205b5f4a3ad08d66928a365506971bc7e25d2b87cc94a6",
+      "observer_exit": 1,
+      "frames": 6,
+      "actor_samples": 5,
+      "actor_id": "4ff0c309c6f2f53820cac89375027c7045408b5581b6b1255090660d133ffee3",
+      "journals": [
+        {
+          "path": ".build/native-observer-live-final-20261205/results/resources-1796517134768044000.jsonl",
+          "sha256": "289109293e087dfa00c48d5780d790b003524e7d56f9a35c41238a3d5b05e79f"
+        }
+      ],
+      "example": "pinot/delivery-status",
+      "verification_path": ".build/native-observer-live-final-20261205/verification.json",
+      "verification_sha256": "ba7a7bb773f702a67d7c8e3f6039187f6c2faee81c1285f1a6968ba5255632c5",
+      "cotenancy": "Isolated observer correctness fixture; Garage recovery cluster active; no benchmark.",
+      "asserted_configuration": {
+        "image_id": "sha256:8c6b55d891584afded3ab1b91063a703ecc8ff2481302b691773648ffa806226",
+        "image_reference": "haproxy:3.2.8-alpine",
+        "memory_limit_bytes": 67108864,
+        "nano_cpus": 250000000,
+        "started_at": "2026-12-06T00:32:14.692724259Z"
+      }
+    },
+    {
+      "passed": true,
+      "scope": "Actual local Docker observer capture only; no backend lifecycle or benchmark claim",
+      "binary_sha256": "936fdc22452d169bcb205b5f4a3ad08d66928a365506971bc7e25d2b87cc94a6",
+      "observer_exit": 1,
+      "frames": 6,
+      "actor_samples": 5,
+      "actor_id": "0ce5ad1615e70bf55460f9360b16bc9295d999af80360f732883f90a864625b6",
+      "journals": [
+        {
+          "path": ".build/native-observer-live-final-20261205/results/resources-1796517140103914000.jsonl",
+          "sha256": "3ce28067ff95962d0c87fe2d5b8313405a8282ce0e4aaa7988672f6ece2d8fe4"
+        }
+      ],
+      "example": "slatedb/writer-fencing",
+      "verification_path": ".build/native-observer-live-final-20261205/verification.json",
+      "verification_sha256": "7508731411b88c5913948ec8f865f065fd0b7dd986be2b96d343c447efbbe3e2",
+      "cotenancy": "Isolated observer correctness fixture; Garage recovery cluster active; no benchmark.",
+      "asserted_configuration": {
+        "image_id": "sha256:8c6b55d891584afded3ab1b91063a703ecc8ff2481302b691773648ffa806226",
+        "image_reference": "haproxy:3.2.8-alpine",
+        "memory_limit_bytes": 67108864,
+        "nano_cpus": 250000000,
+        "started_at": "2026-12-06T00:32:20.018539261Z"
+      }
+    }
+  ],
+  "all_four_caller_builds_fixtures_clippy_passed": true,
+  "frozen_raw_curated_inputs_across_callers": 139,
+  "all_frozen_inputs_unchanged": true,
+  "independent_review": "Root, Kafka and Garage reviewers independently accepted final endpoint-bound source/borrower wiring under the documented narrow process-group fencing contract."
+}

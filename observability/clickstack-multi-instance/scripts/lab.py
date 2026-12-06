@@ -22,18 +22,17 @@ ROLES = [
     "gateway",
 ]
 ACTORS = ["incident-workload", "incident-publisher", "incident-reader"]
-ENDPOINT = subprocess.check_output(
-    [
-        "docker",
-        "context",
-        "inspect",
-        "--format",
-        '{{(index .Endpoints "docker").Host}}',
-    ],
-    text=True,
-).strip()
-if not ENDPOINT.startswith("unix://"):
-    raise RuntimeError("Local Unix Docker endpoint required")
+ENDPOINT = os.environ.get("DOCKER_HOST")
+if ENDPOINT is None:
+    ENDPOINT = subprocess.check_output(
+        ["docker", "context", "inspect", "--format", '{{(index .Endpoints "docker").Host}}'],
+        text=True,
+        timeout=15,
+    )
+ENDPOINT = ENDPOINT.strip()
+if not ENDPOINT.startswith("unix:///") or any(c in ENDPOINT for c in "\n\r\0"):
+    raise RuntimeError("Local absolute Unix Docker endpoint required")
+os.environ["DOCKER_HOST"] = ENDPOINT
 os.environ.pop("DOCKER_CONTEXT", None)
 os.environ.setdefault("LAB_UID", str(os.getuid()))
 DOCKER = ["docker", "--host", ENDPOINT]

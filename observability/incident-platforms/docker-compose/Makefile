@@ -14,11 +14,11 @@ check:
 	$(PYTHON) scripts/prepare.py
 	$(PYTHON) scripts/control.py check
 bootstrap: check
-	$(PYTHON) scripts/observe.py bootstrap-case PYTHON=$(PYTHON)
+	"$(OBSERVER_BUILD)/debug/incident-resource-observer" bootstrap-case PYTHON=$(PYTHON)
 bootstrap-case:
 	$(PYTHON) scripts/control.py bootstrap
 driver-control:
-	$(PYTHON) scripts/observe.py driver-case PYTHON=$(PYTHON)
+	"$(OBSERVER_BUILD)/debug/incident-resource-observer" driver-case PYTHON=$(PYTHON)
 driver-case:
 	$(PYTHON) scripts/control.py driver-control
 status:
@@ -27,32 +27,32 @@ status:
 .PHONY: verify-control verify-case
 export CASE
 verify-control:
-	$(PYTHON) scripts/observe.py verify-case PYTHON=$(PYTHON)
+	"$(OBSERVER_BUILD)/debug/incident-resource-observer" verify-case PYTHON=$(PYTHON)
 verify-case:
 	$(PYTHON) scripts/control.py verify-control
 
 .PHONY: full full-case ingress-crash ingress-case
 full:
-	$(PYTHON) scripts/observe.py full-case PYTHON=$(PYTHON)
+	"$(OBSERVER_BUILD)/debug/incident-resource-observer" full-case PYTHON=$(PYTHON)
 full-case:
 	$(PYTHON) scripts/control.py full
 ingress-crash:
-	$(PYTHON) scripts/observe.py ingress-case PYTHON=$(PYTHON)
+	"$(OBSERVER_BUILD)/debug/incident-resource-observer" ingress-case PYTHON=$(PYTHON)
 ingress-case:
 	$(PYTHON) scripts/control.py ingress-crash
 
 .PHONY: docker-up up test down docker-down preserve-stop
 docker-up: bootstrap
 up:
-	$(PYTHON) scripts/observe.py setup-case PYTHON=$(PYTHON)
+	"$(OBSERVER_BUILD)/debug/incident-resource-observer" setup-case PYTHON=$(PYTHON)
 setup-case:
 	$(PYTHON) scripts/control.py up
 test:
-	$(PYTHON) scripts/observe.py test-case PYTHON=$(PYTHON)
+	"$(OBSERVER_BUILD)/debug/incident-resource-observer" test-case PYTHON=$(PYTHON)
 test-case:
 	$(PYTHON) scripts/control.py test
 down:
-	$(PYTHON) scripts/observe.py down-case PYTHON=$(PYTHON)
+	"$(OBSERVER_BUILD)/debug/incident-resource-observer" down-case PYTHON=$(PYTHON)
 down-case:
 	$(PYTHON) scripts/control.py down
 docker-down:
@@ -69,7 +69,7 @@ test-production:
 
 .PHONY: queries queries-case
 queries:
-	$(PYTHON) scripts/observe.py queries-case PYTHON=$(PYTHON)
+	"$(OBSERVER_BUILD)/debug/incident-resource-observer" queries-case PYTHON=$(PYTHON)
 queries-case:
 	$(PYTHON) scripts/control.py queries
 
@@ -77,7 +77,7 @@ queries-case:
 export REQUEST
 .PHONY: tempo-routing-probe tempo-routing-case
 tempo-routing-probe: build-grafana-bootstrap
-	$(PYTHON) scripts/observe.py tempo-routing-case PYTHON=$(PYTHON)
+	"$(OBSERVER_BUILD)/debug/incident-resource-observer" tempo-routing-case PYTHON=$(PYTHON)
 tempo-routing-case: build-grafana-bootstrap
 	$(PYTHON) scripts/tempo_routing.py
 
@@ -167,3 +167,26 @@ ifeq ($(PLATFORM),signoz)
 check: check-signoz-bootstrap
 bootstrap-case: build-platform-bootstrap
 endif
+
+# Whole resource observation transport and observed-child lifecycle are native.
+override OBSERVER_MANIFEST := scripts/resource-observer/Cargo.toml
+override OBSERVER_BUILD := .build/resource-observer
+.PHONY: guard-resource-observer build-resource-observer check-resource-observer
+guard-resource-observer:
+	@test ! -L scripts && test ! -L scripts/resource-observer && test ! -L .build && test ! -L "$(OBSERVER_BUILD)" || { echo 'Refuse linked resource observer ancestry' >&2; exit 1; }
+	@for directory in scripts/resource-observer "$(OBSERVER_BUILD)"; do \
+	  if test -d "$$directory"; then \
+	    links=$$(find "$$directory" -type l -print -quit) || exit 1; \
+	    test -z "$$links" || { echo 'Refuse linked resource observer source/build contents' >&2; exit 1; }; \
+	  fi; \
+	done
+build-resource-observer: guard-resource-observer
+	$(CARGO) build --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_BUILD)"
+check-resource-observer: guard-resource-observer
+	$(CARGO) fmt --manifest-path "$(OBSERVER_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_BUILD)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_BUILD)" --all-targets -- -D warnings
+	$(PYTHON) -m unittest discover -s tests -p test_observer_endpoint.py -v
+bootstrap driver-control verify-control full ingress-crash up test down queries tempo-routing-probe: build-resource-observer
+
+check: check-resource-observer

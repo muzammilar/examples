@@ -2,7 +2,8 @@
 
 ## Quick start
 
-Requires local Docker Compose and Python 3.13 for lifecycle/resource observation.
+Requires local Docker Compose and Python 3.13 for lifecycle control, plus
+Rust 1.98+, Cargo and curl for resource observation.
 The Go workload is built in Docker. No custom Java program or real cloud account
 is used. Images are pinned and `make docker-up` pulls them anonymously before setup.
 
@@ -151,3 +152,35 @@ source; they are not a newly rerun Compose performance comparison. See the
 [Tagged validation source](https://github.com/apache/pinot/blob/release-1.6.0/pinot-segment-local/src/main/java/org/apache/pinot/segment/local/utils/TableConfigUtils.java),
 [upsert guidance](https://docs.pinot.apache.org/build-with-pinot/ingestion/upsert-dedup/upsert),
 [ZooKeeper stable release](https://zookeeper.apache.org/releases/).
+
+### Native resource observation
+
+Observed Make commands build and invoke the Rust `scripts/resource-observer/`
+source link locally. `prepare-resource-observer` checks its fixed tracked target
+and copies regular source files into ignored `.build/resource-observer-source/`;
+Copies isolate tracked source from edits in the generated tree. Cargo uses this
+example's `.build/resource-observer/`. It invokes no sibling
+Makefile and uses no sibling build, state or results. No generated tree is deleted.
+`make check-resource-observer` runs self-contained Unix HTTP and process fixtures;
+these require permission to bind a temporary Unix socket. Rust 1.98+, Cargo and
+curl with `--unix-socket` and `--fail-with-body` are required.
+
+The collector preserves project-filtered raw counters, initial resource limits,
+phase, environment and co-tenancy in this example's own `results/`. Explicit Unix
+`DOCKER_HOST` takes precedence over context discovery; remote endpoints
+are rejected. The observer pins this socket into its child Make environment and
+clears `DOCKER_CONTEXT`; the local controller honors that same endpoint. Request deadlines are 15 seconds. Configuration remains emitted
+once per container ID, including across same-ID restarts; curl per request changes
+observer overhead. Missing actors retain collector errors. SIGTERM and failures
+preserve diagnostics and fail nonzero. Accepted owned-group SIGKILL fences further
+userspace execution before bounded leader reap; it does not prove completed kernel
+I/O or contain processes that leave their group. Existing backend failures and
+performance/recovery qualifications are unchanged by this controller replacement.
+
+The [observer activation report](reports/NATIVE_RESOURCE_OBSERVER.json) records
+this example's local build, fixtures and actual Docker capture: six frames with
+five samples from the exact owned fixture actor, with 64 MiB / 250 mCPU limits.
+SIGTERM intentionally returned 1 and preserved the raw journal and failure receipt.
+The capture shared the Docker VM with Garage recovery; it is a correctness
+observation, not a performance trial or a fresh backend lifecycle. Original
+raw/curated inputs retained their hashes. The former Python observer link is retired.

@@ -26,18 +26,16 @@ def command(args, *, capture=False, check=True):
     return result
 
 
-endpoint = command(
-    [
-        "docker",
-        "context",
-        "inspect",
-        "--format",
-        '{{(index .Endpoints "docker").Host}}',
-    ],
-    capture=True,
-).stdout.strip()
-if not endpoint.startswith("unix://"):
-    raise SystemExit("Local Unix Docker endpoint required")
+endpoint = os.environ.get("DOCKER_HOST")
+if endpoint is None:
+    endpoint = subprocess.check_output(
+        ["docker", "context", "inspect", "--format", '{{(index .Endpoints "docker").Host}}'],
+        text=True,
+        timeout=15,
+    )
+endpoint = endpoint.strip()
+if not endpoint.startswith("unix:///") or any(c in endpoint for c in "\n\r\0"):
+    raise SystemExit("Local absolute Unix Docker endpoint required")
 os.environ.pop("DOCKER_CONTEXT", None)
 os.environ["DOCKER_HOST"] = endpoint
 DC = [

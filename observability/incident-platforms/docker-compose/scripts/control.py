@@ -36,18 +36,17 @@ SERVICE = os.environ.get("OPENOBSERVE_SERVICE", "openobserve-sync")
 if SERVICE not in ["openobserve", "openobserve-sync"]:
     raise ValueError("Unknown local OpenObserve variant")
 os.environ.setdefault("LAB_UID", str(os.getuid()))
-ENDPOINT = subprocess.check_output(
-    [
-        "docker",
-        "context",
-        "inspect",
-        "--format",
-        '{{(index .Endpoints "docker").Host}}',
-    ],
-    text=True,
-).strip()
-if not ENDPOINT.startswith("unix://"):
-    raise RuntimeError("This example requires a local Unix Docker socket")
+ENDPOINT = os.environ.get("DOCKER_HOST")
+if ENDPOINT is None:
+    ENDPOINT = subprocess.check_output(
+        ["docker", "context", "inspect", "--format", '{{(index .Endpoints "docker").Host}}'],
+        text=True,
+        timeout=15,
+    )
+ENDPOINT = ENDPOINT.strip()
+if not ENDPOINT.startswith("unix:///") or any(c in ENDPOINT for c in "\n\r\0"):
+    raise RuntimeError("Local absolute Unix Docker endpoint required")
+os.environ["DOCKER_HOST"] = ENDPOINT
 os.environ.pop("DOCKER_CONTEXT", None)
 DOCKER = ["docker", "--host", ENDPOINT]
 COMPOSE = [*DOCKER, "compose", "--project-name", PROJECT]

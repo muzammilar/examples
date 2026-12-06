@@ -41,7 +41,7 @@ mysql/vitess-docker-compose-cluster,4,1117,1037,Python,partial,87
 object-storage,13,1800,1659,Rust,partial,0
 observability/clickstack-multi-instance,9,1584,1477,Rust,partial,291
 observability/greptime-victoria/single-node,13,2767,2598,Rust,partial,1192
-observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,1045
+observability/incident-platforms/docker-compose,15,3637,3408,Rust,partial,1206
 observability/incident-platforms/kubernetes/clickstack,1,127,118,Rust,partial,100
 observability/incident-platforms/kubernetes/deployment-tools,16,2106,1961,Rust,partial,482
 observability/incident-platforms/kubernetes/signoz,1,106,99,Rust,partial,70

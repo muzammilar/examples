@@ -5,8 +5,13 @@ cd "$LAB_ROOT"
 PROJECT=slatedb-writer-fencing
 export COMPOSE_PROJECT_NAME=$PROJECT
 export LAB_UID=${LAB_UID:-$(id -u)}
-endpoint=$(docker context inspect --format '{{(index .Endpoints "docker").Host}}')
-case "$endpoint" in unix://*) ;; *) echo 'Local Unix Docker endpoint required' >&2; exit 1;; esac
+if [[ ${DOCKER_HOST+x} ]]; then endpoint=$DOCKER_HOST; else
+  endpoint=$(docker context inspect --format '{{(index .Endpoints "docker").Host}}')
+fi
+endpoint="${endpoint#"${endpoint%%[![:space:]]*}"}"
+endpoint="${endpoint%"${endpoint##*[![:space:]]}"}"
+case "$endpoint" in unix:///*) ;; *) echo 'Local absolute Unix Docker endpoint required' >&2; exit 1;; esac
+[[ $endpoint != *$'\n'* && $endpoint != *$'\r'* ]] || { echo 'Invalid Docker endpoint' >&2; exit 1; }
 unset DOCKER_CONTEXT
 export DOCKER_HOST=$endpoint
 DC=(docker compose --project-name "$PROJECT" --project-directory "$LAB_ROOT" --file "$LAB_ROOT/compose.yaml")

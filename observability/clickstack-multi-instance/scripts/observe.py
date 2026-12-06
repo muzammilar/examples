@@ -1,1 +1,0 @@
-../../incident-platforms/docker-compose/scripts/observe.py

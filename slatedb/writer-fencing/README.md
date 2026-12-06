@@ -2,8 +2,9 @@
 
 ## Quick start
 
-Requires local Docker Compose and Python 3.13 for the resource observer. Rust is
-built in Docker; no host compiler, AWS configuration or cloud account is used.
+Requires local Docker Compose, Rust 1.98+, Cargo and curl for the resource
+observer. The application is built in Docker; the resource observer uses host
+Cargo. No AWS configuration or cloud account is used.
 
 1. `make docker-up` — build/check the Rust workload and start the owned S3 backend.
 2. `make up` — configure the local bucket, test conditional operations, write and verify 10,000 keys.
@@ -37,7 +38,7 @@ reference backend, not Tigris, AWS S3, or a replicated SlateDB cluster.
 | `deploy/` | Static lab-only S3 identity and persistent filer configuration |
 | `config/backend-contract.json` | Checked-in guarantees, limits and reference client settings |
 | `scripts/lab.sh` | Owned lifecycle, actor supervision, fault proof, verification and guarded teardown |
-| `scripts/observe.py`, `scripts/resource-reducer/` | Tracked symlinks to the Docker counter observer and Rust reducer source. Cargo builds the reducer locally. |
+| `scripts/resource-observer/`, `scripts/resource-reducer/` | Tracked symlinks to the Docker counter observer and Rust reducer source. Cargo builds the reducer locally. |
 | `report-curator/` | Rust reduction of retained case and resource evidence |
 | `reports/` | Curated measured summaries; raw histories, logs and builds stay ignored in `results/` |
 
@@ -149,3 +150,35 @@ resets. Treat those specific measurements as incomplete.
 
 Upstream references: [versioned native source](https://github.com/slatedb/slatedb/tree/v0.18.1/slatedb/src),
 [SeaweedFS tagged source](https://github.com/seaweedfs/seaweedfs/tree/4.55).
+
+### Native resource observation
+
+Observed Make commands build and invoke the Rust `scripts/resource-observer/`
+source link locally. `prepare-resource-observer` checks its fixed tracked target
+and copies regular source files into ignored `.build/resource-observer-source/`;
+Copies isolate tracked source from edits in the generated tree. Cargo uses this
+example's `.build/resource-observer/`. It invokes no sibling
+Makefile and uses no sibling build, state or results. No generated tree is deleted.
+`make check-resource-observer` runs self-contained Unix HTTP and process fixtures;
+these require permission to bind a temporary Unix socket. Rust 1.98+, Cargo and
+curl with `--unix-socket` and `--fail-with-body` are required.
+
+The collector preserves project-filtered raw counters, initial resource limits,
+phase, environment and co-tenancy in this example's own `results/`. Explicit Unix
+`DOCKER_HOST` takes precedence over context discovery; remote endpoints
+are rejected. The observer pins this socket into its child Make environment and
+clears `DOCKER_CONTEXT`; the local controller honors that same endpoint. Request deadlines are 15 seconds. Configuration remains emitted
+once per container ID, including across same-ID restarts; curl per request changes
+observer overhead. Missing actors retain collector errors. SIGTERM and failures
+preserve diagnostics and fail nonzero. Accepted owned-group SIGKILL fences further
+userspace execution before bounded leader reap; it does not prove completed kernel
+I/O or contain processes that leave their group. Existing backend failures and
+performance/recovery qualifications are unchanged by this controller replacement.
+
+The [observer activation report](reports/NATIVE_RESOURCE_OBSERVER.json) records
+this example's local build, fixtures and actual Docker capture: six frames with
+five samples from the exact owned fixture actor, with 64 MiB / 250 mCPU limits.
+SIGTERM intentionally returned 1 and preserved the raw journal and failure receipt.
+The capture shared the Docker VM with Garage recovery; it is a correctness
+observation, not a performance trial or a fresh backend lifecycle. Original
+raw/curated inputs retained their hashes. The former Python observer link is retired.

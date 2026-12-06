@@ -70,7 +70,7 @@ with explicit references; prove old-to-new metric parity before replacing a repo
 Raw histories, caches, builds and full inspections stay ignored. Preserve negative
 results and the only usable recovery copy throughout cleanup.
 
-Validated removed source totals **35,512 original Python lines**, with **19,216 to
+Validated removed source totals **35,673 original Python lines**, with **19,377 to
 Rust** and **16,296 to C++**. The ledger keeps the provisional owner allocation.
 These are original lines replaced. Some ports retain Python adapters and add
 source-binding checks, so the totals measure ported behavior rather than net size.
@@ -262,6 +262,7 @@ after the relevant original Python implementation can be removed safely.
 | ZFS storage lab | Rust | 2,581 | The active replay retired 503 Python lines. It verified 297 complete reads, five runtime source rosters and all four native streams totaling 2,556,621,936 bytes. A Git-reconstructed source tree restored the old-layout replay without changing prior results. The default still requires matching current sources. |
 | Doris operator tablet placement | C++ | 1,185 | The gate replaced 39 lines and replayed six saved SQL captures and their Pod observations with 11 unchanged hashes. Duplicate backends or shared PVCs fail. A fresh rollout remains unrun. |
 | Incident-platform lifecycle custody | Rust | 3,637 | The teardown and retirement gates replaced 84 lines. Offline replay covered 24 cases and 169 immutable inputs and could still distinguish a historical receipt from current stop authority. Omitting a publication journal now fails. No live teardown ran. |
+| Incident-platform resource observation and three borrowers | Rust | 3,637 | Retired 161 original Python lines after four local native builds, endpoint-routing controls and actual Docker captures. Each capture recorded six frames and five exact-owned-actor samples; intentional SIGTERM remained a failed observation. ClickStack multi-instance, Pinot delivery and SlateDB fencing materialize the tracked source into their own build directories. All 139 historical input hashes remained unchanged. Backend lifecycles and benchmarks were not rerun. [Evidence](../../observability/incident-platforms/docker-compose/reports/NATIVE_RESOURCE_OBSERVER.json) |
 | HDFS NameNode fencing | C++ | 1,212 | Native checks replaced 21 lines and reproduced two retained passes and two failures across 25 files. A nonzero Docker command error no longer proves that the old process vanished. Historical PID ticks, ownership and absence status were projected. |
 | PostgreSQL CDC report admission | C++ | 1,484 | The reporter replaced 109 original lines. All non-manifest fields matched exactly with 69 unchanged inputs, including the failed setup. Four incomplete durability rosters now fail. Fresh reports publish under the ignored build directory. |
 | StarRocks operator admission | Rust | 1,325 | Native readiness and recovery observations replaced 59 original lines. Replay matched 13 membership and placement observations, five survivor pairs and 24 unchanged inputs. Initial placement rejects foreign workers and unexpected Pod ordinals. The original failed verification remains recorded. |

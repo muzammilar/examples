@@ -1,0 +1,1 @@
+../scripts/resource-observer/tests/controller_endpoints.py

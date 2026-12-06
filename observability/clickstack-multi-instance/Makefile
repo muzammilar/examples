@@ -4,6 +4,7 @@ PYTHON ?= python3.13
 CARGO ?= cargo
 export LAB_UID := $(shell id -u)
 export COMPOSE_PROJECT_NAME := obs-clickstack-multi-instance
+export EXPERIMENT_COTENANCY ?= Isolated ClickStack multi-instance lab on a shared Docker VM; record other host activity explicitly.
 .NOTPARALLEL:
 .PHONY: check docker-up up test failover-app failover-collector down docker-down preserve-stop status
 check: build-case-gate
@@ -13,7 +14,7 @@ check: build-case-gate
 docker-up: check
 	$(PYTHON) scripts/lab.py docker-up
 up test full failover-app failover-collector failover-metadata query-failover: build-case-gate
-	$(PYTHON) scripts/observe.py $@-case PYTHON=$(PYTHON)
+	"$(OBSERVER_BUILD)/debug/incident-resource-observer" $@-case PYTHON=$(PYTHON)
 .PHONY: up-case test-case full-case failover-app-case failover-collector-case query-failover-case
 up-case test-case full-case failover-app-case failover-collector-case failover-metadata-case query-failover-case: build-case-gate
 	$(PYTHON) scripts/lab.py $(patsubst %-case,%,$@)
@@ -64,3 +65,18 @@ build-case-gate: guard-report-build
 	$(PYTHON) -c 'import sys; sys.path.insert(0, "scripts"); from case_gate import preflight; preflight()'
 check-case-gate: build-case-gate check-report
 	$(PYTHON) -m unittest discover -s tests -v
+
+# Materialize the tracked stateless observer source; own Cargo build and results.
+override OBSERVER_MANIFEST := .build/resource-observer-source/Cargo.toml
+override OBSERVER_BUILD := .build/resource-observer
+.PHONY: prepare-resource-observer build-resource-observer check-resource-observer
+prepare-resource-observer:
+	sh scripts/resource-observer/prepare-source.sh '../../incident-platforms/docker-compose/scripts/resource-observer'
+build-resource-observer: prepare-resource-observer
+	$(CARGO) build --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_BUILD)"
+check-resource-observer: prepare-resource-observer
+	$(CARGO) fmt --manifest-path "$(OBSERVER_MANIFEST)" -- --check
+	$(CARGO) test --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_BUILD)"
+	$(CARGO) clippy --locked --offline --jobs 1 --manifest-path "$(OBSERVER_MANIFEST)" --target-dir "$(OBSERVER_BUILD)" --all-targets -- -D warnings
+	$(PYTHON) -m unittest discover -s tests -p test_observer_endpoint.py -v
+up test full failover-app failover-collector failover-metadata query-failover: build-resource-observer
