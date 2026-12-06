@@ -1,5 +1,10 @@
 # Recent-example cleanup and native-language migration
 
+**Status · 2026-12-05: stopped at the user's request.** Remaining migration and
+acceptance work is deferred; resume only on a new request. Existing candidate
+commits and failure/recovery evidence remain preserved. For future examples,
+ask for the language as required by [AGENTS.md](../../AGENTS.md#programming-language-practices).
+
 User-selected scope: examples changed during the last month, with migration
 measured by **original Python source lines**. The original allocation was
 approximately one third Rust, one third C++, one third retained Python.

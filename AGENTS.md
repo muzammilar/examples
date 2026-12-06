@@ -858,16 +858,18 @@ by opening the sole historical database with a newer writer.
 
 ## Programming language practices
 
-**Ask before implementation.** Before implementing a new example or adding a new
-workload, test/benchmark harness or controller, ask the user which programming
+**Always ask for each future example.** Before implementing a new example or
+adding a new workload, test/benchmark harness or controller, ask the user which programming
 language to use and wait for their selection, just as for performance-testing
 depth. The preference is **Rust and C++ first, then Go, then Python**; recommend
 an option based on the system's maintained libraries and native tooling, but do
 not treat this preference as permission to choose without asking. Confirm the
 application and controller/test languages together if they differ. Reuse an
 explicit language choice already given for that scope; ask again before changing
-it or adding a different implementation language. Read-only research and design
-may continue while the choice is pending. Editing documentation does not require
+it or adding a different implementation language. Choices for previous examples
+or one-off migrations are not standing approval for future examples. Suggested
+language rotations below never replace the user's selection. Read-only research
+and design may continue while the choice is pending. Editing documentation does not require
 a language choice.
 
 **Vary languages between examples.** Use one primary application/workload
